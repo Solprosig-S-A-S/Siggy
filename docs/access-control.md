@@ -1,0 +1,54 @@
+# Usuarios y permisos
+
+El flujo es: **solicitud pública → revisión administrativa → invitación por correo → contraseña personal → acceso según perfil**. Enviar una solicitud no crea una sesión ni concede permisos. La persona solicita un área; Dirección decide el perfil final.
+
+No hay contraseñas compartidas de la aplicación, selección manual de roles, administrador de demostración ni permisos deducidos del correo. La contraseña de la revisión por ngrok es una protección adicional del enlace, independiente de estas cuentas.
+
+## Perfiles
+
+| Perfil | Acceso y acciones |
+| --- | --- |
+| Dirección | Todos los módulos, aprobación de solicitudes, invitaciones, activación y perfiles. |
+| Operaciones | Propuestas de ambas líneas, agenda, despacho, PILA, logística y auditoría. No administra cuentas. |
+| Línea A · Lúdica | Catálogo lúdico, propuestas de su línea y programación de experiencias lúdicas y pausas activas. |
+| Línea B · Técnica | Propuestas y servicios técnicos; programación de capacitaciones técnicas. |
+| Facilitador | Su agenda asignada, sus soportes PILA y las evidencias de sus actividades. Sin acceso a las cotizaciones completas ni los documentos económicos. |
+
+El servidor comprueba el usuario real de Supabase y `app_user_access.active` en cada solicitud protegida. Las políticas RLS consultan el mismo registro. El navegador vuelve a comprobar permisos al recuperar el foco y cada minuto; al cambiar de perfil se remonta el espacio de trabajo. Las tareas pendientes se detienen si cambia la identidad o el perfil.
+
+Los borradores, archivos y colas del navegador se separan por cuenta y perfil. No se importan automáticamente los borradores anónimos de versiones anteriores. Esto no elimina esos datos anteriores ni convierte el almacenamiento local en una copia compartida.
+
+## Activación del entorno
+
+1. Configura las variables privadas de `.env.example` en `.env.local` o en el entorno de despliegue. `APP_SITE_URL` debe ser el origen HTTPS real, por ejemplo `https://tu-dominio.example`, sin rutas. Las credenciales de administración no deben tener prefijo `VITE_`.
+2. Ejecuta `npm.cmd run deploy:supabase`. Se revisa el historial, se aplican las migraciones pendientes y se despliegan las funciones, incluidas `request-access` y `manage-users`. No repares un historial remoto diferente sin revisar antes qué migraciones se aplicaron.
+3. En Supabase, **Authentication → URL Configuration**, configura el Site URL real y permite las redirecciones `https://tu-dominio.example/?establecer=1` y `https://tu-dominio.example/?recuperar=1`. Añade también las de localhost si desarrollarás allí. Mantén deshabilitado el registro directo de usuarios: las solicitudes públicas utilizan su propio servicio y no necesitan `signUp`.
+4. Configura el correo de Supabase Auth para los destinatarios reales. Las invitaciones y recuperaciones utilizan ese servicio; `RESEND_API_KEY` y `RESEND_FROM` corresponden únicamente al despacho de propuestas comerciales y son opcionales para desplegar el acceso.
+5. Crea tu cuenta real desde **Authentication → Users**, con tu correo y una contraseña personal, o mediante la invitación del panel de Supabase. Aplica después [bootstrap-first-admin.sql](../supabase/bootstrap-first-admin.sql) en el SQL Editor del propietario del proyecto, sustituyendo el correo de ejemplo por el de esa cuenta. El script se detiene si ya existe Dirección activa y no incluye contraseñas predeterminadas.
+6. Entra con esa cuenta y abre **Usuarios → Solicitudes por revisar**. Para un facilitador, crea primero su ficha con sus datos reales y vincúlala al aprobar. La aprobación envía la invitación; la persona establece su contraseña desde ese correo.
+
+La primera cuenta requiere al propietario del proyecto: una solicitud pública nunca puede nombrarse administradora a sí misma. El script local no cambia automáticamente los ajustes remotos de Supabase Auth.
+
+## Revisión y recuperación
+
+Una cuenta desactivada no puede leer ni escribir los registros protegidos aunque conserve un token anterior. El panel impide cambiar los propios permisos o desactivarse; la base conserva al menos una cuenta de Dirección activa. Para cambiar a una persona a Facilitador, primero debe existir una ficha activa vinculada a su usuario.
+
+La invitación y la base de datos son dos servicios distintos. Si falla un paso posterior, la solicitud aparece como **Requiere revisión**, con el motivo y la acción **Reintentar y completar**. El servidor comprueba si la cuenta ya existe, conserva el avance y termina su vinculación antes de habilitarla. Si existe una cuenta pendiente de activar, solicita un enlace de contraseña en lugar de crear otra invitación. Si la cuenta ya está activa con el perfil elegido, completa la solicitud conservando sus permisos. Cambiar el perfil de una cuenta activa exige la acción explícita de la lista de usuarios.
+
+Una operación en estado **Procesando** tiene una reserva de 15 minutos. Actualiza para consultar su resultado; si quedó interrumpida, después de ese plazo podrás recuperarla. Cada intento tiene un identificador propio para que un resultado antiguo no sobrescriba el intento actual. Una cuenta de Auth sin un registro activo no obtiene permisos. Las solicitudes duplicadas muestran una confirmación genérica para no revelar quién tiene cuenta.
+
+Las cuentas que ya existían en Supabase Auth se pueden aprobar desde el mismo flujo, vinculando su ficha real si corresponde. No crees cuentas duplicadas ni compartas contraseñas para resolverlo. La recuperación utiliza [el envío de enlaces de contraseña de Supabase](https://supabase.com/docs/reference/javascript/auth-resetpasswordforemail).
+
+## Reglas adicionales del flujo
+
+La migración `20261030000004_complete_workflow_guards.sql` completa estas reglas. Las consultas de cotizaciones utilizan `get_my_quotations`: Dirección y Operaciones reciben los datos económicos; Técnica recibe los de su línea. Lúdica recibe la proyección técnica. Las columnas financieras y los PDF económicos tampoco se pueden leer directamente por REST desde un cliente autenticado. Los PDF económicos en Storage exigen el mismo alcance de permisos. Los enlaces firmados que ya se hayan emitido conservan su vencimiento original.
+
+`save_app_quotation` valida la línea y conserva los importes existentes cuando Lúdica modifica una propuesta. Los cambios técnicos quedan pendientes de revisión económica; Operaciones debe recalcular y guardar antes de despachar. La interfaz y `render-pdf` usan la misma regla para decidir si se permite el documento económico.
+
+Confirmar, programar o ejecutar una actividad exige en la base un facilitador activo con PILA del período actual verificada. Una escritura desde la sincronización debe cumplirlo igual que el formulario. Las actividades pendientes pueden mantenerse sin facilitador habilitado.
+
+Las evidencias guardan referencias permanentes `storage://bucket/ruta`. El servidor comprueba que cada objeto existe, su tipo de archivo y, para facilitadores, que la ruta pertenece a su cuenta. Al consultar los paquetes o preparar su auditoría se renueva el enlace temporal de acceso. Las evidencias anteriores deben volver a guardarse con este formato antes de cerrar su auditoría.
+
+El cierre de auditoría lee el acta desde `auditoria_sura_paquetes`, donde se registró la evidencia. Genera una referencia **interna**; no constituye una entrega externa ante la ARL. Esa entrega debe realizarse por el canal oficial correspondiente.
+
+No se ha verificado una invitación real ni un inicio de sesión completo contra la base remota mientras estas migraciones y funciones estén pendientes. Una compilación correcta comprueba el código; no sustituye esa activación.

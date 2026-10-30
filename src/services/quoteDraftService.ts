@@ -1,0 +1,61 @@
+import { normalizeDocumentLayout, documentCustomText } from "../../supabase/functions/_shared/documentLayout.ts";
+import { appStorage as localStorage } from "../lib/accountStorage";
+import { CotizacionGuardadaRecord, scanPayloadForMonetaryLeakage } from "../types/enterprise";
+import { StructuredProposalDraft } from "../types/proposal";
+import { MapLocation } from "../../supabase/functions/_shared/location.ts";
+
+export function syncQuoteLocationFromCalendar(code: string, point: MapLocation): void {
+  let cacheError = false;
+  try {
+    const quotes: CotizacionGuardadaRecord[] = JSON.parse(localStorage.getItem("siggy_v45_cotizaciones") || "[]");
+    if (quotes.some(quote => quote.codigo_consecutivo === code)) localStorage.setItem("siggy_v45_cotizaciones", JSON.stringify(quotes.map(quote => quote.codigo_consecutivo === code ? {
+      ...quote, activity_location: point, municipio_destino: point.municipality, requires_financial_review: true,
+      propuesta_tecnica_payload: { ...quote.propuesta_tecnica_payload, ubicacion_actividad: point },
+    } : quote)));
+  } catch { cacheError = true; }
+  window.dispatchEvent(new CustomEvent("siggy_quote_location_updated", { detail: { code, point, cacheError } }));
+}
+
+export function updateQuoteProposal(quote: CotizacionGuardadaRecord, draft: StructuredProposalDraft): CotizacionGuardadaRecord {
+  const scan = scanPayloadForMonetaryLeakage({ title: draft.title, objective: draft.objective, methodology: draft.methodology, specificObjectives: draft.specificObjectives.join(" "), impact: draft.expectedImpact, legal: draft.legalReference, requirements: draft.requirements.join(" "), additional_text: documentCustomText(draft.layout), phases: draft.phases.map(row => `${row.fase} ${row.objetivo_momento} ${row.descripcion_vivencial}`).join(" ") });
+  const previous = quote.propuesta_tecnica_payload as Record<string, any>;
+  const layout = normalizeDocumentLayout(draft.layout);
+  return {
+    ...quote, document_images: draft.images ?? quote.document_images ?? [], firewall_precios_verificado: scan.passed, hash_integridad_firewall: scan.integrityHash,
+    propuesta_economica_payload: { ...quote.propuesta_economica_payload, document_layout_commercial: layout.commercial },
+    propuesta_tecnica_payload: {
+      ...previous, document_layout: { ...layout, commercial: { ...layout.commercial, customTexts: [] } }, titulo: draft.title, objetivo: draft.objective, metodologia: draft.methodology,
+      cronograma: draft.phases, cronograma_minutos: draft.phases, requerimientos_empresa: draft.requirements,
+      logistica_sin_compras_manuales: { ...previous.logistica_sin_compras_manuales, requerimientos_locativos_empresa_usuaria: draft.requirements },
+      ficha_metodologica: {
+        ...previous.ficha_metodologica, titulo_intervencion: draft.title, objetivo_general_pedagogico: draft.objective,
+        objetivos_especificos: draft.specificObjectives, metodologia_vivencial_detalle: draft.methodology,
+        impacto_esperado_indicadores: draft.expectedImpact, marco_normativo_sst: draft.legalReference,
+        requerimientos_empresa: draft.requirements
+      },
+    },
+  };
+}
+
+export function saveQuoteLocally(quote: CotizacionGuardadaRecord): void {
+  const raw = localStorage.getItem("siggy_v45_cotizaciones");
+  const current = raw ? JSON.parse(raw) as CotizacionGuardadaRecord[] : [];
+  localStorage.setItem("siggy_v45_cotizaciones", JSON.stringify([quote, ...current.filter(row => row.codigo_consecutivo !== quote.codigo_consecutivo)]));
+  const pending = JSON.parse(localStorage.getItem("siggy_quote_pending_sync") || "{}");
+  pending[quote.codigo_consecutivo] = true;
+  localStorage.setItem("siggy_quote_pending_sync", JSON.stringify(pending));
+}
+
+export function markQuoteSynced(code: string, expected?: CotizacionGuardadaRecord): void {
+  const current = JSON.parse(localStorage.getItem("siggy_v45_cotizaciones") || "[]").find((row: CotizacionGuardadaRecord) => row.codigo_consecutivo === code);
+  if (expected && JSON.stringify(current) !== JSON.stringify(expected)) return;
+  const pending = JSON.parse(localStorage.getItem("siggy_quote_pending_sync") || "{}");
+  delete pending[code];
+  localStorage.setItem("siggy_quote_pending_sync", JSON.stringify(pending));
+}
+
+export function mergeSavedQuotes(local: CotizacionGuardadaRecord[], remote: CotizacionGuardadaRecord[]): CotizacionGuardadaRecord[] {
+  const pending = JSON.parse(localStorage.getItem("siggy_quote_pending_sync") || "{}");
+  return [...remote.map(row => pending[row.codigo_consecutivo] ? local.find(item => item.codigo_consecutivo === row.codigo_consecutivo) ?? row : row),
+  ...local.filter(row => !remote.some(item => item.codigo_consecutivo === row.codigo_consecutivo))];
+}

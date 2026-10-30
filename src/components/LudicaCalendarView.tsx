@@ -1,0 +1,85 @@
+import { hasCoordinates, openStreetMapUrl } from "../../supabase/functions/_shared/location.ts";
+import React, { useEffect, useState } from "react";
+import { BacklogOrderCard } from "../services/calendarBridgeService";
+import { bogotaDate, bogotaTime, layoutDayEvents, LudicaCalendarEvent } from "../services/ludicaCalendarService";
+
+export function calendarDays(focus: string, view: "week" | "month"): string[] {
+  const date = new Date(`${view === "month" ? focus.slice(0, 7) + "-01" : focus}T12:00:00-05:00`);
+  const offset = (date.getUTCDay() + 6) % 7;
+  date.setUTCDate(date.getUTCDate() - offset);
+  const count = view === "week" ? 7 : Math.ceil((offset + new Date(Number(focus.slice(0, 4)), Number(focus.slice(5, 7)), 0).getDate()) / 7) * 7;
+  return Array.from({ length: count }, (_, index) => {
+    const next = new Date(date); next.setUTCDate(next.getUTCDate() + index); return bogotaDate(next);
+  });
+}
+
+const STATUS = { pending: "Pendiente", confirmed: "Confirmada", scheduled: "Programada", in_progress: "En ruta", on_site: "En sitio", completed: "Completada", cancelled: "Cancelada" };
+const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+interface Props {
+  events: LudicaCalendarEvent[]; backlog: BacklogOrderCard[];
+  focusDate: string; view: "week" | "month"; canManage: boolean; requestQuote?: string | null;
+  onSelectDate: (day: string) => void;
+  onCreate: (day: string, time?: string) => void;
+  onEdit: (event: LudicaCalendarEvent) => void;
+  onSchedule: (order: BacklogOrderCard) => void;
+  onOpenQuote?: (code: string) => void;
+}
+
+export function LudicaCalendarView({ events, backlog, focusDate, view, canManage, requestQuote, onSelectDate, onCreate, onEdit, onSchedule, onOpenQuote }: Props) {
+  const [panel, setPanel] = useState<"day" | "pending">(requestQuote ? "pending" : "day");
+  useEffect(() => { if (requestQuote) setPanel("pending"); }, [requestQuote]);
+  const days = calendarDays(focusDate, view);
+  const today = bogotaDate();
+  const dayRows = layoutDayEvents(events, focusDate);
+  const segments = days.flatMap(day => layoutDayEvents(events, day));
+  const startHour = Math.min(7, ...segments.map(row => Math.floor(row.start / 60)));
+  const endHour = Math.max(20, ...segments.map(row => Math.ceil(row.end / 60)));
+  const hours = Array.from({ length: endHour - startHour }, (_, index) => startHour + index);
+  const selectDate = (day: string) => { if (day < bogotaDate()) return; onSelectDate(day); setPanel("day"); };
+  const dayLabel = new Date(`${focusDate}T12:00:00-05:00`).toLocaleDateString("es-CO", { timeZone: "America/Bogota", weekday: "long", day: "numeric", month: "long" });
+
+  return <div className="ludica-calendar-layout">
+    <div className={`ludica-calendar-scroll ${view === "month" ? "is-month" : "is-week"}`} tabIndex={0} role="region" aria-label={view === "month" ? "Calendario mensual" : "Calendario semanal"}>
+      {view === "month" ? <div className="ludica-month-grid">
+        {WEEKDAYS.map(day => <div className="ludica-month-label" key={day}>{day}</div>)}
+        {days.map(day => {
+          const rows = layoutDayEvents(events, day);
+          return <div key={day} className={`ludica-month-day ${day === today ? "is-today" : ""} ${day === focusDate ? "is-selected" : ""} ${day.slice(0, 7) !== focusDate.slice(0, 7) ? "outside-month" : ""}`}>
+            <button type="button" className="ludica-month-date" disabled={day < today} aria-pressed={day === focusDate} aria-label={`Ver agenda del ${day}`} onClick={() => selectDate(day)}>
+              <span>{Number(day.slice(-2))}</span>{rows.length > 0 && <small>{rows.length}</small>}
+            </button>
+            <div className="ludica-month-items">{rows.slice(0, 2).map(({ event }) => <button type="button" key={event.id} className={`ludica-month-item ${event.status === "cancelled" ? "is-cancelled" : ""}`} aria-label={`${event.title} · ${bogotaTime(event.start_time)}`} title={`${event.title} · ${bogotaTime(event.start_time)}`} disabled={day < today} onClick={() => selectDate(day)}>
+              <time>{bogotaTime(event.start_time)}</time><span>{event.title}</span>
+            </button>)}</div>
+            {rows.length > 2 && <button type="button" className="ludica-month-more" disabled={day < today} onClick={() => selectDate(day)}>+{rows.length - 2} actividades</button>}
+          </div>;
+        })}
+      </div> : <div className="ludica-week-grid">
+        <div className="ludica-time-column"><span className="ludica-day-heading">Hora</span><div style={{ height: hours.length * 64 }}>{hours.map(hour => <span key={hour} style={{ top: (hour - startHour) * 64 }}>{String(hour).padStart(2, "0")}:00</span>)}</div></div>
+        {days.map((day, index) => <div className="ludica-day-column" key={day}>
+          <button type="button" className={`ludica-day-heading ${day === today ? "is-today" : ""} ${day === focusDate ? "is-selected" : ""}`} disabled={day < today} onClick={() => selectDate(day)}><span>{WEEKDAYS[index]}</span><strong>{Number(day.slice(-2))}</strong></button>
+          <div className="ludica-day-track" style={{ height: hours.length * 64 }}>
+            {hours.map(hour => <button type="button" key={hour} className="ludica-hour-line" disabled={!canManage || day < today} aria-label={`Agendar el ${day} a las ${hour}:00`} onClick={() => onCreate(day, `${String(hour).padStart(2, "0")}:00`)} />)}
+            {layoutDayEvents(events, day).map(({ event, start, end, column, columns }) => <button type="button" key={event.id} className={`ludica-calendar-event ${end - start < 40 ? "is-compact" : ""} ${event.status === "cancelled" ? "is-cancelled" : ""}`} style={{ top: (start - startHour * 60) / 60 * 64, height: Math.max(16, (end - start) / 60 * 64 - 2), left: `calc(${column * 100 / columns}% + 3px)`, width: `calc(${100 / columns}% - 6px)` }} title={`${event.title} · ${event.company_name_snapshot} · ${bogotaTime(event.start_time)}–${bogotaTime(event.end_time)}`} disabled={day < today} onClick={() => selectDate(day)}>
+              <span>{bogotaTime(event.start_time)}–{bogotaTime(event.end_time)}</span><strong>{event.title}</strong><small>{event.company_name_snapshot}</small>
+            </button>)}
+          </div>
+        </div>)}
+      </div>}
+    </div>
+    <aside className="ludica-agenda-panel" aria-label="Detalle y solicitudes de agenda">
+      <div className="ludica-panel-tabs"><button type="button" aria-pressed={panel === "day"} onClick={() => setPanel("day")}>Agenda del día</button><button type="button" aria-pressed={panel === "pending"} onClick={() => setPanel("pending")}>Por agendar <span>{backlog.length}</span></button></div>
+      {panel === "day" ? <div className="ludica-panel-content">
+        <p className="ludica-selected-date">{dayLabel}</p>
+        {dayRows.length === 0 ? <div className="ludica-day-empty"><span aria-hidden="true">□</span><h3>Día disponible</h3><p>No hay actividades registradas para esta fecha.</p>{canManage && focusDate >= today && <button type="button" className="action-btn-outline" onClick={() => onCreate(focusDate)}>Agendar en este día</button>}</div> : dayRows.map(({ event }) => <article className="ludica-agenda-card" key={event.id}>
+          <div className="ludica-agenda-time"><time>{bogotaTime(event.start_time)}–{bogotaTime(event.end_time)}</time><span data-status={event.status}>{STATUS[event.status]}</span></div>
+          <h3>{event.title}</h3><p>{event.company_name_snapshot}</p><dl><div><dt>Facilitador</dt><dd>{event.assigned_worker_name || "Pendiente de asignar"}</dd></div><div><dt>Lugar</dt><dd>{event.location_address}</dd></div></dl>
+          <div className="ludica-agenda-card-actions">{hasCoordinates(event) && <a className="ludica-text-button" href={openStreetMapUrl(event)} target="_blank" rel="noopener noreferrer">Ver ubicación ↗</a>}{canManage && bogotaDate(new Date(event.start_time)) >= today && <button type="button" className="action-btn-outline" onClick={() => onEdit(event)}>Editar actividad</button>}{event.consecutivo_siggy && onOpenQuote && <button type="button" className="ludica-text-button" onClick={() => onOpenQuote(event.consecutivo_siggy!)}>Ver propuesta ↗</button>}</div>
+        </article>)}
+      </div> : <div className="ludica-panel-content"><p className="ludica-selected-date">Solicitudes del cotizador</p>{backlog.length === 0 ? <div className="ludica-day-empty"><h3>Todo al día</h3><p>No hay solicitudes pendientes de programación.</p></div> : backlog.map(order => <article className={`ludica-agenda-card ${order.consecutivo_siggy === requestQuote ? "is-highlighted" : ""}`} key={order.id}>
+        <small>{order.consecutivo_siggy}</small><h3>{order.title}</h3><p>{order.company}</p><dl><div><dt>Duración</dt><dd>{order.durationMinutes} minutos</dd></div><div><dt>Facilitador</dt><dd>{order.facilitatorName || "Pendiente de asignar"}</dd></div></dl>
+        <div className="ludica-agenda-card-actions">{canManage && <button type="button" className="action-btn-primary" onClick={() => onSchedule(order)}>Elegir fecha y hora</button>}{onOpenQuote && <button type="button" className="ludica-text-button" onClick={() => onOpenQuote(order.consecutivo_siggy)}>Ver propuesta ↗</button>}</div>
+      </article>)}</div>}
+    </aside>
+  </div>;
+}

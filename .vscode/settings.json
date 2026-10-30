@@ -1,0 +1,14 @@
+{
+  "mssql.enableSqlAuthenticationProvider": false,
+  "mssql.intelliSense.enableIntelliSense": false,
+  "mssql.intelliSense.enableErrorChecking": false,
+  "sqltools.useNodeRuntime": false,
+  "javascript.validate.enable": true,
+  "typescript.validate.enable": true,
+  "css.lint.unknownAtRules": "ignore",
+  "less.lint.unknownAtRules": "ignore",
+  "scss.lint.unknownAtRules": "ignore",
+  "files.associations": {
+    "*.sql": "sql"
+  }
+}

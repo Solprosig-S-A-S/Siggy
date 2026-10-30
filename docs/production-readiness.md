@@ -1,0 +1,51 @@
+# Conexiones, borradores y emisión
+
+La portada mantiene su diseño. El acceso ahora requiere una cuenta real habilitada por administración; consulta [Usuarios y permisos](access-control.md) para activar el login y las solicitudes.
+
+## IA
+
+Todas las llamadas de generación, análisis de archivos y embeddings usan el mismo gateway. En desarrollo, Vite atiende `/api/gemini` y lee `GEMINI_API_KEY` desde `.env.local`. El navegador no recibe la clave. Tanto el gateway local como `gemini-gateway` comprueban la sesión de Supabase y el registro de accesos activo antes de procesar la petición.
+
+El modelo principal es `gemini-3.1-flash-lite`. Si no está disponible o agota su tiempo, se intenta `gemini-3.8-flash`. Los errores de permisos y cuota se muestran sin fingir una generación local. El tiempo máximo por modelo es 45 segundos.
+
+## Conservación y sincronización
+
+El borrador activo, incluidos los parámetros incompletos y las imágenes, se conserva en IndexedDB por cuenta y perfil. Se recupera al abrir la web con esa identidad. Los datos anónimos de versiones anteriores permanecen intactos y no se asignan automáticamente a quien inicie sesión. El estado bajo la barra del cotizador distingue guardado, recuperación y errores de almacenamiento.
+
+Los archivos pendientes se guardan como binarios en IndexedDB. `local-files-sw.js` permite abrirlos después de recargar desde su enlace local estable. Son accesibles solo en el mismo navegador y origen; no equivalen a una copia compartida. No borres los datos del sitio antes de sincronizarlos.
+
+En **Conexiones → Sincronizar pendientes** se reintentan las subidas y después los registros de PILA, evidencias y cotizaciones. Nunca se envía un enlace local como si fuera un documento disponible en Supabase.
+
+## PDF y correo
+
+El PDF local y el remoto usan `supabase/functions/_shared/pdfCompiler.ts`: misma paginación, imágenes y codificación de caracteres españoles. Los documentos incompletos no se rellenan con empresas, tarifas ni proveedores de ejemplo.
+
+El editor por páginas comparte las medidas y posiciones del PDF. Permite mover textos e imágenes, cambiar tamaño y tipografía, ajustar el ancho, añadir cuadros libres y páginas, y deshacer o restaurar. Los ajustes se guardan con la propuesta, sin una columna adicional de base de datos. Despliega también `render-pdf` para que los envíos desde Supabase apliquen esta versión del diseño. Consulta [Editor del PDF](document-layout.md).
+
+El correo requiere `RESEND_API_KEY` y `RESEND_FROM`, con un remitente verificado en Resend. Cada entrega se guarda en `cotizaciones.dispatch_receipts`, separada de la aprobación del cliente. Los reintentos de la misma versión no repiten destinatarios confirmados. Un envío parcial se comunica como parcial.
+
+## Despliegue pendiente de credenciales
+
+No hay credenciales de administración en este entorno. No se aplicaron cambios a la base remota ni se enviaron correos. Configura las variables privadas de `.env.example` y ejecuta:
+
+```text
+npm run deploy:supabase
+```
+
+El comando enlaza el proyecto, consulta las migraciones pendientes, las aplica, configura los secretos y despliega las funciones. Se detiene si el historial remoto difiere; no ejecuta reparaciones automáticas.
+
+La migración de buckets se renombró a `20261026000005_storage_buckets.sql` para eliminar la versión duplicada `20261026000002`. Si la base ya registró aquella versión, compara el historial remoto antes de aplicar: el script no supone cuál de los dos archivos se ejecutó.
+
+La migración `20261030000001_dispatch_receipts_and_past_dates.sql` añade los comprobantes de entrega y bloquea también en la base las fechas anteriores al día actual de Bogotá.
+
+Las migraciones `20261030000002_verified_users_and_access.sql` y `20261030000003_access_requests.sql` añaden el registro de permisos, las restricciones de datos y las solicitudes públicas con revisión administrativa. No crean un administrador predeterminado. La configuración de invitaciones y la primera cuenta administrativa se completan según [Usuarios y permisos](access-control.md).
+
+`20261030000004_complete_workflow_guards.sql` añade las proyecciones de cotizaciones por perfil, el guardado autorizado, la comprobación de PILA al confirmar agenda, las referencias verificadas de evidencias y la recuperación de aprobaciones interrumpidas. El frontend actualizado requiere esta migración antes de compartirse.
+
+`20261030000005_coordinate_locations.sql` conecta el punto seleccionado en el mapa con la propuesta, la solicitud por agendar y el calendario. Después de programar, los cambios de lugar se realizan desde la agenda y actualizan la propuesta. Consulta [Ubicaciones de actividades](map-locations.md) para los proveedores, las coordenadas y el funcionamiento de las sugerencias.
+
+`20261030000006_mobile_calendar_enums.sql` y `20261030000007_shared_flutter_calendar.sql` alinean el calendario Flutter con esta misma tabla y registro de usuarios: identidad Auth separada de ficha/PILA, coordenadas y propuesta conservadas, estado `on_site`, políticas compartidas y Realtime. Requieren publicar también la app Flutter actualizada. La integración está preparada en código; todavía no está aplicada ni verificada entre dispositivos en el servidor remoto. Véase el contrato y los pasos de activación en [Calendario Flutter compartido](map-locations.md#calendario-flutter-compartido).
+
+Los cambios de logística y tarifas solo se muestran como confirmados después de una escritura remota que devuelve el registro actualizado. Si otra persona cambió el mismo dato, se pide actualizar antes de sobrescribirlo. El formulario conserva la tarifa escrita cuando falla su guardado. La reindexación solo cuenta fichas cuya escritura fue confirmada por Supabase.
+
+En **Conexiones → Comprobar conexiones** se consulta la configuración del gateway y las estructuras necesarias de Supabase. No consume una generación ni envía correo.

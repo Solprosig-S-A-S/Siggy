@@ -1,0 +1,209 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const Module = require("node:module");
+const esbuild = require("esbuild");
+const React = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+const cache = new Map();
+const storage = new Map();
+let cloud = false, cloudError = null, cloudRows = [], writes = [], cloudRowsByTable = {};
+global.localStorage = {
+  getItem: key => storage.get(key) ?? null,
+  setItem: (key, value) => storage.set(key, value),
+  removeItem: key => storage.delete(key),
+};
+global.window = { dispatchEvent() {}, location: { search: "" } };
+global.CustomEvent = class { constructor(type) { this.type = type; } };
+const cloudClient = { rpc: async (name, args) => { writes.push({ rpc: name, args }); return { data: args.p_event?.id, error: cloudError }; }, from: table => {
+  const query = { select() { return this; }, in() { return this; }, order() { return this; }, eq() { return this; }, neq() { return this; }, lt() { return this; }, gt() { return this; }, limit() { return this; },
+    upsert(value) { writes.push({ table, value }); return this; },
+    async maybeSingle() { const data = cloudRowsByTable[table] ?? cloudRows; return { data: Array.isArray(data) ? data[0] ?? null : data, error: cloudError }; },
+    async single() { return this.maybeSingle(); },
+    then(resolve, reject) { return Promise.resolve({ data: cloudRowsByTable[table] ?? cloudRows, error: cloudError }).then(resolve, reject); },
+  }; return query;
+} };
+function load(relative) {
+  const filename = path.resolve(relative);
+  if (cache.has(filename)) return cache.get(filename).exports;
+  const compiled = new Module(filename); compiled.paths = Module._nodeModulePaths(process.cwd()); cache.set(filename, compiled);
+  const nativeRequire = compiled.require.bind(compiled);
+  compiled.require = name => {
+    if (name.endsWith("/lib/supabase")) return { getRuntimeConfig: () => ({}), getSupabaseClient: () => cloud ? cloudClient : null, isLiveSupabaseConfigured: () => cloud, isLiveGeminiConfigured: () => false, formatCOPCurrency: value => String(value) };
+    if (name.endsWith(".css")) return {};
+    if (name.startsWith(".")) {
+      const resolved = path.resolve(path.dirname(filename), name);
+      if (fs.existsSync(resolved) && /\.tsx?$/.test(resolved)) return load(resolved);
+      for (const extension of [".ts", ".tsx"]) if (fs.existsSync(resolved + extension)) return load(resolved + extension);
+    }
+    return nativeRequire(name);
+  };
+  compiled._compile(esbuild.transformSync(fs.readFileSync(filename, "utf8"), { loader: filename.endsWith("tsx") ? "tsx" : "ts", format: "cjs" }).code, filename);
+  return compiled.exports;
+}
+(async () => {
+  const cleanup = load("src/lib/demoDataCleanup.ts");
+  const bridge = load("src/services/calendarBridgeService.ts");
+  const service = load("src/services/ludicaCalendarService.ts");
+  const actual = { id: "real-event", title: "Actividad registrada por el administrador", company_name_snapshot: "Empresa registrada", location_address: "Dirección indicada", category: "ludica_arl", start_time: service.calendarTimestamp("2026-10-29", "08:00"), end_time: service.calendarTimestamp("2026-10-29", "09:00"), status: "pending", assigned_worker_name: "", assigned_worker_id: null };
+  localStorage.setItem("siggy_scheduled_calendar_events", JSON.stringify([{ ...actual, id: "ev_seed_1" }, actual]));
+  localStorage.setItem("siggy_v45_facilitadores_pila", "[]");
+  localStorage.setItem("unrelated_user_records", JSON.stringify([{ id: "ev_seed_1" }]));
+  localStorage.setItem("siggy_sst_knowledge_base", JSON.stringify([{ id: "sample_doc_123", nombreArchivo: "Plantilla_Oficial_Solprosig_Alturas_2026.pdf" }, { id: "custom", nombreArchivo: "Mi documento.pdf" }]));
+  cleanup.removeLegacyDemoData();
+  assert.deepEqual(bridge.getLocalScheduledEvents(), [actual]);
+  assert.equal(JSON.parse(localStorage.getItem("unrelated_user_records")).length, 1);
+  assert.equal(JSON.parse(localStorage.getItem("siggy_sst_knowledge_base"))[0].id, "custom");
+  assert.deepEqual(bridge.getLocalBacklogOrders(), []);
+  assert.deepEqual(bridge.getLocalMovementLogs(), []);
+  const types = load("src/types/enterprise.ts");
+  for (const key of ["BANCO_RAG_SEED", "FACILITADORES_PILA_SEED", "ZONAS_TRANSPORTE_SEED", "INSUMOS_CATALOGO_SEED"]) assert.deepEqual(types[key], []);
+  const repo = load("src/services/supabaseRepository.ts").SupabaseEnterpriseRepository;
+  const state = await repo.loadInitialEnterpriseState();
+  for (const key of ["bancoRag", "facilitadores", "zonasTransporte", "cotizaciones", "ordenesLogistica", "paquetesSura"]) assert.deepEqual(state[key], []);
+  await assert.rejects(repo.dispatchDualQuoteViaEdgeFunction({ consecutivo: "real-quote" }), /No se ha enviado/);
+  await assert.rejects(repo.radicarPaqueteAuditoriaSuraRpc({ consecutivo: "real-quote" }), /evidencias reales/);
+  assert.equal(localStorage.getItem("siggy_v45_bandeja_correos_operaciones"), null);
+  assert.equal(localStorage.getItem("siggy_v45_paquetes_auditoria_sura"), null);
+  assert.equal(service.bogotaDate(new Date("2026-10-30T02:00:00Z")), "2026-10-29");
+  assert.equal(service.bogotaTime("2026-10-29T13:00:00Z"), "08:00");
+  const assigned = { ...actual, assigned_worker_id: "registered-person" };
+  assert.throws(() => service.validateCalendarEvent({ ...assigned, id: "second" }, [assigned]), /horario/);
+  service.validateCalendarEvent({ ...assigned, id: "adjacent", start_time: assigned.end_time, end_time: service.calendarTimestamp("2026-10-29", "10:00") }, [assigned]);
+  assert.throws(() => service.validateCalendarEvent({ ...actual, end_time: actual.start_time }, []), /posterior/);
+  assert.throws(() => service.validateCalendarEvent({ ...actual, location_address: " " }, []), /Completa/);
+  const source = await service.saveLudicaCalendarEvent(actual, [], "admin_operaciones", "Creación solicitada");
+  assert.equal(source, "local"); assert.equal(bridge.getLocalScheduledEvents().length, 1);
+  const moved = { ...actual, start_time: service.calendarTimestamp("2026-10-29", "10:00"), end_time: service.calendarTimestamp("2026-10-29", "11:00") };
+  await service.saveLudicaCalendarEvent(moved, [actual], "admin_operaciones", "Cambio solicitado por la empresa");
+  assert.equal(bridge.getLocalScheduledEvents().length, 1);
+  assert.equal(bridge.getLocalMovementLogs()[0].previous_start_time, "08:00");
+  assert.equal(bridge.getLocalMovementLogs()[0].new_start_time, "10:00");
+  const overlap = [actual, { ...actual, id: "b", start_time: service.calendarTimestamp("2026-10-29", "08:30"), end_time: service.calendarTimestamp("2026-10-29", "09:30") }, { ...actual, id: "c", start_time: service.calendarTimestamp("2026-10-29", "09:00"), end_time: service.calendarTimestamp("2026-10-29", "10:00") }];
+  const layout = service.layoutDayEvents(overlap, "2026-10-29");
+  assert.ok(layout.every(row => row.columns === 2));
+  for (const row of layout) for (const other of layout) if (row !== other && row.start < other.end && row.end > other.start) assert.notEqual(row.column, other.column);
+  cloud = true; cloudError = { message: "Denied" };
+  const before = localStorage.getItem("siggy_scheduled_calendar_events");
+  await assert.rejects(service.saveLudicaCalendarEvent({ ...actual, id: "unsaved" }, [], "admin_operaciones", "Creation"), /No se guardó/);
+  assert.equal(localStorage.getItem("siggy_scheduled_calendar_events"), before);
+  assert.equal((await service.loadLudicaCalendar()).source, "local");
+  cloudError = null; cloudRows = [assigned];
+  await assert.rejects(service.saveLudicaCalendarEvent({ ...assigned, id: "conflicting" }, [], "admin_operaciones", "Creation"), /horario/);
+  cloudRows = [];
+  await service.saveLudicaCalendarEvent(actual, [], "admin_operaciones", "Creation");
+  assert.equal(writes.at(-1).value.latitude, null); assert.equal(writes.at(-1).value.longitude, null);
+  assert.equal(writes.at(-1).value.updated_by, "admin_operaciones");
+  const technical = { ...actual, id: "real-technical-event", category: "capacitacion" };
+  bridge.saveLocalScheduledEvent(technical);
+  await service.loadLudicaCalendar();
+  assert.ok(bridge.getLocalScheduledEvents().some(row => row.id === technical.id));
+  assert.ok(service.getActualLocalEvents().some(row => row.id === technical.id));
+  storage.clear(); cloud = false;
+  const { enqueueSchedulingRequest, loadSchedulingRequests } = load("src/services/schedulingRequestService.ts");
+  const { updateQuoteProposal, saveQuoteLocally, mergeSavedQuotes, markQuoteSynced } = load("src/services/quoteDraftService.ts");
+  const baseQuote = { id: "quote-id", codigo_consecutivo: "QUOTE-REAL-TEST", empresa_nombre: "Empresa de prueba", propuesta_tecnica_payload: { ficha_metodologica: {} }, duracion_horas: 2 };
+  const draft = { title: "Título editado para la actividad", objective: "Practicar la coordinación", specificObjectives: ["Acordar acciones"], methodology: "Práctica por equipos según las instrucciones", expectedImpact: "Compromisos observables", legalReference: "Referencia registrada", requirements: ["Espacio definido"], phases: [{ minuto_inicio: 0, minuto_fin: 120, fase: "Taller", objetivo_momento: "Coordinar", descripcion_vivencial: "Resolver el reto en equipo" }] };
+  const editedQuote = updateQuoteProposal(baseQuote, draft);
+  assert.deepEqual(updateQuoteProposal(editedQuote, draft), editedQuote);
+  saveQuoteLocally(editedQuote);
+  assert.equal((await repo.loadInitialEnterpriseState()).cotizaciones[0].propuesta_tecnica_payload.ficha_metodologica.titulo_intervencion, draft.title);
+  assert.equal(mergeSavedQuotes([editedQuote], [baseQuote])[0].propuesta_tecnica_payload.titulo, draft.title, "An unsynced draft must survive a cloud refresh");
+  markQuoteSynced(baseQuote.codigo_consecutivo);
+  assert.equal(mergeSavedQuotes([editedQuote], [baseQuote])[0], baseQuote);
+  const input = { consecutivo: baseQuote.codigo_consecutivo, empresaNombre: "Empresa de prueba", municipioZona: "Ubicación indicada", tematicaSst: "Coordinación", duracionHoras: 2, canal: "PARTICULAR", tipoActividad: "LUDICA", facilitadorId: "real-person", facilitadorNombre: "Persona registrada", tituloActividad: draft.title, descripcion: draft.methodology };
+  const { card } = await enqueueSchedulingRequest(input);
+  await enqueueSchedulingRequest(input);
+  assert.equal(bridge.getLocalBacklogOrders().length, 1, "Sending twice must update the same request");
+  assert.equal(card.title, draft.title); assert.equal(card.facilitatorId, input.facilitadorId); assert.equal(card.durationMinutes, 120);
+  assert.ok(card.materials.includes(draft.methodology));
+  const fromRequest = { ...actual, id: "scheduled-request", title: card.title, consecutivo_siggy: card.consecutivo_siggy, end_time: service.calendarTimestamp("2026-10-29", "10:00") };
+  await service.saveLudicaCalendarEvent(fromRequest, [], "admin_operaciones", "Solicitud programada", card.consecutivo_siggy);
+  assert.equal(bridge.getLocalBacklogOrders().length, 0);
+  assert.equal(service.getActualLocalEvents()[0].consecutivo_siggy, baseQuote.codigo_consecutivo);
+  await assert.rejects(enqueueSchedulingRequest(input), /ya tiene una actividad/);
+  storage.clear(); cloud = true; cloudRows = []; cloudRowsByTable = {};
+  await enqueueSchedulingRequest(input);
+  assert.equal(writes.at(-1).table, "activity_scheduling_requests");
+  cloudError = { message: "Transaction failed" };
+  await assert.rejects(service.saveLudicaCalendarEvent(fromRequest, [], "admin_operaciones", "Programación", card.consecutivo_siggy), /No se guardó/);
+  assert.equal(bridge.getLocalBacklogOrders().length, 1, "A failed transfer must keep its request");
+  assert.equal(service.getActualLocalEvents().length, 0);
+  cloudError = null;
+  await service.saveLudicaCalendarEvent(fromRequest, [], "admin_operaciones", "Programación", card.consecutivo_siggy);
+  assert.equal(writes.at(-1).rpc, "schedule_ludica_activity");
+  assert.equal(writes.at(-1).args.p_quote_code, card.consecutivo_siggy);
+  assert.equal(bridge.getLocalBacklogOrders().length, 0);
+  bridge.saveLocalBacklogOrder(card);
+  cloudRowsByTable.activity_scheduling_requests = [{ quote_code: card.consecutivo_siggy, payload: card, state: "scheduled" }];
+  assert.equal((await loadSchedulingRequests()).orders.length, 0, "Requests scheduled by another user must leave the queue");
+  const { calendarDays } = load("src/components/LudicaCalendarView.tsx");
+  assert.equal(calendarDays("2026-10-29", "month").length, 35);
+  assert.equal(calendarDays("2026-03-15", "month").length, 42);
+  assert.equal(calendarDays("2027-02-15", "month").length, 28);
+  assert.equal(calendarDays("2026-10-29", "week")[0], "2026-10-26");
+  const { batchRowToQuote } = load("src/services/batchQuoteRecordService.ts");
+  cloud = false;
+  const batchRecord = batchRowToQuote({ consecutivo: "BATCH-REAL-TEST", dinamicaId: "registered-experience", empresaNombre: "Empresa de prueba", nit: "TEST", emailEmpresa: "test@example.invalid", canal: "PARTICULAR", linea: "LUDICA", tematica: "Coordinación", municipio: "Lugar registrado", aforo: 10, espacio: "ABIERTO", horas: 2, honorarios: 200, insumosDomicilio: 0, transporteFijo: 0, ivaPct: 19, totalPropuesta: 305 }, [{ id: "registered-experience", titulo: draft.title, objetivo_pedagogico: draft.objective, descripcion_metodologica: draft.methodology, tarifa_hora_particular: 100 }]);
+  await repo.saveCurrentQuote(batchRecord);
+  assert.equal((await repo.loadInitialEnterpriseState()).cotizaciones.find(row => row.codigo_consecutivo === batchRecord.codigo_consecutivo).propuesta_tecnica_payload.titulo, draft.title);
+  storage.clear(); cloud = false;
+  for (const [file, name, props] of [
+    ["src/components/LudicaCalendar.tsx", "LudicaCalendar", { currentRole: "admin_operaciones" }],
+    ["src/components/LineaLudicaStudio.tsx", "LineaLudicaStudio", { catalogoDinamicas: [], facilitadores: [], onAddDinamica() {}, onSelectForCotizador() {} }],
+    ["src/components/PortalFacilitadorExterno.tsx", "PortalFacilitadorExterno", { facilitadores: [], agendaServicios: [] }],
+    ["src/App.tsx", "default", {}],
+  ]) {
+    const component = load(file)[name];
+    const markup = renderToStaticMarkup(React.createElement(component, props));
+    assert.ok(markup.length > 30, file);
+    assert.ok(!markup.includes("NaN"), `${file}: invalid calculation`);
+    assert.ok(!markup.includes("SINCRONIZACIÓN EN VIVO"), `${file}: false presence`);
+  }
+  // Exercise the actual form handlers using a small hook harness, without a DOM or network.
+  const savedHooks = { useState: React.useState, useRef: React.useRef, useEffect: React.useEffect };
+  const slots = []; let cursor = 0;
+  React.useState = initial => { const index = cursor++; if (!(index in slots)) slots[index] = typeof initial === "function" ? initial() : initial; return [slots[index], update => { slots[index] = typeof update === "function" ? update(slots[index]) : update; }]; };
+  React.useRef = initial => { const index = cursor++; if (!(index in slots)) slots[index] = { current: initial }; return slots[index]; };
+  React.useEffect = () => {};
+  const find = (node, predicate) => {
+    if (!node || typeof node !== "object") return null;
+    if (Array.isArray(node)) { for (const child of node) { const found = find(child, predicate); if (found) return found; } return null; }
+    return predicate(node) ? node : find(node.props?.children, predicate);
+  };
+  try {
+    const Calendar = load("src/components/LudicaCalendar.tsx").LudicaCalendar;
+    const render = role => { cursor = 0; return Calendar({ currentRole: role, facilitadores: [], catalogoDinamicas: [] }); };
+    let tree = render("admin_operaciones");
+    find(tree, node => node.type === "button" && node.props.children === "+ Agendar actividad").props.onClick();
+    tree = render("admin_operaciones");
+    const changeLabel = (label, value) => {
+      tree = render("admin_operaciones");
+      const field = find(tree, node => node.type === "label" && node.props.children?.[0] === label);
+      const input = find(field, node => ["input", "textarea", "select"].includes(node.type));
+      assert.ok(input, label); input.props.onChange({ target: { value } });
+    };
+    changeLabel("Actividad", "Taller registrado desde el formulario");
+    changeLabel("Empresa solicitante", "Mi empresa");
+    changeLabel("Dirección de la actividad", "Mi dirección real");
+    tree = render("admin_operaciones");
+    await find(tree, node => node.type === "form").props.onSubmit({ preventDefault() {} });
+    assert.equal(bridge.getLocalScheduledEvents()[0].title, "Taller registrado desde el formulario");
+    assert.equal(bridge.getLocalScheduledEvents()[0].status, "pending");
+    tree = render("admin_operaciones");
+    assert.ok(!find(tree, node => node.type === "dialog"));
+    tree = render("facilitador_externo");
+    assert.ok(!find(tree, node => node.type === "button" && node.props.children === "+ Agendar actividad"));
+    slots.length = 0; cursor = 0;
+    let selectedDay = null, selectedQuote = null;
+    const View = load("src/components/LudicaCalendarView.tsx").LudicaCalendarView;
+    const monthTree = View({ events: [fromRequest], backlog: [], focusDate: "2026-10-29", view: "month", canManage: false,
+      onSelectDate: day => { selectedDay = day; }, onCreate() {}, onEdit() {}, onSchedule() {}, onOpenQuote: code => { selectedQuote = code; } });
+    find(monthTree, node => node.type === "button" && node.props["aria-label"] === "Ver agenda del 2026-10-29").props.onClick();
+    assert.equal(selectedDay, "2026-10-29");
+    find(monthTree, node => node.type === "button" && node.props.children === "Ver propuesta ↗").props.onClick();
+    assert.equal(selectedQuote, baseQuote.codigo_consecutivo);
+    assert.ok(!find(monthTree, node => node.type === "button" && node.props.children === "Editar actividad"));
+  } finally { Object.assign(React, savedHooks); }
+  console.log("Calendar checks passed: drafts, batches, quotation links, requests, scheduling, failed transfers, Bogotá dates, conflicts, empty modules and fixture cleanup.");
+})().catch(error => { console.error(error); process.exitCode = 1; });

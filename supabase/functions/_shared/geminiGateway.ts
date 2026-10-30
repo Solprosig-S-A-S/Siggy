@@ -1,0 +1,66 @@
+/** Shared by the local Vite server and the deployed Edge Function. Never imported by the browser. */
+export interface GeminiRequest {
+  operation?: "generate" | "embed";
+  system?: string;
+  parts?: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>;
+  schema?: Record<string, unknown>;
+  text?: string;
+}
+
+export class GeminiGatewayError extends Error {
+  constructor(message: string, public status = 502) { super(message); }
+}
+
+export async function executeGemini(input: GeminiRequest, key: string, parentSignal?: AbortSignal) {
+  if (!key) throw new GeminiGatewayError("Gemini no está configurado en el servidor. Configura GEMINI_API_KEY.", 503);
+  if (!input || ![undefined, "generate", "embed"].includes(input.operation)) throw new GeminiGatewayError("Operación de IA no válida.", 400);
+  const embedding = input.operation === "embed";
+  if (embedding ? !input.text?.trim() || input.text.length > 100000 : !Array.isArray(input.parts) || !input.parts.length) throw new GeminiGatewayError("La solicitud de IA no tiene contenido válido.", 400);
+  const models = embedding ? ["gemini-embedding-001"] : ["gemini-3.1-flash-lite", "gemini-3.8-flash"];
+  for (const [index, model] of models.entries()) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    parentSignal?.addEventListener("abort", abort, { once: true });
+    if (parentSignal?.aborted) controller.abort();
+    const timeout = setTimeout(abort, embedding ? 8000 : 45000);
+    try {
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${embedding ? "embedContent" : "generateContent"}`, {
+        method: "POST", signal: controller.signal,
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify(embedding ? { content: { parts: [{ text: input.text }] }, outputDimensionality: 768 } : {
+          ...(input.system ? { systemInstruction: { parts: [{ text: input.system }] } } : {}),
+          contents: [{ role: "user", parts: input.parts }],
+          generationConfig: { temperature: .2, maxOutputTokens: 8192, responseMimeType: "application/json",
+            ...(input.schema ? { responseJsonSchema: input.schema } : {}),
+            ...(model === "gemini-3.8-flash" ? { thinkingConfig: { thinkingLevel: "low" } } : {}) },
+        }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        if ([404, 502, 503, 504].includes(response.status) && index < models.length - 1) continue;
+        const detail = String(data?.error?.message ?? "").replaceAll(key, "[clave protegida]").slice(0, 300);
+        throw new GeminiGatewayError(response.status === 429 ? "Gemini alcanzó la cuota disponible. Revisa la cuota del proyecto de Google." : `Google rechazó la solicitud (HTTP ${response.status}). ${detail}`, response.status);
+      }
+      if (embedding) {
+        const vector = data?.embedding?.values;
+        if (!Array.isArray(vector) || vector.length !== 768 || vector.some(n => !Number.isFinite(n))) throw new GeminiGatewayError("Google devolvió un vector no válido.");
+        return { vector, model };
+      }
+      const candidate = data?.candidates?.[0];
+      if (data?.promptFeedback?.blockReason) throw new GeminiGatewayError(`Gemini bloqueó la solicitud: ${data.promptFeedback.blockReason}.`, 422);
+      if (candidate?.finishReason === "MAX_TOKENS") throw new GeminiGatewayError("Gemini devolvió una respuesta incompleta. Reduce las instrucciones y vuelve a generar.", 422);
+      const text = candidate?.content?.parts?.filter((part: { text?: string; thought?: boolean }) => !part.thought && typeof part.text === "string").map((part: { text: string }) => part.text).join("").trim();
+      if (!text) throw new GeminiGatewayError(`Gemini respondió sin contenido. ${candidate?.finishReason ?? ""}`, 422);
+      return { text, model: data.modelVersion || model };
+    } catch (error) {
+      if (parentSignal?.aborted) throw new GeminiGatewayError("La solicitud fue cancelada.", 499);
+      if (controller.signal.aborted) {
+        if (index < models.length - 1) continue;
+        throw new GeminiGatewayError("Google no respondió dentro del tiempo de espera. El documento anterior se conserva.", 504);
+      }
+      if (error instanceof TypeError) throw new GeminiGatewayError("El servidor no pudo conectar con Google. Intenta nuevamente.");
+      throw error;
+    } finally { clearTimeout(timeout); parentSignal?.removeEventListener("abort", abort); }
+  }
+  throw new GeminiGatewayError("No hay modelos disponibles para el proyecto de Google.");
+}

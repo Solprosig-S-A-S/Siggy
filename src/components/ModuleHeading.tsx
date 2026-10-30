@@ -1,0 +1,47 @@
+import React from "react";
+
+const MODULE_ICONS: Record<string, string[]> = {
+  COTIZADOR_TRI_PANEL: ["M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z", "M8 7h8M8 11h2m4 0h2M8 15h2m4 0h2M8 18h2m4 0h2"],
+  BATCH_MASIVO_SURA: ["m12 3 9 5-9 5-9-5 9-5Z", "m3 12 9 5 9-5M3 16l9 5 9-5"],
+  LUDICA_ESTUDIO_PEDAGOGICO: ["m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z"],
+  TECNICA_CONSULTORIA_SST: ["m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z", "m8 12 3 3 5-6"],
+  OPERACIONES_PILA_AUDITORIA: ["M9 4H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3", "M9 2h6v4H9zM8 11h8M8 15h5"],
+  LOGISTICA_TRANSPORTE: ["M3 6h11v12H3zM14 10h4l3 4v4h-7", "M7 18a2 2 0 1 0 0 .1M18 18a2 2 0 1 0 0 .1"],
+  FACILITADOR_PORTAL: ["M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z", "M5 21v-2a7 7 0 0 1 14 0v2"],
+  DIRECCION_GOBERNANZA_RAG: ["M12 5C8 2 3 3 3 3v16s5-1 9 2c4-3 9-2 9-2V3s-5-1-9 2ZM12 5v16"],
+};
+
+const MODULE_PRESENTATION: Record<string, { section: string; title: string; description: string; mark: string }> = {
+  COTIZADOR_TRI_PANEL: { section: "Gestión comercial", title: "Cotizador de servicios", description: "Configura el servicio, construye la propuesta con Gemini y revisa el documento final.", mark: "01" },
+  BATCH_MASIVO_SURA: { section: "Gestión comercial", title: "Lotes masivos SURA", description: "Importa solicitudes, revisa los datos y procesa tus cotizaciones en un solo lugar.", mark: "02" },
+  LUDICA_ESTUDIO_PEDAGOGICO: { section: "Línea A · Lúdica", title: "Experiencias y agenda", description: "Administra el calendario, programa las actividades y gestiona tu banco de experiencias.", mark: "A" },
+  TECNICA_CONSULTORIA_SST: { section: "Línea B · Consultoría", title: "Técnica e higiene", description: "Consulta el portafolio técnico y revisa los estándares de seguridad y salud.", mark: "B" },
+  OPERACIONES_PILA_AUDITORIA: { section: "Control operativo", title: "Operaciones y auditoría", description: "Revisa documentos, valida evidencias y da seguimiento a la operación.", mark: "03" },
+  LOGISTICA_TRANSPORTE: { section: "Recursos y entregas", title: "Logística y transporte", description: "Organiza los despachos de materiales, los insumos y las tarifas de transporte.", mark: "04" },
+  FACILITADOR_PORTAL: { section: "Equipo de campo", title: "Portal del facilitador", description: "Presenta tu planilla, consulta tu habilitación y gestiona las evidencias del servicio.", mark: "05" },
+  DIRECCION_GOBERNANZA_RAG: { section: "Conocimiento y mejora", title: "Centro de conocimiento", description: "Reúne documentos de referencia y mejoras para las propuestas de Gemini.", mark: "06" },
+};
+
+export function ModuleHeading({ module, onNavigateToMap }: { module: string; onNavigateToMap?: () => void }) {
+  const presentation = MODULE_PRESENTATION[module];
+  if (!presentation) return null;
+  return (
+    <section className="module-heading" aria-label={presentation.title}>
+      <div className="module-heading-copy">
+        <span className="module-heading-section"><span className="module-heading-index">{presentation.mark}</span>{presentation.section}</span>
+        <span className="module-heading-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+            {MODULE_ICONS[module]?.map((path, index) => <path key={index} d={path} />)}
+          </svg>
+        </span>
+        <h2>{presentation.title}</h2>
+        <p>{presentation.description}</p>
+      </div>
+      {onNavigateToMap && (
+        <button type="button" className="action-btn-outline module-heading-action" onClick={onNavigateToMap}>
+          Mapa de procesos <span aria-hidden="true">↗</span>
+        </button>
+      )}
+    </section>
+  );
+}

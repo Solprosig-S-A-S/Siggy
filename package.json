@@ -1,0 +1,33 @@
+{
+  "name": "siggy-sst-enterprise-core",
+  "private": true,
+  "version": "4.5.0",
+  "description": "Sistema Integral SST y Motor Cognitivo Multi-Agente (Supabase Enterprise Core + Google Gemini - Cero Tailwind, CSS Modular Puro)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "test:proposal": "node scripts/check-proposal-flow.cjs",
+    "test:calendar": "node scripts/check-calendar-data.cjs",
+    "test:images": "node scripts/check-document-images.cjs",
+    "preview": "vite preview",
+    "deploy:supabase": "node scripts/deploy-supabase.mjs",
+    "build:review": "tsc && vite build --mode review --outDir dist-review",
+    "review": "npm run build:review && node scripts/review-server.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.4",
+    "leaflet": "^1.9.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.21",
+    "@types/react": "^18.3.5",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.1",
+    "typescript": "^5.5.4",
+    "vite": "^5.4.2"
+  }
+}

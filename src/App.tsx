@@ -1,0 +1,1726 @@
+import { hasCoordinates, MapLocation, normalizeMapLocation } from "../supabase/functions/_shared/location.ts";
+import type { FacilitatorAgendaItem } from "./types/enterprise";
+import { AuthenticatedIdentity } from "./services/authService";
+import { UserAccessPanel } from "./components/UserAccessPanel";
+import { canAccessModule, canUseLine, canSeeEconomics, hasPermission, ROLE_LABELS, Permission } from "../supabase/functions/_shared/accessControl.ts";
+import { appStorage as localStorage, getAccountScope, captureAccountGuard } from "./lib/accountStorage";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { assertQuoteFields } from "../supabase/functions/_shared/inputConstraints.ts";
+import { loadWorkspaceDraft, saveWorkspaceDraft, WorkspaceDraft } from "./services/localPersistence";
+import {
+  AiTrainingDiffRecord,
+  BANCO_RAG_SEED,
+  CanalCliente,
+  DinamicaRagItem,
+  FACILITADORES_PILA_SEED,
+  FacilitadorConPila,
+  INSUMOS_CATALOGO_SEED,
+  InsumoHomologado,
+  RolSistema,
+  scanPayloadForMonetaryLeakage,
+  TipoActividad,
+  TipoEspacio,
+  ZONAS_TRANSPORTE_SEED,
+  ZonaTransporte,
+} from "./types/enterprise";
+import {
+  getRuntimeConfig,
+  isLiveGeminiConfigured,
+  isLiveSupabaseConfigured,
+  saveRuntimeConfig,
+} from "./lib/supabase";
+import {
+  downloadOrOpenBinaryPdf,
+  generateBinaryPdfSalida1A,
+  generateBinaryPdfSalida1B,
+} from "./services/pdfVectorCompiler";
+import {
+  AgentExecutionStepLog,
+  computeLevenshteinDistanceAndTokenDiff,
+  runMultiAgentCognitivePipeline,
+} from "./services/geminiMultiAgentEngine";
+import {
+  BandejaCorreoOperacionesRecord,
+  CotizacionGuardadaRecord,
+  OrdenLogisticaRecord,
+  PaqueteAuditoriaSuraRecord,
+  SupabaseEnterpriseRepository,
+} from "./services/supabaseRepository";
+
+// Subcomponentes modulares especializados
+import { AppTopCommandBar } from "./components/AppTopCommandBar";
+import { ModuleHeading } from "./components/ModuleHeading";
+import { EMPTY_DINAMICA, EMPTY_FACILITADOR, EMPTY_ZONA } from "./lib/emptyEnterpriseData";
+import type { DocumentLayout } from "./types/documentLayout";
+import { normalizeDocumentLayout, documentCustomText } from "../supabase/functions/_shared/documentLayout.ts";
+import { DocumentImage, ProposalGenerationFeedback, ProposalGenerationOptions, StructuredProposalDraft } from "./types/proposal";
+import { normalizeProposalTimeline, totalProposalMinutes } from "./services/proposalStructure";
+import { AuthGateModal } from "./components/AuthGateModal";
+import { MapaProcesosSolprosig } from "./components/MapaProcesosSolprosig";
+import { CotizadorTriPanel } from "./components/CotizadorTriPanel";
+import { BatchRowItem, ModuloBatchSura } from "./components/ModuloBatchSura";
+import { LineaLudicaStudio } from "./components/LineaLudicaStudio";
+import {
+  LineaTecnicaHigiene,
+  ServicioTecnicoHigiene,
+} from "./components/LineaTecnicaHigiene";
+import { ModuloOperacionesAuditoria } from "./components/ModuloOperacionesAuditoria";
+import { ModuloLogisticaTransporte } from "./components/ModuloLogisticaTransporte";
+import { PortalFacilitadorExterno } from "./components/PortalFacilitadorExterno";
+import { ModuloGobernanzaRag } from "./components/ModuloGobernanzaRag";
+import { bogotaDate, bogotaTime, getActualLocalEvents, loadLudicaCalendar, LudicaCalendarEvent } from "./services/ludicaCalendarService";
+import { generateMethodologicalDraft } from "./services/geminiProposalService";
+import { batchRowToQuote } from "./services/batchQuoteRecordService";
+import { enqueueSchedulingRequest } from "./services/schedulingRequestService";
+import { saveQuoteLocally, updateQuoteProposal } from "./services/quoteDraftService";
+import { ConnectionStatusPanel } from "./components/ConnectionStatusPanel";
+
+type ActiveModule =
+  | "MAPA_PROCESOS"
+  | "COTIZADOR_TRI_PANEL"
+  | "BATCH_MASIVO_SURA"
+  | "LUDICA_ESTUDIO_PEDAGOGICO"
+  | "TECNICA_CONSULTORIA_SST"
+  | "OPERACIONES_PILA_AUDITORIA"
+  | "LOGISTICA_TRANSPORTE"
+  | "CALENDARIO_OPERATIVO"
+  | "FACILITADOR_PORTAL"
+  | "DIRECCION_GOBERNANZA_RAG"
+  | "USUARIOS_ACCESOS";
+
+const TEMATICAS_SST_CHIPS = [
+  "Trabajo en Equipo y Prevención de Accidentes",
+  "Riesgo Psicosocial y Clima Laboral Seguro",
+  "Ergonomía, Higiene Postural y Seguridad Vial",
+  "Consultoría Técnica SG-SST, Higiene y Batería Psicosocial",
+];
+
+const ESPACIOS_CHIPS: TipoEspacio[] = [
+  "ABIERTO",
+  "CERRADO",
+  "MIXTO",
+  "CANCHA",
+  "AUDITORIO",
+];
+
+
+
+export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; onSignOut: () => Promise<void> }) {
+  const assertAccount = useMemo(captureAccountGuard, [identity.id, identity.role]);
+  const currentRole = identity.role;
+  const authenticatedEmail = identity.email;
+  const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
+
+  const [activeModule, updateActiveModule] = useState<ActiveModule>(identity.role === "facilitador_externo" ? "FACILITADOR_PORTAL" : "MAPA_PROCESOS");
+  const [isMobileSheetOpen, setIsMobileSheetOpen] = useState<boolean>(false);
+  const [agendaRequestCode, setAgendaRequestCode] = useState<string | null>(null);
+  const [agendaFocusId, setAgendaFocusId] = useState<string | null>(null);
+  const [scheduledActivities, setScheduledActivities] = useState<LudicaCalendarEvent[]>(getActualLocalEvents);
+
+  const setActiveModule = (module: ActiveModule) => {
+    if (canAccessModule(currentRole, module)) updateActiveModule(module);
+    else setOperationBanner({ tone: "warning", text: "Tu perfil no tiene acceso a este módulo." });
+  };
+  const requirePermission = (permission: Permission) => {
+    assertAccount();
+    if (getAccountScope() !== identity.id || !hasPermission(currentRole, permission)) throw new Error("Tu cuenta no tiene permiso para esta operación.");
+  };
+
+  const requireLine = (line: string) => {
+    assertAccount();
+    if (getAccountScope() !== identity.id || !canUseLine(currentRole, line)) throw new Error("Tu perfil no permite modificar propuestas de esta línea.");
+  };
+
+  // Estado hidratado desde Supabase / Persistencia Local
+  const [bancoRag, setBancoRag] = useState<DinamicaRagItem[]>(BANCO_RAG_SEED);
+  const [facilitadores, setFacilitadores] = useState<FacilitadorConPila[]>(
+    FACILITADORES_PILA_SEED,
+  );
+  const [zonasTransporte, setZonasTransporte] = useState<ZonaTransporte[]>(
+    ZONAS_TRANSPORTE_SEED,
+  );
+  const [catalogoInsumos, setCatalogoInsumos] = useState<InsumoHomologado[]>(
+    INSUMOS_CATALOGO_SEED,
+  );
+  const [cotizacionesGuardadas, setCotizacionesGuardadas] = useState<
+    CotizacionGuardadaRecord[]
+  >([]);
+  const [ordenesLogistica, setOrdenesLogistica] = useState<OrdenLogisticaRecord[]>(
+    [],
+  );
+  const [bandejaOperaciones, setBandejaOperaciones] = useState<
+    BandejaCorreoOperacionesRecord[]
+  >([]);
+  const [paquetesRadicadosSura, setPaquetesRadicadosSura] = useState<
+    PaqueteAuditoriaSuraRecord[]
+  >([]);
+  const [facilitatorAgenda, setFacilitatorAgenda] = useState<FacilitatorAgendaItem[]>([]);
+  const [trainingDiffs, setTrainingDiffs] = useState<AiTrainingDiffRecord[]>([]);
+
+  // Configuración Cloud (Supabase + Gemini API Key)
+  const [showCloudModal, setShowCloudModal] = useState<boolean>(false);
+  const [cfgSupabaseUrl, setCfgSupabaseUrl] = useState<string>("");
+  const [cfgSupabaseKey, setCfgSupabaseKey] = useState<string>("");
+
+  // Parámetros del Panel 1 (Matriz de Entrada del Cotizador)
+  const [canal, setCanal] = useState<CanalCliente>("ARL_SURA");
+  const [empresaNombre, setEmpresaNombre] = useState<string>(
+    "",
+  );
+  const [empresaNit, setEmpresaNit] = useState<string>("");
+  const [contactoEmail, setContactoEmail] = useState<string>(
+    "",
+  );
+  const [gestorSuraEmail, setGestorSuraEmail] = useState<string>(
+    "",
+  );
+
+  const [tipoActividad, setTipoActividad] = useState<TipoActividad>(currentRole === "tecnica_higiene" ? "NO_LUDICA" : "LUDICA");
+  const currentLine = tipoActividad === "LUDICA" ? "LUDICA_VIVENCIAL" : tipoActividad === "NO_LUDICA" ? "TECNICA_HIGIENE" : "MIXTA";
+  const [tematicaSst, setTematicaSst] = useState<string>(TEMATICAS_SST_CHIPS[0]);
+  const [aforoPersonas, setAforoPersonas] = useState<number>(35);
+  const [espacio, setEspacio] = useState<TipoEspacio>("ABIERTO");
+  const [municipioZona, setMunicipioZona] = useState<string>("");
+  const [activityLocation, setActivityLocation] = useState<MapLocation | null>(null);
+  const [costoTransporteCustom, setCostoTransporteCustom] = useState<number | null>(null);
+  const [duracionHoras, setDuracionHoras] = useState<number>(2);
+  const [requiereInsumos, setRequiereInsumos] = useState<boolean>(true);
+  const [selectedFacilitadorId, setSelectedFacilitadorId] = useState<string>(
+    "",
+  );
+
+  // Estado de salida del Motor Cognitivo Multi-Agente
+  const [isRunningPipeline, setIsRunningPipeline] = useState<boolean>(false);
+  const [generationFeedback, setGenerationFeedback] = useState<ProposalGenerationFeedback | null>(null);
+  const [isReindexingRag, setIsReindexingRag] = useState<boolean>(false);
+  const [cosineSimilarityScore, setCosineSimilarityScore] = useState<number>(0);
+  const [sha256FirewallHash, setSha256FirewallHash] = useState<string>(
+    "",
+  );
+  const [agentTraceLogs, setAgentTraceLogs] = useState<AgentExecutionStepLog[]>([]);
+  const [aiSynthesizedDinamicaId, setAiSynthesizedDinamicaId] = useState<string | null>(
+    null,
+  );
+  const [aiSynthesizedTitle, setAiSynthesizedTitle] = useState<string | null>(null);
+  const [aiSynthesizedObjective, setAiSynthesizedObjective] = useState<string | null>(
+    null,
+  );
+  const [proposalImages, setProposalImages] = useState<DocumentImage[]>([]);
+  const [documentLayout, setDocumentLayout] = useState<DocumentLayout>(() => normalizeDocumentLayout(null));
+  const [proposalSpecificObjectives, setProposalSpecificObjectives] = useState<string[]>([]);
+  const [proposalImpact, setProposalImpact] = useState("");
+  const [proposalLegalReference, setProposalLegalReference] = useState<string | null>(null);
+  const [proposalRequirements, setProposalRequirements] = useState<string[] | null>(null);
+  const [generationOptions, setGenerationOptions] = useState<ProposalGenerationOptions>({ approach: "operativo", instructions: "" });
+  const [aiSynthesizedTimeline, setAiSynthesizedTimeline] = useState<
+    DinamicaRagItem["fases_cronograma"] | null
+  >(null);
+
+  const [customMethodologicalNotes, setCustomMethodologicalNotes] = useState<string>(
+    "",
+  );
+
+  const [previewTab, setPreviewTab] = useState<
+    "SALIDA_1A_SIN_PRECIOS" | "SALIDA_1B_FINANCIERA" | "TRAZA_MULTI_AGENTE" | "PAYLOAD_JSON"
+  >("SALIDA_1A_SIN_PRECIOS");
+
+  const [consecutivoActual, setConsecutivoActual] = useState<string>(
+    "",
+  );
+  const [, setCotizacionEstado] = useState<
+    "BORRADOR_IA" | "APROBADO_LIDER" | "DESPACHADO" | "EJECUTADO_AUDITADO"
+  >("BORRADOR_IA");
+  const [operationBanner, setOperationBanner] = useState<{
+    tone: "safe" | "warning" | "danger";
+    text: string;
+  } | null>(null);
+
+  const [themeMode, setThemeMode] = useState<"light" | "dark">(() => {
+    try {
+      return localStorage.getItem("siggy_v45_theme") === "dark" ? "dark" : "light";
+    } catch {
+      return "light";
+    }
+  });
+  const [isEditingTimelinePhases, setIsEditingTimelinePhases] = useState<boolean>(false);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
+  const [draftSaveStatus, setDraftSaveStatus] = useState("Recuperando borrador…");
+  const draftRevision = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadWorkspaceDraft().then(saved => {
+      if (cancelled) return;
+      if (saved?.version === 1) {
+        const p = saved.parameters, d = saved.proposal;
+        setCanal(p.canal); setEmpresaNombre(p.empresaNombre); setEmpresaNit(p.empresaNit);
+        setContactoEmail(p.contactoEmail); setGestorSuraEmail(p.gestorSuraEmail);
+        setTipoActividad(p.tipoActividad); setTematicaSst(p.tematicaSst); setAforoPersonas(p.aforoPersonas);
+        setEspacio(p.espacio); setMunicipioZona(p.municipioZona); setActivityLocation(normalizeMapLocation(p.activityLocation)); setCostoTransporteCustom(p.costoTransporteCustom);
+        setDuracionHoras(p.duracionHoras); setRequiereInsumos(p.requiereInsumos); setSelectedFacilitadorId(p.selectedFacilitadorId);
+        setConsecutivoActual(p.consecutivoActual); setGenerationOptions(p.generationOptions);
+        setAiSynthesizedDinamicaId(d.aiSynthesizedDinamicaId); setAiSynthesizedTitle(d.aiSynthesizedTitle);
+        setAiSynthesizedObjective(d.aiSynthesizedObjective); setAiSynthesizedTimeline(d.aiSynthesizedTimeline);
+        setDocumentLayout(normalizeDocumentLayout(d.documentLayout));
+        setProposalImages(d.proposalImages || []); setProposalSpecificObjectives(d.proposalSpecificObjectives || []);
+        setProposalImpact(d.proposalImpact || ""); setProposalLegalReference(d.proposalLegalReference);
+        setProposalRequirements(d.proposalRequirements); setCustomMethodologicalNotes(d.customMethodologicalNotes || "");
+      }
+      setDraftSaveStatus(saved ? "Borrador recuperado en este navegador" : "Autoguardado en este navegador");
+    }).catch(error => { if (!cancelled) setDraftSaveStatus(error.message); })
+      .finally(() => { if (!cancelled) setWorkspaceReady(true); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const workspaceSnapshot: WorkspaceDraft = { version: 1, savedAt: "", parameters: {
+    canal, empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, tipoActividad, tematicaSst, aforoPersonas, espacio,
+    municipioZona, activityLocation, costoTransporteCustom, duracionHoras, requiereInsumos, selectedFacilitadorId, consecutivoActual, generationOptions,
+  }, proposal: { aiSynthesizedDinamicaId, aiSynthesizedTitle, aiSynthesizedObjective, aiSynthesizedTimeline, proposalImages, documentLayout,
+    proposalSpecificObjectives, proposalImpact, proposalLegalReference, proposalRequirements, customMethodologicalNotes } };
+  useEffect(() => {
+    if (!workspaceReady) return;
+    const revision = ++draftRevision.current;
+    setDraftSaveStatus("Guardando borrador…");
+    const persist = () => saveWorkspaceDraft({ ...workspaceSnapshot, savedAt: new Date().toISOString() }).then(() => {
+      if (draftRevision.current === revision) setDraftSaveStatus("Borrador guardado en este navegador");
+    }).catch(error => { if (draftRevision.current === revision) setDraftSaveStatus(error.message); });
+    const timer = window.setTimeout(() => { void persist(); }, 300);
+    const flush = () => { clearTimeout(timer); void persist(); };
+    window.addEventListener("pagehide", flush);
+    return () => { clearTimeout(timer); window.removeEventListener("pagehide", flush); };
+  }, [workspaceReady, JSON.stringify(workspaceSnapshot)]);
+
+  const handleToggleTheme = () => {
+    const next = themeMode === "light" ? "dark" : "light";
+    setThemeMode(next);
+    try {
+      localStorage.setItem("siggy_v45_theme", next);
+    } catch {
+      // Ignore storage error
+    }
+  };
+
+  const refreshEnterpriseState = async () => {
+    const state = await SupabaseEnterpriseRepository.loadInitialEnterpriseState(identity);
+      setFacilitatorAgenda(state.facilitatorAgenda || []);
+      setBancoRag(state.bancoRag);
+      setFacilitadores(state.facilitadores);
+      setZonasTransporte(state.zonasTransporte);
+      setCatalogoInsumos(state.catalogoInsumos);
+      setCotizacionesGuardadas(state.cotizaciones);
+      setOrdenesLogistica(state.ordenesLogistica);
+      setBandejaOperaciones(state.bandejaOperaciones);
+      setPaquetesRadicadosSura(state.paquetesSura);
+      setTrainingDiffs(state.trainingDiffs);
+  };
+
+  useEffect(() => {
+    const cfg = getRuntimeConfig();
+    if (new URLSearchParams(window.location.search).get("modulo") === "ludica") setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
+    setCfgSupabaseUrl(cfg.supabaseUrl);
+    setCfgSupabaseKey(cfg.supabaseAnonKey);
+
+    void refreshEnterpriseState().catch(error => setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "No se pudieron cargar los datos de tu cuenta." }));
+  }, []);
+
+  useEffect(() => { if (activeModule === "CALENDARIO_OPERATIVO") setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO"); }, [activeModule]);
+
+  useEffect(() => {
+    const update = () => setScheduledActivities(getActualLocalEvents());
+    const refresh = () => { void loadLudicaCalendar().then(result => setScheduledActivities(result.events)).catch(error => setOperationBanner({ tone: "warning", text: error instanceof Error ? error.message : "No se pudo consultar la agenda." })); };
+    refresh();
+    window.addEventListener("siggy_calendar_updated", update); window.addEventListener("storage", update); window.addEventListener("siggy_connection_updated", refresh);
+    return () => { window.removeEventListener("siggy_calendar_updated", update); window.removeEventListener("storage", update); window.removeEventListener("siggy_connection_updated", refresh); };
+  }, []);
+
+  useEffect(() => {
+    const updateLocation = (event: Event) => {
+      assertAccount();
+      const { code, point, cacheError } = (event as CustomEvent<{ code: string; point: MapLocation; cacheError: boolean }>).detail;
+      setCotizacionesGuardadas(previous => previous.map(quote => quote.codigo_consecutivo === code ? { ...quote, activity_location: point, municipio_destino: point.municipality, requires_financial_review: true, propuesta_tecnica_payload: { ...quote.propuesta_tecnica_payload, ubicacion_actividad: point } } : quote));
+      if (consecutivoActual === code) { setActivityLocation(point); setMunicipioZona(point.municipality); }
+      if (cacheError) setOperationBanner({ tone: "warning", text: "El punto se conservó en la agenda, pero no se pudo actualizar la copia local de la propuesta. Revisa el almacenamiento del navegador." });
+    };
+    window.addEventListener("siggy_quote_location_updated", updateLocation);
+    return () => window.removeEventListener("siggy_quote_location_updated", updateLocation);
+  }, [consecutivoActual]);
+
+  // Sincronización estricta de aislamiento y línea operativa según el Rol RBAC activo
+  useEffect(() => {
+    if (currentRole === "facilitador_externo") {
+      setActiveModule("FACILITADOR_PORTAL");
+    } else if (currentRole === "ludica_vivencial") {
+      setTipoActividad("LUDICA");
+      setPreviewTab((prev) =>
+        prev === "SALIDA_1B_FINANCIERA" ? "SALIDA_1A_SIN_PRECIOS" : prev,
+      );
+    } else if (currentRole === "tecnica_higiene") {
+      setTipoActividad("NO_LUDICA");
+    }
+  }, [currentRole]);
+
+  const matchedDinamica = useMemo(() => {
+    let base: DinamicaRagItem | undefined;
+    if (aiSynthesizedDinamicaId) {
+      base = bancoRag.find((d) => d.id === aiSynthesizedDinamicaId);
+    }
+    if (!base) {
+      const byLineAndTheme = bancoRag.find(
+        (d) =>
+          (tipoActividad === "NO_LUDICA"
+            ? d.linea === "TECNICA_HIGIENE"
+            : d.linea === "LUDICA_VIVENCIAL") &&
+          (d.tematica_sst ?? d.tematica ?? "")
+            .toLowerCase()
+            .includes(tematicaSst.slice(0, 12).toLowerCase()),
+      );
+      base =
+        byLineAndTheme ??
+        (tipoActividad === "NO_LUDICA"
+          ? bancoRag.find((d) => d.linea === "TECNICA_HIGIENE") ?? bancoRag[0]
+          : bancoRag[0]);
+    }
+    base = base ?? EMPTY_DINAMICA;
+    return {
+      ...base,
+      titulo: aiSynthesizedTitle ?? base.titulo,
+      objetivo_pedagogico: aiSynthesizedObjective ?? base.objetivo_pedagogico,
+      normativa_sst_referencia: proposalLegalReference ?? base.normativa_sst_referencia,
+      requerimientos_empresa: proposalRequirements ?? base.requerimientos_empresa,
+    };
+  }, [
+    bancoRag,
+    tipoActividad,
+    tematicaSst,
+    aiSynthesizedDinamicaId,
+    aiSynthesizedTitle,
+    aiSynthesizedObjective,
+    proposalLegalReference,
+    proposalRequirements,
+  ]);
+
+  const matchedZonaTransporte = useMemo(() => {
+    const cleanMun = municipioZona.trim().toLowerCase();
+    return (
+      zonasTransporte.find((z) =>
+        z.municipios_incluidos.some((m) => m.toLowerCase() === cleanMun),
+      ) ?? EMPTY_ZONA
+    );
+  }, [zonasTransporte, municipioZona]);
+
+  const resolvedInsumos = useMemo(() => {
+    if (!requiereInsumos) return [];
+    const multiplicadorGrupos = Math.max(1, Math.ceil(aforoPersonas / 30));
+    return catalogoInsumos
+      .filter((i) => (matchedDinamica.insumos_skus ?? []).includes(i.sku))
+      .map((insumo) => ({
+        ...insumo,
+        cantidad: multiplicadorGrupos,
+        subtotal: insumo.costo_unitario * multiplicadorGrupos,
+      }));
+  }, [catalogoInsumos, requiereInsumos, aforoPersonas, matchedDinamica]);
+
+  const selectedFacilitador = useMemo(
+    () =>
+      facilitadores.find((f) => f.id === selectedFacilitadorId) ??
+      EMPTY_FACILITADOR,
+    [facilitadores, selectedFacilitadorId],
+  );
+
+  const financialBreakdown = useMemo(() => {
+    const tarifaHora =
+      canal === "ARL_SURA"
+        ? matchedDinamica.tarifa_hora_sura ?? 0
+        : matchedDinamica.tarifa_hora_particular ?? 0;
+
+    const factorAforo = Math.max(1, Math.ceil(aforoPersonas / 35));
+    const subtotalHonorarios = Math.round(
+      duracionHoras * tarifaHora * factorAforo,
+    );
+
+    const subtotalInsumos = resolvedInsumos.reduce(
+      (acc, item) => acc + item.subtotal,
+      0,
+    );
+
+    const costoTransporteCalculado =
+      matchedZonaTransporte.tarifa_base_transporte +
+      matchedZonaTransporte.peajes_estimados +
+      matchedZonaTransporte.viaticos_alimentacion;
+
+    const costoTransporte = costoTransporteCustom ?? costoTransporteCalculado;
+
+    const subtotalOperativo =
+      subtotalHonorarios + subtotalInsumos + costoTransporte;
+
+    const margenPorcentaje = canal === "ARL_SURA" ? 18 : 28;
+    const valorMargen = Math.round(
+      subtotalOperativo * (margenPorcentaje / 100),
+    );
+    const baseGravable = subtotalOperativo + valorMargen;
+
+    const ivaPorcentaje = canal === "ARL_SURA" ? 0 : 19;
+    const valorIva = Math.round(baseGravable * (ivaPorcentaje / 100));
+    const totalPropuesta = baseGravable + valorIva;
+
+    return {
+      tarifaHora,
+      factorAforo,
+      subtotalHonorarios,
+      subtotalInsumos,
+      costoTransporte,
+      subtotalOperativo,
+      margenPorcentaje,
+      valorMargen,
+      baseGravable,
+      ivaPorcentaje,
+      valorIva,
+      totalPropuesta,
+    };
+  }, [
+    canal,
+    matchedDinamica,
+    aforoPersonas,
+    duracionHoras,
+    resolvedInsumos,
+    matchedZonaTransporte,
+    costoTransporteCustom,
+  ]);
+
+  const firewallScan = useMemo(() => {
+    const timelineStr = (aiSynthesizedTimeline ?? matchedDinamica.fases_cronograma ?? [])
+      .map((f) => `${f.fase}: ${f.objetivo_momento} ${f.descripcion_vivencial}`)
+      .join(" | ");
+    return scanPayloadForMonetaryLeakage({
+      titulo_intervencion: matchedDinamica.titulo,
+      objetivo_pedagogico: matchedDinamica.objetivo_pedagogico,
+      descripcion_metodologica: matchedDinamica.descripcion_metodologica,
+      notas_personalizadas_lider: customMethodologicalNotes,
+      objetivos_especificos: proposalSpecificObjectives.join(" | "),
+      impacto_esperado: proposalImpact,
+      marco_referencia: matchedDinamica.normativa_sst_referencia ?? "",
+      cronograma_fases: timelineStr,
+      requerimientos_empresa: (matchedDinamica.requerimientos_empresa ?? []).join(" | "),
+      textos_adicionales: documentCustomText(documentLayout),
+    });
+  }, [matchedDinamica, customMethodologicalNotes, aiSynthesizedTimeline, proposalSpecificObjectives, proposalImpact, documentLayout]);
+
+  const firewallTriPanelData = useMemo(
+    () => ({
+      containsPrices: !firewallScan.passed,
+      leakageItems: firewallScan.violations.map(
+        (v) => `${v.field}: ${v.fragment} (${v.reason})`,
+      ),
+    }),
+    [firewallScan],
+  );
+
+  const scaledTimeline = useMemo(() => {
+    const totalMin = Math.round(duracionHoras * 60);
+    if (aiSynthesizedTimeline && aiSynthesizedTimeline.length > 0) {
+      const lastEnd =
+        aiSynthesizedTimeline[aiSynthesizedTimeline.length - 1]?.minuto_fin ||
+        totalMin;
+      const ratioAi = totalMin / lastEnd;
+      return aiSynthesizedTimeline.map((fase) => ({
+        ...fase,
+        minuto_inicio: Math.round(fase.minuto_inicio * ratioAi),
+        minuto_fin: Math.round(fase.minuto_fin * ratioAi),
+      }));
+    }
+    const baseMin = matchedDinamica.duracion_sugerida_min || 120;
+    const ratio = totalMin / baseMin;
+
+    return (matchedDinamica.fases_cronograma ?? []).map((fase) => ({
+      ...fase,
+      minuto_inicio: Math.round(fase.minuto_inicio * ratio),
+      minuto_fin: Math.round(fase.minuto_fin * ratio),
+    }));
+  }, [matchedDinamica, duracionHoras, aiSynthesizedTimeline]);
+
+  const proposalDraft: StructuredProposalDraft = {
+    title: matchedDinamica.titulo,
+    objective: matchedDinamica.objetivo_pedagogico,
+    specificObjectives: proposalSpecificObjectives,
+    methodology: customMethodologicalNotes,
+    expectedImpact: proposalImpact,
+    legalReference: matchedDinamica.normativa_sst_referencia ?? "",
+    requirements: matchedDinamica.requerimientos_empresa ?? [],
+    phases: scaledTimeline,
+    images: proposalImages,
+    layout: documentLayout,
+  };
+
+  const buildCurrentQuoteSnapshot = (stored: CotizacionGuardadaRecord): CotizacionGuardadaRecord => {
+    const updated = updateQuoteProposal(stored, proposalDraft);
+    const technique = updated.propuesta_tecnica_payload as Record<string, any>;
+    const economic = (updated.propuesta_economica_payload || {}) as Record<string, any>;
+    const canRecalculate = Boolean(matchedDinamica.id && matchedZonaTransporte.id && financialBreakdown.tarifaHora > 0 && Number.isFinite(financialBreakdown.totalPropuesta));
+    const financialSnapshot = canRecalculate ? {
+      requires_financial_review: !canSeeEconomics(currentRole, currentLine),
+      propuesta_economica_payload: { ...economic, ...financialBreakdown,
+        canal_comercial: canal,
+        desglose_honorarios: { ...economic.desglose_honorarios, horas_cotizadas: duracionHoras, tarifa_hora_aplicada: financialBreakdown.tarifaHora, factor_aforo_aplicado: financialBreakdown.factorAforo, subtotal_honorarios: financialBreakdown.subtotalHonorarios },
+        desglose_insumos_domicilio: { ...economic.desglose_insumos_domicilio, items_valorizados: resolvedInsumos.map(item => ({ sku: item.sku, nombre_insumo: item.nombre_insumo, cantidad: item.cantidad, costo_unitario: item.costo_unitario, subtotal_item: item.subtotal })), subtotal_insumos: financialBreakdown.subtotalInsumos },
+        desglose_transporte_parametrico: { ...economic.desglose_transporte_parametrico, municipio_destino: municipioZona, codigo_zona: matchedZonaTransporte.codigo_zona, proveedor_transporte: matchedZonaTransporte.proveedor_transporte_nombre, costo_total_transporte: financialBreakdown.costoTransporte },
+        liquidacion_final: { subtotal_operativo: financialBreakdown.subtotalOperativo, margen_comercial_porcentaje: financialBreakdown.margenPorcentaje, valor_margen_comercial: financialBreakdown.valorMargen, base_gravable: financialBreakdown.baseGravable, iva_porcentaje: financialBreakdown.ivaPorcentaje, valor_iva: financialBreakdown.valorIva, total_neto_pagar: financialBreakdown.totalPropuesta },
+      },
+      subtotal_honorarios: financialBreakdown.subtotalHonorarios, subtotal_insumos: financialBreakdown.subtotalInsumos,
+      costo_transporte: financialBreakdown.costoTransporte, iva_porcentaje: financialBreakdown.ivaPorcentaje, total_propuesta: financialBreakdown.totalPropuesta,
+    } : {};
+    return { ...updated, activity_location: activityLocation, empresa_nombre: empresaNombre, empresa_nit: empresaNit, contacto_email: contactoEmail, gestor_sura_email: gestorSuraEmail,
+      canal, tematica: tematicaSst, espacio, aforo: aforoPersonas, duracion_horas: duracionHoras, municipio_destino: municipioZona,
+      facilitador_id: selectedFacilitador.id, facilitador_nombre: selectedFacilitador.nombre_completo,
+      propuesta_tecnica_payload: { ...technique, ubicacion_actividad: activityLocation, dinamica_origen_id: matchedDinamica.id, empresa_usuaria: { ...technique.empresa_usuaria, razon_social: empresaNombre, nit: empresaNit, municipio_ejecucion: municipioZona, espacio_intervenido: espacio, aforo_estimado: aforoPersonas, duracion_total_horas: duracionHoras } },
+      ...financialSnapshot,
+    };
+  };
+  useEffect(() => {
+    const stored = cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual);
+    if (!stored || !workspaceReady) return;
+    const snapshot = buildCurrentQuoteSnapshot(stored);
+    if (JSON.stringify(snapshot) === JSON.stringify(stored)) return;
+    try {
+      saveQuoteLocally(snapshot);
+      setCotizacionesGuardadas(prev => prev.map(row => row.codigo_consecutivo === snapshot.codigo_consecutivo ? snapshot : row));
+    } catch { setOperationBanner({ tone: "danger", text: "No se pudieron conservar las ediciones en este navegador. Comprueba el almacenamiento antes de recargar." }); }
+  }, [workspaceReady, consecutivoActual, cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual)?.id, JSON.stringify(proposalDraft), empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, canal, tematicaSst, espacio, aforoPersonas, duracionHoras, municipioZona, JSON.stringify(activityLocation), selectedFacilitador.id, JSON.stringify(financialBreakdown)]);
+
+  const handleUpdateProposal = (patch: Partial<StructuredProposalDraft>) => {
+    if (patch.images !== undefined) setProposalImages(patch.images);
+    if (patch.layout !== undefined) setDocumentLayout(normalizeDocumentLayout(patch.layout));
+    if (patch.title !== undefined) setAiSynthesizedTitle(patch.title);
+    if (patch.objective !== undefined) setAiSynthesizedObjective(patch.objective);
+    if (patch.specificObjectives !== undefined) setProposalSpecificObjectives(patch.specificObjectives);
+    if (patch.methodology !== undefined) setCustomMethodologicalNotes(patch.methodology);
+    if (patch.expectedImpact !== undefined) setProposalImpact(patch.expectedImpact);
+    if (patch.legalReference !== undefined) setProposalLegalReference(patch.legalReference);
+    if (patch.requirements !== undefined) setProposalRequirements(patch.requirements);
+    if (patch.phases?.length) {
+      const minutes = totalProposalMinutes(patch.phases);
+      setAiSynthesizedTimeline(normalizeProposalTimeline(patch.phases, minutes));
+      setDuracionHoras(minutes / 60);
+    }
+  };
+
+  const canSeeFinancials = canSeeEconomics(currentRole, currentLine);
+
+  const facilitadoresBloqueadosCount = useMemo(
+    () => facilitadores.filter((f) => f.bloqueado_para_servicio).length,
+    [facilitadores],
+  );
+
+  // Cargar / Reabrir cualquier cotización histórica o de lote en el Cotizador Tri-Panel
+  const handleLoadSavedQuoteIntoTriPanel = (cot: CotizacionGuardadaRecord) => {
+    setDocumentLayout(normalizeDocumentLayout({ ...(cot.propuesta_tecnica_payload as any)?.document_layout, commercial: (cot.propuesta_economica_payload as any)?.document_layout_commercial || (cot.propuesta_tecnica_payload as any)?.document_layout?.commercial }));
+    setProposalImages(cot.document_images ?? []);
+    setConsecutivoActual(cot.codigo_consecutivo);
+    setCanal(cot.canal);
+    setEmpresaNombre(cot.empresa_nombre);
+    setEmpresaNit(cot.empresa_nit);
+    setContactoEmail(cot.contacto_email);
+    setGestorSuraEmail(cot.gestor_sura_email ?? "");
+    setTipoActividad(
+      cot.linea_operativa === "TECNICA_HIGIENE"
+        ? "NO_LUDICA"
+        : cot.linea_operativa === "MIXTA"
+          ? "MIXTA"
+          : "LUDICA",
+    );
+    setTematicaSst(cot.tematica);
+    setEspacio(cot.espacio);
+    setAforoPersonas(cot.aforo);
+    setDuracionHoras(cot.duracion_horas);
+    const place = normalizeMapLocation(cot.activity_location || (cot.propuesta_tecnica_payload as any)?.ubicacion_actividad);
+    setActivityLocation(place);
+    setMunicipioZona(place?.municipality || cot.municipio_destino);
+    setSelectedFacilitadorId(cot.facilitador_id);
+    setCotizacionEstado(cot.estado);
+    setSha256FirewallHash(cot.hash_integridad_firewall);
+
+    const rawTec = cot.propuesta_tecnica_payload as Record<string, any>;
+    const loadedTitle =
+      rawTec?.ficha_metodologica?.titulo_intervencion ?? rawTec?.titulo ?? null;
+    const loadedObj =
+      rawTec?.ficha_metodologica?.objetivo_general_pedagogico ??
+      rawTec?.objetivo ??
+      null;
+    const loadedMet =
+      rawTec?.ficha_metodologica?.metodologia_vivencial_detalle ??
+      rawTec?.metodologia ??
+      null;
+    const loadedCron = rawTec?.cronograma_minutos ?? rawTec?.cronograma ?? null;
+
+    setAiSynthesizedTitle(loadedTitle);
+    setAiSynthesizedObjective(loadedObj);
+    setAgentTraceLogs([]);
+    setProposalSpecificObjectives(rawTec?.ficha_metodologica?.objetivos_especificos ?? []);
+    setProposalImpact(rawTec?.ficha_metodologica?.impacto_esperado_indicadores ?? "");
+    setProposalLegalReference(rawTec?.ficha_metodologica?.marco_normativo_sst ?? rawTec?.ficha_metodologica?.marco_normativo_obligatorio ?? null);
+    setProposalRequirements(rawTec?.ficha_metodologica?.requerimientos_empresa ?? rawTec?.requerimientos_empresa ?? rawTec?.logistica_sin_compras_manuales?.requerimientos_locativos_empresa_usuaria ?? []);
+    setAiSynthesizedDinamicaId(rawTec?.dinamica_origen_id ?? null);
+    setGenerationOptions(rawTec?.solicitud_generacion ?? { approach: "operativo", instructions: "" });
+    setCustomMethodologicalNotes(loadedMet ?? "");
+    if (Array.isArray(loadedCron) && loadedCron.length > 0) {
+      setAiSynthesizedTimeline(loadedCron);
+    } else {
+      setAiSynthesizedTimeline(null);
+    }
+
+    setActiveModule("COTIZADOR_TRI_PANEL");
+    setOperationBanner({
+      tone: cot.requires_financial_review ? "warning" : "safe",
+      text: cot.requires_financial_review ? `Cotización ${cot.codigo_consecutivo} abierta. Operaciones debe revisar y guardar sus importes antes de enviarla.` : `Cotización ${cot.codigo_consecutivo} (${cot.empresa_nombre}) cargada en los 3 paneles de trabajo.`,
+    });
+  };
+
+  const handleUpdateTimelinePhase = (
+    phaseIndex: number,
+    field: "fase" | "descripcion_vivencial",
+    value: string,
+  ) => {
+    const basePhases = scaledTimeline.map((f) => ({ ...f }));
+    if (basePhases[phaseIndex]) {
+      basePhases[phaseIndex] = {
+        ...basePhases[phaseIndex],
+        [field]: value,
+      };
+      setAiSynthesizedTimeline(basePhases);
+    }
+  };
+
+  const handleGenerateQuote = async (options: ProposalGenerationOptions = generationOptions) => {
+    if (isRunningPipeline) return;
+    setIsRunningPipeline(true);
+    setGenerationFeedback({ state: "loading", message: "Preparando los datos de la propuesta…" });
+    const onGenerationProgress = (message: string) => setGenerationFeedback({ state: "loading", message });
+    const started = performance.now();
+    try {
+      requirePermission("generate");
+      requireLine(currentLine);
+      assertQuoteFields({ company: empresaNombre, nit: empresaNit, email: contactoEmail, managerEmail: canal === "ARL_SURA" ? gestorSuraEmail : "", location: municipioZona, participants: aforoPersonas, hours: duracionHoras, instructions: options.instructions });
+      if (costoTransporteCustom !== null && (!Number.isFinite(costoTransporteCustom) || costoTransporteCustom < 0)) throw new Error("El importe de transporte debe ser un número igual o mayor que cero.");
+      if (!(duracionHoras > 0) || !(aforoPersonas > 0)) throw new Error("Indica una duración y un número de participantes mayores que cero.");
+      if (!tematicaSst.trim() && !options.instructions?.trim()) throw new Error("Escribe una temática o instrucciones para la propuesta.");
+      const rate = canal === "ARL_SURA" ? matchedDinamica.tarifa_hora_sura : matchedDinamica.tarifa_hora_particular;
+      const canCompileQuote = Boolean(empresaNombre.trim() && empresaNit.trim() && municipioZona.trim() && hasCoordinates(activityLocation) && matchedDinamica.id && selectedFacilitador.id && matchedZonaTransporte.id && selectedFacilitador.verificado_por_operaciones && !selectedFacilitador.bloqueado_para_servicio && Number.isFinite(rate) && rate > 0);
+      if (!canCompileQuote) {
+        const draft = await generateMethodologicalDraft({ company: empresaNombre.trim(), nit: empresaNit.trim(), location: municipioZona.trim(), topic: tematicaSst,
+          participants: aforoPersonas, minutes: Math.round(duracionHoras * 60), space: espacio, line: tipoActividad, options, base: matchedDinamica.descripcion_metodologica }, onGenerationProgress);
+        requirePermission("generate");
+        const audit = scanPayloadForMonetaryLeakage({ title: draft.titulo_intervencion, objective: draft.objetivo_general, methodology: draft.metodologia_vivencial,
+          specific: draft.objetivos_especificos.join(" "), impact: draft.impacto_esperado, phases: draft.fases_cronograma.map(row => `${row.fase} ${row.objetivo_momento} ${row.descripcion_vivencial}`).join(" ") });
+        if (!audit.passed) throw new Error("La respuesta de Gemini contiene términos económicos en el documento metodológico. Ajusta las instrucciones y vuelve a generar.");
+        setAiSynthesizedTitle(draft.titulo_intervencion); setAiSynthesizedObjective(draft.objetivo_general);
+        setProposalSpecificObjectives(draft.objetivos_especificos); setProposalImpact(draft.impacto_esperado);
+        setAiSynthesizedTimeline(draft.fases_cronograma); setCustomMethodologicalNotes(draft.metodologia_vivencial);
+        setAgentTraceLogs([{ agentId: "AGENT_03_GEMINI_SYNTHESIS", agentName: "Gemini", status: "SUCCESS", durationMs: Math.round(performance.now() - started), summary: "Propuesta metodológica generada con Gemini.", telemetry: { model: draft.model } }]);
+        setGenerationFeedback({ state: "success", message: `Propuesta recibida de ${draft.model} en ${Math.round((performance.now() - started) / 1000)} s. Ya puedes revisarla y editarla. Completa los datos comerciales y operativos para emitir la cotización.` });
+        return;
+      }
+      const executedDinamicaIdsForCompany = cotizacionesGuardadas
+        .filter((c) => c.empresa_nit.trim() === empresaNit.trim())
+        .map((c) => {
+          const matched = bancoRag.find(
+            (d) =>
+              d.tematica_sst === c.tematica ||
+              (c.propuesta_tecnica_payload?.titulo as string | undefined)?.includes(
+                d.titulo,
+              ),
+          );
+          return matched?.id ?? "";
+        })
+        .filter(Boolean);
+
+      const synthesis = await runMultiAgentCognitivePipeline({
+        canal,
+        empresaNombre,
+        empresaNit,
+        tipoActividad,
+        tematicaSst,
+        aforoPersonas,
+        espacio,
+        municipioZona,
+        duracionHoras,
+        requiereInsumos,
+        bancoRag,
+        zonasTransporte,
+        catalogoInsumos,
+        trainingDiffs,
+        executedDinamicaIdsForCompany,
+        generationOptions: options,
+        requireLiveAi: true,
+        onGenerationProgress,
+      });
+
+      requirePermission("generate");
+      if (!synthesis.firewallAudit.passed) throw new Error("La propuesta generada requiere corregir el contenido comercial antes de continuar.");
+
+      setConsecutivoActual(synthesis.consecutivo);
+      setCosineSimilarityScore(synthesis.cosineSimilarityScore);
+      setSha256FirewallHash(synthesis.firewallAudit.sha256Signature);
+      setAiSynthesizedDinamicaId(synthesis.matchedDinamica.id);
+      setAiSynthesizedTitle(synthesis.aiGeneratedTitle);
+      setAiSynthesizedObjective(synthesis.aiGeneratedObjective);
+      setProposalSpecificObjectives(synthesis.aiSpecificObjectives);
+      setProposalImpact(synthesis.aiExpectedImpact);
+      setProposalLegalReference(null);
+      setProposalRequirements(null);
+      setAiSynthesizedTimeline(synthesis.cronogramaMinutos);
+      setCustomMethodologicalNotes(synthesis.aiMethodologyNarrative);
+      setAgentTraceLogs(synthesis.agentTraceLogs);
+      setCotizacionEstado("BORRADOR_IA");
+
+      const randomHex = Math.floor(Math.random() * 0xffffffffffff)
+        .toString(16)
+        .padStart(12, "0");
+      const nuevaCotizacionRecord: CotizacionGuardadaRecord = {
+        id:
+          typeof crypto !== "undefined" &&
+          typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `55555555-5555-4555-8555-${randomHex}`,
+        codigo_consecutivo: synthesis.consecutivo,
+        empresa_nombre: empresaNombre,
+        empresa_nit: empresaNit,
+        contacto_email: contactoEmail,
+        gestor_sura_email: gestorSuraEmail,
+        canal,
+        linea_operativa: synthesis.lineaMisional,
+        tematica: tematicaSst,
+        espacio,
+        aforo: aforoPersonas,
+        duracion_horas: duracionHoras,
+        municipio_destino: municipioZona,
+        activity_location: activityLocation,
+        facilitador_id: selectedFacilitador.id,
+        facilitador_nombre: selectedFacilitador.nombre_completo,
+        document_images: proposalImages,
+        propuesta_tecnica_payload: {
+          document_layout: { ...documentLayout, commercial: { ...documentLayout.commercial, customTexts: [] } },
+          ubicacion_actividad: activityLocation,
+          dinamica_origen_id: synthesis.matchedDinamica.id,
+          solicitud_generacion: options,
+          version_esquema: "4.5-SURA-FIREWALL-SAFE",
+          sello_seguridad: "FIREWALL ACTIVO - DOCUMENTO SIN PRECIOS",
+          linea_misional: synthesis.lineaMisional,
+          responsable_operativo: synthesis.responsableOperativo,
+          empresa_usuaria: {
+            razon_social: empresaNombre,
+            nit: empresaNit,
+            municipio_ejecucion: municipioZona,
+            espacio_intervenido: espacio,
+            aforo_estimado: aforoPersonas,
+            duracion_total_horas: duracionHoras,
+          },
+          ficha_metodologica: {
+            titulo_intervencion: synthesis.aiGeneratedTitle,
+            tematica_sst: tematicaSst,
+            marco_normativo_sst:
+              synthesis.matchedDinamica.normativa_sst_referencia,
+            objetivo_general_pedagogico: synthesis.aiGeneratedObjective,
+            objetivos_especificos: synthesis.aiSpecificObjectives,
+            metodologia_vivencial_detalle: synthesis.aiMethodologyNarrative,
+            impacto_esperado_indicadores: synthesis.aiExpectedImpact,
+          },
+          cronograma_minutos: synthesis.cronogramaMinutos,
+          logistica_sin_compras_manuales: {
+            directriz_operativa:
+              "CERO COMPRAS EN TIENDA - KIT DESPACHADO A DOMICILIO POR PROVEEDOR HOMOLOGADO",
+            insumos_incluidos_sin_valor: synthesis.insumosDomicilio.map((ins) => ({
+              sku: ins.sku,
+              nombre_insumo: ins.nombre_insumo,
+              cantidad: ins.cantidad,
+              unidad_medida: ins.unidad_medida,
+              modalidad_logistica: "DESPACHO_DOMICILIO_PROVEEDOR_HOMOLOGADO",
+            })),
+            requerimientos_locativos_empresa_usuaria:
+              synthesis.matchedDinamica.requerimientos_empresa,
+          },
+          galeria_referencia_storage:
+            synthesis.matchedDinamica.fotos_referencia_urls,
+          entregables_auditoria_operaciones: [
+            "Planilla PILA verificada por Coordinación de Operaciones",
+            "Registro de asistencia firmado",
+            "Informe técnico-pedagógico con evidencia visual",
+          ],
+          titulo: synthesis.aiGeneratedTitle,
+          objetivo: synthesis.aiGeneratedObjective,
+          metodologia: synthesis.aiMethodologyNarrative,
+          cronograma: synthesis.cronogramaMinutos,
+        },
+        propuesta_economica_payload: {
+          document_layout_commercial: documentLayout.commercial,
+          version_esquema: "4.5-FINANCIAL-CORE",
+          canal_comercial: canal,
+          regimen_tributario_aplicado:
+            canal === "ARL_SURA"
+              ? "CONVENIO_INTERMEDIACION_ARL_SURA_SIN_IVA_0_PCT"
+              : "REGIMEN_COMUN_PARTICULAR_CON_IVA_19_PCT",
+          moneda: "COP",
+          desglose_honorarios: {
+            linea: synthesis.lineaMisional,
+            horas_cotizadas: duracionHoras,
+            tarifa_hora_aplicada: synthesis.financials.tarifaHora,
+            subtotal_honorarios: synthesis.financials.subtotalHonorarios,
+          },
+          desglose_insumos_domicilio: {
+            proveedor_homologado:
+              synthesis.insumosDomicilio[0]?.proveedor_principal ??
+              "Por asignar",
+            items_valorizados: synthesis.insumosDomicilio.map((i) => ({
+              sku: i.sku,
+              nombre_insumo: i.nombre_insumo,
+              cantidad: i.cantidad,
+              costo_unitario: i.costo_unitario,
+              subtotal_item: i.subtotal,
+            })),
+            subtotal_insumos: synthesis.financials.subtotalInsumos,
+          },
+          desglose_transporte_parametrico: {
+            codigo_zona: synthesis.zonaTransporte.codigo_zona,
+            nombre_zona: synthesis.zonaTransporte.nombre_zona,
+            municipio_destino: municipioZona,
+            proveedor_transporte:
+              synthesis.zonaTransporte.proveedor_transporte_nombre,
+            tarifa_fija_base: synthesis.zonaTransporte.tarifa_base_transporte,
+            peajes_y_viaticos:
+              synthesis.zonaTransporte.peajes_estimados +
+              synthesis.zonaTransporte.viaticos_alimentacion,
+            costo_total_transporte: synthesis.financials.costoTransporte,
+          },
+          liquidacion_final: {
+            subtotal_operativo: synthesis.financials.subtotalOperativo,
+            margen_comercial_porcentaje: synthesis.financials.margenPorcentaje,
+            valor_margen_comercial: synthesis.financials.valorMargen,
+            base_gravable: synthesis.financials.baseGravable,
+            iva_porcentaje: synthesis.financials.ivaPorcentaje,
+            valor_iva: synthesis.financials.valorIva,
+            total_neto_pagar: synthesis.financials.totalPropuesta,
+          },
+          ...synthesis.financials,
+        },
+        subtotal_honorarios: synthesis.financials.subtotalHonorarios,
+        subtotal_insumos: synthesis.financials.subtotalInsumos,
+        costo_transporte: synthesis.financials.costoTransporte,
+        iva_porcentaje: synthesis.financials.ivaPorcentaje,
+        total_propuesta: synthesis.financials.totalPropuesta,
+        firewall_precios_verificado: synthesis.firewallAudit.passed,
+        hash_integridad_firewall: synthesis.firewallAudit.sha256Signature,
+        estado: "BORRADOR_IA",
+        creado_en: new Date().toISOString(),
+      };
+
+      const nuevaOrdenLogistica: OrdenLogisticaRecord = {
+        id:
+          typeof crypto !== "undefined" &&
+          typeof crypto.randomUUID === "function"
+            ? crypto.randomUUID()
+            : `66666666-6666-4666-8666-${randomHex}`,
+        codigo_orden: `ORD-DOM-${synthesis.consecutivo.slice(-6)}`,
+        cotizacion_codigo: synthesis.consecutivo,
+        empresa_destino: empresaNombre,
+        municipio_destino: municipioZona,
+        proveedor_insumos:
+          synthesis.insumosDomicilio[0]?.proveedor_principal ??
+          "Por asignar",
+        items_solicitados: synthesis.insumosDomicilio.map((i) => ({
+          sku: i.sku,
+          nombre: i.nombre_insumo,
+          cantidad: i.cantidad,
+          subtotal: i.subtotal,
+        })),
+        costo_total_insumos: synthesis.financials.subtotalInsumos,
+        proveedor_transporte:
+          synthesis.zonaTransporte.proveedor_transporte_nombre,
+        costo_transporte_pactado: synthesis.financials.costoTransporte,
+        estado_logistica: "DESPACHO_DOMICILIO_PROGRAMADO",
+        creado_en: new Date().toISOString(),
+      };
+
+      const persistence = await SupabaseEnterpriseRepository.saveDualQuoteAndLogisticsOrder(
+        nuevaCotizacionRecord,
+        nuevaOrdenLogistica,
+      );
+
+      setCotizacionesGuardadas((prev) => [nuevaCotizacionRecord, ...prev]);
+      setOrdenesLogistica((prev) => [nuevaOrdenLogistica, ...prev]);
+
+      setGenerationFeedback({ state: "success", message: persistence.savedInCloud ? "Propuesta generada y guardada en Supabase. Revisa el documento antes de continuar." : "Propuesta generada y guardada en este navegador. Hay datos pendientes de sincronizar con Supabase; puedes revisarla y editarla." });
+      setOperationBanner({
+        tone: "safe",
+        text: persistence.savedInCloud ? `Propuesta ${synthesis.consecutivo} y orden ${nuevaOrdenLogistica.codigo_orden} guardadas en Supabase.` : `Propuesta ${synthesis.consecutivo} conservada en este navegador. La sincronización de la propuesta y su logística no está confirmada.`,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "No fue posible generar la propuesta. Intenta nuevamente.";
+      setGenerationFeedback({ state: "error", message });
+      setOperationBanner({ tone: "danger", text: message });
+    } finally {
+      setIsRunningPipeline(false);
+    }
+  };
+
+  const buildDocumentInput = (orientation: "portrait" | "landscape" = documentLayout.orientation) => {
+    return {
+        consecutivo: consecutivoActual,
+        canal,
+        empresaNombre,
+        empresaNit,
+        contactoEmail,
+        gestorSuraEmail,
+        municipioDestino: municipioZona,
+        activityLocation,
+        aforo: aforoPersonas,
+        duracionHoras,
+        espacio,
+        dinamica: matchedDinamica,
+        cronogramaEscalado: scaledTimeline,
+        notasMetodologicas: customMethodologicalNotes,
+        objetivosEspecificos: proposalSpecificObjectives,
+        impactoEsperado: proposalImpact,
+        insumosIncluidos: resolvedInsumos,
+        zonaTransporte: matchedZonaTransporte,
+        facilitador: selectedFacilitador,
+        sha256Hash: sha256FirewallHash,
+        liquidacion: financialBreakdown,
+        orientation,
+        images: proposalImages,
+        layout: documentLayout,
+      };
+  };
+
+  // Descarga o Apertura de Archivo Binario `.pdf` Real (`application/pdf`)
+  const handleBinaryPdfAction = (
+    tipoSalida: "1A" | "1B",
+    mode: "DOWNLOAD" | "OPEN" | "OPEN_TAB",
+    orientation: "portrait" | "landscape" = "portrait",
+  ) => {
+    try {
+      requirePermission("generate");
+      requireLine(currentLine);
+      if (!hasCoordinates(activityLocation)) throw new Error("Selecciona el lugar de la actividad en el mapa antes de emitir el documento.");
+      if (tipoSalida === "1B" && !canSeeFinancials) throw new Error("Tu perfil no permite descargar la propuesta económica.");
+      const payloadInput = buildDocumentInput(orientation);
+
+      const pdfBytes =
+        tipoSalida === "1A"
+          ? generateBinaryPdfSalida1A(payloadInput)
+          : generateBinaryPdfSalida1B(payloadInput);
+
+      const targetMode = mode === "OPEN" ? "OPEN_TAB" : mode;
+      downloadOrOpenBinaryPdf(
+        pdfBytes,
+        `${consecutivoActual}_${tipoSalida === "1A" ? "PROPUESTA_METODOLOGICA" : "PROPUESTA_ECONOMICA"}.pdf`,
+        targetMode as "DOWNLOAD" | "OPEN_TAB",
+      );
+
+      setOperationBanner({
+        tone: "safe",
+        text: `Archivo binario multipágina PDF 1.7 (${pdfBytes.byteLength} bytes) compilado para Salida ${tipoSalida}.`,
+      });
+    } catch (err) {
+      setOperationBanner({
+        tone: "danger",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Error compilando binario PDF 1.7",
+      });
+    }
+  };
+
+  const handleDispatchDualQuote = async () => {
+    try {
+    requirePermission("dispatch");
+    assertQuoteFields({ email: contactoEmail, managerEmail: canal === "ARL_SURA" ? gestorSuraEmail : "" }, true, canal === "ARL_SURA");
+    if (!firewallScan.passed) {
+      setOperationBanner({
+        tone: "danger",
+        text: "DESPACHO BLOQUEADO: Violación de Firewall Comercial en Salida 1A.",
+      });
+      return;
+    }
+    if (selectedFacilitador.bloqueado_para_servicio) {
+      setOperationBanner({
+        tone: "danger",
+        text: "DESPACHO BLOQUEADO: Facilitador sin Planilla PILA verificada por Coordinación de Operaciones.",
+      });
+      return;
+    }
+
+    const currentQuote = cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual);
+    if (!currentQuote) throw new Error("Guarda la propuesta antes de enviarla.");
+    await SupabaseEnterpriseRepository.saveCurrentQuote(buildCurrentQuoteSnapshot(currentQuote));
+    const res =
+      await SupabaseEnterpriseRepository.dispatchDualQuoteViaEdgeFunction({
+        consecutivo: consecutivoActual,
+        canal,
+        empresaNombre,
+        contactoEmail,
+        gestorSuraEmail,
+        despachadoPor: currentRole,
+      });
+
+    setBandejaOperaciones(res.bandejaActualizada);
+    setCotizacionesGuardadas(res.cotizacionesActualizadas);
+    setCotizacionEstado("DESPACHADO");
+
+
+    if (canal === "ARL_SURA") {
+      setOperationBanner({
+        tone: "safe",
+        text: `Proveedor confirmó el envío de la propuesta metodológica a ${contactoEmail} y de la propuesta económica al gestor (${gestorSuraEmail}). La aprobación del cliente sigue pendiente.`,
+      });
+    } else {
+      setOperationBanner({
+        tone: "safe",
+        text: `Proveedor confirmó el envío de la propuesta a ${contactoEmail}. La aprobación del cliente sigue pendiente.`,
+      });
+    }
+    } catch (error) {
+      setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "La operación no se pudo completar." });
+    }
+  };
+
+  const handleApproveAndSaveToBacklog = async () => {
+    try {
+      requirePermission("approve");
+      requireLine(currentLine);
+      if (!hasCoordinates(activityLocation)) throw new Error("Selecciona el lugar de la actividad en el mapa antes de enviarla al calendario.");
+      const stored = cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual);
+      if (!stored || !empresaNombre.trim() || !municipioZona.trim() || !proposalDraft.title.trim()) throw new Error("Guarda una propuesta con empresa, actividad y ubicación antes de enviarla a la agenda.");
+      const quote = { ...buildCurrentQuoteSnapshot(stored), estado: "APROBADO_LIDER" as const };
+      if (!quote.firewall_precios_verificado) throw new Error("Revisa los importes detectados en la propuesta técnica antes de continuar.");
+      await SupabaseEnterpriseRepository.saveCurrentQuote(quote);
+      const { card, source } = await enqueueSchedulingRequest({
+        consecutivo: consecutivoActual, empresaNombre, municipioZona, activityLocation, tematicaSst, duracionHoras, canal, tipoActividad,
+        tituloActividad: proposalDraft.title, descripcion: proposalDraft.methodology,
+        facilitadorId: selectedFacilitador.id, facilitadorNombre: selectedFacilitador.nombre_completo,
+        actor: authenticatedEmail || currentRole,
+        insumosResumen: resolvedInsumos.map(item => `${item.cantidad}x ${item.nombre_insumo}`).join(", "),
+      });
+      setCotizacionesGuardadas(prev => prev.map(row => row.codigo_consecutivo === quote.codigo_consecutivo ? quote : row));
+      setAgendaFocusId(null);
+      setAgendaRequestCode(card.consecutivo_siggy);
+      setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
+      setOperationBanner({ tone: "safe", text: `Propuesta ${card.consecutivo_siggy} guardada y enviada a la agenda ${source === "cloud" ? "compartida" : "de este navegador"}. Elige fecha y hora en Por agendar.` });
+    } catch (error) {
+      setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "No se pudo enviar la propuesta a la agenda." });
+    }
+  };
+
+  const handleRadicarPaqueteSura = async () => {
+    try {
+      requirePermission("audit");
+    if (selectedFacilitador.bloqueado_para_servicio) {
+      setOperationBanner({
+        tone: "danger",
+        text: "RADICACIÓN SURA RECHAZADA: El facilitador asignado tiene bloqueo PILA activo.",
+      });
+      return;
+    }
+
+    const aprobacionId =
+      bandejaOperaciones.find(
+        (m) => m.consecutivo_cotizacion === consecutivoActual,
+      )?.aprobacion_email_id ?? "";
+
+    const res =
+      await SupabaseEnterpriseRepository.radicarPaqueteAuditoriaSuraRpc({
+        consecutivo: consecutivoActual,
+        empresaNombre,
+        facilitadorNombre: selectedFacilitador.nombre_completo,
+        planillaPila: selectedFacilitador.numero_planilla_pila,
+        aprobacionEmailId: aprobacionId,
+        usuarioRadicador: currentRole,
+      });
+
+    setPaquetesRadicadosSura(res.paquetesActualizados);
+    setCotizacionesGuardadas(res.cotizacionesActualizadas);
+    setCotizacionEstado("EJECUTADO_AUDITADO");
+    setOperationBanner({
+      tone: "safe",
+      text: `Auditoría registrada con referencia interna ${res.nuevoPaquete.radicado}. La radicación externa ante la ARL debe completarse por su canal oficial.`,
+    });
+    } catch (error) {
+      setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "La operación no se pudo completar." });
+    }
+  };
+
+  const handleAdvanceLogisticsState = async (orden: OrdenLogisticaRecord) => {
+    try {
+      requirePermission("logistics");
+      const nextMap: Partial<Record<OrdenLogisticaRecord["estado_logistica"], OrdenLogisticaRecord["estado_logistica"]>> = {
+        DESPACHO_DOMICILIO_PROGRAMADO: "SOLICITADO_PROVEEDOR", SOLICITADO_PROVEEDOR: "EN_RUTA_DOMICILIO", EN_RUTA_DOMICILIO: "ENTREGADO_EN_PLANTA",
+      };
+      const nextState = nextMap[orden.estado_logistica];
+      if (!nextState) return;
+      const updated = await SupabaseEnterpriseRepository.updateLogisticsOrderStatus(orden.id, nextState, ordenesLogistica);
+      assertAccount();
+      setOrdenesLogistica(previous => previous.map(row => row.id === orden.id ? updated.find(item => item.id === row.id)! : row));
+      setOperationBanner({ tone: "safe", text: `Orden ${orden.codigo_orden} confirmada en Supabase: ${nextState}.` });
+    } catch (error) { setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "No se pudo actualizar la orden." }); }
+  };
+
+  const handleUpdateZonaTransporte = async (id: string, nuevaTarifaBase: number): Promise<boolean> => {
+    try {
+      requirePermission("logistics");
+      const updated = await SupabaseEnterpriseRepository.updateTransportRate(id, nuevaTarifaBase, zonasTransporte);
+      assertAccount();
+      setZonasTransporte(previous => previous.map(row => row.id === id ? updated.find(item => item.id === id)! : row));
+      setOperationBanner({ tone: "safe", text: "Tarifa de transporte guardada y confirmada en Supabase." });
+      return true;
+    } catch (error) { setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "No se pudo guardar la tarifa." }); return false; }
+  };
+
+  const handleReindexAllRag = async () => {
+    setIsReindexingRag(true);
+    try {
+      requirePermission("governance");
+      const res =
+        await SupabaseEnterpriseRepository.reindexAllCatalogWithGeminiEmbeddings(
+          bancoRag,
+        );
+      setOperationBanner({
+        tone: "safe",
+        text: `Re-indexación vectorial completada: ${res.totalProcessed} fichas actualizadas con vectores de 768 dimensiones (${res.embeddingSource}).`,
+      });
+    } catch (error) {
+      setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "No se pudo actualizar el catálogo." });
+    } finally {
+      setIsReindexingRag(false);
+    }
+  };
+
+  const toggleOperacionesPilaVerification = async (facilitadorId: string) => {
+    if (currentRole !== "admin_operaciones" && currentRole !== "gerencia_general") {
+      setOperationBanner({
+        tone: "warning",
+        text: "POLÍTICA RLS ACTIVA: Solo Coordinación de Operaciones o Dirección General pueden modificar la verificación de Planillas PILA.",
+      });
+      return;
+    }
+
+    requirePermission("verify_pila");
+    const target = facilitadores.find(row => row.id === facilitadorId);
+    if (!target?.verificado_por_operaciones && (!target?.numero_planilla_pila || target.numero_planilla_pila.startsWith("PENDIENTE") || !target.soporte_pago_url || target.pila_periodo !== bogotaDate().slice(0, 7))) {
+      setOperationBanner({ tone: "warning", text: "Adjunta la planilla y el soporte del período actual antes de habilitar al facilitador." }); return;
+    }
+    let changedFac: FacilitadorConPila | undefined;
+    const updated = facilitadores.map((f) => {
+      if (f.id !== facilitadorId) return f;
+      const nuevoVerificado = !f.verificado_por_operaciones;
+      changedFac = {
+        ...f,
+        verificado_por_operaciones: nuevoVerificado,
+        bloqueado_para_servicio: !nuevoVerificado,
+        numero_planilla_pila: nuevoVerificado
+          ? f.numero_planilla_pila
+          : f.numero_planilla_pila,
+      };
+      return changedFac;
+    });
+
+    setFacilitadores(updated);
+    const result = await SupabaseEnterpriseRepository.saveFacilitadoresPilaState(updated, changedFac);
+    if (!result.syncedToCloud) setFacilitadores(updated.map(person => person.id === facilitadorId ? { ...person, verificado_por_operaciones: false, bloqueado_para_servicio: true } : person));
+    setOperationBanner({
+      tone: result.syncedToCloud ? "safe" : "warning",
+      text: result.syncedToCloud ? "Verificación PILA guardada en Supabase." : result.error || "La verificación está pendiente de sincronizar. El facilitador sigue bloqueado hasta que Supabase la confirme.",
+    });
+  };
+
+  const handleSaveCloudCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+    requirePermission("manage_users");
+    saveRuntimeConfig({
+      supabaseUrl: cfgSupabaseUrl.trim(),
+      supabaseAnonKey: cfgSupabaseKey.trim(),
+    });
+    } catch (error) { setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "No se pudo guardar la conexión." }); return; }
+    // Rebuild the auth subscription and verify the account against the selected project.
+    location.reload();
+  };
+
+  return (
+    <div className={`enterprise-shell${activeModule === "MAPA_PROCESOS" ? "" : " module-workspace"}`} data-theme={themeMode} data-module={activeModule}>
+      {/* 1. BARRA SUPERIOR DE COMANDO Y NAVEGACIÓN DE MACROPROCESOS */}
+      <AppTopCommandBar
+        currentRole={currentRole}
+        activeModule={activeModule}
+        setActiveModule={setActiveModule}
+        cotizacionesCount={cotizacionesGuardadas.length}
+        facilitadoresBloqueadosCount={facilitadoresBloqueadosCount}
+        ordenesLogisticaCount={ordenesLogistica.length}
+        trainingDiffsCount={trainingDiffs.length}
+        themeMode={themeMode}
+        onToggleTheme={handleToggleTheme}
+        onOpenAuthModal={() => setShowAuthModal(true)}
+        onOpenCloudModal={() => setShowCloudModal(!showCloudModal)}
+        onOpenMobileSheet={() => setIsMobileSheetOpen(true)}
+      />
+
+      <ModuleHeading module={activeModule} onNavigateToMap={() => setActiveModule("MAPA_PROCESOS")} />
+
+      {/* 2. CONSOLA DESPLEGABLE DE CONEXIÓN EN VIVO A GEMINI Y SUPABASE */}
+      {showCloudModal && (
+        <div
+          style={{
+            background: "var(--bg-surface)",
+            borderBottom: "2px solid var(--sura-blue)",
+            padding: "16px 24px",
+          }}
+        >
+          <form
+            onSubmit={handleSaveCloudCredentials}
+            style={{
+              maxWidth: 1300,
+              margin: "0 auto",
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+              gap: 12,
+              alignItems: "end",
+            }}
+          >
+            <div className="connection-server-note"><strong>Gemini y correo</strong><p>Las claves privadas se configuran en el servidor. No se guardan en este navegador.</p></div>
+            <div className="field-group">
+              <label className="field-label">
+                <span>Supabase Project URL</span>
+              </label>
+              <input
+                type="text"
+                className="input-clean"
+                value={cfgSupabaseUrl}
+                onChange={(e) => setCfgSupabaseUrl(e.target.value)}
+                placeholder="https://xyz.supabase.co"
+              />
+            </div>
+            <div className="field-group">
+              <label className="field-label">
+                <span>Supabase · clave pública (anon o publishable)</span>
+              </label>
+              <input
+                type="password"
+                className="input-clean"
+                value={cfgSupabaseKey}
+                onChange={(e) => setCfgSupabaseKey(e.target.value)}
+                placeholder="eyJhbGciOiJIUzI1NiIs..."
+              />
+            </div>
+            <div className="flex-row-wrap">
+              <button type="submit" className="action-btn-primary">
+                Activar Conexión en Vivo
+              </button>
+              <button
+                type="button"
+                className="action-btn-outline"
+                onClick={() => setShowCloudModal(false)}
+              >
+                Cerrar
+              </button>
+            </div>
+          </form>
+          <ConnectionStatusPanel />
+        </div>
+      )}
+
+      {/* 3. NOTIFICACIÓN OPERATIVA GLOBAL */}
+      {operationBanner && (
+        <div
+          className="operation-banner"
+          data-tone={operationBanner.tone}
+          role={operationBanner.tone === "danger" ? "alert" : "status"}
+          style={{
+            padding: "10px 24px",
+            background:
+              operationBanner.tone === "safe"
+                ? "var(--state-safe-bg)"
+                : operationBanner.tone === "warning"
+                  ? "var(--state-warning-bg)"
+                  : "var(--state-danger-bg)",
+            color:
+              operationBanner.tone === "safe"
+                ? "var(--state-safe)"
+                : operationBanner.tone === "warning"
+                  ? "var(--state-warning)"
+                  : "var(--state-danger)",
+            fontSize: 13,
+            fontWeight: 600,
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            borderBottom: "1px solid var(--border-subtle)",
+          }}
+        >
+          {activeModule !== "MAPA_PROCESOS" && (
+            <svg className="operation-banner-icon" width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              {operationBanner.tone === "safe" ? <path d="m8 12 3 3 5-6" /> : <path d="M12 7v6m0 4h.01" />}
+            </svg>
+          )}
+          <span className="operation-banner-message">{operationBanner.text}</span>
+          <button
+            type="button"
+            className="operation-banner-close"
+            onClick={() => setOperationBanner(null)}
+            style={{
+              background: "transparent",
+              border: "none",
+              color: "inherit",
+              cursor: "pointer",
+              fontWeight: 700,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+            aria-label="Cerrar notificación"
+          >
+            <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      )}
+
+      {/* 4. MODAL DE AUTENTICACIÓN SUPABASE AUTH */}
+      {showAuthModal && <AuthGateModal identity={identity} onSignOut={onSignOut} onClose={() => setShowAuthModal(false)} />}
+
+      {/* 5. VISTAS MODULARES DE LA PLATAFORMA */}
+      {activeModule === "MAPA_PROCESOS" && canAccessModule(currentRole, "MAPA_PROCESOS") && (
+        <main className="module-container">
+          <MapaProcesosSolprosig
+            onNavigateToModule={(mod) => setActiveModule(mod as ActiveModule)}
+            cotizacionesCount={cotizacionesGuardadas.length}
+            facilitadoresBloqueadosCount={facilitadoresBloqueadosCount}
+            ordenesLogisticaCount={ordenesLogistica.length}
+            trainingDiffsCount={trainingDiffs.length}
+            currentRole={currentRole}
+          />
+        </main>
+      )}
+
+      {activeModule === "COTIZADOR_TRI_PANEL" && canAccessModule(currentRole, "COTIZADOR_TRI_PANEL") && (
+        <CotizadorTriPanel
+          currentRole={currentRole}
+          consecutivoActual={consecutivoActual}
+          cotizacionesGuardadas={cotizacionesGuardadas}
+          onLoadSavedQuote={handleLoadSavedQuoteIntoTriPanel}
+          canal={canal}
+          setCanal={setCanal}
+          tipoActividad={tipoActividad}
+          setTipoActividad={setTipoActividad}
+          tematicaSst={tematicaSst}
+          setTematicaSst={setTematicaSst}
+          tematicasChips={TEMATICAS_SST_CHIPS}
+          espacio={espacio}
+          setEspacio={setEspacio}
+          espaciosChips={ESPACIOS_CHIPS}
+          aforoPersonas={aforoPersonas}
+          setAforoPersonas={setAforoPersonas}
+          duracionHoras={duracionHoras}
+          setDuracionHoras={setDuracionHoras}
+          municipioZona={municipioZona}
+          activityLocation={activityLocation}
+          locationLocked={scheduledActivities.some(event => event.consecutivo_siggy === consecutivoActual && event.status !== "cancelled")}
+          onLocationChange={place => { assertAccount(); setActivityLocation(place); setMunicipioZona(place?.municipality || ""); }}
+          empresaNombre={empresaNombre}
+          setEmpresaNombre={setEmpresaNombre}
+          empresaNit={empresaNit}
+          setEmpresaNit={setEmpresaNit}
+          contactoEmail={contactoEmail}
+          setContactoEmail={setContactoEmail}
+          gestorSuraEmail={gestorSuraEmail}
+          setGestorSuraEmail={setGestorSuraEmail}
+          facilitadores={facilitadores}
+          selectedFacilitadorId={selectedFacilitadorId}
+          setSelectedFacilitadorId={setSelectedFacilitadorId}
+          selectedFacilitador={selectedFacilitador}
+          requiereInsumos={requiereInsumos}
+          setRequiereInsumos={setRequiereInsumos}
+          resolvedInsumos={resolvedInsumos}
+          matchedZonaTransporte={matchedZonaTransporte}
+          costoTransportePersonalizado={costoTransporteCustom}
+          setCostoTransportePersonalizado={setCostoTransporteCustom}
+          matchedDinamica={matchedDinamica}
+          onUpdateObjective={setAiSynthesizedObjective}
+          buildDocumentInput={buildDocumentInput}
+          proposalDraft={proposalDraft}
+          onUpdateProposal={handleUpdateProposal}
+          generationOptions={generationOptions}
+          onChangeGenerationOptions={setGenerationOptions}
+          cosineSimilarityScore={cosineSimilarityScore}
+          timelinePhases={scaledTimeline}
+          isEditingTimelinePhases={isEditingTimelinePhases}
+          setIsEditingTimelinePhases={setIsEditingTimelinePhases}
+          handleUpdateTimelinePhase={handleUpdateTimelinePhase}
+          customMethodologicalNotes={customMethodologicalNotes}
+          setCustomMethodologicalNotes={setCustomMethodologicalNotes}
+          isRunningPipeline={isRunningPipeline}
+          handleGenerateQuote={handleGenerateQuote}
+          generationFeedback={generationFeedback}
+          draftSaveStatus={draftSaveStatus}
+          onOpenGeminiSettings={() => { setShowCloudModal(true); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+          agentTraceLogs={agentTraceLogs}
+          sha256FirewallHash={sha256FirewallHash}
+          firewallScan={firewallTriPanelData}
+          previewTab={previewTab}
+          setPreviewTab={setPreviewTab}
+          financialBreakdown={financialBreakdown}
+          canSeeFinancials={canSeeFinancials}
+          handleDispatchDualQuote={handleDispatchDualQuote}
+          handleApproveAndSaveToBacklog={handleApproveAndSaveToBacklog}
+          scheduledActivity={scheduledActivities.find(row => row.consecutivo_siggy === consecutivoActual && row.status !== "cancelled")}
+          onOpenAgenda={() => {
+            const activity = scheduledActivities.find(row => row.consecutivo_siggy === consecutivoActual && row.status !== "cancelled");
+            setAgendaRequestCode(activity ? null : consecutivoActual);
+            setAgendaFocusId(activity?.id ?? null);
+            setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
+          }}
+          handleBinaryPdfAction={(v, a, o) =>
+            handleBinaryPdfAction(v, a as "DOWNLOAD" | "OPEN", o)
+          }
+        />
+      )}
+
+      {activeModule === "BATCH_MASIVO_SURA" && canAccessModule(currentRole, "BATCH_MASIVO_SURA") && (
+        <main className="module-container">
+          <ModuloBatchSura
+            onBatchGenerated={async (items) => {
+              requirePermission("generate");
+              const quotes = items.map(row => batchRowToQuote(row, bancoRag));
+              quotes.forEach(quote => requireLine(quote.linea_operativa));
+              const results = await Promise.allSettled(quotes.map(quote => SupabaseEnterpriseRepository.saveCurrentQuote(quote)));
+              const codes = new Set(quotes.map(row => row.codigo_consecutivo));
+              setCotizacionesGuardadas(prev => [...quotes, ...prev.filter(row => !codes.has(row.codigo_consecutivo))]);
+              const errors = results.filter(row => row.status === "rejected");
+              if (errors.length) throw new Error(`${quotes.length} borradores preparados; ${errors.length} escrituras requieren revisión. Los borradores disponibles quedan en el historial local.`);
+              setOperationBanner({ tone: "safe", text: `${quotes.length} borradores de lote guardados en el historial. Puedes abrirlos, editarlos y enviarlos a la agenda.` });
+            }}
+            onLoadRowToTriPanel={(row) => {
+              const saved = cotizacionesGuardadas.find(quote => quote.codigo_consecutivo === row.consecutivo);
+              if (saved) { handleLoadSavedQuoteIntoTriPanel(saved); return; }
+              setOperationBanner({ tone: "warning", text: "La fila no tiene un borrador guardado. Vuelve a procesar el lote para conectarlo con el historial." });
+              return;
+            }}
+            bancoRag={bancoRag}
+            zonasTransporte={zonasTransporte}
+            catalogoInsumos={catalogoInsumos}
+            facilitadores={currentRole === "facilitador_externo" ? facilitadores.filter(row => row.id === identity.facilitatorId) : facilitadores}
+            canSeeFinancials={canSeeFinancials}
+          />
+        </main>
+      )}
+
+      {activeModule === "LUDICA_ESTUDIO_PEDAGOGICO" && canAccessModule(currentRole, "LUDICA_ESTUDIO_PEDAGOGICO") && (
+        <main className="module-container">
+          <LineaLudicaStudio
+            currentRole={currentRole}
+            actorName={authenticatedEmail}
+            requestQuote={agendaRequestCode}
+            focusActivityId={agendaFocusId}
+            onOpenQuote={(code) => {
+              const quote = cotizacionesGuardadas.find(row => row.codigo_consecutivo === code);
+              if (quote) { handleLoadSavedQuoteIntoTriPanel(quote); setActiveModule("COTIZADOR_TRI_PANEL"); }
+              else setOperationBanner({ tone: "warning", text: "No se encontró la propuesta relacionada. Actualiza la conexión o importa el registro original." });
+            }}
+            catalogoDinamicas={bancoRag}
+            facilitadores={currentRole === "facilitador_externo" ? facilitadores.filter(row => row.id === identity.facilitatorId) : facilitadores}
+            insumos={catalogoInsumos}
+            onAddDinamica={async (nueva) => {
+              requirePermission("ludica_catalog");
+              const result = await SupabaseEnterpriseRepository.saveNewRagDinamica(nueva, [nueva, ...bancoRag], nueva.embedding);
+              setBancoRag(prev => [nueva, ...prev]);
+              return result;
+            }}
+            onSelectForCotizador={(dinamica) => {
+              setProposalImages([]);
+              setDocumentLayout(normalizeDocumentLayout(null));
+              setConsecutivoActual("");
+              setAiSynthesizedTitle(null); setAiSynthesizedObjective(null); setAiSynthesizedTimeline(null);
+              setProposalSpecificObjectives([]); setProposalImpact(""); setProposalLegalReference(null); setProposalRequirements(null);
+              setCustomMethodologicalNotes(dinamica.descripcion_metodologica);
+              setDuracionHoras((dinamica.duracion_sugerida_min ?? dinamica.duracion_minutos ?? 120) / 60);
+              if (dinamica.espacio_requerido) setEspacio(dinamica.espacio_requerido);
+
+              setAiSynthesizedDinamicaId(dinamica.id);
+              setTematicaSst(dinamica.tematica_sst ?? dinamica.tematica ?? "");
+              setTipoActividad("LUDICA");
+              setActiveModule("COTIZADOR_TRI_PANEL");
+              setOperationBanner({
+                tone: "safe",
+                text: `Dinámica pedagógica "${dinamica.titulo}" seleccionada para el Cotizador Tri-Panel.`,
+              });
+            }}
+          />
+        </main>
+      )}
+
+      {activeModule === "TECNICA_CONSULTORIA_SST" && canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST") && (
+        <main className="module-container">
+          <LineaTecnicaHigiene
+            catalogoDinamicas={bancoRag}
+            onSelectForCotizador={(servicio: ServicioTecnicoHigiene) => {
+              const activity = bancoRag.find(row => row.codigo_dinamica === servicio.codigo);
+              setProposalImages([]);
+              setDocumentLayout(normalizeDocumentLayout(null));
+              setConsecutivoActual(""); setAiSynthesizedDinamicaId(activity?.id ?? null);
+              setAiSynthesizedTitle(null); setAiSynthesizedObjective(null); setAiSynthesizedTimeline(null);
+              setProposalSpecificObjectives([]); setProposalImpact(""); setProposalLegalReference(null); setProposalRequirements(null);
+              setCustomMethodologicalNotes(activity?.descripcion_metodologica ?? "");
+              setDuracionHoras(servicio.horasMinimas || 1);
+
+              setTipoActividad("NO_LUDICA");
+              setTematicaSst(
+                servicio.tematica_sst ||
+                  TEMATICAS_SST_CHIPS[3] ||
+                  servicio.titulo,
+              );
+              setActiveModule("COTIZADOR_TRI_PANEL");
+              setOperationBanner({
+                tone: "safe",
+                text: `Servicio técnico especializado "${servicio.titulo}" seleccionado para el Cotizador Tri-Panel.`,
+              });
+            }}
+          />
+        </main>
+      )}
+
+      {activeModule === "OPERACIONES_PILA_AUDITORIA" && canAccessModule(currentRole, "OPERACIONES_PILA_AUDITORIA") && (
+        <main className="module-container">
+          <ModuloOperacionesAuditoria
+            consecutivoActual={consecutivoActual}
+            facilitadores={currentRole === "facilitador_externo" ? facilitadores.filter(row => row.id === identity.facilitatorId) : facilitadores}
+            bandejaOperaciones={bandejaOperaciones}
+            paquetesRadicadosSura={paquetesRadicadosSura}
+            onRadicarPaqueteSura={handleRadicarPaqueteSura}
+            onTogglePilaVerification={toggleOperacionesPilaVerification}
+          />
+        </main>
+      )}
+
+      {activeModule === "LOGISTICA_TRANSPORTE" && canAccessModule(currentRole, "LOGISTICA_TRANSPORTE") && (
+        <main className="module-container">
+          <ModuloLogisticaTransporte
+            ordenesLogistica={ordenesLogistica}
+            catalogoInsumos={catalogoInsumos}
+            zonasTransporte={zonasTransporte}
+            onAdvanceLogisticsState={handleAdvanceLogisticsState}
+            onUpdateZonaTransporte={handleUpdateZonaTransporte}
+          />
+        </main>
+      )}
+
+      {activeModule === "FACILITADOR_PORTAL" && canAccessModule(currentRole, "FACILITADOR_PORTAL") && (
+        <main className="module-container">
+          <PortalFacilitadorExterno
+            facilitadores={currentRole === "facilitador_externo" ? facilitadores.filter(row => row.id === identity.facilitatorId) : facilitadores}
+            lockedFacilitatorId={currentRole === "facilitador_externo" ? identity.facilitatorId || "" : undefined}
+            agendaServicios={currentRole === "facilitador_externo" ? facilitatorAgenda : cotizacionesGuardadas}
+            agendaProgramada={scheduledActivities}
+            onPilaSupportUploaded={async (
+              facilitadorId,
+              numeroPlanilla,
+              periodo,
+              arlDetectada,
+              soporteUrl,
+              rawFile,
+            ) => {
+              assertAccount();
+              if (currentRole === "facilitador_externo" && facilitadorId !== identity.facilitatorId) throw new Error("Solo puedes cargar tus propios soportes.");
+              if (currentRole !== "facilitador_externo") requirePermission("verify_pila");
+              const updated = facilitadores.map((f) =>
+                f.id === facilitadorId
+                  ? {
+                      ...f,
+                      pila_periodo: periodo,
+                      numero_planilla_pila: numeroPlanilla,
+                      arl_afiliada: arlDetectada,
+                      soporte_pago_url: soporteUrl,
+                      verificado_por_operaciones: false,
+                      bloqueado_para_servicio: true,
+                    }
+                  : f,
+              );
+              const changedFac = updated.find((f) => f.id === facilitadorId);
+              setFacilitadores(updated);
+              const saved = await SupabaseEnterpriseRepository.saveFacilitadoresPilaState(
+                updated,
+                changedFac,
+                currentRole === "facilitador_externo"
+                  ? "facilitador_externo"
+                  : currentRole === "gerencia_general"
+                    ? "gerencia_general"
+                    : "admin_operaciones",
+                rawFile,
+              );
+              setOperationBanner({
+                tone: saved.syncedToCloud ? "safe" : "warning",
+                text: saved.syncedToCloud ? "Soporte PILA guardado en Supabase. Pendiente de revisión de Operaciones." : saved.error || "Soporte PILA conservado en este navegador. Pendiente de sincronización y revisión.",
+              });
+              if (saved.error) throw new Error(saved.error);
+            }}
+            onFieldEvidenceSubmitted={async (
+              consecutivo,
+              facilitadorNombre,
+              actaUrl,
+              fotoUrl,
+              observaciones,
+            ) => {
+              assertAccount();
+              const matchedQuote = [...cotizacionesGuardadas, ...facilitatorAgenda].find(c => c.codigo_consecutivo === consecutivo);
+              if (!matchedQuote) throw new Error("Selecciona una actividad registrada y asignada a este facilitador.");
+              const matchedFac =
+                facilitadores.find(
+                  (f) => f.nombre_completo === facilitadorNombre,
+                ) ?? selectedFacilitador;
+              if (currentRole === "facilitador_externo" && (matchedFac.id !== identity.facilitatorId || matchedQuote.facilitador_id !== identity.facilitatorId)) throw new Error("Solo puedes registrar evidencias de tus actividades asignadas.");
+              if (currentRole !== "facilitador_externo") requirePermission("audit");
+
+              const res =
+                await SupabaseEnterpriseRepository.registrarEvidenciaCampoFacilitador(
+                  {
+                    consecutivo,
+                    empresaNombre: matchedQuote?.empresa_nombre ?? empresaNombre,
+                    facilitadorId: matchedFac.id,
+                    facilitadorNombre: matchedFac.nombre_completo,
+                    planillaPila: matchedFac.numero_planilla_pila,
+                    actaUrl,
+                    fotoUrl,
+                    observaciones,
+                  },
+                );
+              setPaquetesRadicadosSura(res.paquetesActualizados);
+              setCotizacionesGuardadas(res.cotizacionesActualizadas);
+              if (consecutivo === consecutivoActual) {
+                setCotizacionEstado("EJECUTADO_AUDITADO");
+              }
+              setOperationBanner({
+                tone: "safe",
+                text: res.syncedInCloud ? `Evidencia registrada en Supabase para ${consecutivo}. Pendiente de auditoría.` : `Evidencia de ${consecutivo} conservada en este navegador. Pendiente de sincronizar; no está radicada ante la ARL.`,
+              });
+            }}
+          />
+        </main>
+      )}
+
+
+      {activeModule === "DIRECCION_GOBERNANZA_RAG" && canAccessModule(currentRole, "DIRECCION_GOBERNANZA_RAG") && (
+        <main className="module-container">
+          <ModuloGobernanzaRag
+            trainingDiffs={trainingDiffs}
+            onReindexAllRag={handleReindexAllRag}
+            isReindexingRag={isReindexingRag}
+          />
+        </main>
+      )}
+
+      {activeModule === "USUARIOS_ACCESOS" && canAccessModule(currentRole, "USUARIOS_ACCESOS") && <UserAccessPanel identity={identity} />}
+      <nav className="mobile-bottom-nav" aria-label="Navegacion principal">
+        {([ ["MAPA_PROCESOS", "Mapa"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["LUDICA_ESTUDIO_PEDAGOGICO", "Agenda"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones"], ["FACILITADOR_PORTAL", "Mi agenda"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).slice(0, 4).map(([module, label]) => <button type="button" key={module} className={`m-nav-item ${activeModule === module ? "active" : ""}`} onClick={() => setActiveModule(module)}>{label}</button>)}
+        <button className="m-nav-item" type="button" onClick={() => setIsMobileSheetOpen(true)}>Menu</button>
+      </nav>
+      {isMobileSheetOpen && <div className="account-navigation-overlay" onClick={() => setIsMobileSheetOpen(false)}><section className="account-navigation-sheet" role="dialog" aria-modal="true" aria-label="Mi cuenta y navegación" onClick={event => event.stopPropagation()}><header><div><strong>{identity.displayName}</strong><p>{ROLE_LABELS[currentRole]}</p></div><button type="button" aria-label="Cerrar menú" onClick={() => setIsMobileSheetOpen(false)}>X</button></header><nav>{([ ["MAPA_PROCESOS", "Mapa de procesos"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["BATCH_MASIVO_SURA", "Lotes"], ["LUDICA_ESTUDIO_PEDAGOGICO", "Agenda y lúdica"], ["TECNICA_CONSULTORIA_SST", "Consultoría técnica"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones y PILA"], ["LOGISTICA_TRANSPORTE", "Logística"], ["FACILITADOR_PORTAL", "Portal del facilitador"], ["DIRECCION_GOBERNANZA_RAG", "Gobernanza"], ["USUARIOS_ACCESOS", "Usuarios y accesos"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).map(([module, label]) => <button type="button" key={module} onClick={() => { setActiveModule(module); setIsMobileSheetOpen(false); }}>{label}</button>)}</nav><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowAuthModal(true); }}>Mi cuenta</button><button className="action-btn-outline" type="button" onClick={onSignOut}>Cerrar sesión</button></section></div>}
+    </div>
+  );
+}
+
+export default App;
