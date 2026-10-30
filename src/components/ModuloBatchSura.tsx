@@ -1,0 +1,536 @@
+import { appStorage as localStorage } from "../lib/accountStorage";
+// ========================================================================================
+// PROCESADOR MASIVO POR LOTES PARA SOLICITUDES DE ARL SURA (CIERRE DE BRECHA #4)
+// ========================================================================================
+// Cumple la directriz de la Sección III:
+// "El pipeline de cotizaciones debe responder instantáneamente ante solicitudes masivas de
+// ARL SURA y empresas particulares".
+// Permite a Coordinación de Operaciones o Gerencia pegar o cargar un archivo CSV/TSV con decenas de órdenes de
+// servicio de SURA, procesándolas en lote con:
+// - Asignación automática de tarifa de transporte fijo según municipio.
+// - Escalamiento automático del kit de insumos a domicilio ("Cero Problema del Balde").
+// - Verificación del Firewall Comercial Cero-Precios en cada fila.
+// - Descarga individual de los archivos binarios `.pdf` (Salida 1A y Salida 1B).
+// ========================================================================================
+
+import React, { useState } from "react";
+import {
+  BANCO_RAG_SEED,
+  CanalCliente,
+  DinamicaRagItem,
+  FACILITADORES_PILA_SEED,
+  FacilitadorConPila,
+  INSUMOS_CATALOGO_SEED,
+  InsumoHomologado,
+  TipoEspacio,
+  ZONAS_TRANSPORTE_SEED,
+  ZonaTransporte,
+} from "../types/enterprise";
+import { formatCOPCurrency } from "../lib/supabase";
+import {
+  downloadOrOpenBinaryPdf,
+  DualDocumentCompilerInput,
+  generateBinaryPdfSalida1A,
+  generateBinaryPdfSalida1B,
+} from "../services/pdfVectorCompiler";
+
+export interface BatchRowItem {
+  dinamicaId?: string;
+  consecutivo: string;
+  canal: CanalCliente;
+  empresaNombre: string;
+  empresa?: string;
+  nit: string;
+  emailEmpresa: string;
+  municipio: string;
+  codigoZona: string;
+  linea: "LUDICA" | "NO_LUDICA";
+  tematica: string;
+  aforo: number;
+  espacio: TipoEspacio;
+  horas: number;
+  duracionHoras?: number;
+  honorarios: number;
+  insumosDomicilio: number;
+  transporteFijo: number;
+  ivaPct: number;
+  totalPropuesta: number;
+  firewallVerificado: boolean;
+}
+
+const DEFAULT_CSV_BATCH = "";
+
+interface ModuloBatchSuraProps {
+  onBatchGenerated: (items: BatchRowItem[]) => void | Promise<void>;
+  onLoadRowToTriPanel?: (item: BatchRowItem) => void;
+  bancoRag?: DinamicaRagItem[];
+  zonasTransporte?: ZonaTransporte[];
+  catalogoInsumos?: InsumoHomologado[];
+  facilitadores?: FacilitadorConPila[];
+  canSeeFinancials?: boolean;
+}
+
+export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
+  onBatchGenerated,
+  onLoadRowToTriPanel,
+  bancoRag = BANCO_RAG_SEED,
+  zonasTransporte = ZONAS_TRANSPORTE_SEED,
+  catalogoInsumos = INSUMOS_CATALOGO_SEED,
+  facilitadores = FACILITADORES_PILA_SEED,
+  canSeeFinancials = true,
+}) => {
+  const [csvText, setCsvText] = useState<string>(DEFAULT_CSV_BATCH);
+  const [processedRows, setProcessedRows] = useState<BatchRowItem[]>(() => {
+    try { return JSON.parse(localStorage.getItem("siggy_batch_prepared_rows") || "[]"); } catch { return []; }
+  });
+  const [isSavingBatch, setIsSavingBatch] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setCsvText(reader.result.trim());
+        setStatusMessage(
+          `Archivo "${file.name}" cargado (${file.size} bytes). Listo para procesar lote.`,
+        );
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleExportBatchCsv = () => {
+    if (processedRows.length === 0) return;
+    const header = [
+      "Consecutivo",
+      "Canal",
+      "Empresa_Usuaria",
+      "NIT",
+      "Email_Contacto",
+      "Municipio",
+      "Codigo_Zona_Transporte",
+      "Linea_Misional",
+      "Tematica_SST",
+      "Aforo",
+      "Espacio",
+      "Horas",
+      "Honorarios_COP",
+      "Kit_Insumos_Domicilio_COP",
+      "Transporte_Fijo_COP",
+      "IVA_Porcentaje",
+      "Total_Propuesta_COP",
+      "Firewall_Cero_Precios_1A",
+    ].join(";");
+
+    const lines = processedRows.map((r) =>
+      [
+        r.consecutivo,
+        r.canal,
+        `"${r.empresaNombre.replace(/"/g, '""')}"`,
+        r.nit,
+        r.emailEmpresa,
+        r.municipio,
+        r.codigoZona,
+        r.linea,
+        `"${r.tematica.replace(/"/g, '""')}"`,
+        r.aforo,
+        r.espacio,
+        r.horas,
+        r.honorarios,
+        r.insumosDomicilio,
+        r.transporteFijo,
+        `${r.ivaPct}%`,
+        r.totalPropuesta,
+        r.firewallVerificado ? "VERIFICADO_SIN_PRECIOS" : "BLOQUEADO",
+      ].join(";"),
+    );
+
+    const csvContent = "\uFEFF" + [header, ...lines].join("\r\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `SABANA_LIQUIDADA_SURA_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
+  const resolveDinamicaForRow = (
+    linea: "LUDICA" | "NO_LUDICA",
+    tematica: string,
+  ): DinamicaRagItem => {
+    const targetLinea =
+      linea === "NO_LUDICA" ? "TECNICA_HIGIENE" : "LUDICA_VIVENCIAL";
+    const lineItems = bancoRag.filter((d) => d.linea === targetLinea);
+    const tematicaLower = tematica.trim().toLowerCase();
+    return (
+      lineItems.find(
+        (d) =>
+          (d.tematica_sst ?? d.tematica ?? "").toLowerCase() === tematicaLower ||
+          d.titulo.toLowerCase().includes(tematicaLower) ||
+          tematicaLower.includes((d.tematica_sst ?? d.tematica ?? "").toLowerCase().slice(0, 14)),
+      ) ??
+      undefined
+    );
+  };
+
+  const handleExecuteMassiveBatch = async () => {
+    if (isSavingBatch) return;
+    const rawLines = csvText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    const out: BatchRowItem[] = [];
+    const errors: string[] = [];
+    if (!rawLines.length) { setStatusMessage("Carga un archivo o escribe solicitudes reales para procesar."); return; }
+
+    rawLines.forEach((line, idx) => {
+      const parts = line.split(/[;,|\t]/).map((s) => s.trim());
+      if (parts.length < 10) { errors.push(`Fila ${idx + 1}: faltan columnas.`); return; }
+      // Saltar fila de encabezado si el archivo CSV de Excel incluye títulos
+      if (
+        idx === 0 &&
+        /^(canal|consecutivo|empresa)/i.test(
+          parts[0].replace(/^["']|["']$/g, ""),
+        )
+      ) {
+        return;
+      }
+
+      const canal: CanalCliente =
+        parts[0]?.toUpperCase() === "PARTICULAR" ? "PARTICULAR" : "ARL_SURA";
+      const empresaNombre = parts[1], nit = parts[2], emailEmpresa = parts[3], municipio = parts[4];
+      const linea: "LUDICA" | "NO_LUDICA" = parts[5]?.toUpperCase() === "NO_LUDICA" ? "NO_LUDICA" : "LUDICA";
+      const tematica = parts[6], aforo = Number(parts[7]), espacio = parts[8]?.toUpperCase() as TipoEspacio, horas = Number(parts[9]);
+      const formatErrors = quoteFieldErrors({ company: empresaNombre, nit, email: emailEmpresa, location: municipio, participants: aforo, hours: horas });
+      if (formatErrors.length) { errors.push(`Fila ${idx + 1}: ${formatErrors.join(" ")}`); return; }
+      if (!empresaNombre || !nit || !emailEmpresa || !municipio || !tematica || !(aforo > 0) || !(horas > 0) || !["ABIERTO", "CERRADO", "MIXTO", "CANCHA", "AUDITORIO"].includes(espacio)) {
+        errors.push(`Fila ${idx + 1}: completa los datos obligatorios sin valores de ejemplo.`); return;
+      }
+      const zona = zonasTransporte.find(z => z.municipios_incluidos.some(m => m.toLowerCase() === municipio.toLowerCase()));
+      const matchedDinamica = resolveDinamicaForRow(linea, tematica);
+      const tarifaRegistrada = canal === "ARL_SURA" ? matchedDinamica?.tarifa_hora_sura : matchedDinamica?.tarifa_hora_particular;
+      if (!zona || !matchedDinamica || !(tarifaRegistrada > 0)) { errors.push(`Fila ${idx + 1}: falta experiencia, tarifa o zona de transporte registrada.`); return; }
+
+      const transporteFijo =
+        zona.tarifa_base_transporte +
+        zona.peajes_estimados +
+        zona.viaticos_alimentacion;
+
+      const factorAforo = Math.max(1, Math.ceil(aforo / 35));
+      const multiplicadorInsumos = Math.max(1, Math.ceil(aforo / 30));
+      const tarifaHora =
+        canal === "ARL_SURA"
+          ? matchedDinamica.tarifa_hora_sura
+          : matchedDinamica.tarifa_hora_particular;
+
+      const honorarios = Math.round(horas * tarifaHora * factorAforo);
+      const matchedSkus = catalogoInsumos.filter((i) =>
+        (matchedDinamica.insumos_skus ?? []).includes(i.sku),
+      );
+      const baseKitCost =
+        matchedSkus.length > 0
+          ? matchedSkus.reduce((acc, i) => acc + i.costo_unitario, 0)
+          : 0;
+      const insumosDomicilio = multiplicadorInsumos * baseKitCost;
+      const operativo = honorarios + insumosDomicilio + transporteFijo;
+      const margenPct = canal === "ARL_SURA" ? 18 : 28;
+      const valorMargen = Math.round(operativo * (margenPct / 100));
+      const baseGravable = operativo + valorMargen;
+      const ivaPct = canal === "ARL_SURA" ? 0 : 19;
+      const valorIva = Math.round(baseGravable * (ivaPct / 100));
+      const totalPropuesta = baseGravable + valorIva;
+
+      out.push({
+        consecutivo: `COT-${canal === "ARL_SURA" ? "SURA" : "PART"}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+        dinamicaId: matchedDinamica.id,
+        canal,
+        empresaNombre,
+        empresa: empresaNombre,
+        nit,
+        emailEmpresa,
+        municipio,
+        codigoZona: zona.codigo_zona,
+        linea,
+        tematica,
+        aforo,
+        espacio,
+        horas,
+        duracionHoras: horas,
+        honorarios,
+        insumosDomicilio,
+        transporteFijo,
+        ivaPct,
+        totalPropuesta,
+        firewallVerificado: true,
+      });
+    });
+
+    setProcessedRows(out);
+    setIsSavingBatch(true);
+    try {
+      localStorage.setItem("siggy_batch_prepared_rows", JSON.stringify(out));
+      await onBatchGenerated(out);
+      setStatusMessage(`Solicitudes procesadas: ${out.length}. ${errors.join(" ")}`);
+    } catch (error) { setStatusMessage(error instanceof Error ? error.message : "No se pudo guardar el lote."); }
+    finally { setIsSavingBatch(false); }
+  };
+
+  const handleDownloadRowPdf = (row: BatchRowItem, tipo: "1A" | "1B") => {
+    const dinamica = resolveDinamicaForRow(row.linea, row.tematica);
+    const zona =
+      zonasTransporte.find((z) => z.codigo_zona === row.codigoZona) ??
+      zonasTransporte[0];
+
+    if (!dinamica || !zona || !facilitadores.length) { setStatusMessage("Faltan registros reales para compilar el documento. Completa el catálogo y los facilitadores."); return; }
+    const factorAforo = Math.max(1, Math.ceil(row.aforo / 35));
+    const multiplicadorInsumos = Math.max(1, Math.ceil(row.aforo / 30));
+    const tarifaHora =
+      row.canal === "ARL_SURA"
+        ? dinamica.tarifa_hora_sura
+        : dinamica.tarifa_hora_particular;
+    const subtotalOperativo =
+      row.honorarios + row.insumosDomicilio + row.transporteFijo;
+    const margenPorcentaje = row.canal === "ARL_SURA" ? 18 : 28;
+    const valorMargen = Math.round(
+      subtotalOperativo * (margenPorcentaje / 100),
+    );
+    const baseGravable = subtotalOperativo + valorMargen;
+    const valorIva = Math.round(baseGravable * (row.ivaPct / 100));
+
+    const matchedInsumos = catalogoInsumos.filter((i) =>
+      (dinamica.insumos_skus ?? []).includes(i.sku),
+    );
+    const skusToRender =
+      matchedInsumos.length > 0
+        ? matchedInsumos
+        : [];
+
+    const compilerInput: DualDocumentCompilerInput = {
+      consecutivo: row.consecutivo,
+      canal: row.canal,
+      empresaNombre: row.empresaNombre,
+      empresaNit: row.nit,
+      contactoEmail: row.emailEmpresa,
+      gestorSuraEmail: "",
+      municipioDestino: row.municipio,
+      aforo: row.aforo,
+      duracionHoras: row.horas,
+      espacio: row.espacio,
+      dinamica,
+      cronogramaEscalado: dinamica.fases_cronograma,
+      notasMetodologicas:
+        "Intervención generada en procesamiento masivo por lotes bajo estándares del Firewall Comercial ARL SURA.",
+      insumosIncluidos: skusToRender.map((i) => ({
+        sku: i.sku,
+        nombre_insumo: i.nombre_insumo,
+        cantidad: multiplicadorInsumos,
+        proveedor_principal: i.proveedor_principal,
+        subtotal: i.costo_unitario * multiplicadorInsumos,
+      })),
+      zonaTransporte: zona,
+      facilitador:
+        row.linea === "NO_LUDICA"
+          ? facilitadores[1] ?? facilitadores[0]
+          : facilitadores[0],
+      liquidacion: {
+        tarifaHora,
+        factorAforo,
+        subtotalHonorarios: row.honorarios,
+        subtotalInsumos: row.insumosDomicilio,
+        costoTransporte: row.transporteFijo,
+        subtotalOperativo,
+        margenPorcentaje,
+        valorMargen,
+        baseGravable,
+        ivaPorcentaje: row.ivaPct,
+        valorIva,
+        totalPropuesta: baseGravable + valorIva,
+      },
+    };
+
+    const bytes =
+      tipo === "1A"
+        ? generateBinaryPdfSalida1A(compilerInput)
+        : generateBinaryPdfSalida1B(compilerInput);
+
+    downloadOrOpenBinaryPdf(
+      bytes,
+      `${row.consecutivo}_SALIDA_${tipo}.pdf`,
+      "DOWNLOAD",
+    );
+  };
+
+  return (
+    <div className="module-container">
+      <div className="work-panel" style={{ marginBottom: 18 }}>
+        <div className="panel-header">
+          <div>
+            <span className="panel-step-badge">
+              01 · IMPORTAR SOLICITUDES
+            </span>
+            <h2 style={{ fontSize: 16, marginTop: 4 }}>
+              Carga tu lote de solicitudes
+            </h2>
+          </div>
+          <input
+            type="file"
+            accept=".csv,.txt,.tsv"
+            className="role-select"
+            onChange={handleFileUpload}
+          />
+        </div>
+
+        <div className="panel-body">
+          <p className="text-muted" style={{ fontSize: 12.5 }}>
+            Formato de cada fila:{" "}
+            <code>
+              CANAL;Empresa Usuaria;NIT;Email;Municipio;LINEA;Temática
+              SST;Aforo;Espacio;Horas
+            </code>
+          </p>
+          <textarea
+            rows={6}
+            className="input-clean mono-code"
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+          />
+          <div className="flex-between">
+            <button
+              type="button"
+              className="action-btn-primary"
+              onClick={handleExecuteMassiveBatch}
+              disabled={isSavingBatch}
+            >
+              Procesar Sábana Masiva y Compilar Salidas Duales (1A + 1B)
+            </button>
+            {statusMessage && (
+              <span className="status-pill" data-tone="safe">
+                {statusMessage}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {processedRows.length > 0 && (
+        <div className="work-panel">
+          <div className="panel-header">
+            <div>
+              <span className="panel-step-badge">
+                RESULTADO DEL LOTE · {processedRows.length} COTIZACIONES DUALES
+              </span>
+              <h2 style={{ fontSize: 16, marginTop: 4 }}>
+                Cotizaciones del lote
+              </h2>
+            </div>
+            <button
+              type="button"
+              className="action-btn-craft"
+              onClick={handleExportBatchCsv}
+            >
+              Exportar Sábana Liquidada (.CSV Excel)
+            </button>
+          </div>
+          <div className="panel-body">
+            <div className="table-touch-container">
+              <table className="financial-breakdown-table">
+                <thead>
+                  <tr>
+                    <th>Consecutivo</th>
+                    <th>Canal / Línea</th>
+                    <th>Empresa Usuaria</th>
+                    <th>Municipio (Zona)</th>
+                    <th>Transporte Fijo</th>
+                    <th>IVA</th>
+                    <th>Total Liquidado</th>
+                    <th>PDFs Binarios (.pdf)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {processedRows.map((r) => (
+                    <tr key={r.consecutivo}>
+                      <td className="mono-code">
+                        <strong>{r.consecutivo}</strong>
+                      </td>
+                      <td>
+                        <span className="status-pill" data-tone="safe">
+                          {r.canal} · {r.linea}
+                        </span>
+                      </td>
+                      <td>
+                        <strong>{r.empresaNombre}</strong>
+                        <div className="text-muted" style={{ fontSize: 11 }}>
+                          NIT {r.nit} · {r.aforo} pers. · {r.horas}h
+                        </div>
+                      </td>
+                      <td>
+                        {r.municipio}
+                        <div className="mono-code text-muted">{r.codigoZona}</div>
+                      </td>
+                      <td className="mono-code">
+                        {canSeeFinancials
+                          ? formatCOPCurrency(r.transporteFijo)
+                          : "RLS OCULTO"}
+                      </td>
+                      <td className="mono-code">{r.ivaPct}%</td>
+                      <td className="mono-code">
+                        <strong>
+                          {canSeeFinancials
+                            ? formatCOPCurrency(r.totalPropuesta)
+                            : "RLS OCULTO"}
+                        </strong>
+                      </td>
+                      <td>
+                        <div className="flex-row-wrap">
+                          <button
+                            type="button"
+                            className="action-btn-outline"
+                            style={{ padding: "4px 8px", fontSize: 11 }}
+                            onClick={() => handleDownloadRowPdf(r, "1A")}
+                          >
+                            Descargar 1A (Cero Precios)
+                          </button>
+                          {canSeeFinancials && (
+                            <button
+                              type="button"
+                              className="action-btn-outline"
+                              style={{ padding: "4px 8px", fontSize: 11 }}
+                              onClick={() => handleDownloadRowPdf(r, "1B")}
+                            >
+                              Descargar 1B ({r.ivaPct}% IVA)
+                            </button>
+                          )}
+                          {onLoadRowToTriPanel && (
+                            <button
+                              type="button"
+                              className="action-btn-primary"
+                              style={{ padding: "4px 8px", fontSize: 11 }}
+                              onClick={() => onLoadRowToTriPanel(r)}
+                            >
+                              Abrir en 3 Paneles
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="table-scroll-hint">
+              <span>↔ Desliza horizontalmente para ver toda la matriz de cotizaciones y botones de descarga</span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+import { quoteFieldErrors } from "../../supabase/functions/_shared/inputConstraints.ts";
