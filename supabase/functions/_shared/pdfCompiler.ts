@@ -197,7 +197,7 @@ export function generateBinaryPdfSalida1A(input: DualDocumentCompilerInput): Uin
     notas: input.notasMetodologicas, objetivos: (input.objetivosEspecificos || []).join(" | "),
     impacto: input.impactoEsperado || "", marco: input.dinamica.normativa_sst_referencia || "",
     cronograma: input.cronogramaEscalado.map(phase => `${phase.fase} ${phase.objetivo_momento} ${phase.descripcion_vivencial}`).join(" | "),
-    requerimientos: input.dinamica.requerimientos_empresa.join(" | "),
+    requerimientos: (input.dinamica.requerimientos_empresa || []).join(" | "),
     textos_adicionales: documentCustomText(input.layout),
   });
   if (!scan.passed) throw new Error("La propuesta metodológica contiene importes o precios. Revisa también los cuadros de texto añadidos antes de emitirla.");

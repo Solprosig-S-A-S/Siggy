@@ -16,7 +16,11 @@ function load(relative) {
   cache.set(filename, compiled);
   const nativeRequire = compiled.require.bind(compiled);
   compiled.require = (name) => {
-    if (name.endsWith("/lib/supabase")) return { getRuntimeConfig: () => ({ geminiApiKey: testKey }), formatCOPCurrency: (value) => String(value) };
+    if (name.endsWith("/lib/supabase")) return {
+      getRuntimeConfig: () => ({ geminiApiKey: testKey, supabaseUrl: "https://example.supabase.co", supabaseAnonKey: "anon-key" }),
+      getSupabaseClient: () => testKey ? ({ auth: { getSession: async () => ({ data: { session: { access_token: "test-jwt" } } }) } }) : null,
+      formatCOPCurrency: (value) => String(value),
+    };
     if (name.endsWith("/knowledgeIngestService")) return { getLocalKnowledgeBase: () => [] };
     if (name.startsWith(".")) {
       const resolved = path.resolve(path.dirname(filename), name);
@@ -62,17 +66,20 @@ function find(node, predicate) {
   global.fetch = async (url, options) => {
     const body = JSON.parse(options.body);
     requests.push({ url, body });
-    if (url.includes(":embedContent")) return { ok: true, json: async () => ({ embedding: { values: Array(768).fill(.1) } }) };
-    assert.ok(url.includes(":generateContent"));
-    if (responseMode === "quota") return { ok: false, status: 429 };
-    return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(responseMode === "invalid" ? { titulo_intervencion: "Incompleta" } : generated) }] } }] }) };
+    if (body.operation === "embed" || url.includes(":embedContent")) return { ok: true, json: async () => ({ model: "gemini-embedding-001", vector: Array(768).fill(.1), embedding: { values: Array(768).fill(.1) } }) };
+    assert.ok(url.includes("gemini-gateway") || url.includes("/api/gemini") || url.includes(":generateContent"));
+    if (responseMode === "quota") return { ok: false, status: 429, json: async () => ({ message: "Límite de cuota alcanzado en Gemini." }) };
+    const payloadText = JSON.stringify(responseMode === "invalid" ? { titulo_intervencion: "Incompleta" } : generated);
+    return { ok: true, json: async () => ({ model: "gemini-2.5-flash", text: payloadText, candidates: [{ content: { parts: [{ text: payloadText }] } }] }) };
   };
   try {
     const result = await runMultiAgentCognitivePipeline(params);
-    const request = requests.find((item) => item.url.includes(":generateContent"));
-    assert.ok(request.body.contents[0].parts[0].text.includes(params.generationOptions.instructions));
-    assert.ok(request.body.contents[0].parts[0].text.includes("personalizado"));
-    assert.ok(request.body.generationConfig.responseJsonSchema.required.includes("fases_cronograma"));
+    const request = requests.find((item) => item.body?.parts || item.url.includes(":generateContent"));
+    const promptText = request.body.parts?.[0]?.text || request.body.contents?.[0]?.parts?.[0]?.text || "";
+    const schemaObj = request.body.schema || request.body.generationConfig?.responseJsonSchema;
+    assert.ok(promptText.includes(params.generationOptions.instructions));
+    assert.ok(promptText.includes("personalizado"));
+    assert.ok(schemaObj.required.includes("fases_cronograma"));
     assert.equal(result.aiGeneratedTitle, generated.titulo_intervencion);
     assert.equal(result.cronogramaMinutos[0].minuto_inicio, 0);
     assert.equal(result.cronogramaMinutos.at(-1).minuto_fin, 120);
@@ -95,7 +102,7 @@ function find(node, predicate) {
     responseMode = "invalid";
     await assert.rejects(runMultiAgentCognitivePipeline(params), /no fue reemplazada/);
     testKey = "";
-    await assert.rejects(runMultiAgentCognitivePipeline(params), /Configura la clave/);
+    await assert.rejects(runMultiAgentCognitivePipeline(params), /Configura la conexi|Configura la clave/);
 
     const { ProposalEditor } = load("src/components/ProposalEditor.tsx");
     let draft = {

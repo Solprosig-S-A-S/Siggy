@@ -1,5 +1,5 @@
 import { canSeeEconomics } from "../_shared/accessControl.ts";
-import { requireAccess, assertLine, assertFacilitator, AccessError } from "../_shared/authorization.ts";
+import { requireAccess, assertLine, AccessError } from "../_shared/authorization.ts";
 // ========================================================================================
 // EDGE FUNCTION 7 (PRODUCCIÓN REAL): batch-quote-sura
 // ========================================================================================
@@ -7,24 +7,19 @@ import { requireAccess, assertLine, assertFacilitator, AccessError } from "../_s
 // Recibe un array de hasta 200 requerimientos simultáneos, resuelve para cada fila:
 // 1. La Zona de Transporte Paramétrica Fija según el municipio.
 // 2. El Kit de Insumos con Entrega a Domicilio escalado al aforo.
-// 3. El emparejamiento RAG por línea (Lúdica LÃ­der PedagÃ³gico vs Técnica DirecciÃ³n TÃ©cnica).
+// 3. El emparejamiento RAG por línea (Lúdica Líder Pedagógico vs Técnica Dirección Técnica).
 // 4. La verificación estricta del Firewall Comercial Cero-Precios en todas las Salidas 1A.
 // 5. La inserción masiva transaccional en `public.cotizaciones` y `public.ordenes_logistica_insumos`.
 // ========================================================================================
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
-import { z } from "https://deno.land/x/zod@v3.23.8/mod.ts";
+import { z } from "https://esm.sh/zod@4.6.7";
 import { handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
 import {
   assertZeroMonetaryLeakage,
   sanitizeAiPedagogicalText,
 } from "../_shared/firewall.ts";
 import { QuoteInputMatrixSchema } from "../_shared/schemas.ts";
-
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const SUPABASE_SERVICE_ROLE_KEY =
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
 const BatchRequestSchema = z.object({
   lote_nombre: z.string().default("SABANA_MASIVA_ARL_SURA"),
@@ -56,7 +51,7 @@ serve(async (req: Request) => {
         .eq("activo", true),
     ]);
 
-    const results = [];
+    const results: Array<Record<string, unknown>> = [];
 
     for (let idx = 0; idx < batch.items.length; idx++) {
       const item = batch.items[idx];
@@ -132,13 +127,30 @@ serve(async (req: Request) => {
             : "MIXTA";
 
       const tematicaLower = item.parametros_evento.tematica_sst.toLowerCase();
-      const matchedCatalogItem =
+      const rawTecnico =
         lineaMisional === "TECNICA_HIGIENE"
           ? (serviciosTecnicos ?? []).find(
-            (s: { tematica_sst?: string; titulo?: string }) =>
-              (s.tematica_sst ?? "").toLowerCase() === tematicaLower ||
-              (s.titulo ?? "").toLowerCase().includes(tematicaLower),
+            (s: { categoria_normativa?: string; titulo_servicio?: string; tematica_sst?: string; titulo?: string }) =>
+              (s.categoria_normativa ?? s.tematica_sst ?? "").toLowerCase().includes(tematicaLower) ||
+              (s.titulo_servicio ?? s.titulo ?? "").toLowerCase().includes(tematicaLower),
           ) ?? serviciosTecnicos?.[0]
+          : null;
+
+      const matchedCatalogItem =
+        lineaMisional === "TECNICA_HIGIENE"
+          ? rawTecnico
+            ? {
+                ...rawTecnico,
+                titulo: rawTecnico.titulo_servicio ?? rawTecnico.titulo,
+                normativa_sst_referencia: rawTecnico.norma_legal_aplicable ?? rawTecnico.normativa_sst_referencia,
+                descripcion_metodologica: rawTecnico.alcance_tecnico ?? rawTecnico.descripcion_metodologica,
+                objetivo_pedagogico:
+                  rawTecnico.objetivo_pedagogico ??
+                  `Garantizar el cumplimiento técnico-normativo bajo ${rawTecnico.norma_legal_aplicable ?? "normativa SST vigente"} ejecutado por ${rawTecnico.perfil_profesional_requerido ?? "especialista SST"}.`,
+                tarifa_sura_base: rawTecnico.tarifa_hora_sura ?? rawTecnico.tarifa_sura_base,
+                tarifa_particular_base: rawTecnico.tarifa_hora_particular ?? rawTecnico.tarifa_particular_base,
+              }
+            : null
           : (dinamicas ?? []).find(
             (d: { tematica_sst?: string; titulo?: string }) =>
               (d.tematica_sst ?? "").toLowerCase() === tematicaLower ||
@@ -173,8 +185,8 @@ serve(async (req: Request) => {
         linea_misional: lineaMisional,
         responsable_operativo:
           lineaMisional === "TECNICA_HIGIENE"
-            ? "DirecciÃ³n TÃ©cnica — Dirección Técnica SST (Línea B)"
-            : "LÃ­der PedagÃ³gico — Dirección Pedagógica y Facilitación Vivencial (Línea A)",
+            ? "Dirección Técnica — Dirección Técnica SST (Línea B)"
+            : "Líder Pedagógico — Dirección Pedagógica y Facilitación Vivencial (Línea A)",
         empresa_usuaria: {
           razon_social: item.cliente.empresa_usuaria_nombre,
           nit: item.cliente.nit,
@@ -246,7 +258,7 @@ serve(async (req: Request) => {
         },
         galeria_referencia_storage: [],
         entregables_auditoria_operaciones: [
-          "Planilla PILA verificada por CoordinaciÃ³n de Operaciones",
+          "Planilla PILA verificada por Coordinación de Operaciones",
           "Acta de asistencia firmada",
         ],
       };
@@ -398,4 +410,3 @@ serve(async (req: Request) => {
     );
   }
 });
-

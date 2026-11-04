@@ -2,7 +2,7 @@ import { hasCoordinates, MapLocation, normalizeMapLocation } from "../../supabas
 
 // User-triggered suggestions are debounced by the picker, cached and serialized here.
 // A configurable Photon instance can replace the public demo.
-const endpoint = import.meta.env.VITE_PHOTON_URL || "https://photon.komoot.io";
+const endpoint = import.meta.env?.VITE_PHOTON_URL || "https://photon.komoot.io";
 const cache = new Map<string, MapLocation[]>();
 let nextRequest = 0;
 let queue = Promise.resolve();

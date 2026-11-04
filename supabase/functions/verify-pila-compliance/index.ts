@@ -1,7 +1,8 @@
-import { requireAccess, assertLine, assertFacilitator, AccessError } from "../_shared/authorization.ts";
+import { requireAccess, assertFacilitator, AccessError } from "../_shared/authorization.ts";
 import { executeGemini } from "../_shared/geminiGateway.ts";
+import { parseStorageReference } from "../_shared/storageReferences.ts";
 // ========================================================================================
-// EDGE FUNCTION 5 (PRODUCCIÓN REAL): verify-pila-compliance (MÓDULO OPERACIONES + CLAUDE OCR)
+// EDGE FUNCTION 5 (PRODUCCIÓN REAL): verify-pila-compliance (MÓDULO OPERACIONES + GEMINI OCR)
 // ========================================================================================
 // 1. Si recibe el archivo en Base64 (`archivo_base64` + `mime_type`), lo sube al bucket
 //    privado `auditoria-operaciones` en Supabase Storage y ejecuta OCR Multimodal con Gemini 2.5
@@ -12,13 +13,10 @@ import { executeGemini } from "../_shared/geminiGateway.ts";
 // ========================================================================================
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
-import { z } from "https://deno.land/x/zod@v3.23.8/mod.ts";
+import { z } from "https://esm.sh/zod@4.6.7";
 import { handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const SUPABASE_SERVICE_ROLE_KEY =
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 
 const VerifyPilaSchema = z.object({
@@ -54,9 +52,14 @@ async function runGeminiPilaOcr(
   estadoPagoDetectado?: string;
   riesgoDetectado?: string;
 }> {
-  const result = await executeGemini({ system: "Extrae solo los datos visibles de la planilla PILA. No inventes datos ni confirmes pagos si no se ve un comprobante. Devuelve JSON con numeroPlanillaDetectado, periodoDetectado (YYYY-MM), arlDetectada, riesgoDetectado y estadoPagoDetectado (PAGADA, PENDIENTE o NO_VERIFICADA).", parts: [{ inlineData: { mimeType, data: base64Data } }] }, GEMINI_API_KEY);
-  const parsed = JSON.parse(result.text || "{}");
-  return { ...parsed, ocrExecuted: true };
+  if (!GEMINI_API_KEY) return { ocrExecuted: false };
+  try {
+    const result = await executeGemini({ system: "Extrae solo los datos visibles de la planilla PILA. No inventes datos ni confirmes pagos si no se ve un comprobante. Devuelve JSON con numeroPlanillaDetectado, periodoDetectado (YYYY-MM), arlDetectada, riesgoDetectado y estadoPagoDetectado (PAGADA, PENDIENTE o NO_VERIFICADA).", parts: [{ inlineData: { mimeType, data: base64Data } }] }, GEMINI_API_KEY);
+    const parsed = JSON.parse(result.text || "{}");
+    return { ...parsed, ocrExecuted: true };
+  } catch {
+    return { ocrExecuted: false };
+  }
 }
 
 serve(async (req: Request) => {
@@ -69,13 +72,12 @@ serve(async (req: Request) => {
     await assertFacilitator(accessContext, input.facilitador_id);
     const supabase = accessContext.admin;
 
-    let finalSoporteUrl =
-      input.soporte_pago_url || "";
+    let finalSoporteUrl = input.soporte_pago_url?.trim() || "";
     let ocrResult: Awaited<ReturnType<typeof runGeminiPilaOcr>> = {
       ocrExecuted: false,
     };
 
-    // Si se adjuntó el archivo real en Base64, subirlo a `auditoria-operaciones` y ejecutar OCR
+    // Si se adjuntó el archivo real en Base64, subirlo a `auditoria-operaciones` (si aún no tiene URL de Storage) y ejecutar OCR
     if (input.archivo_base64 && input.archivo_mime_type) {
       const cleanBase64 = input.archivo_base64.replace(
         /^data:[^;]+;base64,/,
@@ -88,38 +90,37 @@ serve(async (req: Request) => {
       }
 
       if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error("El soporte debe tener entre 1 byte y 10 MB.");
-      const ext = input.archivo_mime_type === "application/pdf" ? "pdf" : input.archivo_mime_type === "image/jpeg" ? "jpg" : "png";
-      const storagePath = `${accessContext.user.id}/${input.periodo_mes_anio}/${input.facilitador_id}_${crypto.randomUUID()}.${ext}`;
+      if (!finalSoporteUrl) {
+        const ext = input.archivo_mime_type === "application/pdf" ? "pdf" : input.archivo_mime_type === "image/jpeg" ? "jpg" : "png";
+        const storagePath = `${accessContext.user.id}/${input.periodo_mes_anio}/${input.facilitador_id}_${crypto.randomUUID()}.${ext}`;
 
-      const { error: uploadError } = await supabase.storage
-        .from("auditoria-operaciones")
-        .upload(storagePath, bytes, {
-          contentType: input.archivo_mime_type,
-          upsert: true,
-        });
+        const { error: uploadError } = await supabase.storage
+          .from("auditoria-operaciones")
+          .upload(storagePath, bytes, {
+            contentType: input.archivo_mime_type,
+            upsert: true,
+          });
 
-      if (uploadError) throw new Error("No se pudo guardar el soporte PILA.");
-      const { data: signed } = await supabase.storage
-        .from("auditoria-operaciones")
-        .createSignedUrl(storagePath, 60 * 60 * 24 * 30);
-
-      if (!signed?.signedUrl) throw new Error("No se pudo crear el acceso al soporte PILA.");
-      finalSoporteUrl = signed.signedUrl;
+        if (uploadError) throw new Error("No se pudo guardar el soporte PILA.");
+        finalSoporteUrl = `storage://auditoria-operaciones/${storagePath}`;
+      }
       ocrResult = await runGeminiPilaOcr(
         cleanBase64,
         input.archivo_mime_type,
       );
     }
 
-    let support: URL;
-    try { support = new URL(finalSoporteUrl); } catch { throw new Error("Adjunta un soporte PILA real antes de continuar."); }
-    const object = support.pathname.match(/^\/storage\/v1\/object\/(?:sign|public|authenticated)\/auditoria-operaciones\/(.+)$/);
-    if (support.origin !== new URL(SUPABASE_URL).origin || !object) throw new Error("Sube el soporte PILA al almacenamiento de esta aplicación.");
-    const objectPath = decodeURIComponent(object[1]);
-    if (accessContext.role === "facilitador_externo" && !objectPath.startsWith(`${accessContext.user.id}/`)) throw new AccessError("El soporte debe pertenecer a tu cuenta.");
-    const { data: proof, error: proofError } = await accessContext.client.storage.from("auditoria-operaciones").createSignedUrl(objectPath, 3600);
+    if (!finalSoporteUrl) throw new Error("Adjunta un soporte PILA real antes de continuar.");
+    const parsedRef = parseStorageReference(finalSoporteUrl, SUPABASE_URL);
+    if (parsedRef.bucket !== "auditoria-operaciones") throw new Error("Sube el soporte PILA al almacenamiento de auditoría de esta aplicación.");
+    const objectPath = parsedRef.path;
+    if (accessContext.role === "facilitador_externo" && !objectPath.startsWith(`${accessContext.user.id}/`)) {
+      throw new AccessError("El soporte debe pertenecer a tu cuenta.");
+    }
+    const { data: proof, error: proofError } = await supabase.storage.from("auditoria-operaciones").createSignedUrl(objectPath, 3600);
     if (proofError || !proof?.signedUrl) throw new Error("El soporte no existe o no tienes permiso para utilizarlo.");
-    finalSoporteUrl = proof.signedUrl;
+    finalSoporteUrl = `storage://auditoria-operaciones/${objectPath}`;
+
     // Regla de seguridad: Un facilitador externo solo puede cargar soporte (queda en espera de Coordinación de Operaciones)
     const esCoordinacionOperacionesODireccionGeneral =
       accessContext.role === "admin_operaciones" ||

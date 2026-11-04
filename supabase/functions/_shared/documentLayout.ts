@@ -10,10 +10,10 @@ export interface SceneText {
   id: string; rootId: string; label: string; text: string; editKey?: string;
   page: number; x: number; y: number; width: number; height: number;
   fontSize: number; lineHeight: number; fontFamily: "sans" | "serif";
-  bold: boolean; color: string; align: "left" | "center" | "right";
+  bold: boolean; color: string; align: "left" | "center" | "right"; locked: boolean;
   lines: string[]; kind: "title" | "heading" | "body" | "meta" | "amount";
 }
-export interface SceneImage { id: string; image: DocumentImage; index: number; page: number; x: number; y: number; width: number; height: number; }
+export interface SceneImage { id: string; image: DocumentImage; index: number; page: number; x: number; y: number; width: number; height: number; locked: boolean; }
 export interface DocumentScene { width: number; height: number; pageCount: number; blocks: SceneText[]; images: SceneImage[]; variant: DocumentVariant; reference: string; }
 const emptyVariant = (): DocumentVariantLayout => ({ blocks: {}, customTexts: [], images: {} });
 const number = (value: unknown, min: number, max: number, fallback?: number) => typeof value === "number" && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
@@ -27,6 +27,7 @@ function cleanStyle(raw: unknown): DocumentTextStyle {
     fontFamily: ["sans", "serif"].includes(s.fontFamily!) ? s.fontFamily : undefined,
     bold: typeof s.bold === "boolean" ? s.bold : undefined,
     hidden: typeof s.hidden === "boolean" ? s.hidden : undefined,
+    locked: typeof s.locked === "boolean" ? s.locked : undefined,
     color: typeof s.color === "string" && /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : undefined,
   }).filter(([, value]) => value !== undefined));
 }
@@ -48,7 +49,7 @@ export function normalizeDocumentLayout(raw: unknown): DocumentLayout {
     }
     if (Object.keys(data.images || {}).length > 100) throw new Error("Hay demasiados ajustes de imágenes en el documento.");
     for (const [id, image] of Object.entries(data.images || {})) if (/^[\w-]{1,100}$/.test(id) && !["__proto__", "constructor", "prototype"].includes(id) && image) {
-      result[variant].images[id] = { x: number(image.x, 0, 792, MARGIN)!, y: number(image.y, 0, 792, TOP)!, width: number(image.width, 16, 760, 180)!, page: Math.floor(number(image.page, 0, MAX_PAGES - 1, 0)!) };
+      result[variant].images[id] = { x: number(image.x, 0, 792, MARGIN)!, y: number(image.y, 0, 792, TOP)!, width: number(image.width, 16, 760, 180)!, page: Math.floor(number(image.page, 0, MAX_PAGES - 1, 0)!), locked: image.locked === true };
     }
   }
   return result;
@@ -116,7 +117,7 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
       const chunk = rest.slice(0, capacity); rest = rest.slice(capacity);
       if (targetPage >= MAX_PAGES) throw new Error("El texto supera el límite de páginas. Amplía su ancho o reduce el tamaño.");
       blocks.push({ id: `${id}:${fragment}`, rootId: id, text, label: options.label ?? id, editKey: options.editKey, page: targetPage, x, y: targetY, width: w, height: chunk.length * step,
-        fontSize, lineHeight, fontFamily, bold, color: style.color ?? options.color ?? DOCUMENT_INK, align: style.align ?? options.align ?? "left", lines: chunk, kind: options.kind ?? "body" });
+        fontSize, lineHeight, fontFamily, bold, color: style.color ?? options.color ?? DOCUMENT_INK, align: style.align ?? options.align ?? "left", locked: style.locked === true, lines: chunk, kind: options.kind ?? "body" });
       lastPage = targetPage; lastY = targetY + chunk.length * step; fragment++;
       if (rest.length) { targetPage++; targetY = TOP; }
     }
@@ -179,7 +180,7 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
     section("logistics", "Recursos y condiciones de ejecución", "04");
     if (input.insumosIncluidos.length) input.insumosIncluidos.forEach((item, index) => add(`supply-${index}`, `${item.cantidad} × ${item.nombre_insumo}`, { fontSize: 10, gap: 5, label: `Recurso ${index + 1}` }));
     else add("supplies-empty", "Sin insumos físicos adicionales registrados.", { fontSize: 10, color: DOCUMENT_MUTED, label: "Recursos" });
-    input.dinamica.requerimientos_empresa.forEach((text, index) => add(`requirement-${index}`, `- ${text}`, { editKey: `requirement-${index}`, fontSize: 10, gap: 5, label: `Requerimiento ${index + 1}` }));
+    (input.dinamica.requerimientos_empresa || []).forEach((text, index) => add(`requirement-${index}`, `- ${text}`, { editKey: `requirement-${index}`, fontSize: 10, gap: 5, label: `Requerimiento ${index + 1}` }));
     const complianceHeight = estimate("facilitator", input.facilitador.nombre_completo || "Facilitador por asignar", 10.5, true, 4) +
       (input.facilitador.licencia_sst_numero ? estimate("license", `Licencia SST: ${input.facilitador.licencia_sst_numero}`, 9, false, 4) : 0) +
       estimate("compliance", `PILA: ${input.facilitador.numero_planilla_pila || "Por verificar"}  |  Periodo: ${input.facilitador.pila_periodo || "Por verificar"}`, 9, false, 10);
@@ -226,7 +227,7 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
       if (imageY + imageHeight > height - BOTTOM) { imagePage++; imageY = TOP; }
     }
     imageY = Math.max(override ? 16 : TOP - 6, Math.min(height - (override ? 16 : BOTTOM) - imageHeight, imageY));
-    images.push({ id: image.id, image, index, page: imagePage, x: Math.max(16, Math.min(width - 16 - imageWidth, override?.x ?? MARGIN + image.x * contentWidth)), y: imageY, width: imageWidth, height: imageHeight });
+    images.push({ id: image.id, image, index, page: imagePage, x: Math.max(16, Math.min(width - 16 - imageWidth, override?.x ?? MARGIN + image.x * contentWidth)), y: imageY, width: imageWidth, height: imageHeight, locked: override?.locked === true });
   });
   const pageCount = Math.max(1, ...blocks.map(block => block.page + 1), ...images.map(image => image.page + 1));
   if (pageCount > MAX_PAGES) throw new Error("El documento supera el límite de 60 páginas.");
@@ -234,11 +235,15 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
 }
 
 export function documentOverlaps(scene: DocumentScene): string[] {
-  const items = [...scene.blocks, ...scene.images, ...Array.from({ length: scene.pageCount }, (_, page) => documentPageFurniture(scene, page)).flat()], collisions = new Set<string>();
-  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
-    const a = items[i], b = items[j];
-    if (a.page !== b.page || a.x + a.width <= b.x + 1 || b.x + b.width <= a.x + 1 || a.y + a.height <= b.y + 1 || b.y + b.height <= a.y + 1) continue;
-    collisions.add("rootId" in a ? a.rootId : a.id); collisions.add("rootId" in b ? b.rootId : b.id);
+  const items = [...scene.blocks, ...scene.images, ...Array.from({ length: scene.pageCount }, (_, page) => documentPageFurniture(scene, page)).flat()].sort((a,b)=>a.page-b.page || a.y-b.y), collisions = new Set<string>();
+  let active: Array<SceneText | SceneImage> = [];
+  for (const a of items) {
+    active = active.filter(b => b.page === a.page && b.y + b.height > a.y + 1);
+    for (const b of active) {
+      if (a.x + a.width <= b.x + 1 || b.x + b.width <= a.x + 1 || a.y + a.height <= b.y + 1) continue;
+      collisions.add("rootId" in a ? a.rootId : a.id); collisions.add("rootId" in b ? b.rootId : b.id);
+    }
+    active.push(a);
   }
   return [...collisions];
 }
@@ -246,7 +251,7 @@ export function documentOverlaps(scene: DocumentScene): string[] {
 export function documentPageFurniture(scene: DocumentScene, page: number): SceneText[] {
   const text = (id: string, value: string, x: number, y: number, width: number, fontSize: number, bold = false, align: "left" | "right" = "left", color = DOCUMENT_MUTED): SceneText => ({
     id, rootId: id, label: value, text: value, page, x, y, width, height: fontSize * 1.3,
-    fontSize, fontFamily: "sans", lineHeight: 1.3, bold, align, color,
+    fontSize, fontFamily: "sans", lineHeight: 1.3, bold, align, color, locked: true,
     lines: wrapDocumentText(value, width, fontSize, "sans", bold), kind: "meta",
   });
   return [

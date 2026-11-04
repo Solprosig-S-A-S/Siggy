@@ -10,7 +10,7 @@ export async function requestGemini(input: { operation?: "generate" | "embed"; s
   try {
     onProgress?.("Solicitud enviada al servidor de Gemini. Esperando la respuesta de Google…");
     let response: Response;
-    if (import.meta.env.DEV || import.meta.env.MODE === "review") {
+    if (import.meta.env?.DEV || import.meta.env?.MODE === "review") {
       const { data } = await getSupabaseClient()?.auth.getSession() || { data: null };
       if (!data?.session?.access_token) throw new Error("Inicia sesión antes de utilizar Gemini.");
       response = await fetch("/api/gemini", { method: "POST", headers: { "Content-Type": "application/json", "x-siggy-session": data.session.access_token }, body: JSON.stringify(input), signal: controller.signal });

@@ -1,4 +1,5 @@
 import { MapLocation } from "../../supabase/functions/_shared/location.ts";
+import { canUseLine, hasPermission, normalizeRole } from "../../supabase/functions/_shared/accessControl.ts";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
 import type { ProposalGenerationFeedback } from "../types/proposal";
 import { DocumentLayoutEditor } from "./DocumentLayoutEditor";
@@ -138,7 +139,7 @@ interface CotizadorTriPanelProps {
 }
 
 export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
-  currentRole: _currentRole,
+  currentRole,
   consecutivoActual,
   cotizacionesGuardadas,
   onLoadSavedQuote,
@@ -218,6 +219,23 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   onOpenAgenda,
   handleBinaryPdfAction,
 }) => {
+  const normalizedRole = normalizeRole(currentRole) ?? "ludica_vivencial";
+  const canUseLudica = canUseLine(normalizedRole, "LUDICA");
+  const canUseTecnica = canUseLine(normalizedRole, "NO_LUDICA");
+  const canUseMixta = canUseLine(normalizedRole, "MIXTA");
+  const canDispatchQuote = hasPermission(normalizedRole, "dispatch");
+  const visibleCotizaciones = cotizacionesGuardadas.filter((cot) => canUseLine(normalizedRole, cot.linea_operativa));
+  useEffect(() => {
+    if (tipoActividad === "LUDICA" && !canUseLudica && canUseTecnica) {
+      setTipoActividad("NO_LUDICA");
+      setTematicaSst(tematicasChips[3] || "Consultoría Técnica SG-SST");
+    } else if (tipoActividad === "NO_LUDICA" && !canUseTecnica && canUseLudica) {
+      setTipoActividad("LUDICA");
+      setTematicaSst(tematicasChips[0]);
+    } else if (tipoActividad === "MIXTA" && !canUseMixta) {
+      setTipoActividad(canUseTecnica ? "NO_LUDICA" : "LUDICA");
+    }
+  }, [normalizedRole, tipoActividad, canUseLudica, canUseTecnica, canUseMixta]);
   const [mobileCol, setMobileCol] = useState<1 | 2 | 3>(1);
   const [isCol1Collapsed, setIsCol1Collapsed] = useState<boolean>(false);
   const [editingAll, setEditingAll] = useState(false);
@@ -259,6 +277,67 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
 
   const handleSelectEnfoque = (approach: ProposalApproach) => {
     onChangeGenerationOptions({ ...generationOptions, approach });
+  };
+
+  // Bloqueo manual vs Asistente IA para parámetros clave (Horas, Aforo, Espacio)
+  const [paramLocked, setParamLocked] = useState<{
+    duracion: boolean;
+    aforo: boolean;
+    espacio: boolean;
+  }>({
+    duracion: false,
+    aforo: false,
+    espacio: false,
+  });
+
+  const [isCustomTematica, setIsCustomTematica] = useState<boolean>(() => !tematicasChips.includes(tematicaSst) && tematicaSst.trim().length > 0);
+
+  const handleTextAdaptiveCheck = (text: string) => {
+    if (!text) return;
+    const lower = text.toLowerCase();
+
+    // Adaptar horas si no están bloqueadas manualmente por el usuario en el menú
+    if (!paramLocked.duracion) {
+      const matchHours = lower.match(/\b(\d+(?:[.,]\d+)?)\s*(?:horas|hora|hrs|hr|h)\b/);
+      if (matchHours?.[1]) {
+        const val = parseFloat(matchHours[1].replace(",", "."));
+        if (Number.isFinite(val) && val >= 0.5 && val <= 40) {
+          setDuracionHoras(val);
+        }
+      } else if (lower.includes("media jornada") || lower.includes("medio turno") || lower.includes("4 horas")) {
+        setDuracionHoras(4);
+      } else if (lower.includes("jornada completa") || lower.includes("turno completo") || lower.includes("8 horas") || lower.includes("todo el día")) {
+        setDuracionHoras(8);
+      } else {
+        const matchMins = lower.match(/\b(\d+)\s*(?:minutos|min)\b/);
+        if (matchMins?.[1]) {
+          const mins = parseInt(matchMins[1], 10);
+          if (mins >= 30) {
+            setDuracionHoras(Math.round((mins / 60) * 10) / 10);
+          }
+        }
+      }
+    }
+
+    // Adaptar aforo si no está bloqueado manualmente por el usuario en el menú
+    if (!paramLocked.aforo) {
+      const matchParticipants = lower.match(/\b(\d+)\s*(?:personas|participantes|colaboradores|trabajadores|asistentes|cupos|usuarios)\b/);
+      if (matchParticipants?.[1]) {
+        const num = parseInt(matchParticipants[1], 10);
+        if (num >= 1 && num <= 2000) {
+          setAforoPersonas(num);
+        }
+      }
+    }
+
+    // Adaptar espacio si no está bloqueado manualmente por el usuario en el menú
+    if (!paramLocked.espacio) {
+      if (lower.includes("auditorio")) setEspacio("AUDITORIO");
+      else if (lower.includes("cancha")) setEspacio("CANCHA");
+      else if (lower.includes("cerrado") || lower.includes("salón") || lower.includes("sala")) setEspacio("CERRADO");
+      else if (lower.includes("abierto") || lower.includes("aire libre") || lower.includes("patio") || lower.includes("campo")) setEspacio("ABIERTO");
+      else if (lower.includes("mixto")) setEspacio("MIXTO");
+    }
   };
 
   const generationNotice = generationFeedback ? <div className="gemini-generation-feedback" data-state={generationFeedback.state} role={generationFeedback.state === "error" ? "alert" : "status"} aria-live="polite">
@@ -307,10 +386,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
         {/* HISTORIAL RÁPIDO DE COTIZACIONES ACTIVAS */}
         <div className="quote-history-bar">
           <span className="quote-history-label">
-            Recientes ({cotizacionesGuardadas.length})
+            Recientes ({visibleCotizaciones.length})
           </span>
           <div className="quote-history-pills">
-            {cotizacionesGuardadas.slice(0, 8).map((cot) => (
+            {visibleCotizaciones.slice(0, 8).map((cot) => (
               <button
                 key={cot.id}
                 type="button"
@@ -325,7 +404,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 </span>
               </button>
             ))}
-            {cotizacionesGuardadas.length === 0 && <span className="text-muted">Aún no hay cotizaciones guardadas.</span>}
+            {visibleCotizaciones.length === 0 && <span className="text-muted">Aún no hay cotizaciones guardadas en tu línea.</span>}
           </div>
         </div>
       </div>
@@ -381,9 +460,69 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
           </div>
 
           <div className="panel-body">
+            {/* 1. EMPRESA USUARIA Y CONTACTO DE DESPACHO (ORDENADO Y ESTRUCTURADO) */}
+            <div className="field-group" style={{ background: "var(--bg-surface-elevated)", padding: "16px", borderRadius: "var(--radius-card)", border: "1px solid var(--border-hairline)" }}>
+              <div className="field-label" style={{ marginBottom: 10, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ fontWeight: 800, fontSize: 13, color: "var(--ink-primary)" }}>1. Empresa Usuaria y Contacto de Despacho</span>
+                <span className="mono-code text-muted" style={{ fontSize: 10.5 }}>DATOS FISCALES &amp; ENVÍO</span>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <div>
+                  <label htmlFor="quote-company-name" style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-secondary)", display: "block", marginBottom: 4 }}>
+                    Razón Social de la Empresa Usuaria
+                  </label>
+                  <input
+                    id="quote-company-name"
+                    type="text"
+                    className="input-clean"
+                    value={empresaNombre}
+                    maxLength={FIELD_LIMITS.company}
+                    aria-label="Razón social de la empresa"
+                    onChange={(e) => setEmpresaNombre(e.target.value)}
+                    placeholder="Ej. Contecar S.A. / Sociedad Portuaria de Cartagena"
+                  />
+                </div>
+
+                <div className="grid-responsive-two" style={{ gap: 12 }}>
+                  <div>
+                    <label htmlFor="quote-company-nit" style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-secondary)", display: "block", marginBottom: 4 }}>
+                      NIT de la Empresa
+                    </label>
+                    <input
+                      id="quote-company-nit"
+                      type="text"
+                      className="input-clean"
+                      value={empresaNit}
+                      maxLength={FIELD_LIMITS.nit}
+                      aria-label="NIT de la empresa"
+                      aria-invalid={!!nitError(empresaNit)}
+                      aria-describedby="quote-nit-hint"
+                      onChange={(e) => setEmpresaNit(e.target.value)}
+                      placeholder="Ej. 900.123.456-7"
+                    />
+                    <small id="quote-nit-hint" className={nitError(empresaNit) ? "field-constraint-error" : "field-constraint-hint"} style={{ display: "block", marginTop: 4 }}>
+                      {nitError(empresaNit) || "Incluye dígito de verificación."}
+                    </small>
+                  </div>
+
+                  <div>
+                    <EmailField id="quote-company-email" label="Correo de contacto / despacho" value={contactoEmail} onChange={setContactoEmail} />
+                  </div>
+                </div>
+
+                {canal === "ARL_SURA" && (
+                  <div style={{ paddingTop: 4 }}>
+                    <EmailField id="quote-manager-email" label="Correo del gestor ARL SURA (Opcional)" value={gestorSuraEmail} onChange={setGestorSuraEmail} placeholder="gestor@sura.com.co" />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 2. CANAL COMERCIAL */}
             <div className="field-group">
               <div className="field-label">
-                <span>1. Canal comercial</span>
+                <span>2. Canal comercial</span>
                 <span className="mono-code">
                   {canal === "ARL_SURA" ? "IVA 0% · DUAL" : "IVA 19% · UNIFICADO"}
                 </span>
@@ -412,67 +551,134 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               </div>
             </div>
 
+            {/* 3. LÍNEA DE SERVICIO (LISTA DESPLEGABLE LIMPIA, SIN TARJETAS DUPLICADAS) */}
             <div className="field-group">
               <div className="field-label">
-                <span>2. Línea de servicio</span>
+                <span>3. Línea de servicio</span>
+                <span className="mono-code text-muted" style={{ fontSize: 10.5 }}>
+                  {canUseMixta ? "LÍNEAS A + B HABILITADAS" : canUseLudica ? "EXCLUSIVO LÍNEA A" : "EXCLUSIVO LÍNEA B"}
+                </span>
               </div>
-              <div className="chip-cloud">
-                <button
-                  type="button"
-                  className="interactive-chip"
-                  data-active={tipoActividad === "LUDICA"}
-                  onClick={() => {
-                    setTipoActividad("LUDICA");
-                    setTematicaSst(tematicasChips[0]);
-                  }}
-                >
-                  Línea A: Lúdica Vivencial
-                </button>
-                <button
-                  type="button"
-                  className="interactive-chip"
-                  data-craft="true"
-                  data-active={tipoActividad === "NO_LUDICA"}
-                  onClick={() => {
-                    setTipoActividad("NO_LUDICA");
-                    setTematicaSst(tematicasChips[3] || "Consultoría Técnica SG-SST");
-                  }}
-                >
-                  Línea B: Técnica Consultoría
-                </button>
-                <button
-                  type="button"
-                  className="interactive-chip"
-                  data-active={tipoActividad === "MIXTA"}
-                  onClick={() => setTipoActividad("MIXTA")}
-                >
-                  Intervención Mixta (A + B)
-                </button>
-              </div>
+              
+              <select
+                className="input-clean"
+                value={tipoActividad}
+                onChange={(e) => {
+                  const next = e.target.value as TipoActividad;
+                  setTipoActividad(next);
+                  if (next === "LUDICA") setTematicaSst(tematicasChips[0]);
+                  else if (next === "NO_LUDICA") setTematicaSst(tematicasChips[3] || "Consultoría Técnica SG-SST");
+                }}
+                style={{ fontWeight: 600, width: "100%" }}
+              >
+                <option value="LUDICA" disabled={!canUseLudica}>Línea A: Lúdica Vivencial (Dinámicas y Talleres)</option>
+                <option value="NO_LUDICA" disabled={!canUseTecnica}>Línea B: Técnica Consultoría (Higiene y SG-SST)</option>
+                <option value="MIXTA" disabled={!canUseMixta}>Intervención Mixta (Lúdica + Técnica)</option>
+              </select>
             </div>
 
+            {/* 4. TEMÁTICA SST (LISTA DESPLEGABLE CON MODO ESCRITURA, SIN TARJETAS DUPLICADAS) */}
             <div className="field-group">
-              <div className="field-label">
-                <span>3. Temática SST</span>
+              <div className="field-label" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span>4. Temática SST</span>
+                <button
+                  type="button"
+                  className="auth-inline-link"
+                  style={{ fontSize: 11, fontWeight: 700, padding: 0 }}
+                  onClick={() => setIsCustomTematica(!isCustomTematica)}
+                  title="Alternar entre lista desplegable y escritura libre"
+                >
+                  {isCustomTematica ? "📋 Elegir del catálogo" : "✍️ Escribir temática personalizada"}
+                </button>
               </div>
-              <div className="chip-cloud">
-                {tematicasChips.map((tema) => (
+
+              {isCustomTematica ? (
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    type="text"
+                    list="tematicas-sst-datalist"
+                    className="input-clean"
+                    value={tematicaSst}
+                    autoFocus
+                    onChange={(e) => {
+                      setTematicaSst(e.target.value);
+                      handleTextAdaptiveCheck(e.target.value);
+                    }}
+                    placeholder="Escribe la temática personalizada aquí..."
+                    style={{ fontWeight: 600, flex: 1 }}
+                  />
+                  <datalist id="tematicas-sst-datalist">
+                    {tematicasChips.map((tema) => (
+                      <option key={tema} value={tema} />
+                    ))}
+                  </datalist>
                   <button
-                    key={tema}
                     type="button"
-                    className="interactive-chip"
-                    data-active={tematicaSst === tema}
-                    onClick={() => setTematicaSst(tema)}
+                    className="action-btn-outline"
+                    onClick={() => {
+                      setIsCustomTematica(false);
+                      if (!tematicasChips.includes(tematicaSst)) {
+                        setTematicaSst(tematicasChips[0]);
+                      }
+                    }}
+                    title="Volver a la lista desplegable"
+                    style={{ fontSize: 12, padding: "0 12px", whiteSpace: "nowrap", height: 40 }}
                   >
-                    {tema}
+                    📋 Ver lista
                   </button>
-                ))}
-              </div>
+                </div>
+              ) : (
+                <select
+                  className="input-clean"
+                  value={tematicasChips.includes(tematicaSst) ? tematicaSst : "__CUSTOM__"}
+                  onChange={(e) => {
+                    if (e.target.value === "__CUSTOM__") {
+                      setIsCustomTematica(true);
+                      setTematicaSst("");
+                    } else {
+                      setTematicaSst(e.target.value);
+                      handleTextAdaptiveCheck(e.target.value);
+                    }
+                  }}
+                  style={{ fontWeight: 600, width: "100%" }}
+                >
+                  <option value="" disabled>Selecciona una temática del catálogo...</option>
+                  {tematicasChips.map((tema) => (
+                    <option key={tema} value={tema}>{tema}</option>
+                  ))}
+                  <option value="__CUSTOM__">✍️ Escribir otra temática personalizada...</option>
+                </select>
+              )}
             </div>
 
+            {/* 5. AFORO DE COLABORADORES */}
             <div className="field-group">
               <div className="field-header-row">
-                <span className="field-label-text">4. Aforo de Colaboradores</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span className="field-label-text">5. Aforo de Colaboradores</span>
+                  {paramLocked.aforo ? (
+                    <button
+                      type="button"
+                      className="status-pill"
+                      data-tone="safe"
+                      style={{ fontSize: 10.5, border: "none", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 }}
+                      onClick={() => setParamLocked((prev) => ({ ...prev, aforo: false }))}
+                      title="Fijado manualmente por ti en el menú. Haz clic para que la IA lo adapte automáticamente si escribes en las instrucciones"
+                    >
+                      <span>🔒 Fijado en menú</span>
+                      <span style={{ opacity: 0.7 }}>· Dejar a IA</span>
+                    </button>
+                  ) : (
+                    <span
+                      className="status-pill"
+                      data-tone="warning"
+                      style={{ fontSize: 10.5, display: "inline-flex", alignItems: "center", gap: 4 }}
+                      title="Modo IA activo: si escribes el aforo en las instrucciones o temática, la IA lo adaptará automáticamente"
+                    >
+                      <span>✨ Sugerido por IA</span>
+                    </span>
+                  )}
+                </div>
                 <div className="number-input-badge" title="Escribe directamente cualquier número o usa el slider">
                   <input
                     type="number"
@@ -484,7 +690,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     min={1}
                     max={FIELD_LIMITS.participants}
                     step={1}
-                    onChange={(e) => setAforoPersonas(Number(e.target.value))}
+                    onChange={(e) => {
+                      setAforoPersonas(Number(e.target.value));
+                      setParamLocked((prev) => ({ ...prev, aforo: true }));
+                    }}
                   />
                   <span className="number-unit">personas</span>
                 </div>
@@ -494,7 +703,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 <button
                   type="button"
                   className="mobile-stepper-btn stepper-btn"
-                  onClick={() => setAforoPersonas(Math.max(1, aforoPersonas - 1))}
+                  onClick={() => {
+                    setAforoPersonas(Math.max(1, aforoPersonas - 1));
+                    setParamLocked((prev) => ({ ...prev, aforo: true }));
+                  }}
                   aria-label="Disminuir aforo 1 persona"
                   title="Disminuir 1 persona"
                 >
@@ -507,12 +719,18 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   max={300}
                   step={1}
                   value={Math.min(300, Math.max(1, aforoPersonas))}
-                  onChange={(e) => setAforoPersonas(Number(e.target.value))}
+                  onChange={(e) => {
+                    setAforoPersonas(Number(e.target.value));
+                    setParamLocked((prev) => ({ ...prev, aforo: true }));
+                  }}
                 />
                 <button
                   type="button"
                   className="mobile-stepper-btn stepper-btn"
-                  onClick={() => setAforoPersonas(Math.min(FIELD_LIMITS.participants, aforoPersonas + 1))}
+                  onClick={() => {
+                    setAforoPersonas(Math.min(FIELD_LIMITS.participants, aforoPersonas + 1));
+                    setParamLocked((prev) => ({ ...prev, aforo: true }));
+                  }}
                   aria-label="Aumentar aforo 1 persona"
                   title="Aumentar 1 persona"
                 >
@@ -526,7 +744,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     key={num}
                     type="button"
                     className={`preset-pill ${aforoPersonas === num ? "active" : ""}`}
-                    onClick={() => setAforoPersonas(num)}
+                    onClick={() => {
+                      setAforoPersonas(num);
+                      setParamLocked((prev) => ({ ...prev, aforo: true }));
+                    }}
                   >
                     {num}
                   </button>
@@ -534,9 +755,34 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               </div>
             </div>
 
+            {/* 6. DURACIÓN DE LA INTERVENCIÓN */}
             <div className="field-group">
               <div className="field-header-row">
-                <span className="field-label-text">5. Duración de la Intervención</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span className="field-label-text">6. Duración de la Intervención</span>
+                  {paramLocked.duracion ? (
+                    <button
+                      type="button"
+                      className="status-pill"
+                      data-tone="safe"
+                      style={{ fontSize: 10.5, border: "none", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 }}
+                      onClick={() => setParamLocked((prev) => ({ ...prev, duracion: false }))}
+                      title="Fijado manualmente por ti en el menú. Haz clic para que la IA lo adapte automáticamente si escribes en las instrucciones"
+                    >
+                      <span>🔒 Fijado en menú</span>
+                      <span style={{ opacity: 0.7 }}>· Dejar a IA</span>
+                    </button>
+                  ) : (
+                    <span
+                      className="status-pill"
+                      data-tone="warning"
+                      style={{ fontSize: 10.5, display: "inline-flex", alignItems: "center", gap: 4 }}
+                      title="Modo IA activo: si escribes horas o duración en las instrucciones o temática, la IA lo adaptará automáticamente"
+                    >
+                      <span>✨ Sugerido por IA</span>
+                    </span>
+                  )}
+                </div>
                 <div className="number-input-badge" title="Escribe directamente cualquier duración (ej. 1.5, 2, 4.5, 8)">
                   <input
                     type="number"
@@ -548,7 +794,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     min={0.5}
                     max={FIELD_LIMITS.maxHours}
                     step="any"
-                    onChange={(e) => setDuracionHoras(Number(e.target.value))}
+                    onChange={(e) => {
+                      setDuracionHoras(Number(e.target.value));
+                      setParamLocked((prev) => ({ ...prev, duracion: true }));
+                    }}
                   />
                   <span className="number-unit">horas</span>
                 </div>
@@ -558,7 +807,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 <button
                   type="button"
                   className="mobile-stepper-btn stepper-btn"
-                  onClick={() => setDuracionHoras(Math.max(0.5, Math.round((duracionHoras - 0.5) * 10) / 10))}
+                  onClick={() => {
+                    setDuracionHoras(Math.max(0.5, Math.round((duracionHoras - 0.5) * 10) / 10));
+                    setParamLocked((prev) => ({ ...prev, duracion: true }));
+                  }}
                   aria-label="Disminuir 30 min"
                   title="Disminuir 30 min"
                 >
@@ -571,12 +823,18 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   max={12}
                   step={0.5}
                   value={Math.min(12, Math.max(0.5, duracionHoras))}
-                  onChange={(e) => setDuracionHoras(Number(e.target.value))}
+                  onChange={(e) => {
+                    setDuracionHoras(Number(e.target.value));
+                    setParamLocked((prev) => ({ ...prev, duracion: true }));
+                  }}
                 />
                 <button
                   type="button"
                   className="mobile-stepper-btn stepper-btn"
-                  onClick={() => setDuracionHoras(Math.min(FIELD_LIMITS.maxHours, Math.round((duracionHoras + 0.5) * 10) / 10))}
+                  onClick={() => {
+                    setDuracionHoras(Math.min(FIELD_LIMITS.maxHours, Math.round((duracionHoras + 0.5) * 10) / 10));
+                    setParamLocked((prev) => ({ ...prev, duracion: true }));
+                  }}
                   aria-label="Aumentar 30 min"
                   title="Aumentar 30 min"
                 >
@@ -590,13 +848,16 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   { label: "2h", val: 2 },
                   { label: "3h", val: 3 },
                   { label: "4h (Media J.)", val: 4 },
-                  { label: "8h (Completa)", val: 8 }
+                  { label: "8h (Completa)", val: 8 },
                 ].map((p) => (
                   <button
                     key={p.val}
                     type="button"
                     className={`preset-pill ${duracionHoras === p.val ? "active" : ""}`}
-                    onClick={() => setDuracionHoras(p.val)}
+                    onClick={() => {
+                      setDuracionHoras(p.val);
+                      setParamLocked((prev) => ({ ...prev, duracion: true }));
+                    }}
                   >
                     {p.label}
                   </button>
@@ -604,9 +865,29 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               </div>
             </div>
 
+            {/* 7. TIPO DE ESPACIO LOCATIVO */}
             <div className="field-group">
               <div className="field-label">
-                <span>6. Tipo de Espacio Locativo</span>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span>7. Tipo de Espacio Locativo</span>
+                  {paramLocked.espacio ? (
+                    <button
+                      type="button"
+                      className="status-pill"
+                      data-tone="safe"
+                      style={{ fontSize: 10.5, border: "none", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 }}
+                      onClick={() => setParamLocked((prev) => ({ ...prev, espacio: false }))}
+                      title="Fijado manualmente en menú. Haz clic para dejar a la IA"
+                    >
+                      <span>🔒 Fijado en menú</span>
+                      <span style={{ opacity: 0.7 }}>· Dejar a IA</span>
+                    </button>
+                  ) : (
+                    <span className="status-pill" data-tone="warning" style={{ fontSize: 10.5 }}>
+                      ✨ Sugerido por IA
+                    </span>
+                  )}
+                </div>
               </div>
               <div className="chip-cloud">
                 {espaciosChips.map((esp) => (
@@ -615,7 +896,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     type="button"
                     className="interactive-chip"
                     data-active={espacio === esp}
-                    onClick={() => setEspacio(esp)}
+                    onClick={() => {
+                      setEspacio(esp);
+                      setParamLocked((prev) => ({ ...prev, espacio: true }));
+                    }}
                   >
                     {esp}
                   </button>
@@ -623,85 +907,59 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               </div>
             </div>
 
-            <CoordinateLocationPicker key={consecutivoActual || "borrador"} value={activityLocation} onChange={onLocationChange} disabled={locationLocked} />
-            {locationLocked && <p className="text-muted" style={{ fontSize: 12 }}>Esta propuesta ya está agendada. Modifica el lugar desde el calendario para conservar la misma ubicación en ambos.</p>}
-            <p className="text-muted" style={{ fontSize: 12 }}>Municipio para transporte: <strong>{municipioZona || "Pendiente de identificar en el lugar seleccionado"}</strong></p>
-            {municipioZona && !matchedZonaTransporte.id && <p className="text-muted" style={{ fontSize: 12 }}>No hay una tarifa de transporte registrada para ese municipio. Confirma su nombre con el catálogo de zonas antes de emitir la cotización.</p>}
-
-            {/* TARIFA DE TRANSPORTE EDITABLE DESDE SEDE EL NUEVO BOSQUE */}
-            <div className="field-group" style={{ background: "var(--bg-surface-subtle)", padding: "12px 14px", borderRadius: "var(--radius-subtle)", border: "1px solid var(--border-hairline)" }}>
-              <div className="field-label" style={{ marginBottom: 6 }}>
-                <span>Tarifa Transporte (Editable desde El Nuevo Bosque)</span>
-                <strong style={{ color: "var(--sura-blue)", fontSize: 14 }}>
-                  {formatCOPCurrency(financialBreakdown.costoTransporte)}
-                </strong>
-              </div>
-              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                <input
-                  type="number"
-                  className="input-clean"
-                  style={{ fontWeight: 700, fontSize: 14 }}
-                  step={5000}
-                  min={0}
-                  value={costoTransportePersonalizado ?? financialBreakdown.costoTransporte}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    if (setCostoTransportePersonalizado) {
-                      setCostoTransportePersonalizado(isNaN(val) ? 0 : val);
-                    }
-                  }}
-                  placeholder="Tarifa en COP..."
-                />
-                {costoTransportePersonalizado !== null && costoTransportePersonalizado !== undefined && setCostoTransportePersonalizado && (
-                  <button
-                    type="button"
-                    className="action-btn-outline"
-                    style={{ fontSize: 11, padding: "0 10px", whiteSpace: "nowrap", height: 38, display: "inline-flex", alignItems: "center", gap: 5 }}
-                    onClick={() => setCostoTransportePersonalizado(null)}
-                    title="Restablecer al valor sugerido por zona"
-                  >
-                    <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2}><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
-                    <span>Sugerido</span>
-                  </button>
-                )}
-              </div>
-              <div className="text-muted" style={{ fontSize: 11.5, marginTop: 4 }}>
-                Ajusta la tarifa libremente basada en el recorrido desde nuestra sede en El Nuevo Bosque.
-              </div>
-            </div>
-
+            {/* 8. UBICACIÓN EN CARTAGENA & TARIFA TRANSPORTE */}
             <div className="field-group">
               <div className="field-label">
-                <span>8. Empresa Usuaria y Contacto de Despacho</span>
+                <span>8. Ubicación en Cartagena &amp; Logística de Transporte</span>
               </div>
-              <input
-                type="text"
-                className="input-clean"
-                value={empresaNombre}
-                maxLength={FIELD_LIMITS.company}
-                aria-label="Razón social de la empresa"
-                onChange={(e) => setEmpresaNombre(e.target.value)}
-                placeholder="Razón Social Empresa Usuaria"
-              />
-              <div className="grid-responsive-two" style={{ marginTop: 6 }}>
-                <input
-                  type="text"
-                  className="input-clean"
-                  value={empresaNit}
-                  maxLength={FIELD_LIMITS.nit}
-                  aria-label="NIT de la empresa"
-                  aria-invalid={!!nitError(empresaNit)}
-                  aria-describedby="quote-nit-hint"
-                  onChange={(e) => setEmpresaNit(e.target.value)}
-                  placeholder="NIT"
-                />
-                <EmailField id="quote-company-email" label="Correo de la empresa" value={contactoEmail} onChange={setContactoEmail} />
+              <CoordinateLocationPicker key={consecutivoActual || "borrador"} value={activityLocation} onChange={onLocationChange} disabled={locationLocked} />
+              {locationLocked && <p className="text-muted" style={{ fontSize: 12 }}>Esta propuesta ya está agendada. Modifica el lugar desde el calendario para conservar la misma ubicación en ambos.</p>}
+              <p className="text-muted" style={{ fontSize: 12, marginTop: 4 }}>Ubicación seleccionada en tiempo real: <strong>{municipioZona || "Selecciona el punto en el mapa de Cartagena"}</strong></p>
+              {municipioZona && !matchedZonaTransporte.id && canSeeFinancials && <p className="text-muted" style={{ fontSize: 12 }}>Recorrido seleccionado en el mapa en tiempo real desde Sede El Nuevo Bosque. Ajusta la tarifa directamente abajo si aplica.</p>}
+
+              {/* TARIFA DE TRANSPORTE EDITABLE DESDE SEDE EL NUEVO BOSQUE (SOLO ROLES CON VISIBILIDAD FINANCIERA) */}
+              {canSeeFinancials && (
+              <div style={{ background: "var(--bg-surface-subtle)", padding: "12px 14px", borderRadius: "var(--radius-subtle)", border: "1px solid var(--border-hairline)", marginTop: 10 }}>
+                <div className="field-label" style={{ marginBottom: 6 }}>
+                  <span>Tarifa Transporte (Editable desde El Nuevo Bosque)</span>
+                  <strong style={{ color: "var(--sura-blue)", fontSize: 14 }}>
+                    {formatCOPCurrency(financialBreakdown.costoTransporte)}
+                  </strong>
+                </div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <input
+                    type="number"
+                    className="input-clean"
+                    style={{ fontWeight: 700, fontSize: 14 }}
+                    step={5000}
+                    min={0}
+                    value={costoTransportePersonalizado ?? financialBreakdown.costoTransporte}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (setCostoTransportePersonalizado) {
+                        setCostoTransportePersonalizado(isNaN(val) ? 0 : val);
+                      }
+                    }}
+                    placeholder="Tarifa en COP..."
+                  />
+                  {costoTransportePersonalizado !== null && costoTransportePersonalizado !== undefined && setCostoTransportePersonalizado && (
+                    <button
+                      type="button"
+                      className="action-btn-outline"
+                      style={{ fontSize: 11, padding: "0 10px", whiteSpace: "nowrap", height: 38, display: "inline-flex", alignItems: "center", gap: 5 }}
+                      onClick={() => setCostoTransportePersonalizado(null)}
+                      title="Restablecer al valor sugerido por zona"
+                    >
+                      <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2}><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+                      <span>Sugerido</span>
+                    </button>
+                  )}
+                </div>
+                <div className="text-muted" style={{ fontSize: 11.5, marginTop: 4 }}>
+                  Ajusta la tarifa libremente basada en el recorrido desde nuestra sede en El Nuevo Bosque.
+                </div>
               </div>
-              <small id="quote-nit-hint" className={nitError(empresaNit) ? "field-constraint-error" : "field-constraint-hint"}>{nitError(empresaNit) || "NIT: números, puntos y guion para el dígito de verificación, si corresponde."}</small>
-              {canal === "ARL_SURA" && (
-                <EmailField id="quote-manager-email" label="Correo del gestor ARL SURA" value={gestorSuraEmail} onChange={setGestorSuraEmail} />
               )}
-              <small className="field-constraint-hint">Razón social: hasta {FIELD_LIMITS.company} caracteres · NIT: hasta {FIELD_LIMITS.nit}. Puedes completar estos datos después de redactar.</small>
             </div>
 
             <div className="field-group">
@@ -792,11 +1050,13 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   ? (resolvedInsumos.length > 0
                       ? resolvedInsumos.map((i) => `${i.cantidad}x ${i.nombre_insumo}`).join(", ") + " despachados con anticipación a sede."
                       : "Pelotas antiestrés SST, cuerdas de rescate y cintas perimetrales despachadas con anticipación a sede.")
-                  : "La empresa usuaria o el facilitador proveerán insumos básicos en sede. Costo kit: $0 COP."}
+                  : "La empresa usuaria o el facilitador proveerán insumos básicos en sede."}
               </div>
 
               {/* ACCIONES Y COSTO DEL KIT (DISEÑO LIMPIO Y ACOTADO) */}
+              {(canSeeFinancials || requiereInsumos) && (
               <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border-subtle)", display: "flex", flexDirection: "column", gap: 8 }}>
+                {canSeeFinancials && (
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                   <label style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-secondary)", margin: 0 }}>
                     Costo Kit Homologado:
@@ -812,6 +1072,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     />
                   </div>
                 </div>
+                )}
                 {requiereInsumos && (
                   <button
                     type="button"
@@ -824,6 +1085,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   </button>
                 )}
               </div>
+              )}
             </div>
 
             <button
@@ -964,7 +1226,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   rows={3}
                   value={customPrompt}
                   maxLength={FIELD_LIMITS.instructions}
-                  onChange={(e) => setCustomPrompt(e.target.value)}
+                  onChange={(e) => {
+                    setCustomPrompt(e.target.value);
+                    handleTextAdaptiveCheck(e.target.value);
+                  }}
                   placeholder="Describe qué quieres lograr, con quiénes, las actividades que imaginas y tus restricciones. Ej.: 17 supervisores, 2 horas, liderazgo preventivo, sin diapositivas; apertura, reto por equipos y cierre con compromisos."
                   aria-describedby="quote-prompt-hint"
                   onKeyDown={(e) => {
@@ -976,15 +1241,26 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 />
                 <div className="quote-prompt-actions">
                   <span id="quote-prompt-hint">{customPrompt.length}/{FIELD_LIMITS.instructions} caracteres · Ctrl + Enter para generar</span>
-                  <button
-                    type="button"
-                    className="action-btn-primary"
-                    onClick={handleRunPipelineWithMobileSwitch}
-                    disabled={isRunningPipeline}
-                  >
-                    <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.3}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                    <span>{isRunningPipeline ? "Generando…" : "Generar con Gemini"}</span>
-                  </button>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <button
+                      type="button"
+                      className="btn-micro"
+                      onClick={() => handleTextAdaptiveCheck(customPrompt)}
+                      title="Analiza el texto y ajusta duración, aforo o espacio si no los has bloqueado en el menú"
+                      style={{ height: 32, padding: "0 10px", fontSize: 11, fontWeight: 700 }}
+                    >
+                      ✨ Extraer parámetros
+                    </button>
+                    <button
+                      type="button"
+                      className="action-btn-primary"
+                      onClick={handleRunPipelineWithMobileSwitch}
+                      disabled={isRunningPipeline}
+                    >
+                      <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.3}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                      <span>{isRunningPipeline ? "Generando…" : "Generar con Gemini"}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1343,13 +1619,19 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   Descargar PDF financiero ({canal === "ARL_SURA" ? "0% IVA" : "19% IVA"})
                 </button>
               )}
-              <button
-                type="button"
-                className="action-btn-primary"
-                onClick={handleDispatchDualQuote}
-              >
-                Enviar propuesta
-              </button>
+              {canDispatchQuote ? (
+                <button
+                  type="button"
+                  className="action-btn-primary"
+                  onClick={handleDispatchDualQuote}
+                >
+                  Enviar propuesta
+                </button>
+              ) : (
+                <span className="status-pill" data-tone="neutral" title="El despacho formal lo ejecuta Coordinación de Operaciones o Gerencia General">
+                  Despacho a cargo de Operaciones
+                </span>
+              )}
             </div>
 
             <div className="mobile-panel-dock">

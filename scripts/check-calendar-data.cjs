@@ -7,6 +7,7 @@ const React = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const cache = new Map();
 const storage = new Map();
+const localRecords = new Map();
 let cloud = false, cloudError = null, cloudRows = [], writes = [], cloudRowsByTable = {};
 global.localStorage = {
   getItem: key => storage.get(key) ?? null,
@@ -29,7 +30,8 @@ function load(relative) {
   const compiled = new Module(filename); compiled.paths = Module._nodeModulePaths(process.cwd()); cache.set(filename, compiled);
   const nativeRequire = compiled.require.bind(compiled);
   compiled.require = name => {
-    if (name.endsWith("/lib/supabase")) return { getRuntimeConfig: () => ({}), getSupabaseClient: () => cloud ? cloudClient : null, isLiveSupabaseConfigured: () => cloud, isLiveGeminiConfigured: () => false, formatCOPCurrency: value => String(value) };
+    if (name.endsWith("/lib/supabase")) return { getRuntimeConfig: () => ({}), getSupabaseClient: () => cloud ? cloudClient : null, isLiveSupabaseConfigured: () => cloud, hasCloudSession: async () => cloud, isLiveGeminiConfigured: () => false, formatCOPCurrency: value => String(value) };
+    if (name.endsWith("/localPersistence") || name.endsWith("/localPersistence.ts")) return { isLocalFileUrl: () => false, writeLocalRecord: async (k, v) => { localRecords.set(k, v); }, readLocalRecord: async k => localRecords.get(k) ?? null, readLocalRecords: async (p = "") => [...localRecords.entries()].filter(([k]) => k.startsWith(p)).map(([, v]) => v), deleteLocalRecord: async k => { localRecords.delete(k); }, listPendingFiles: async () => [] };
     if (name.endsWith(".css")) return {};
     if (name.startsWith(".")) {
       const resolved = path.resolve(path.dirname(filename), name);
@@ -42,18 +44,21 @@ function load(relative) {
   return compiled.exports;
 }
 (async () => {
+  const { setAccountScope, appStorage } = load("src/lib/accountStorage.ts");
+  setAccountScope("test-account", "admin_operaciones");
   const cleanup = load("src/lib/demoDataCleanup.ts");
   const bridge = load("src/services/calendarBridgeService.ts");
   const service = load("src/services/ludicaCalendarService.ts");
-  const actual = { id: "real-event", title: "Actividad registrada por el administrador", company_name_snapshot: "Empresa registrada", location_address: "Dirección indicada", category: "ludica_arl", start_time: service.calendarTimestamp("2026-10-29", "08:00"), end_time: service.calendarTimestamp("2026-10-29", "09:00"), status: "pending", assigned_worker_name: "", assigned_worker_id: null };
-  localStorage.setItem("siggy_scheduled_calendar_events", JSON.stringify([{ ...actual, id: "ev_seed_1" }, actual]));
-  localStorage.setItem("siggy_v45_facilitadores_pila", "[]");
+  const testDate = service.bogotaDate();
+  const actual = { id: "real-event", title: "Actividad registrada por el administrador", company_name_snapshot: "Empresa registrada", location_address: "Dirección indicada", latitude: 6.2442, longitude: -75.5812, activity_location: { latitude: 6.2442, longitude: -75.5812, label: "Dirección indicada", municipality: "Medellín", source: "map" }, category: "ludica_arl", start_time: service.calendarTimestamp(testDate, "08:00"), end_time: service.calendarTimestamp(testDate, "09:00"), status: "pending", assigned_worker_name: "", assigned_worker_id: null };
+  appStorage.setItem("siggy_scheduled_calendar_events", JSON.stringify([{ ...actual, id: "ev_seed_1" }, actual]));
+  appStorage.setItem("siggy_v45_facilitadores_pila", "[]");
   localStorage.setItem("unrelated_user_records", JSON.stringify([{ id: "ev_seed_1" }]));
-  localStorage.setItem("siggy_sst_knowledge_base", JSON.stringify([{ id: "sample_doc_123", nombreArchivo: "Plantilla_Oficial_Solprosig_Alturas_2026.pdf" }, { id: "custom", nombreArchivo: "Mi documento.pdf" }]));
+  appStorage.setItem("siggy_sst_knowledge_base", JSON.stringify([{ id: "sample_doc_123", nombreArchivo: "Plantilla_Oficial_Solprosig_Alturas_2026.pdf" }, { id: "custom", nombreArchivo: "Mi documento.pdf" }]));
   cleanup.removeLegacyDemoData();
   assert.deepEqual(bridge.getLocalScheduledEvents(), [actual]);
   assert.equal(JSON.parse(localStorage.getItem("unrelated_user_records")).length, 1);
-  assert.equal(JSON.parse(localStorage.getItem("siggy_sst_knowledge_base"))[0].id, "custom");
+  assert.equal(JSON.parse(appStorage.getItem("siggy_sst_knowledge_base"))[0].id, "custom");
   assert.deepEqual(bridge.getLocalBacklogOrders(), []);
   assert.deepEqual(bridge.getLocalMovementLogs(), []);
   const types = load("src/types/enterprise.ts");
@@ -69,30 +74,30 @@ function load(relative) {
   assert.equal(service.bogotaTime("2026-10-29T13:00:00Z"), "08:00");
   const assigned = { ...actual, assigned_worker_id: "registered-person" };
   assert.throws(() => service.validateCalendarEvent({ ...assigned, id: "second" }, [assigned]), /horario/);
-  service.validateCalendarEvent({ ...assigned, id: "adjacent", start_time: assigned.end_time, end_time: service.calendarTimestamp("2026-10-29", "10:00") }, [assigned]);
+  service.validateCalendarEvent({ ...assigned, id: "adjacent", start_time: assigned.end_time, end_time: service.calendarTimestamp(testDate, "10:00") }, [assigned]);
   assert.throws(() => service.validateCalendarEvent({ ...actual, end_time: actual.start_time }, []), /posterior/);
-  assert.throws(() => service.validateCalendarEvent({ ...actual, location_address: " " }, []), /Completa/);
+  assert.throws(() => service.validateCalendarEvent({ ...actual, location_address: " ", latitude: undefined, longitude: undefined, activity_location: null }, []), /Selecciona|Completa/);
   const source = await service.saveLudicaCalendarEvent(actual, [], "admin_operaciones", "Creación solicitada");
   assert.equal(source, "local"); assert.equal(bridge.getLocalScheduledEvents().length, 1);
-  const moved = { ...actual, start_time: service.calendarTimestamp("2026-10-29", "10:00"), end_time: service.calendarTimestamp("2026-10-29", "11:00") };
+  const moved = { ...actual, start_time: service.calendarTimestamp(testDate, "10:00"), end_time: service.calendarTimestamp(testDate, "11:00") };
   await service.saveLudicaCalendarEvent(moved, [actual], "admin_operaciones", "Cambio solicitado por la empresa");
   assert.equal(bridge.getLocalScheduledEvents().length, 1);
   assert.equal(bridge.getLocalMovementLogs()[0].previous_start_time, "08:00");
   assert.equal(bridge.getLocalMovementLogs()[0].new_start_time, "10:00");
-  const overlap = [actual, { ...actual, id: "b", start_time: service.calendarTimestamp("2026-10-29", "08:30"), end_time: service.calendarTimestamp("2026-10-29", "09:30") }, { ...actual, id: "c", start_time: service.calendarTimestamp("2026-10-29", "09:00"), end_time: service.calendarTimestamp("2026-10-29", "10:00") }];
-  const layout = service.layoutDayEvents(overlap, "2026-10-29");
+  const overlap = [actual, { ...actual, id: "b", start_time: service.calendarTimestamp(testDate, "08:30"), end_time: service.calendarTimestamp(testDate, "09:30") }, { ...actual, id: "c", start_time: service.calendarTimestamp(testDate, "09:00"), end_time: service.calendarTimestamp(testDate, "10:00") }];
+  const layout = service.layoutDayEvents(overlap, testDate);
   assert.ok(layout.every(row => row.columns === 2));
   for (const row of layout) for (const other of layout) if (row !== other && row.start < other.end && row.end > other.start) assert.notEqual(row.column, other.column);
   cloud = true; cloudError = { message: "Denied" };
-  const before = localStorage.getItem("siggy_scheduled_calendar_events");
+  const before = appStorage.getItem("siggy_scheduled_calendar_events");
   await assert.rejects(service.saveLudicaCalendarEvent({ ...actual, id: "unsaved" }, [], "admin_operaciones", "Creation"), /No se guardó/);
-  assert.equal(localStorage.getItem("siggy_scheduled_calendar_events"), before);
+  assert.equal(appStorage.getItem("siggy_scheduled_calendar_events"), before);
   assert.equal((await service.loadLudicaCalendar()).source, "local");
   cloudError = null; cloudRows = [assigned];
   await assert.rejects(service.saveLudicaCalendarEvent({ ...assigned, id: "conflicting" }, [], "admin_operaciones", "Creation"), /horario/);
   cloudRows = [];
   await service.saveLudicaCalendarEvent(actual, [], "admin_operaciones", "Creation");
-  assert.equal(writes.at(-1).value.latitude, null); assert.equal(writes.at(-1).value.longitude, null);
+  assert.equal(writes.at(-1).value.latitude, 6.2442); assert.equal(writes.at(-1).value.longitude, -75.5812);
   assert.equal(writes.at(-1).value.updated_by, "admin_operaciones");
   const technical = { ...actual, id: "real-technical-event", category: "capacitacion" };
   bridge.saveLocalScheduledEvent(technical);
@@ -111,13 +116,13 @@ function load(relative) {
   assert.equal(mergeSavedQuotes([editedQuote], [baseQuote])[0].propuesta_tecnica_payload.titulo, draft.title, "An unsynced draft must survive a cloud refresh");
   markQuoteSynced(baseQuote.codigo_consecutivo);
   assert.equal(mergeSavedQuotes([editedQuote], [baseQuote])[0], baseQuote);
-  const input = { consecutivo: baseQuote.codigo_consecutivo, empresaNombre: "Empresa de prueba", municipioZona: "Ubicación indicada", tematicaSst: "Coordinación", duracionHoras: 2, canal: "PARTICULAR", tipoActividad: "LUDICA", facilitadorId: "real-person", facilitadorNombre: "Persona registrada", tituloActividad: draft.title, descripcion: draft.methodology };
+  const input = { consecutivo: baseQuote.codigo_consecutivo, empresaNombre: "Empresa de prueba", municipioZona: "Ubicación indicada", activityLocation: actual.activity_location, tematicaSst: "Coordinación", duracionHoras: 2, canal: "PARTICULAR", tipoActividad: "LUDICA", facilitadorId: "real-person", facilitadorNombre: "Persona registrada", tituloActividad: draft.title, descripcion: draft.methodology };
   const { card } = await enqueueSchedulingRequest(input);
   await enqueueSchedulingRequest(input);
   assert.equal(bridge.getLocalBacklogOrders().length, 1, "Sending twice must update the same request");
   assert.equal(card.title, draft.title); assert.equal(card.facilitatorId, input.facilitadorId); assert.equal(card.durationMinutes, 120);
   assert.ok(card.materials.includes(draft.methodology));
-  const fromRequest = { ...actual, id: "scheduled-request", title: card.title, consecutivo_siggy: card.consecutivo_siggy, end_time: service.calendarTimestamp("2026-10-29", "10:00") };
+  const fromRequest = { ...actual, id: "scheduled-request", title: card.title, consecutivo_siggy: card.consecutivo_siggy, end_time: service.calendarTimestamp(testDate, "10:00") };
   await service.saveLudicaCalendarEvent(fromRequest, [], "admin_operaciones", "Solicitud programada", card.consecutivo_siggy);
   assert.equal(bridge.getLocalBacklogOrders().length, 0);
   assert.equal(service.getActualLocalEvents()[0].consecutivo_siggy, baseQuote.codigo_consecutivo);
@@ -144,7 +149,7 @@ function load(relative) {
   assert.equal(calendarDays("2026-10-29", "week")[0], "2026-10-26");
   const { batchRowToQuote } = load("src/services/batchQuoteRecordService.ts");
   cloud = false;
-  const batchRecord = batchRowToQuote({ consecutivo: "BATCH-REAL-TEST", dinamicaId: "registered-experience", empresaNombre: "Empresa de prueba", nit: "TEST", emailEmpresa: "test@example.invalid", canal: "PARTICULAR", linea: "LUDICA", tematica: "Coordinación", municipio: "Lugar registrado", aforo: 10, espacio: "ABIERTO", horas: 2, honorarios: 200, insumosDomicilio: 0, transporteFijo: 0, ivaPct: 19, totalPropuesta: 305 }, [{ id: "registered-experience", titulo: draft.title, objetivo_pedagogico: draft.objective, descripcion_metodologica: draft.methodology, tarifa_hora_particular: 100 }]);
+  const batchRecord = batchRowToQuote({ consecutivo: "BATCH-REAL-TEST", dinamicaId: "registered-experience", empresaNombre: "Empresa de prueba", nit: "900.123.456-7", emailEmpresa: "test@example.invalid", canal: "PARTICULAR", linea: "LUDICA", tematica: "Coordinación", municipio: "Lugar registrado", aforo: 10, espacio: "ABIERTO", horas: 2, honorarios: 200, insumosDomicilio: 0, transporteFijo: 0, ivaPct: 19, totalPropuesta: 305 }, [{ id: "registered-experience", titulo: draft.title, objetivo_pedagogico: draft.objective, descripcion_metodologica: draft.methodology, tarifa_hora_particular: 100 }]);
   await repo.saveCurrentQuote(batchRecord);
   assert.equal((await repo.loadInitialEnterpriseState()).cotizaciones.find(row => row.codigo_consecutivo === batchRecord.codigo_consecutivo).propuesta_tecnica_payload.titulo, draft.title);
   storage.clear(); cloud = false;
@@ -152,7 +157,7 @@ function load(relative) {
     ["src/components/LudicaCalendar.tsx", "LudicaCalendar", { currentRole: "admin_operaciones" }],
     ["src/components/LineaLudicaStudio.tsx", "LineaLudicaStudio", { catalogoDinamicas: [], facilitadores: [], onAddDinamica() {}, onSelectForCotizador() {} }],
     ["src/components/PortalFacilitadorExterno.tsx", "PortalFacilitadorExterno", { facilitadores: [], agendaServicios: [] }],
-    ["src/App.tsx", "default", {}],
+    ["src/App.tsx", "default", { identity: { id: "test-account", email: "admin@example.com", role: "gerencia_general", displayName: "Admin", facilitatorId: null }, onSignOut() {} }],
   ]) {
     const component = load(file)[name];
     const markup = renderToStaticMarkup(React.createElement(component, props));
@@ -185,7 +190,8 @@ function load(relative) {
     };
     changeLabel("Actividad", "Taller registrado desde el formulario");
     changeLabel("Empresa solicitante", "Mi empresa");
-    changeLabel("Dirección de la actividad", "Mi dirección real");
+    tree = render("admin_operaciones");
+    find(tree, node => typeof node.type === "function" && node.type.name === "CoordinateLocationPicker").props.onChange(actual.activity_location);
     tree = render("admin_operaciones");
     await find(tree, node => node.type === "form").props.onSubmit({ preventDefault() {} });
     assert.equal(bridge.getLocalScheduledEvents()[0].title, "Taller registrado desde el formulario");
@@ -197,13 +203,32 @@ function load(relative) {
     slots.length = 0; cursor = 0;
     let selectedDay = null, selectedQuote = null;
     const View = load("src/components/LudicaCalendarView.tsx").LudicaCalendarView;
-    const monthTree = View({ events: [fromRequest], backlog: [], focusDate: "2026-10-29", view: "month", canManage: false,
+    const monthTree = View({ events: [fromRequest], backlog: [], focusDate: testDate, view: "month", canManage: false,
       onSelectDate: day => { selectedDay = day; }, onCreate() {}, onEdit() {}, onSchedule() {}, onOpenQuote: code => { selectedQuote = code; } });
-    find(monthTree, node => node.type === "button" && node.props["aria-label"] === "Ver agenda del 2026-10-29").props.onClick();
-    assert.equal(selectedDay, "2026-10-29");
+    find(monthTree, node => node.type === "button" && node.props["aria-label"] === `Ver agenda del ${testDate}`).props.onClick();
+    assert.equal(selectedDay, testDate);
     find(monthTree, node => node.type === "button" && node.props.children === "Ver propuesta ↗").props.onClick();
     assert.equal(selectedQuote, baseQuote.codigo_consecutivo);
     assert.ok(!find(monthTree, node => node.type === "button" && node.props.children === "Editar actividad"));
   } finally { Object.assign(React, savedHooks); }
+  const ac = load("supabase/functions/_shared/accessControl.ts");
+  assert.equal(ac.canAccessModule("gerencia_general", "DIRECCION_GOBERNANZA_RAG"), true);
+  assert.equal(ac.canAccessModule("admin_operaciones", "DIRECCION_GOBERNANZA_RAG"), false);
+  assert.equal(ac.canAccessModule("gerencia_general", "OPERACIONES_PILA_AUDITORIA"), true);
+  assert.equal(ac.canAccessModule("admin_operaciones", "OPERACIONES_PILA_AUDITORIA"), true);
+  assert.equal(ac.canAccessModule("ludica_vivencial", "OPERACIONES_PILA_AUDITORIA"), false);
+  assert.equal(ac.canAccessModule("tecnica_higiene", "OPERACIONES_PILA_AUDITORIA"), false);
+  assert.equal(ac.canAccessModule("facilitador_externo", "FACILITADOR_PORTAL"), true);
+  assert.equal(ac.canAccessModule("facilitador_externo", "COTIZADOR_TRI_PANEL"), false);
+  assert.equal(ac.canUseLine("ludica_vivencial", "LUDICA"), true);
+  assert.equal(ac.canUseLine("ludica_vivencial", "LUDICA_VIVENCIAL"), true);
+  assert.equal(ac.canUseLine("ludica_vivencial", "NO_LUDICA"), false);
+  assert.equal(ac.canUseLine("tecnica_higiene", "NO_LUDICA"), true);
+  assert.equal(ac.canUseLine("tecnica_higiene", "TECNICA_HIGIENE"), true);
+  assert.equal(ac.canUseLine("tecnica_higiene", "LUDICA"), false);
+  assert.equal(ac.canManageCalendarCategory("ludica_vivencial", "ludica_arl"), true);
+  assert.equal(ac.canManageCalendarCategory("ludica_vivencial", "capacitacion"), false);
+  assert.equal(ac.canManageCalendarCategory("tecnica_higiene", "capacitacion"), true);
+  assert.equal(ac.canManageCalendarCategory("tecnica_higiene", "ludica_arl"), false);
   console.log("Calendar checks passed: drafts, batches, quotation links, requests, scheduling, failed transfers, Bogotá dates, conflicts, empty modules and fixture cleanup.");
 })().catch(error => { console.error(error); process.exitCode = 1; });

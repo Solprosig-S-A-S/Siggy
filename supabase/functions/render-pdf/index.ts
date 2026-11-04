@@ -1,6 +1,5 @@
 import { hasCoordinates, normalizeMapLocation } from "../_shared/location.ts";
-import { requireAccess, assertLine, assertFacilitator, AccessError } from "../_shared/authorization.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { requireAccess, assertLine, AccessError } from "../_shared/authorization.ts";
 import { handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
 import { canSeeEconomics } from "../_shared/accessControl.ts";
 import { generateBinaryPdfSalida1A, generateBinaryPdfSalida1B, DualDocumentCompilerInput } from "../_shared/pdfCompiler.ts";
@@ -30,7 +29,10 @@ Deno.serve(async req => {
     const narrative = methodology.metodologia_vivencial_detalle || technical.metodologia;
     if (!company.nombre_razon_social || !company.nit || !title || !objective || !narrative || phases.length < 2) throw new Error("Completa empresa, objetivo, metodología y cronograma antes de emitir el documento.");
     const number = (value: unknown, field: string) => {
-      if (value === null || value === undefined || !Number.isFinite(Number(value)) || Number(value) < 0) throw new Error(`Falta un importe válido: ${field}.`);
+      if (value === null || value === undefined || !Number.isFinite(Number(value)) || Number(value) < 0) {
+        if (!includeEconomic) return 0;
+        throw new Error(`Falta un importe válido: ${field}.`);
+      }
       return Number(value);
     };
     const input: DualDocumentCompilerInput = {

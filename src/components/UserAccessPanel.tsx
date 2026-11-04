@@ -1,48 +1,686 @@
-import React, { useEffect, useState } from "react";
+import { errorMessage } from "../lib/errors";
+import React, { useEffect, useMemo, useState } from "react";
 import { getSupabaseClient } from "../lib/supabase";
 import { APP_ROLES, ROLE_LABELS, AppRole, ACCESS_REQUEST_LEASE_MS } from "../../supabase/functions/_shared/accessControl.ts";
 import { EmailField } from "./EmailField";
 import { AuthenticatedIdentity } from "../services/authService";
 
-function RequestReviewCard({ request, facilitators, busy, onApprove, onReject }: { request: any; facilitators: any[]; busy: boolean; onApprove: (id: string, role: AppRole, facilitator: string, recover: boolean) => void; onReject: (id: string) => void }) {
+function formatDateTimeBogota(iso: string | null | undefined): string {
+  if (!iso) return "Sin ingresos registrados";
+  const parsed = Date.parse(iso);
+  if (Number.isNaN(parsed)) return "Sin ingresos registrados";
+  try {
+    return new Intl.DateTimeFormat("es-CO", {
+      timeZone: "America/Bogota",
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(parsed));
+  } catch {
+    return new Date(parsed).toLocaleString("es-CO");
+  }
+}
+
+function RequestReviewCard({
+  request,
+  facilitators,
+  busy,
+  onApprove,
+  onReject,
+}: {
+  request: any;
+  facilitators: any[];
+  busy: boolean;
+  onApprove: (id: string, role: AppRole, facilitator: string, recover: boolean) => void;
+  onReject: (id: string) => void;
+}) {
   const [role, setRole] = useState<AppRole>(request.assigned_role || request.requested_role);
-  const [facilitator, setFacilitator] = useState(() => facilitators.find(person => request.user_id && person.user_id === request.user_id)?.id || "");
-  const interrupted = request.state === "processing" && (!request.processing_started_at || Date.now() - Date.parse(request.processing_started_at) >= ACCESS_REQUEST_LEASE_MS);
+  const [facilitator, setFacilitator] = useState(
+    () => facilitators.find(person => request.user_id && person.user_id === request.user_id)?.id || "",
+  );
+  useEffect(() => {
+    if (request.assigned_role) setRole(request.assigned_role);
+  }, [request.assigned_role]);
+  useEffect(() => {
+    const linked = facilitators.find(person => request.user_id && person.user_id === request.user_id)?.id;
+    if (linked) setFacilitator(linked);
+  }, [request.user_id, facilitators]);
+  const interrupted =
+    request.state === "processing" &&
+    (!request.processing_started_at || Date.now() - Date.parse(request.processing_started_at) >= ACCESS_REQUEST_LEASE_MS);
   const canComplete = ["pending", "error"].includes(request.state) || interrupted;
-  const label = request.state === "pending" ? "Pendiente de aprobación" : interrupted ? "Operación interrumpida" : request.state === "error" ? "Requiere revisión" : "Procesando";
+  const label =
+    request.state === "pending"
+      ? "Pendiente de aprobación"
+      : interrupted
+        ? "Operación interrumpida"
+        : request.state === "error"
+          ? "Requiere revisión"
+          : "Procesando";
   const candidates = facilitators.filter(person => !person.user_id || (request.user_id && person.user_id === request.user_id));
-  return <article className="access-request-card">
-    <header><div><strong>{request.display_name}</strong><p>{request.email}</p></div><span className="status-pill">{label}</span></header>
-    <p>{request.reason}</p>
-    {request.processing_note && <p className="auth-message is-error">{request.processing_note}</p>}
-    {request.state === "processing" && !interrupted && <p>Actualiza para consultar el resultado. Si la operación se interrumpe, podrás recuperarla después de 15 minutos.</p>}
-    <div className="access-request-actions">
-      <label>Perfil que se concederá<select className="input-clean" value={role} disabled={busy || !canComplete} onChange={event => setRole(event.target.value as AppRole)}>{APP_ROLES.map(value => <option key={value} value={value}>{ROLE_LABELS[value]}</option>)}</select></label>
-      {role === "facilitador_externo" && <label>Ficha del facilitador<select className="input-clean" value={facilitator} disabled={busy || !canComplete} onChange={event => setFacilitator(event.target.value)}><option value="">Selecciona la ficha de esta persona</option>{candidates.map(person => <option key={person.id} value={person.id}>{person.nombre_completo}</option>)}</select></label>}
-      <button className="action-btn-primary" type="button" disabled={busy || !canComplete || (role === "facilitador_externo" && !facilitator)} onClick={() => onApprove(request.id, role, facilitator, request.state !== "pending")}>{request.state === "pending" ? "Aprobar y enviar invitación" : "Reintentar y completar"}</button>
-      <button className="action-btn-outline" type="button" disabled={busy || !["pending", "error"].includes(request.state)} onClick={() => onReject(request.id)}>Rechazar solicitud</button>
-    </div>
-  </article>;
+
+  return (
+    <article className="access-request-card" data-state={request.state}>
+      <header>
+        <div>
+          <strong>{request.display_name}</strong>
+          <p>{request.email}</p>
+          <small className="access-request-meta">
+            Solicitó: <strong>{ROLE_LABELS[request.requested_role as AppRole] || request.requested_role}</strong>
+            {request.created_at ? ` · ${formatDateTimeBogota(request.created_at)}` : ""}
+          </small>
+        </div>
+        <span className="status-pill" data-state={request.state}>
+          {label}
+        </span>
+      </header>
+      <p className="access-request-reason">{request.reason}</p>
+      {request.processing_note && <p className="auth-message is-error">{request.processing_note}</p>}
+      {request.state === "processing" && !interrupted && (
+        <p className="auth-help">
+          Actualiza para consultar el resultado. Si la operación se interrumpe, podrás recuperarla después de 15 minutos.
+        </p>
+      )}
+      <div className="access-request-actions">
+        <label>
+          Perfil que se concederá
+          <select
+            className="input-clean"
+            value={role}
+            disabled={busy || !canComplete}
+            onChange={event => setRole(event.target.value as AppRole)}
+          >
+            {APP_ROLES.map(value => (
+              <option key={value} value={value}>
+                {ROLE_LABELS[value]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {role === "facilitador_externo" && (
+          <label>
+            Ficha del facilitador
+            <select
+              className="input-clean"
+              value={facilitator}
+              disabled={busy || !canComplete}
+              onChange={event => setFacilitator(event.target.value)}
+            >
+              <option value="">Selecciona la ficha de esta persona</option>
+              {candidates.map(person => (
+                <option key={person.id} value={person.id}>
+                  {person.nombre_completo}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <button
+          className="action-btn-primary"
+          type="button"
+          disabled={busy || !canComplete || (role === "facilitador_externo" && !facilitator)}
+          onClick={() => onApprove(request.id, role, facilitator, request.state !== "pending")}
+        >
+          {request.state === "pending" ? "Aprobar y enviar invitación" : "Reintentar y completar"}
+        </button>
+        <button
+          className="action-btn-outline"
+          type="button"
+          disabled={busy || !["pending", "error"].includes(request.state)}
+          onClick={() => onReject(request.id)}
+        >
+          Rechazar solicitud
+        </button>
+      </div>
+    </article>
+  );
 }
 
 function FacilitatorRegistration({ busy, onCreate }: { busy: boolean; onCreate: (values: any) => void }) {
-  const [values, setValues] = useState({ nombre_completo: "", documento_identidad: "", telefono: "", email: "", especialidad: "", municipio_base: "", licencia_sst_numero: "", linea_operativa: "LUDICA_VIVENCIAL", tarifa_hora: 0 });
-  return <details className="access-request-card"><summary>Crear ficha real de facilitador antes de vincular su cuenta</summary><form className="user-invite-form" onSubmit={event => { event.preventDefault(); onCreate(values); }}>{([["nombre_completo", "Nombre completo", 150], ["documento_identidad", "Identificación", 20], ["telefono", "Teléfono", 50], ["especialidad", "Especialidad", 150], ["municipio_base", "Municipio base", 100], ["licencia_sst_numero", "Licencia SST (si corresponde)", 80]] as const).map(([key, label, maximum]) => <label key={key}>{label}<input className="input-clean" maxLength={maximum} required={key !== "licencia_sst_numero"} value={values[key]} onChange={event => setValues(previous => ({ ...previous, [key]: event.target.value }))} /></label>)}<EmailField id="facilitator-email" label="Correo del facilitador" value={values.email} onChange={email => setValues(previous => ({ ...previous, email }))} /><label>Línea de servicio<select className="input-clean" value={values.linea_operativa} onChange={event => setValues(previous => ({ ...previous, linea_operativa: event.target.value }))}><option value="LUDICA_VIVENCIAL">Lúdica</option><option value="TECNICA_HIGIENE">Técnica</option><option value="MIXTA">Mixta</option></select></label><label>Tarifa por hora registrada<input className="input-clean" required type="number" min="0.01" step="0.01" value={values.tarifa_hora || ""} onChange={event => setValues(previous => ({ ...previous, tarifa_hora: Number(event.target.value) }))} /></label><button className="action-btn-primary" type="submit" disabled={busy}>Guardar ficha</button></form></details>;
+  const [values, setValues] = useState({
+    nombre_completo: "",
+    documento_identidad: "",
+    telefono: "",
+    email: "",
+    especialidad: "",
+    municipio_base: "",
+    licencia_sst_numero: "",
+    linea_operativa: "LUDICA_VIVENCIAL",
+    tarifa_hora: 0,
+  });
+  return (
+    <details className="access-request-card access-collapsible-card">
+      <summary>Crear ficha real de facilitador antes de vincular su cuenta</summary>
+      <form
+        className="user-invite-form"
+        onSubmit={event => {
+          event.preventDefault();
+          onCreate(values);
+        }}
+      >
+        {(
+          [
+            ["nombre_completo", "Nombre completo", 150],
+            ["documento_identidad", "Identificación", 20],
+            ["telefono", "Teléfono", 50],
+            ["especialidad", "Especialidad", 150],
+            ["municipio_base", "Municipio base", 100],
+            ["licencia_sst_numero", "Licencia SST (si corresponde)", 80],
+          ] as const
+        ).map(([key, label, maximum]) => (
+          <label key={key}>
+            {label}
+            <input
+              className="input-clean"
+              maxLength={maximum}
+              required={key !== "licencia_sst_numero"}
+              value={values[key]}
+              onChange={event => setValues(previous => ({ ...previous, [key]: event.target.value }))}
+            />
+          </label>
+        ))}
+        <EmailField
+          id="facilitator-email"
+          label="Correo del facilitador"
+          value={values.email}
+          onChange={email => setValues(previous => ({ ...previous, email }))}
+        />
+        <label>
+          Línea de servicio
+          <select
+            className="input-clean"
+            value={values.linea_operativa}
+            onChange={event => setValues(previous => ({ ...previous, linea_operativa: event.target.value }))}
+          >
+            <option value="LUDICA_VIVENCIAL">Lúdica</option>
+            <option value="TECNICA_HIGIENE">Técnica</option>
+            <option value="MIXTA">Mixta</option>
+          </select>
+        </label>
+        <label>
+          Tarifa por hora registrada (COP)
+          <input
+            className="input-clean"
+            required
+            type="number"
+            min="0.01"
+            step="0.01"
+            value={values.tarifa_hora || ""}
+            onChange={event => setValues(previous => ({ ...previous, tarifa_hora: Number(event.target.value) }))}
+          />
+        </label>
+        <button className="action-btn-primary" type="submit" disabled={busy}>
+          Guardar ficha
+        </button>
+      </form>
+    </details>
+  );
 }
 
 export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity }) {
-  const [users, setUsers] = useState<any[]>([]), [facilitators, setFacilitators] = useState<any[]>([]);
-  const [email, setEmail] = useState(""), [name, setName] = useState(""), [role, setRole] = useState<AppRole>("facilitador_externo"), [facilitatorId, setFacilitatorId] = useState("");
-  const [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
+  const [users, setUsers] = useState<any[]>([]);
+  const [facilitators, setFacilitators] = useState<any[]>([]);
   const [requests, setRequests] = useState<any[]>([]);
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [role, setRole] = useState<AppRole>("facilitador_externo");
+  const [facilitatorId, setFacilitatorId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [isErrorNotice, setIsErrorNotice] = useState(false);
+
+  // Filters for the Users directory
+  const [searchQuery, setSearchQuery] = useState("");
+  const [roleFilter, setRoleFilter] = useState<string>("ALL");
+  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+
   const invoke = async (body: Record<string, unknown>) => {
-    const client = getSupabaseClient(); if (!client) throw new Error("Configura Supabase antes de administrar las cuentas.");
+    const client = getSupabaseClient();
+    if (!client) throw new Error("Configura Supabase antes de administrar las cuentas.");
     const { data, error } = await client.functions.invoke("manage-users", { body });
-    if (error) { let message = "No se pudo completar la operación. Comprueba el despliegue de manage-users."; try { message = (await error.context.clone().json()).message || message; } catch { } throw new Error(message); }
+    if (error) {
+      let message = "No se pudo completar la operación. Comprueba el despliegue de manage-users.";
+      try {
+        message = (await error.context.clone().json()).message || message;
+      } catch {}
+      throw new Error(message);
+    }
     return data;
   };
-  const load = async () => { const data = await invoke({ action: "list" }); setUsers(data.users || []); setFacilitators(data.facilitators || []); setRequests(data.requests || []); };
-  const act = async (body: Record<string, unknown>) => { setBusy(true); try { const data = await invoke(body); setNotice(data.message); await load(); } catch (error) { setNotice(error.message); await load().catch(() => { }); } finally { setBusy(false); } };
-  useEffect(() => { void load().catch(error => setNotice(error.message)); }, []);
-  return <main className="module-container user-access-workspace"><section className="work-panel"><header className="panel-header"><div><span className="panel-step-badge">DIRECCIÓN · CONTROL DE ACCESO</span><h2>Usuarios y permisos</h2></div><button className="action-btn-outline" disabled={busy} type="button" onClick={() => { void load().catch(error => setNotice(error.message)); }}>Actualizar</button></header><div className="panel-body"><p>Invita a cada persona con el perfil que necesita. Desactivar una cuenta impide sus operaciones, aunque conserve una sesión abierta.</p><section aria-label="Solicitudes de acceso"><h3>Solicitudes por revisar ({requests.length})</h3>{requests.length ? requests.map(request => <RequestReviewCard key={request.id} request={request} facilitators={facilitators} busy={busy} onApprove={(request_id, role, facilitator_id, recover) => { void act({ action: recover ? "recover_request" : "approve_request", request_id, role, facilitator_id }); }} onReject={request_id => { void act({ action: "reject_request", request_id }); }} />) : <p>No hay solicitudes pendientes.</p>}</section><FacilitatorRegistration busy={busy} onCreate={facilitator => { void act({ action: "create_facilitator", facilitator }); }} /><details className="access-request-card"><summary>Invitar directamente a una persona</summary><form className="user-invite-form" onSubmit={async event => { event.preventDefault(); setBusy(true); try { const data = await invoke({ action: "invite", email, display_name: name, role, facilitator_id: facilitatorId }); setNotice(data.message); setEmail(""); setName(""); setFacilitatorId(""); await load(); } catch (error) { setNotice(error.message); } finally { setBusy(false); } }}><label>Nombre<input className="input-clean" value={name} maxLength={150} required onChange={event => setName(event.target.value)} /></label><EmailField id="invite-email" label="Correo de la invitación" value={email} onChange={setEmail} /><label>Perfil<select className="input-clean" value={role} onChange={event => setRole(event.target.value as AppRole)}>{APP_ROLES.map(value => <option key={value} value={value}>{ROLE_LABELS[value]}</option>)}</select></label>{role === "facilitador_externo" && <label>Ficha del facilitador<select className="input-clean" value={facilitatorId} required onChange={event => setFacilitatorId(event.target.value)}><option value="">Selecciona una ficha sin cuenta</option>{facilitators.filter(person => !person.user_id).map(person => <option key={person.id} value={person.id}>{person.nombre_completo}</option>)}</select></label>}<button type="submit" className="action-btn-primary" disabled={busy}>{busy ? "Procesando…" : "Enviar invitación"}</button></form></details>{notice && <p className="auth-message" role="status">{notice}</p>}<div className="table-touch-container"><table className="financial-breakdown-table"><thead><tr><th>Persona</th><th>Perfil</th><th>Acceso</th><th>Acciones</th></tr></thead><tbody>{users.map(user => <tr key={user.user_id}><td><strong>{user.display_name || user.email}</strong><p>{user.email}</p>{user.invited && <small>Invitación pendiente de completar</small>}</td><td><select className="input-clean" value={user.role} disabled={busy || user.user_id === identity.id} onChange={event => setUsers(previous => previous.map(row => row.user_id === user.user_id ? { ...row, role: event.target.value } : row))}>{APP_ROLES.map(value => <option key={value} value={value}>{ROLE_LABELS[value]}</option>)}</select></td><td><label><input type="checkbox" checked={user.active} disabled={busy || user.user_id === identity.id} onChange={event => setUsers(previous => previous.map(row => row.user_id === user.user_id ? { ...row, active: event.target.checked } : row))} /> Activo</label></td><td><button type="button" className="action-btn-outline" disabled={busy || user.user_id === identity.id} onClick={async () => { setBusy(true); try { const data = await invoke({ action: "update", user_id: user.user_id, role: user.role, active: user.active }); setNotice(data.message); await load(); } catch (error) { setNotice(error.message); await load().catch(() => { }); } finally { setBusy(false); } }}>{user.user_id === identity.id ? "Tu cuenta" : "Guardar cambios"}</button></td></tr>)}</tbody></table>{!users.length && <p>No hay cuentas disponibles para mostrar. Comprueba la conexión y los permisos.</p>}</div></div></section></main>;
+
+  const load = async () => {
+    const data = await invoke({ action: "list" });
+    setUsers(data.users || []);
+    setFacilitators(data.facilitators || []);
+    setRequests(data.requests || []);
+  };
+
+  const act = async (body: Record<string, unknown>) => {
+    setBusy(true);
+    setIsErrorNotice(false);
+    try {
+      const data = await invoke(body);
+      setNotice(data.message);
+      await load();
+    } catch (error) {
+      setIsErrorNotice(true);
+      setNotice(errorMessage(error));
+      await load().catch(() => {});
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    void load().catch(error => {
+      setIsErrorNotice(true);
+      setNotice(errorMessage(error));
+    });
+  }, []);
+
+  const filteredUsers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return users.filter(user => {
+      if (roleFilter !== "ALL" && user.role !== roleFilter) return false;
+      if (statusFilter === "ACTIVE" && !user.active) return false;
+      if (statusFilter === "INACTIVE" && user.active) return false;
+      if (statusFilter === "INVITED" && !user.invited) return false;
+      if (!q) return true;
+      return (
+        String(user.display_name || "").toLowerCase().includes(q) ||
+        String(user.email || "").toLowerCase().includes(q) ||
+        String(user.facilitator_name || "").toLowerCase().includes(q)
+      );
+    });
+  }, [users, searchQuery, roleFilter, statusFilter]);
+
+  const activeUsersCount = users.filter(u => u.active).length;
+  const invitedUsersCount = users.filter(u => u.invited).length;
+  const availableFacilitatorsCount = facilitators.filter(f => !f.user_id).length;
+
+  return (
+    <main className="module-container user-access-workspace">
+      <section className="work-panel">
+        <header className="panel-header">
+          <div>
+            <span className="panel-step-badge">DIRECCIÓN · CONTROL DE ACCESO</span>
+            <h2>Usuarios, Solicitudes y Permisos</h2>
+          </div>
+          <button
+            className="action-btn-outline"
+            disabled={busy}
+            type="button"
+            onClick={() => {
+              setIsErrorNotice(false);
+              void load().catch(error => {
+                setIsErrorNotice(true);
+                setNotice(errorMessage(error));
+              });
+            }}
+          >
+            {busy ? "Actualizando…" : "Actualizar"}
+          </button>
+        </header>
+
+        <div className="panel-body">
+          <div className="user-access-kpi-grid" aria-label="Resumen de cuentas y accesos">
+            <div className="user-access-kpi-card">
+              <span>Cuentas activas</span>
+              <strong>
+                {activeUsersCount} <small>/ {users.length} registradas</small>
+              </strong>
+            </div>
+            <div className="user-access-kpi-card" data-highlight={requests.length > 0}>
+              <span>Solicitudes por revisar</span>
+              <strong>{requests.length}</strong>
+            </div>
+            <div className="user-access-kpi-card">
+              <span>Invitaciones pendientes</span>
+              <strong>{invitedUsersCount}</strong>
+            </div>
+            <div className="user-access-kpi-card">
+              <span>Fichas de facilitador</span>
+              <strong>
+                {facilitators.length} <small>({availableFacilitatorsCount} sin cuenta)</small>
+              </strong>
+            </div>
+          </div>
+
+          <p className="user-access-intro">
+            Invita a cada persona con el perfil que necesita. Desactivar una cuenta impide sus operaciones en tiempo real en el servidor, aunque conserve una sesión abierta en su navegador.
+          </p>
+
+          {notice && (
+            <p className={`auth-message ${isErrorNotice ? "is-error" : ""}`} role="status">
+              {notice}
+            </p>
+          )}
+
+          <section className="user-access-section" aria-label="Solicitudes de acceso">
+            <div className="user-access-section-header">
+              <h3>Solicitudes por revisar ({requests.length})</h3>
+            </div>
+            {requests.length ? (
+              <div className="access-requests-list">
+                {requests.map(request => (
+                  <RequestReviewCard
+                    key={request.id}
+                    request={request}
+                    facilitators={facilitators}
+                    busy={busy}
+                    onApprove={(request_id, role, facilitator_id, recover) => {
+                      void act({
+                        action: recover ? "recover_request" : "approve_request",
+                        request_id,
+                        role,
+                        facilitator_id,
+                      });
+                    }}
+                    onReject={request_id => {
+                      void act({ action: "reject_request", request_id });
+                    }}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="user-access-empty">No hay solicitudes pendientes de revisión.</p>
+            )}
+          </section>
+
+          <div className="user-access-drawers-grid">
+            <FacilitatorRegistration
+              busy={busy}
+              onCreate={facilitator => {
+                void act({ action: "create_facilitator", facilitator });
+              }}
+            />
+
+            <details className="access-request-card access-collapsible-card">
+              <summary>Invitar directamente a una persona</summary>
+              <form
+                className="user-invite-form"
+                onSubmit={async event => {
+                  event.preventDefault();
+                  setBusy(true);
+                  setIsErrorNotice(false);
+                  try {
+                    const data = await invoke({
+                      action: "invite",
+                      email,
+                      display_name: name,
+                      role,
+                      facilitator_id: facilitatorId,
+                    });
+                    setNotice(data.message);
+                    setEmail("");
+                    setName("");
+                    setFacilitatorId("");
+                    await load();
+                  } catch (error) {
+                    setIsErrorNotice(true);
+                    setNotice(errorMessage(error));
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                <label>
+                  Nombre
+                  <input
+                    className="input-clean"
+                    value={name}
+                    maxLength={150}
+                    required
+                    onChange={event => setName(event.target.value)}
+                  />
+                </label>
+                <EmailField id="invite-email" label="Correo de la invitación" value={email} onChange={setEmail} />
+                <label>
+                  Perfil
+                  <select
+                    className="input-clean"
+                    value={role}
+                    onChange={event => setRole(event.target.value as AppRole)}
+                  >
+                    {APP_ROLES.map(value => (
+                      <option key={value} value={value}>
+                        {ROLE_LABELS[value]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {role === "facilitador_externo" && (
+                  <label>
+                    Ficha del facilitador
+                    <select
+                      className="input-clean"
+                      value={facilitatorId}
+                      required
+                      onChange={event => setFacilitatorId(event.target.value)}
+                    >
+                      <option value="">Selecciona una ficha sin cuenta</option>
+                      {facilitators
+                        .filter(person => !person.user_id)
+                        .map(person => (
+                          <option key={person.id} value={person.id}>
+                            {person.nombre_completo}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                )}
+                <button type="submit" className="action-btn-primary" disabled={busy}>
+                  {busy ? "Procesando…" : "Enviar invitación"}
+                </button>
+              </form>
+            </details>
+          </div>
+
+          <section className="user-access-section" aria-label="Directorio de cuentas registradas">
+            <div className="user-access-toolbar">
+              <h3>Directorio de cuentas ({filteredUsers.length})</h3>
+              <div className="user-access-filters">
+                <input
+                  type="search"
+                  className="input-clean"
+                  placeholder="Buscar por nombre, correo o ficha…"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  aria-label="Buscar cuentas"
+                />
+                <select
+                  className="input-clean"
+                  value={roleFilter}
+                  onChange={e => setRoleFilter(e.target.value)}
+                  aria-label="Filtrar por perfil"
+                >
+                  <option value="ALL">Todos los perfiles</option>
+                  {APP_ROLES.map(r => (
+                    <option key={r} value={r}>
+                      {ROLE_LABELS[r]}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="input-clean"
+                  value={statusFilter}
+                  onChange={e => setStatusFilter(e.target.value)}
+                  aria-label="Filtrar por estado"
+                >
+                  <option value="ALL">Todos los estados</option>
+                  <option value="ACTIVE">Activos</option>
+                  <option value="INACTIVE">Suspendidos</option>
+                  <option value="INVITED">Invitación pendiente</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="table-touch-container">
+              <table className="financial-breakdown-table user-directory-table">
+                <thead>
+                  <tr>
+                    <th>Persona y actividad</th>
+                    <th>Perfil y ficha vinculada</th>
+                    <th>Estado</th>
+                    <th>Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredUsers.map(user => {
+                    const isSelf = user.user_id === identity.id;
+                    const availableFacilitatorsForRow = facilitators.filter(
+                      person => !person.user_id || person.user_id === user.user_id,
+                    );
+                    return (
+                      <tr key={user.user_id} data-inactive={!user.active}>
+                        <td>
+                          <div className="user-cell-identity">
+                            <strong>{user.display_name || user.email}</strong>
+                            {isSelf && <span className="user-badge-self">Tu cuenta</span>}
+                            {user.invited && <span className="user-badge-pending">Invitación pendiente de completar</span>}
+                          </div>
+                          <p className="user-cell-email">{user.email}</p>
+                          <small className="user-cell-meta">
+                            Último ingreso: {formatDateTimeBogota(user.last_sign_in_at)}
+                          </small>
+                        </td>
+
+                        <td>
+                          <div className="user-cell-role-stack">
+                            <select
+                              className="input-clean"
+                              value={user.role}
+                              disabled={busy || isSelf}
+                              onChange={event =>
+                                setUsers(previous =>
+                                  previous.map(row =>
+                                    row.user_id === user.user_id ? { ...row, role: event.target.value } : row,
+                                  ),
+                                )
+                              }
+                            >
+                              {APP_ROLES.map(value => (
+                                <option key={value} value={value}>
+                                  {ROLE_LABELS[value]}
+                                </option>
+                              ))}
+                            </select>
+
+                            {(user.role === "facilitador_externo" || user.facilitator_id) && (
+                              <select
+                                className="input-clean user-facilitator-select"
+                                value={user.facilitator_id || ""}
+                                disabled={busy || isSelf}
+                                aria-label={`Ficha de facilitador para ${user.display_name || user.email}`}
+                                onChange={event =>
+                                  setUsers(previous =>
+                                    previous.map(row =>
+                                      row.user_id === user.user_id
+                                        ? { ...row, facilitator_id: event.target.value || null }
+                                        : row,
+                                    ),
+                                  )
+                                }
+                              >
+                                <option value="">
+                                  {user.role === "facilitador_externo"
+                                    ? "Selecciona ficha de facilitador…"
+                                    : "Sin ficha de facilitador vinculada"}
+                                </option>
+                                {availableFacilitatorsForRow.map(person => (
+                                  <option key={person.id} value={person.id}>
+                                    Ficha: {person.nombre_completo}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+                        </td>
+
+                        <td>
+                          <label className="user-active-toggle">
+                            <input
+                              type="checkbox"
+                              checked={user.active}
+                              disabled={busy || isSelf}
+                              onChange={event =>
+                                setUsers(previous =>
+                                  previous.map(row =>
+                                    row.user_id === user.user_id ? { ...row, active: event.target.checked } : row,
+                                  ),
+                                )
+                              }
+                            />
+                            <span>{user.active ? "Activo" : "Suspendido"}</span>
+                          </label>
+                        </td>
+
+                        <td>
+                          <div className="user-row-actions">
+                            <button
+                              type="button"
+                              className="action-btn-outline"
+                              disabled={busy || isSelf || (user.role === "facilitador_externo" && !user.facilitator_id)}
+                              title={
+                                user.role === "facilitador_externo" && !user.facilitator_id
+                                  ? "Selecciona una ficha de facilitador antes de guardar"
+                                  : undefined
+                              }
+                              onClick={async () => {
+                                setBusy(true);
+                                setIsErrorNotice(false);
+                                try {
+                                  const data = await invoke({
+                                    action: "update",
+                                    user_id: user.user_id,
+                                    role: user.role,
+                                    active: user.active,
+                                    facilitator_id: user.facilitator_id || "",
+                                  });
+                                  setNotice(data.message);
+                                  await load();
+                                } catch (error) {
+                                  setIsErrorNotice(true);
+                                  setNotice(errorMessage(error));
+                                  await load().catch(() => {});
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                            >
+                              {isSelf ? "Tu cuenta" : "Guardar cambios"}
+                            </button>
+
+                            {!isSelf && (
+                              <button
+                                type="button"
+                                className="auth-text-button"
+                                disabled={busy}
+                                title="Enviar correo para establecer o recuperar contraseña"
+                                onClick={() => {
+                                  void act({ action: "resend_access_link", user_id: user.user_id });
+                                }}
+                              >
+                                Enviar enlace de clave
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {!filteredUsers.length && (
+                <p className="user-access-empty">
+                  {users.length
+                    ? "Ninguna cuenta coincide con los filtros seleccionados."
+                    : "No hay cuentas disponibles para mostrar. Comprueba la conexión y los permisos."}
+                </p>
+              )}
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+  );
 }
