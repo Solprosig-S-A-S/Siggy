@@ -4,12 +4,12 @@ export interface DocumentTextStyle {
   fontSize?: number; lineHeight?: number;
   align?: "left" | "center" | "right";
   fontFamily?: "sans" | "serif";
-  bold?: boolean; color?: string; hidden?: boolean;
+  bold?: boolean; color?: string; hidden?: boolean; locked?: boolean;
 }
 export interface DocumentCustomText {
   id: string; text: string; style: DocumentTextStyle;
 }
-export interface DocumentImagePosition { x: number; y: number; page: number; width: number; }
+export interface DocumentImagePosition { x: number; y: number; page: number; width: number; locked?: boolean; }
 export interface DocumentVariantLayout {
   blocks: Record<string, DocumentTextStyle>;
   customTexts: DocumentCustomText[];

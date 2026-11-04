@@ -31,7 +31,9 @@ La primera cuenta requiere al propietario del proyecto: una solicitud pública n
 
 ## Revisión y recuperación
 
-Una cuenta desactivada no puede leer ni escribir los registros protegidos aunque conserve un token anterior. El panel impide cambiar los propios permisos o desactivarse; la base conserva al menos una cuenta de Dirección activa. Para cambiar a una persona a Facilitador, primero debe existir una ficha activa vinculada a su usuario.
+Una cuenta desactivada no puede leer ni escribir los registros protegidos aunque conserve un token anterior. El panel impide cambiar los propios permisos o desactivarse; la base conserva al menos una cuenta de Dirección activa. Para cambiar a una persona a Facilitador, puedes vincular su ficha activa directamente desde su fila en el directorio de cuentas.
+
+Desde el directorio de **Usuarios y permisos**, Dirección también puede consultar la fecha del último ingreso (`last_sign_in_at`), filtrar cuentas por perfil o estado, y enviar un enlace de establecimiento o recuperación de contraseña con un clic (**Enviar enlace de clave**). Cada usuario autenticado puede además rotar su contraseña personal de 8+ caracteres desde **Mi cuenta → Cambiar contraseña**.
 
 La invitación y la base de datos son dos servicios distintos. Si falla un paso posterior, la solicitud aparece como **Requiere revisión**, con el motivo y la acción **Reintentar y completar**. El servidor comprueba si la cuenta ya existe, conserva el avance y termina su vinculación antes de habilitarla. Si existe una cuenta pendiente de activar, solicita un enlace de contraseña en lugar de crear otra invitación. Si la cuenta ya está activa con el perfil elegido, completa la solicitud conservando sus permisos. Cambiar el perfil de una cuenta activa exige la acción explícita de la lista de usuarios.
 

@@ -271,7 +271,7 @@ export async function runMultiAgentCognitivePipeline(params: {
   catalogoInsumos: InsumoHomologado[];
   trainingDiffs: AiTrainingDiffRecord[];
   executedDinamicaIdsForCompany?: string[];
-  generationOptions?: ProposalGenerationOptions;
+  generationOptions?: ProposalGenerationOptions; costoTransporteCustom?: number | null;
   requireLiveAi?: boolean;
   onGenerationProgress?: (message: string) => void;
 }): Promise<MultiAgentQuoteSynthesisResult> {
@@ -585,7 +585,7 @@ ${fewShotContext}${knowledgeContext}`;
   const zonaTransporte =
     params.zonasTransporte.find((z) =>
       z.municipios_incluidos.some((m) => m.toLowerCase() === cleanMun),
-    ) ?? params.zonasTransporte[0];
+    ) ?? params.zonasTransporte[0] ?? { id: "zona-mapa-cartagena", codigo_zona: "MAPA-CTG", nombre_zona: `${params.municipioZona.trim() || "Cartagena de Indias"} (Mapa en tiempo real)`, municipios_incluidos: [params.municipioZona.trim() || "Cartagena de Indias"], tarifa_base_transporte: typeof params.costoTransporteCustom === "number" && Number.isFinite(params.costoTransporteCustom) && params.costoTransporteCustom >= 0 ? Math.round(params.costoTransporteCustom) : 0, peajes_estimados: 0, viaticos_alimentacion: 0, proveedor_transporte_nombre: "Recorrido desde Sede El Nuevo Bosque (Cartagena)" };
 
   const multiplicadorGrupos = Math.max(1, Math.ceil(params.aforoPersonas / 30));
   const insumosDomicilio = params.requiereInsumos
@@ -603,7 +603,7 @@ ${fewShotContext}${knowledgeContext}`;
       ? bestCandidate.tarifa_hora_sura
       : bestCandidate.tarifa_hora_particular;
 
-  if (!Number.isFinite(tarifaHora) || tarifaHora <= 0) throw new Error("La actividad seleccionada no tiene una tarifa registrada. Completa su ficha antes de emitir la cotización.");
+  if (typeof tarifaHora !== "number" || !Number.isFinite(tarifaHora) || tarifaHora <= 0) throw new Error("La actividad seleccionada no tiene una tarifa registrada. Completa su ficha antes de emitir la cotización.");
   if (!zonaTransporte || ![zonaTransporte.tarifa_base_transporte, zonaTransporte.peajes_estimados, zonaTransporte.viaticos_alimentacion].every(Number.isFinite)) throw new Error("Completa la zona y los importes reales de transporte antes de emitir la cotización.");
   const factorAforo = Math.max(1, Math.ceil(params.aforoPersonas / 35));
   const subtotalHonorarios = Math.round(
@@ -614,7 +614,7 @@ ${fewShotContext}${knowledgeContext}`;
     0,
   );
   const costoTransporte =
-    zonaTransporte.tarifa_base_transporte +
+    typeof params.costoTransporteCustom === "number" && Number.isFinite(params.costoTransporteCustom) && params.costoTransporteCustom >= 0 ? Math.round(params.costoTransporteCustom) : zonaTransporte.tarifa_base_transporte +
     zonaTransporte.peajes_estimados +
     zonaTransporte.viaticos_alimentacion;
 

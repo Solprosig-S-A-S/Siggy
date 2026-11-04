@@ -12,6 +12,7 @@
 
 import React, { useState, useEffect, useRef, FC } from "react";
 import { RolSistema } from "../types/enterprise";
+import { canAccessModule, normalizeRole } from "../../supabase/functions/_shared/accessControl.ts";
 
 export type ProcesoSolprosigId =
   | "ESTRATEGICA_COMERCIAL"
@@ -45,7 +46,7 @@ interface ProcessDetailInfo {
   descripcion: string;
   kpis: Array<{ etiqueta: string; valor: string; tono?: "safe" | "warning" | "danger" | "blue" }>;
   actividadesClave: string[];
-  acciones: Array<{ label: string; action: () => void; isPrimary?: boolean }>;
+  acciones: Array<{ label: string; action: () => void; isPrimary?: boolean; targetModule?: string }>;
 }
 
 export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
@@ -54,8 +55,9 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
   facilitadoresBloqueadosCount,
   ordenesLogisticaCount,
   trainingDiffsCount,
-  currentRole: _currentRole,
+  currentRole,
 }) => {
+  const normalizedRole = normalizeRole(currentRole) ?? "ludica_vivencial";
   const [selectedProcess, setSelectedProcess] = useState<ProcesoSolprosigId | null>(null);
   const drawerRef = useRef<HTMLElement>(null);
   const isDrawerOpen = selectedProcess !== null;
@@ -127,10 +129,12 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
           label: "Abrir Cotizador 3 Paneles",
           action: () => onNavigateToModule("COTIZADOR_TRI_PANEL"),
           isPrimary: true,
+          targetModule: "COTIZADOR_TRI_PANEL",
         },
         {
           label: "Ver Gobernanza de IA",
           action: () => onNavigateToModule("DIRECCION_GOBERNANZA_RAG"),
+          targetModule: "DIRECCION_GOBERNANZA_RAG",
         },
       ],
     },
@@ -160,6 +164,7 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
           label: "Consultar Memoria Few-Shot (Diffs)",
           action: () => onNavigateToModule("DIRECCION_GOBERNANZA_RAG"),
           isPrimary: true,
+          targetModule: "DIRECCION_GOBERNANZA_RAG",
         },
       ],
     },
@@ -189,18 +194,22 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
           label: "Abrir Cotizador Tri-Panel",
           action: () => onNavigateToModule("COTIZADOR_TRI_PANEL"),
           isPrimary: true,
+          targetModule: "COTIZADOR_TRI_PANEL",
         },
         {
-          label: "Estudio Pedagógico Línea A (Lúdica)",
+          label: normalizedRole === "tecnica_higiene" ? "Agenda Operativa SST" : "Estudio Pedagógico Línea A (Lúdica)",
           action: () => onNavigateToModule("LUDICA_ESTUDIO_PEDAGOGICO"),
+          targetModule: "LUDICA_ESTUDIO_PEDAGOGICO",
         },
         {
           label: "Consultoría Técnica Línea B (Higiene)",
           action: () => onNavigateToModule("TECNICA_CONSULTORIA_SST"),
+          targetModule: "TECNICA_CONSULTORIA_SST",
         },
         {
           label: "Lotes Masivos SURA",
           action: () => onNavigateToModule("BATCH_MASIVO_SURA"),
+          targetModule: "BATCH_MASIVO_SURA",
         },
       ],
     },
@@ -230,10 +239,12 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
           label: "Abrir Módulo de Operaciones & Auditoría",
           action: () => onNavigateToModule("OPERACIONES_PILA_AUDITORIA"),
           isPrimary: true,
+          targetModule: "OPERACIONES_PILA_AUDITORIA",
         },
         {
           label: "Ver Logística & Transporte Domiciliario",
           action: () => onNavigateToModule("LOGISTICA_TRANSPORTE"),
+          targetModule: "LOGISTICA_TRANSPORTE",
         },
       ],
     },
@@ -267,10 +278,12 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
           label: "Abrir Portal del Facilitador Externo",
           action: () => onNavigateToModule("FACILITADOR_PORTAL"),
           isPrimary: true,
+          targetModule: "FACILITADOR_PORTAL",
         },
         {
           label: "Revisar Auditoría de PILA",
           action: () => onNavigateToModule("OPERACIONES_PILA_AUDITORIA"),
+          targetModule: "OPERACIONES_PILA_AUDITORIA",
         },
       ],
     },
@@ -315,8 +328,8 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
         "Validación de aforos, disponibilidad de espacios y logística requerida.",
       ],
       acciones: [
-        { label: "Cargar Lote de Requisitos SURA", action: () => onNavigateToModule("BATCH_MASIVO_SURA"), isPrimary: true },
-        { label: "Cotizar Requisito Nuevo", action: () => onNavigateToModule("COTIZADOR_TRI_PANEL") },
+        { label: "Cargar Lote de Requisitos SURA", action: () => onNavigateToModule("BATCH_MASIVO_SURA"), isPrimary: true, targetModule: "BATCH_MASIVO_SURA" },
+        { label: "Cotizar Requisito Nuevo", action: () => onNavigateToModule("COTIZADOR_TRI_PANEL"), targetModule: "COTIZADOR_TRI_PANEL" },
       ],
     },
 
@@ -338,7 +351,7 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
         "Garantía de pagos justos y puntualidad con facilitadores y proveedores.",
       ],
       acciones: [
-        { label: "Revisar Auditoría Operativa", action: () => onNavigateToModule("OPERACIONES_PILA_AUDITORIA"), isPrimary: true },
+        { label: "Revisar Auditoría Operativa", action: () => onNavigateToModule("OPERACIONES_PILA_AUDITORIA"), isPrimary: true, targetModule: "OPERACIONES_PILA_AUDITORIA" },
       ],
     },
 
@@ -361,7 +374,7 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
         "Cargue de actas firmadas y fotografías de evidencia de campo.",
       ],
       acciones: [
-        { label: "Ver Propuestas Generadas", action: () => onNavigateToModule("COTIZADOR_TRI_PANEL"), isPrimary: true },
+        { label: "Ver Propuestas Generadas", action: () => onNavigateToModule("COTIZADOR_TRI_PANEL"), isPrimary: true, targetModule: "COTIZADOR_TRI_PANEL" },
       ],
     },
 
@@ -383,7 +396,7 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
         "Reportes epidemiológicos de batería psicosocial e higiene.",
       ],
       acciones: [
-        { label: "Ver Bandeja de Radicación SURA", action: () => onNavigateToModule("OPERACIONES_PILA_AUDITORIA"), isPrimary: true },
+        { label: "Ver Bandeja de Radicación SURA", action: () => onNavigateToModule("OPERACIONES_PILA_AUDITORIA"), isPrimary: true, targetModule: "OPERACIONES_PILA_AUDITORIA" },
       ],
     },
 
@@ -771,17 +784,29 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
             </div>
 
             <div className="drawer-actions-container">
-              {activeProcessData.acciones.map((acc, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  className={acc.isPrimary ? "action-btn-primary" : "action-btn-outline"}
-                  style={{ width: "100%", height: 44, fontSize: 13.5, marginBottom: 8 }}
-                  onClick={acc.action}
-                >
-                  {acc.label}
-                </button>
-              ))}
+              {(() => {
+                const allowedActions = activeProcessData.acciones.filter(
+                  (acc) => !acc.targetModule || canAccessModule(normalizedRole, acc.targetModule)
+                );
+                if (allowedActions.length === 0) {
+                  return (
+                    <div className="status-pill" data-tone="neutral" style={{ width: "100%", justifyContent: "center", padding: "10px 12px", fontSize: 12 }}>
+                      Módulo de ejecución reservado para el rol responsable ({activeProcessData.lider})
+                    </div>
+                  );
+                }
+                return allowedActions.map((acc, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    className={acc.isPrimary ? "action-btn-primary" : "action-btn-outline"}
+                    style={{ width: "100%", height: 44, fontSize: 13.5, marginBottom: 8 }}
+                    onClick={acc.action}
+                  >
+                    {acc.label}
+                  </button>
+                ));
+              })()}
             </div>
           </div>
         </aside>

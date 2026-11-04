@@ -7,11 +7,12 @@ export function normalizeRole(value: unknown): AppRole | null {
   return APP_ROLES.includes(role as AppRole) ? role as AppRole : null;
 }
 export function canUseLine(role: AppRole, line: string): boolean {
-  return ["gerencia_general", "admin_operaciones"].includes(role) || (role === "ludica_vivencial" && line === "LUDICA_VIVENCIAL") || (role === "tecnica_higiene" && line === "TECNICA_HIGIENE");
+  const normalizedLine = line === "LUDICA" ? "LUDICA_VIVENCIAL" : line === "NO_LUDICA" ? "TECNICA_HIGIENE" : line === "MIXTA_INTEGRAL" ? "MIXTA" : line;
+  return ["gerencia_general", "admin_operaciones"].includes(role) || (role === "ludica_vivencial" && normalizedLine === "LUDICA_VIVENCIAL") || (role === "tecnica_higiene" && normalizedLine === "TECNICA_HIGIENE");
 }
 export function canSeeEconomics(role: AppRole, line: string): boolean {
   return ["gerencia_general", "admin_operaciones"].includes(role) ||
-    (role === "tecnica_higiene" && line === "TECNICA_HIGIENE");
+    (role === "tecnica_higiene" && (line === "TECNICA_HIGIENE" || line === "NO_LUDICA"));
 }
 export function canManageCalendarCategory(role: AppRole, category: string): boolean {
   return ["gerencia_general", "admin_operaciones"].includes(role) ||

@@ -26,6 +26,10 @@ if (Boolean(env.RESEND_API_KEY) !== Boolean(env.RESEND_FROM)) {
   console.error("Configura juntos RESEND_API_KEY y RESEND_FROM, o deja ambos vacíos. El correo comercial es opcional para desplegar el login.");
   process.exit(1);
 }
+if (process.argv.includes("--check")) {
+  console.log("Configuración local completa. No se hicieron llamadas ni cambios remotos. Falta comprobar permisos de Supabase, migraciones y Auth en el servidor.");
+  process.exit(0);
+}
 function run(args) {
   let command = "npx", parameters = ["--yes", "supabase", ...args];
   if (process.platform === "win32") {

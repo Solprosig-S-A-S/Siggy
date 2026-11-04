@@ -12,6 +12,9 @@
     "test:images": "node scripts/check-document-images.cjs",
     "preview": "vite preview",
     "deploy:supabase": "node scripts/deploy-supabase.mjs",
+    "check:deployment": "node scripts/deploy-supabase.mjs --check",
+    "check:types": "tsc --noEmit && tsc --project supabase/functions/tsconfig.json --noEmit",
+    "check:secrets": "python scripts/check-source-secrets.py",
     "build:review": "tsc && vite build --mode review --outDir dist-review",
     "review": "npm run build:review && node scripts/review-server.mjs"
   },
@@ -20,14 +23,16 @@
     "leaflet": "^1.9.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "zod": "^3.23.8"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/leaflet": "^1.9.21",
+    "@types/node": "^24.19.2",
     "@types/react": "^18.3.5",
     "@types/react-dom": "^18.3.0",
-    "@vitejs/plugin-react": "^4.3.1",
+    "@vitejs/plugin-react": "^5.2.0",
+    "esbuild": "^0.25.12",
     "typescript": "^5.5.4",
-    "vite": "^5.4.2"
+    "vite": "^7.3.7"
   }
 }

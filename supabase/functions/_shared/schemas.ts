@@ -2,7 +2,7 @@
 // SUPABASE EDGE FUNCTIONS - ZOD SCHEMAS & STRICT DOMAIN TYPES
 // ========================================================================================
 
-import { z } from "https://deno.land/x/zod@v3.23.8/mod.ts";
+import { z } from "https://esm.sh/zod@4.6.7";
 
 export const CanalClienteSchema = z.enum(["ARL_SURA", "PARTICULAR"]);
 export type CanalCliente = z.infer<typeof CanalClienteSchema>;

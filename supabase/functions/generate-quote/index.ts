@@ -137,10 +137,10 @@ serve(async (req: Request) => {
 
     const responsableOperativo =
       lineaMisional === "LUDICA_VIVENCIAL"
-        ? "LÃ­der PedagÃ³gico — Dirección Pedagógica y Facilitación Vivencial (Línea A)"
+        ? "Líder Pedagógico — Dirección Pedagógica y Facilitación Vivencial (Línea A)"
         : lineaMisional === "TECNICA_HIGIENE"
-          ? "DirecciÃ³n TÃ©cnica — Dirección Técnica de Consultoría e Higiene SST (Línea B)"
-          : "LÃ­der PedagÃ³gico & DirecciÃ³n TÃ©cnica — Célula Integrada Lúdico-Técnica (Líneas A+B Separadas)";
+          ? "Dirección Técnica — Dirección Técnica de Consultoría e Higiene SST (Línea B)"
+          : "Líder Pedagógico & Dirección Técnica — Célula Integrada Lúdico-Técnica (Líneas A+B Separadas)";
 
     // 4. Búsqueda RAG Vectorial en `dinamicas_ludicas` o `servicios_tecnicos_no_ludicos` (con filtro anti-repetición por empresa)
     const queryEmbedding = await generateQueryEmbedding(

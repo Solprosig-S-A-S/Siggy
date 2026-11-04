@@ -10,7 +10,7 @@ import { executeGemini } from "../_shared/geminiGateway.ts";
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
-import { z } from "https://deno.land/x/zod@v3.23.8/mod.ts";
+import { z } from "https://esm.sh/zod@4.6.7";
 import { handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
 import { TipoEspacioSchema } from "../_shared/schemas.ts";
 import { sanitizeAiPedagogicalText } from "../_shared/firewall.ts";
@@ -35,7 +35,7 @@ const IngestDinamicaSchema = z.object({
   aforo_maximo: z.number().int().max(1000).optional().nullable(),
   descripcion_metodologica: z.string().min(20),
   objetivo_pedagogico: z.string().min(15),
-  fases_cronograma: z.array(z.record(z.unknown())).optional(),
+  fases_cronograma: z.array(z.record(z.string(), z.unknown())).optional(),
   insumos_skus: z.array(z.string()).optional(),
   requerimientos_empresa: z
     .array(z.string())

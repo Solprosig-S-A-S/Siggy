@@ -116,7 +116,7 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
               onClick={() => setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO")}
             >
               <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 6 }}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><polygon points="19 8 18 10 16 11 18 12 19 14 20 12 22 11 20 10 19 8"/></svg>
-              <span>Línea A · Lúdica</span>
+              <span>{currentRole === "tecnica_higiene" ? "Agenda · Línea B" : "Línea A · Lúdica"}</span>
             </button>
             <button
               type="button"

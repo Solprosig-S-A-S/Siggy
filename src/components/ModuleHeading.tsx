@@ -22,9 +22,18 @@ const MODULE_PRESENTATION: Record<string, { section: string; title: string; desc
   DIRECCION_GOBERNANZA_RAG: { section: "Conocimiento y mejora", title: "Centro de conocimiento", description: "Reúne documentos de referencia y mejoras para las propuestas de Gemini.", mark: "06" },
 };
 
-export function ModuleHeading({ module, onNavigateToMap }: { module: string; onNavigateToMap?: () => void }) {
-  const presentation = MODULE_PRESENTATION[module];
-  if (!presentation) return null;
+export function ModuleHeading({ module, currentRole, onNavigateToMap }: { module: string; currentRole?: string; onNavigateToMap?: () => void }) {
+  const basePresentation = MODULE_PRESENTATION[module];
+  if (!basePresentation) return null;
+  const presentation =
+    module === "LUDICA_ESTUDIO_PEDAGOGICO" && currentRole === "tecnica_higiene"
+      ? {
+          section: "Línea B · Consultoría",
+          title: "Agenda de actividades",
+          description: "Administra el calendario y programa las capacitaciones técnicas de Línea B.",
+          mark: "B",
+        }
+      : basePresentation;
   return (
     <section className="module-heading" aria-label={presentation.title}>
       <div className="module-heading-copy">

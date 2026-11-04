@@ -27,6 +27,8 @@ import {
   ZonaTransporte,
 } from "../types/enterprise";
 import { formatCOPCurrency } from "../lib/supabase";
+import { RolSistema } from "../types/enterprise";
+import { canUseLine, normalizeRole } from "../../supabase/functions/_shared/accessControl.ts";
 import {
   downloadOrOpenBinaryPdf,
   DualDocumentCompilerInput,
@@ -68,6 +70,7 @@ interface ModuloBatchSuraProps {
   catalogoInsumos?: InsumoHomologado[];
   facilitadores?: FacilitadorConPila[];
   canSeeFinancials?: boolean;
+  currentRole?: RolSistema;
 }
 
 export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
@@ -78,7 +81,9 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
   catalogoInsumos = INSUMOS_CATALOGO_SEED,
   facilitadores = FACILITADORES_PILA_SEED,
   canSeeFinancials = true,
+  currentRole = "admin_operaciones",
 }) => {
+  const normalizedRole = normalizeRole(currentRole) ?? "admin_operaciones";
   const [csvText, setCsvText] = useState<string>(DEFAULT_CSV_BATCH);
   const [processedRows, setProcessedRows] = useState<BatchRowItem[]>(() => {
     try { return JSON.parse(localStorage.getItem("siggy_batch_prepared_rows") || "[]"); } catch { return []; }
@@ -122,7 +127,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
       "IVA_Porcentaje",
       "Total_Propuesta_COP",
       "Firewall_Cero_Precios_1A",
-    ].join(";");
+    ].filter((col, idx, arr) => arr.indexOf(col) === idx).join(";");
 
     const lines = processedRows.map((r) =>
       [
@@ -138,11 +143,15 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
         r.aforo,
         r.espacio,
         r.horas,
-        r.honorarios,
-        r.insumosDomicilio,
-        r.transporteFijo,
-        `${r.ivaPct}%`,
-        r.totalPropuesta,
+        canSeeFinancials ? r.honorarios : "RLS_OCULTO",
+        canSeeFinancials ? r.insumosDomicilio : "RLS_OCULTO",
+        canSeeFinancials ? r.transporteFijo : "RLS_OCULTO",
+        canSeeFinancials ? `${r.ivaPct}%` : "RLS_OCULTO",
+        canSeeFinancials ? r.totalPropuesta : "RLS_OCULTO",
+
+
+
+
         r.firewallVerificado ? "VERIFICADO_SIN_PRECIOS" : "BLOQUEADO",
       ].join(";"),
     );
@@ -162,7 +171,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
   const resolveDinamicaForRow = (
     linea: "LUDICA" | "NO_LUDICA",
     tematica: string,
-  ): DinamicaRagItem => {
+  ): DinamicaRagItem | undefined => {
     const targetLinea =
       linea === "NO_LUDICA" ? "TECNICA_HIGIENE" : "LUDICA_VIVENCIAL";
     const lineItems = bancoRag.filter((d) => d.linea === targetLinea);
@@ -206,6 +215,10 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
         parts[0]?.toUpperCase() === "PARTICULAR" ? "PARTICULAR" : "ARL_SURA";
       const empresaNombre = parts[1], nit = parts[2], emailEmpresa = parts[3], municipio = parts[4];
       const linea: "LUDICA" | "NO_LUDICA" = parts[5]?.toUpperCase() === "NO_LUDICA" ? "NO_LUDICA" : "LUDICA";
+      if (!canUseLine(normalizedRole, linea)) {
+        errors.push(`Fila ${idx + 1}: tu perfil no tiene acceso para procesar solicitudes de la línea ${linea}.`);
+        return;
+      }
       const tematica = parts[6], aforo = Number(parts[7]), espacio = parts[8]?.toUpperCase() as TipoEspacio, horas = Number(parts[9]);
       const formatErrors = quoteFieldErrors({ company: empresaNombre, nit, email: emailEmpresa, location: municipio, participants: aforo, hours: horas });
       if (formatErrors.length) { errors.push(`Fila ${idx + 1}: ${formatErrors.join(" ")}`); return; }
@@ -215,7 +228,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
       const zona = zonasTransporte.find(z => z.municipios_incluidos.some(m => m.toLowerCase() === municipio.toLowerCase()));
       const matchedDinamica = resolveDinamicaForRow(linea, tematica);
       const tarifaRegistrada = canal === "ARL_SURA" ? matchedDinamica?.tarifa_hora_sura : matchedDinamica?.tarifa_hora_particular;
-      if (!zona || !matchedDinamica || !(tarifaRegistrada > 0)) { errors.push(`Fila ${idx + 1}: falta experiencia, tarifa o zona de transporte registrada.`); return; }
+      if (!zona || !matchedDinamica || (typeof tarifaRegistrada !== "number" || !(tarifaRegistrada > 0))) { errors.push(`Fila ${idx + 1}: falta experiencia, tarifa o zona de transporte registrada.`); return; }
 
       const transporteFijo =
         zona.tarifa_base_transporte +
@@ -224,10 +237,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
 
       const factorAforo = Math.max(1, Math.ceil(aforo / 35));
       const multiplicadorInsumos = Math.max(1, Math.ceil(aforo / 30));
-      const tarifaHora =
-        canal === "ARL_SURA"
-          ? matchedDinamica.tarifa_hora_sura
-          : matchedDinamica.tarifa_hora_particular;
+      const tarifaHora = tarifaRegistrada;
 
       const honorarios = Math.round(horas * tarifaHora * factorAforo);
       const matchedSkus = catalogoInsumos.filter((i) =>
@@ -294,6 +304,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
       row.canal === "ARL_SURA"
         ? dinamica.tarifa_hora_sura
         : dinamica.tarifa_hora_particular;
+    if (typeof tarifaHora !== "number" || !Number.isFinite(tarifaHora) || tarifaHora <= 0 || !dinamica.fases_cronograma?.length) { setStatusMessage("Completa la tarifa y el cronograma reales antes de emitir el documento."); return; }
     const subtotalOperativo =
       row.honorarios + row.insumosDomicilio + row.transporteFijo;
     const margenPorcentaje = row.canal === "ARL_SURA" ? 18 : 28;

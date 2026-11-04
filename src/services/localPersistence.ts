@@ -1,3 +1,5 @@
+import type { WorkspaceDraft } from "../types/workspace";
+export type { WorkspaceDraft } from "../types/workspace";
 import { getAccountStorageScope, captureAccountGuard } from "../lib/accountStorage";
 const DATABASE = "siggy-durable-workspace";
 const STORE = "records";
@@ -57,7 +59,6 @@ export async function readLocalRecords<T>(prefix: string): Promise<T[]> {
   });
 }
 
-export interface WorkspaceDraft { version: 1; savedAt: string; parameters: Record<string, any>; proposal: Record<string, any> }
 export const loadWorkspaceDraft = () => readLocalRecord<WorkspaceDraft>("active-proposal");
 export const saveWorkspaceDraft = (draft: WorkspaceDraft) => writeLocalRecord("active-proposal", draft);
 

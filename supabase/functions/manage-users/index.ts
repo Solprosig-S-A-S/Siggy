@@ -3,6 +3,17 @@ import { normalizeRole, ACCESS_REQUEST_LEASE_MS } from "../_shared/accessControl
 import { emailError } from "../_shared/inputConstraints.ts";
 import { handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
 
+function isEmailRateLimitError(error: any): boolean {
+  const code = String(error?.code || "").toLowerCase();
+  const message = String(error?.message || "").toLowerCase();
+  return (
+    error?.status === 429 ||
+    code.includes("over_email_send_rate_limit") ||
+    message.includes("rate limit") ||
+    message.includes("after 60 seconds")
+  );
+}
+
 Deno.serve(async req => {
   const preflight = handleCorsPreflight(req); if (preflight) return preflight;
   if (req.method !== "POST") return jsonResponse({ message: "Método no permitido." }, 405);
@@ -17,13 +28,25 @@ Deno.serve(async req => {
     if (input.action === "list") {
       const { data: records, error } = await context.admin.from("app_user_access").select("*").order("created_at", { ascending: false });
       if (error) throw new Error("No se pudo consultar la lista de accesos.");
-      const users = [];
+      const { data: facilitators, error: facilitatorError } = await context.admin.from("facilitadores").select("id,nombre_completo,documento_identidad,especialidad,linea_operativa,user_id").eq("activo", true).order("nombre_completo");
+      if (facilitatorError) throw new Error("No se pudo consultar la vinculación de facilitadores.");
+      const facilitatorByUser = new Map<string, { id: string; nombre_completo: string }>();
+      for (const fac of facilitators || []) {
+        if (fac.user_id) facilitatorByUser.set(fac.user_id, { id: fac.id, nombre_completo: fac.nombre_completo });
+      }
+      const users: Array<Record<string, unknown>> = [];
       for (const row of records || []) {
         const { data } = await context.admin.auth.admin.getUserById(row.user_id);
-        users.push({ ...row, email: data?.user?.email || "", last_sign_in_at: data?.user?.last_sign_in_at || null, invited: !data?.user?.email_confirmed_at });
+        const linked = facilitatorByUser.get(row.user_id);
+        users.push({
+          ...row,
+          email: data?.user?.email || "",
+          last_sign_in_at: data?.user?.last_sign_in_at || null,
+          invited: !data?.user?.email_confirmed_at,
+          facilitator_id: linked?.id || null,
+          facilitator_name: linked?.nombre_completo || null,
+        });
       }
-      const { data: facilitators, error: facilitatorError } = await context.admin.from("facilitadores").select("id,nombre_completo,user_id").eq("activo", true);
-      if (facilitatorError) throw new Error("No se pudo consultar la vinculación de facilitadores.");
       const { data: requests, error: requestsError } = await context.admin.from("app_access_requests").select("*").in("state", ["pending", "processing", "error"]).order("created_at");
       if (requestsError) throw new Error("No se pudieron consultar las solicitudes. Comprueba la migración de solicitudes de acceso.");
       return jsonResponse({ users, facilitators, requests });
@@ -41,6 +64,34 @@ Deno.serve(async req => {
       const { error } = await context.admin.from("facilitadores").insert({ nombre_completo: fields.nombre_completo.trim(), documento_identidad: fields.documento_identidad.trim(), telefono: fields.telefono.trim(), email: fields.email.trim(), especialidad: fields.especialidad.trim(), municipio_base: fields.municipio_base.trim(), linea_operativa: fields.linea_operativa, tarifa_hora: fields.tarifa_hora, licencia_sst_numero: fields.licencia_sst_numero?.trim() || null, activo: true });
       if (error) throw new Error("No se pudo crear la ficha. Comprueba que la identificación no esté registrada.");
       return jsonResponse({ status: "FACILITATOR_CREATED", message: "Ficha creada. Ya puedes vincularla al aprobar la cuenta del facilitador." });
+    }
+    if (input.action === "resend_access_link") {
+      const userId = String(input.user_id || "").trim();
+      if (!userId) throw new AccessError("Selecciona una cuenta válida.", 400);
+      const site = Deno.env.get("APP_SITE_URL") || "";
+      if (!/^https:\/\/[^/]+\/?$/.test(site)) throw new AccessError("Configura APP_SITE_URL con el dominio HTTPS de la aplicación antes de enviar enlaces de acceso.", 503);
+      const baseSite = site.replace(/\/$/, "");
+      const { data: userData, error: userError } = await context.admin.auth.admin.getUserById(userId);
+      const email = userData?.user?.email || "";
+      if (userError || !email) throw new AccessError("No se encontró el correo de esta cuenta en Supabase Auth.", 404);
+      const isConfirmed = Boolean(userData?.user?.email_confirmed_at);
+      if (!isConfirmed) {
+        const { error: inviteErr } = await context.admin.auth.admin.inviteUserByEmail(email, { redirectTo: `${baseSite}/?establecer=1` });
+        if (!inviteErr) {
+          return jsonResponse({ status: "LINK_SENT", message: `Se reenvió la invitación de activación a ${email}.` });
+        }
+        if (isEmailRateLimitError(inviteErr)) {
+          throw new AccessError("Ya se envió un correo hace menos de 60 segundos a esta cuenta. Espera un minuto antes de reenviar.", 429);
+        }
+      }
+      const { error: resetError } = await context.admin.auth.resetPasswordForEmail(email, { redirectTo: `${baseSite}/?recuperar=1` });
+      if (resetError) {
+        if (isEmailRateLimitError(resetError)) {
+          throw new AccessError("Ya se envió un correo hace menos de 60 segundos a esta cuenta. Espera un minuto antes de reenviar.", 429);
+        }
+        throw new Error("No se pudo enviar el enlace de contraseña. Revisa la configuración de correo en Supabase Auth.");
+      }
+      return jsonResponse({ status: "LINK_SENT", message: `Se envió un enlace para establecer o recuperar la contraseña a ${email}.` });
     }
     if (["approve_request", "recover_request"].includes(input.action)) {
       const { data, error } = await context.admin.from("app_access_requests").select("*").eq("id", input.request_id).maybeSingle();
@@ -91,6 +142,7 @@ Deno.serve(async req => {
         facilitator = data;
       }
       let emailRequested = false;
+      let rateLimitedButPrepared = false;
       if (!userId) {
         await assertLease();
         const { data, error } = await context.admin.auth.admin.inviteUserByEmail(email, { redirectTo });
@@ -109,17 +161,26 @@ Deno.serve(async req => {
         const { data, error } = await context.admin.from("app_user_access").update({ role, display_name: displayName }).eq("user_id", userId).eq("active", false).select("user_id");
         if (error || !data?.length) throw new AccessError("El acceso cambió desde otro equipo. Actualiza antes de continuar.", 409);
       }
-      if (facilitator && !facilitator.user_id) {
+      if (facilitator && facilitator.user_id !== userId) {
         await assertLease();
+        // Prevent unique constraint violation on facilitador_one_account if userId was previously linked to another ficha
+        await context.admin.from("facilitadores").update({ user_id: null }).eq("user_id", userId).neq("id", facilitator.id);
         const { data, error } = await context.admin.from("facilitadores").update({ user_id: userId }).eq("id", facilitator.id).eq("activo", true).is("user_id", null).select("id");
         if (error || !data?.length) throw new Error("No se pudo vincular la ficha. El acceso nuevo sigue inactivo; revisa la ficha y reintenta.");
       }
-      // Existing accounts receive a password recovery link; they are not invited twice.
+      // Existing accounts receive a password recovery or invite link; if rate-limited because an email was just sent Seconds ago, continue activation.
       if (known && (!existingAccess?.active || !known.email_confirmed)) {
         await assertLease();
         const { error } = await context.admin.auth.resetPasswordForEmail(email, { redirectTo });
-        if (error) throw new Error("La cuenta está preparada, pero no se pudo solicitar el enlace de contraseña. Revisa el correo de Supabase y reintenta.");
-        emailRequested = true;
+        if (error) {
+          if (isEmailRateLimitError(error)) {
+            rateLimitedButPrepared = true;
+          } else {
+            throw new Error("La cuenta está preparada, pero no se pudo solicitar el enlace de contraseña. Revisa el correo de Supabase y reintenta.");
+          }
+        } else {
+          emailRequested = true;
+        }
       }
       await assertLease();
       if (!existingAccess?.active) {
@@ -133,18 +194,60 @@ Deno.serve(async req => {
           .eq("id", processingRequest).eq("processing_token", requestToken).eq("state", "processing").select("id");
         if (error || !data?.length) throw new Error("El acceso está activo, pero no se pudo cerrar la solicitud. Reintentar y completar verificará la cuenta existente sin volver a invitarla.");
       }
-      return jsonResponse({ status: "APPROVED", message: emailRequested ? "Acceso aprobado. Se solicitó el envío del enlace de contraseña al correo indicado." : "La cuenta ya estaba habilitada con ese perfil. Solicitud completada sin repetir la invitación." });
+      return jsonResponse({
+        status: "APPROVED",
+        message: emailRequested
+          ? "Acceso aprobado. Se solicitó el envío del enlace de contraseña al correo indicado."
+          : rateLimitedButPrepared
+            ? "Acceso aprobado y activado. El correo de invitación ya había sido enviado recientemente a esta cuenta."
+            : "La cuenta ya estaba habilitada con ese perfil. Solicitud completada sin repetir la invitación.",
+      });
     }
     if (input.action === "update") {
       if (input.user_id === context.user.id) throw new AccessError("No puedes modificar tus propios permisos ni desactivar tu cuenta.", 400);
       if (typeof input.active !== "boolean") throw new AccessError("Indica si el acceso debe estar activo.", 400);
       const { data: target, error: targetError } = await context.admin.from("app_user_access").select("user_id,role").eq("user_id", input.user_id).maybeSingle();
       if (targetError || !target) throw new AccessError("La cuenta no está registrada en la aplicación.", 404);
+      const hasFacilitatorParam = typeof input.facilitator_id === "string";
+      const requestedFacilitatorId = hasFacilitatorParam ? input.facilitator_id.trim() : null;
+
+      const { data: previousLinkedFac } = await context.admin.from("facilitadores").select("id").eq("user_id", input.user_id).maybeSingle();
+
+      if (requestedFacilitatorId) {
+        const { data: targetFac, error: facErr } = await context.admin.from("facilitadores").select("id,user_id").eq("id", requestedFacilitatorId).eq("activo", true).maybeSingle();
+        if (facErr || !targetFac || (targetFac.user_id && targetFac.user_id !== input.user_id)) {
+          throw new AccessError("Selecciona una ficha de facilitador activa que esté libre o ya vinculada a esta cuenta.", 400);
+        }
+        if (targetFac.user_id !== input.user_id) {
+          await context.admin.from("facilitadores").update({ user_id: null }).eq("user_id", input.user_id).neq("id", requestedFacilitatorId);
+          const { data: linkedRows, error: linkError } = await context.admin
+            .from("facilitadores")
+            .update({ user_id: input.user_id })
+            .eq("id", requestedFacilitatorId)
+            .eq("activo", true)
+            .is("user_id", null)
+            .select("id");
+          if (linkError || !linkedRows?.length) {
+            if (previousLinkedFac?.id) {
+              await context.admin.from("facilitadores").update({ user_id: input.user_id }).eq("id", previousLinkedFac.id).is("user_id", null);
+            }
+            throw new Error("No se pudo vincular la ficha de facilitador seleccionada (puede haber sido asignada a otra cuenta).");
+          }
+        }
+      } else if (hasFacilitatorParam && requestedFacilitatorId === "" && role !== "facilitador_externo" && previousLinkedFac?.id) {
+        const { error: unlinkError } = await context.admin.from("facilitadores").update({ user_id: null }).eq("user_id", input.user_id);
+        if (unlinkError) throw new Error("No se pudo desvincular la ficha de facilitador anterior.");
+      }
+
       if (role === "facilitador_externo") {
         const { data, error } = await context.admin.from("facilitadores").select("id").eq("user_id", input.user_id).eq("activo", true).maybeSingle();
-        if (error || !data) throw new AccessError("Vincula primero esta cuenta con su ficha de facilitador.", 400);
+        if (error || !data) throw new AccessError("Selecciona y vincula primero la ficha de facilitador correspondiente a esta persona.", 400);
       }
-      const { error } = await context.admin.from("app_user_access").update({ role, active: input.active }).eq("user_id", input.user_id);
+      const updatePayload: Record<string, unknown> = { role, active: input.active };
+      if (typeof input.display_name === "string" && input.display_name.trim().length >= 1 && input.display_name.trim().length <= 150) {
+        updatePayload.display_name = input.display_name.trim();
+      }
+      const { error } = await context.admin.from("app_user_access").update(updatePayload).eq("user_id", input.user_id);
       if (error) throw new Error(error.message || "No se pudo actualizar el acceso.");
       return jsonResponse({ status: "UPDATED", message: "Acceso actualizado. Los permisos del servidor se aplican de inmediato." });
     }

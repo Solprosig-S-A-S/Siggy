@@ -140,6 +140,18 @@ export const SupabaseEnterpriseRepository = {
     }, { onConflict: "nit" }).select("id").single();
     assertAccount();
     if (companyError || !company?.id) throw new Error("No se pudo guardar la empresa de la propuesta.");
+    const liquidacion = (quote.propuesta_economica_payload?.liquidacion_final ?? {}) as Record<string, any>;
+    const subtotalHonorarios = Number(quote.subtotal_honorarios ?? 0) || 0;
+    const subtotalInsumos = Number(quote.subtotal_insumos ?? 0) || 0;
+    const costoTransporte = Number(quote.costo_transporte ?? 0) || 0;
+    const subtotalOperativo = Number(quote.propuesta_economica_payload?.subtotalOperativo ?? liquidacion.subtotal_operativo ?? (subtotalHonorarios + subtotalInsumos + costoTransporte)) || 0;
+    const defaultMargin = quote.canal === "ARL_SURA" ? 18 : 28;
+    const margenPorcentaje = Number(quote.propuesta_economica_payload?.margenPorcentaje ?? liquidacion.margen_comercial_porcentaje ?? defaultMargin) || defaultMargin;
+    const valorMargen = Number(quote.propuesta_economica_payload?.valorMargen ?? liquidacion.valor_margen_comercial ?? Math.round(subtotalOperativo * (margenPorcentaje / 100))) || 0;
+    const baseGravable = Number(quote.propuesta_economica_payload?.baseGravable ?? liquidacion.base_gravable ?? (subtotalOperativo + valorMargen)) || 0;
+    const ivaPorcentaje = quote.canal === "ARL_SURA" ? 0 : 19;
+    const valorIva = quote.canal === "ARL_SURA" ? 0 : (Number(quote.propuesta_economica_payload?.valorIva ?? liquidacion.valor_iva ?? Math.round(baseGravable * 0.19)) || 0);
+    const totalPropuesta = Number(quote.total_propuesta ?? liquidacion.total_neto_pagar ?? (baseGravable + valorIva)) || 0;
     const { error } = await client.rpc("save_app_quotation", {
       p_quote: {
         codigo_consecutivo: quote.codigo_consecutivo, empresa_id: company.id,
@@ -147,16 +159,16 @@ export const SupabaseEnterpriseRepository = {
         canal: quote.canal, linea_operativa: quote.linea_operativa, tematica: quote.tematica, espacio: quote.espacio, aforo: quote.aforo,
         duracion_horas: quote.duracion_horas, municipio_destino: quote.municipio_destino,
         activity_location: quote.activity_location ?? null,
-        document_images: quote.document_images ?? [], requires_financial_review: quote.requires_financial_review,
-        propuesta_tecnica_payload: { ...quote.propuesta_tecnica_payload, ubicacion_actividad: normalizeMapLocation(Object.prototype.hasOwnProperty.call(quote, "activity_location") ? quote.activity_location : quote.propuesta_tecnica_payload?.ubicacion_actividad) }, propuesta_economica_payload: quote.propuesta_economica_payload,
-        subtotal_honorarios: quote.subtotal_honorarios, subtotal_insumos: quote.subtotal_insumos, costo_transporte: quote.costo_transporte,
-        iva_porcentaje: quote.iva_porcentaje, total_propuesta: quote.total_propuesta,
-        subtotal_operativo: quote.propuesta_economica_payload?.subtotalOperativo,
-        margen_comercial_porcentaje: quote.propuesta_economica_payload?.margenPorcentaje,
-        valor_margen_comercial: quote.propuesta_economica_payload?.valorMargen,
-        base_gravable: quote.propuesta_economica_payload?.baseGravable,
-        valor_iva: quote.propuesta_economica_payload?.valorIva,
-        firewall_precios_verificado: quote.firewall_precios_verificado, hash_integridad_firewall: quote.hash_integridad_firewall, estado: quote.estado,
+        document_images: quote.document_images ?? [], requires_financial_review: Boolean(quote.requires_financial_review),
+        propuesta_tecnica_payload: { ...quote.propuesta_tecnica_payload, ubicacion_actividad: normalizeMapLocation(Object.prototype.hasOwnProperty.call(quote, "activity_location") ? quote.activity_location : quote.propuesta_tecnica_payload?.ubicacion_actividad) }, propuesta_economica_payload: quote.propuesta_economica_payload ?? {},
+        subtotal_honorarios: subtotalHonorarios, subtotal_insumos: subtotalInsumos, costo_transporte: costoTransporte,
+        iva_porcentaje: ivaPorcentaje, total_propuesta: totalPropuesta,
+        subtotal_operativo: subtotalOperativo,
+        margen_comercial_porcentaje: margenPorcentaje,
+        valor_margen_comercial: valorMargen,
+        base_gravable: baseGravable,
+        valor_iva: valorIva,
+        firewall_precios_verificado: Boolean(quote.firewall_precios_verificado), hash_integridad_firewall: quote.hash_integridad_firewall || "", estado: quote.estado,
       }
     });
     assertAccount();
@@ -165,7 +177,7 @@ export const SupabaseEnterpriseRepository = {
     return { savedInCloud: true };
   },
   // 1. Carga inicial hidratada desde PostgreSQL en Supabase + LocalStorage
-  async loadInitialEnterpriseState(identity: AuthenticatedIdentity): Promise<{
+  async loadInitialEnterpriseState(identity?: AuthenticatedIdentity): Promise<{
     facilitatorAgenda?: FacilitatorAgendaItem[];
     bancoRag: DinamicaRagItem[];
     facilitadores: FacilitadorConPila[];
@@ -191,7 +203,7 @@ export const SupabaseEnterpriseRepository = {
       trainingDiffs: readLocal<AiTrainingDiffRecord[]>(STORAGE_KEYS.TRAINING_DIFFS, []),
     };
 
-    if (identity.role === "facilitador_externo") {
+    if (identity?.role === "facilitador_externo") {
       const client = getSupabaseClient();
       const empty = { ...localState, bancoRag: [], catalogoInsumos: [], zonasTransporte: [], cotizaciones: [], ordenesLogistica: [], bandejaOperaciones: [], paquetesSura: [], trainingDiffs: [] };
       if (!client) return { ...empty, facilitadores: [], facilitatorAgenda: [], source: "LOCAL_PERSISTENT_ENGINE" };
@@ -205,7 +217,7 @@ export const SupabaseEnterpriseRepository = {
       if (people.error || pila.error || agenda.error) throw new Error("No se pudo consultar tu agenda y tus soportes. No se cargaron datos de otras personas.");
       const period = bogotaDate().slice(0, 7);
       const facilitadores = (people.data || []).map((person: any) => { const support = (pila.data || []).find((row: any) => row.facilitador_id === person.id && row.periodo_mes_anio === period); return { ...person, pila_periodo: support?.periodo_mes_anio || "", numero_planilla_pila: support?.numero_planilla_pila || "", arl_afiliada: support?.arl_afiliada || "", eps_afiliada: support?.eps_afiliada || "", soporte_pago_url: support?.soporte_pago_url || "", verificado_por_operaciones: !!support?.verificado_por_operaciones, bloqueado_para_servicio: !support || !!support.bloqueado_para_servicio }; });
-      await Promise.all(facilitadores.map(async (person: FacilitadorConPila) => { if (person.soporte_pago_url) person.soporte_pago_url = await resolveStoredFileUrl(person.soporte_pago_url); }));
+      await Promise.all(facilitadores.map(async (person: FacilitadorConPila) => { if (!person.soporte_pago_url) return; try { person.soporte_pago_url = await resolveStoredFileUrl(person.soporte_pago_url); } catch { assertAccount(); } }));
       assertAccount();
       const facilitatorAgenda = (agenda.data || []) as FacilitatorAgendaItem[];
       writeLocal("siggy_facilitator_agenda", facilitatorAgenda);
@@ -219,17 +231,22 @@ export const SupabaseEnterpriseRepository = {
     try {
       const supabase = getSupabaseClient();
       if (!supabase) return { ...localState, source: "LOCAL_PERSISTENT_ENGINE" };
+      const isOpsOrAdmin = !identity?.role || ["gerencia_general", "admin_operaciones"].includes(identity.role);
+      const isDirection = !identity?.role || identity.role === "gerencia_general";
+      const canSeeLudica = !identity?.role || ["gerencia_general", "admin_operaciones", "ludica_vivencial"].includes(identity.role);
+      const canSeeTecnica = !identity?.role || ["gerencia_general", "admin_operaciones", "tecnica_higiene"].includes(identity.role);
+      const emptyRes = Promise.resolve({ data: [] as any[], error: null });
       const [zonasRes, insumosRes, diffsRes, dinamicasRes, tecnicasRes, facilitadoresRes, pilaRes, quotesRes, ordersRes, packagesRes] = await Promise.all([
         supabase.from("zonas_transporte").select("*").eq("activo", true),
         supabase.from("insumos_catalogo").select("*").eq("activo", true),
-        supabase.from("ai_training_diffs").select("*").order("creado_en", { ascending: false }).limit(30),
-        supabase.from("dinamicas_ludicas").select("*").eq("activo", true),
-        supabase.from("servicios_tecnicos_no_ludicos").select("*").eq("activo", true),
+        isDirection ? supabase.from("ai_training_diffs").select("*").order("creado_en", { ascending: false }).limit(30) : emptyRes,
+        canSeeLudica ? supabase.from("dinamicas_ludicas").select("*").eq("activo", true) : emptyRes,
+        canSeeTecnica ? supabase.from("servicios_tecnicos_no_ludicos").select("*").eq("activo", true) : emptyRes,
         supabase.from("facilitadores").select("*").eq("activo", true),
         supabase.from("validaciones_seguridad_social").select("*").order("periodo_mes_anio", { ascending: false }),
         supabase.rpc("get_my_quotations"),
-        supabase.from("ordenes_logistica_insumos").select("*, cotizaciones(codigo_consecutivo, municipio_destino, empresas(nombre_razon_social))"),
-        supabase.from("auditoria_sura_paquetes").select("*, cotizaciones(codigo_consecutivo, empresas(nombre_razon_social)), facilitadores(nombre_completo), validaciones_seguridad_social(numero_planilla_pila)"),
+        isOpsOrAdmin ? supabase.from("ordenes_logistica_insumos").select("*, cotizaciones(codigo_consecutivo, municipio_destino, empresas(nombre_razon_social))") : emptyRes,
+        isOpsOrAdmin ? supabase.from("auditoria_sura_paquetes").select("*, cotizaciones(codigo_consecutivo, empresas(nombre_razon_social)), facilitadores(nombre_completo), validaciones_seguridad_social(numero_planilla_pila)") : emptyRes,
       ]);
       assertAccount();
       const actual = (response: { data: any[] | null; error: unknown }) => response.error ? [] : (response.data ?? []).filter(row => !isDemoRecord(row));
@@ -249,11 +266,11 @@ export const SupabaseEnterpriseRepository = {
         const pila = actual(pilaRes).find(item => item.facilitador_id === row.id && item.periodo_mes_anio === currentPeriod);
         return {
           ...row, pila_periodo: pila?.periodo_mes_anio ?? "", numero_planilla_pila: pila?.numero_planilla_pila ?? "",
-          arl_afiliada: pila?.arl_afiliada ?? "", eps_afiliada: pila?.eps_afiliada ?? "", soporte_pago_url: pila?.soporte_pago_url ?? "",
+          arl_afiliada: pila?.arl_afiliada ?? "", eps_afiliada: pila?.eps_afiliada ?? "", soporte_pago_url: isOpsOrAdmin ? (pila?.soporte_pago_url ?? "") : "",
           verificado_por_operaciones: Boolean(pila?.verificado_por_operaciones), bloqueado_para_servicio: !pila || Boolean(pila.bloqueado_para_servicio)
         };
       });
-      await Promise.all(people.map(async person => { if (person.soporte_pago_url) person.soporte_pago_url = await resolveStoredFileUrl(person.soporte_pago_url); }));
+      await Promise.all(people.map(async person => { if (!person.soporte_pago_url) return; try { person.soporte_pago_url = await resolveStoredFileUrl(person.soporte_pago_url); } catch { assertAccount(); } }));
       assertAccount();
       const quotes: CotizacionGuardadaRecord[] = actual(quotesRes).map(row => {
         const company = row.empresas ?? {};
@@ -368,6 +385,7 @@ export const SupabaseEnterpriseRepository = {
     if (isLiveSupabaseConfigured()) {
       try {
         const supabase = getSupabaseClient();
+        if (!supabase) throw new Error("La conexión con Supabase no está disponible.");
         const { error } = await supabase.functions.invoke("batch-quote-sura", {
           body: {
             lote_nombre: `SABANA-SURA-${new Date().toISOString().slice(0, 10)}`,
@@ -632,6 +650,7 @@ export const SupabaseEnterpriseRepository = {
     if (isLiveSupabaseConfigured() && changedFacilitador && !isLocalFileUrl(changedFacilitador.soporte_pago_url || "")) {
       try {
         const supabase = getSupabaseClient();
+        if (!supabase) throw new Error("La conexión con Supabase no está disponible.");
         let archivoBase64: string | undefined;
         let archivoMimeType:
           | "application/pdf"
@@ -729,6 +748,7 @@ export const SupabaseEnterpriseRepository = {
     if (isLiveSupabaseConfigured() && !isLocalFileUrl(params.actaUrl) && !isLocalFileUrl(params.fotoUrl)) {
       try {
         const supabase = getSupabaseClient();
+        if (!supabase) throw new Error("La conexión con Supabase no está disponible.");
         const ownAgenda = readLocal<FacilitatorAgendaItem[]>("siggy_facilitator_agenda", []);
         let cotRow: { id: string } | null = ownAgenda.find(row => row.codigo_consecutivo === params.consecutivo) || null;
         if (!cotRow) {
@@ -817,10 +837,11 @@ export const SupabaseEnterpriseRepository = {
     precomputedEmbedding?: number[],
   ): Promise<{ indexedInCloud: boolean; error?: string }> {
     const assertAccount = captureAccountGuard();
-    localStorage.setItem(STORAGE_KEYS.BANCO_RAG, JSON.stringify(allDinamicas));
+    writeLocal(STORAGE_KEYS.BANCO_RAG, allDinamicas);
     if (isLiveSupabaseConfigured()) {
       try {
         const supabase = getSupabaseClient();
+        if (!supabase) throw new Error("La conexión con Supabase no está disponible.");
         const { error } = await supabase.functions.invoke(
           "ingest-rag-dinamica",
           {
@@ -960,6 +981,7 @@ export const SupabaseEnterpriseRepository = {
     if (isLiveSupabaseConfigured()) {
       try {
         const supabase = getSupabaseClient();
+        if (!supabase) throw new Error("La conexión con Supabase no está disponible.");
         const { data: cotRow } = await supabase
           .from("cotizaciones")
           .select("id")
@@ -983,7 +1005,7 @@ export const SupabaseEnterpriseRepository = {
           const targetQuote = updatedQuotes.find(
             (q) => q.codigo_consecutivo === diff.cotizacion_codigo,
           );
-          await supabase
+          const { error: updateQuoteError } = await supabase
             .from("cotizaciones")
             .update({
               estado: "APROBADO_LIDER",
@@ -996,7 +1018,7 @@ export const SupabaseEnterpriseRepository = {
                 }
                 : {}),
             })
-            .eq("id", cotRow.id);
+            .eq("id", cotRow.id); if (updateQuoteError) throw updateQuoteError; if (targetQuote) markQuoteSynced(diff.cotizacion_codigo, targetQuote);
           assertAccount();
         }
 
