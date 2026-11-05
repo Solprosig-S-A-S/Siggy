@@ -86,6 +86,25 @@ export const ModuloCuentasCobroFacilitador: React.FC<
     simulacion: boolean;
   } | null>(null);
 
+  // Estados para Visor Rápido Interactivo (Lightbox Modal con zoom y rotación)
+  const [previewSupport, setPreviewSupport] = useState<{
+    url: string;
+    nombre: string;
+    tipo: string;
+    zoom: number;
+    rotation: number;
+  } | null>(null);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && previewSupport) {
+        setPreviewSupport(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [previewSupport]);
+
   const handleEjecutarPurga = async (simulacion: boolean) => {
     setIsProcessingPurga(true);
     setPurgaResult(null);
@@ -763,15 +782,33 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                           <small style={{ color: "var(--ink-muted)", fontSize: 10 }}>PDF Vectorial Certificado</small>
                         </div>
                       </div>
-                      <a
-                        href={selectedCuenta.soporte_cuenta_cobro_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="action-btn-primary"
-                        style={{ fontSize: 10.5, padding: "4px 8px", textDecoration: "none" }}
-                      >
-                        Abrir PDF ↗
-                      </a>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button
+                          type="button"
+                          className="action-btn-outline"
+                          style={{ fontSize: 10.5, padding: "4px 8px", cursor: "pointer" }}
+                          onClick={() =>
+                            setPreviewSupport({
+                              url: selectedCuenta.soporte_cuenta_cobro_url!,
+                              nombre: `Cuenta de Cobro - ${selectedCuenta.numero_consecutivo}.pdf`,
+                              tipo: "CUENTA_COBRO",
+                              zoom: 1,
+                              rotation: 0,
+                            })
+                          }
+                        >
+                          👁️ Vista Rápida
+                        </button>
+                        <a
+                          href={selectedCuenta.soporte_cuenta_cobro_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="action-btn-primary"
+                          style={{ fontSize: 10.5, padding: "4px 8px", textDecoration: "none" }}
+                        >
+                          Abrir PDF ↗
+                        </a>
+                      </div>
                     </div>
                   )}
 
@@ -798,15 +835,33 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                         </div>
                       </div>
                       {selectedCuenta.soporte_pila_url ? (
-                        <a
-                          href={selectedCuenta.soporte_pila_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="action-btn-outline"
-                          style={{ fontSize: 10.5, padding: "4px 8px", textDecoration: "none" }}
-                        >
-                          Ver PILA ↗
-                        </a>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button
+                            type="button"
+                            className="action-btn-outline"
+                            style={{ fontSize: 10.5, padding: "4px 8px", cursor: "pointer" }}
+                            onClick={() =>
+                              setPreviewSupport({
+                                url: selectedCuenta.soporte_pila_url!,
+                                nombre: `Soporte PILA - ${selectedCuenta.soporte_pila_numero || selectedCuenta.numero_consecutivo}`,
+                                tipo: "PILA",
+                                zoom: 1,
+                                rotation: 0,
+                              })
+                            }
+                          >
+                            👁️ Vista Rápida
+                          </button>
+                          <a
+                            href={selectedCuenta.soporte_pila_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="action-btn-outline"
+                            style={{ fontSize: 10.5, padding: "4px 8px", textDecoration: "none" }}
+                          >
+                            Ver PILA ↗
+                          </a>
+                        </div>
                       ) : (
                         <span className="status-pill" data-tone="safe" style={{ fontSize: 10 }}>Verificada</span>
                       )}
@@ -842,15 +897,33 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                           </div>
                         </div>
                         {arch.url && (
-                          <a
-                            href={arch.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="action-btn-outline"
-                            style={{ fontSize: 10.5, padding: "4px 8px", textDecoration: "none", flexShrink: 0 }}
-                          >
-                            Ver ↗
-                          </a>
+                          <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className="action-btn-outline"
+                              style={{ fontSize: 10.5, padding: "4px 8px", cursor: "pointer" }}
+                              onClick={() =>
+                                setPreviewSupport({
+                                  url: arch.url,
+                                  nombre: arch.nombre,
+                                  tipo: arch.tipo,
+                                  zoom: 1,
+                                  rotation: 0,
+                                })
+                              }
+                            >
+                              👁️ Vista Rápida
+                            </button>
+                            <a
+                              href={arch.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="action-btn-outline"
+                              style={{ fontSize: 10.5, padding: "4px 8px", textDecoration: "none" }}
+                            >
+                              Ver ↗
+                            </a>
+                          </div>
                         )}
                       </div>
                     ))}
@@ -874,7 +947,23 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   <p style={{ margin: "4px 0 0 0", lineHeight: 1.4 }}>{selectedCuenta.motivo_observacion}</p>
                   
                   {selectedCuenta.soporte_observacion_url && (
-                    <div style={{ marginTop: 8 }}>
+                    <div style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center" }}>
+                      <button
+                        type="button"
+                        className="action-btn-outline"
+                        style={{ fontSize: 11, padding: "3px 8px", background: "#fff", cursor: "pointer" }}
+                        onClick={() =>
+                          setPreviewSupport({
+                            url: selectedCuenta.soporte_observacion_url!,
+                            nombre: `Soporte_Devolucion_${selectedCuenta.numero_consecutivo}`,
+                            tipo: "DEVOLUCION_OBSERVACION",
+                            zoom: 1,
+                            rotation: 0,
+                          })
+                        }
+                      >
+                        👁️ Vista Rápida
+                      </button>
                       <a
                         href={selectedCuenta.soporte_observacion_url}
                         target="_blank"
@@ -882,7 +971,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                         className="action-btn-outline"
                         style={{ fontSize: 11, padding: "3px 8px", background: "#fff", textDecoration: "none" }}
                       >
-                        📎 Ver archivo soporte con observaciones adjunto por Operaciones ↗
+                        📎 Ver archivo soporte en nueva pestaña ↗
                       </a>
                     </div>
                   )}
@@ -1398,6 +1487,280 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   >
                     {isProcessingPurga ? "Purgando..." : "🧹 Ejecutar Purga Ahora"}
                   </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* VISOR RÁPIDO INTERACTIVO (LIGHTBOX MODAL CON ZOOM Y ROTACIÓN) */}
+          {previewSupport && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              onClick={() => setPreviewSupport(null)}
+              style={{
+                position: "fixed",
+                inset: 0,
+                backgroundColor: "rgba(15, 23, 42, 0.8)",
+                backdropFilter: "blur(6px)",
+                zIndex: 2000,
+                display: "flex",
+                flexDirection: "column",
+                padding: "20px",
+                boxSizing: "border-box",
+              }}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  width: "100%",
+                  maxWidth: "1150px",
+                  height: "92vh",
+                  margin: "auto",
+                  background: "#1e293b",
+                  color: "#f8fafc",
+                  borderRadius: "12px",
+                  overflow: "hidden",
+                  boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.6)",
+                  border: "1px solid rgba(255, 255, 255, 0.12)",
+                }}
+              >
+                {/* Barra de herramientas superior */}
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    padding: "12px 18px",
+                    background: "#0f172a",
+                    borderBottom: "1px solid rgba(255, 255, 255, 0.1)",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                    <span style={{ fontSize: 22 }}>
+                      {previewSupport.url.toLowerCase().includes(".pdf") || previewSupport.tipo === "CUENTA_COBRO" ? "📄" : "📸"}
+                    </span>
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: 14,
+                          fontWeight: 600,
+                          color: "#fff",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          maxWidth: "460px",
+                        }}
+                      >
+                        {previewSupport.nombre}
+                      </div>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          color: "#94a3b8",
+                          textTransform: "uppercase",
+                          letterSpacing: "0.5px",
+                        }}
+                      >
+                        {previewSupport.tipo}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Controles de imagen (zoom, rotación) y apertura externa */}
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    {!(previewSupport.url.toLowerCase().includes(".pdf") || previewSupport.tipo === "CUENTA_COBRO") && (
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 4,
+                          background: "rgba(255, 255, 255, 0.08)",
+                          padding: "3px 8px",
+                          borderRadius: "6px",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          title="Alejar (-)"
+                          onClick={() =>
+                            setPreviewSupport((prev) =>
+                              prev ? { ...prev, zoom: Math.max(0.4, Number((prev.zoom - 0.2).toFixed(1))) } : null
+                            )
+                          }
+                          style={{
+                            background: "transparent",
+                            border: "none",
+                            color: "#fff",
+                            cursor: "pointer",
+                            fontSize: 14,
+                            fontWeight: 700,
+                            padding: "2px 6px",
+                          }}
+                        >
+                          🔍 -
+                        </button>
+                        <span style={{ fontSize: 11, color: "#cbd5e1", minWidth: "38px", textAlign: "center" }}>
+                          {Math.round(previewSupport.zoom * 100)}%
+                        </span>
+                        <button
+                          type="button"
+                          title="Acercar (+)"
+                          onClick={() =>
+                            setPreviewSupport((prev) =>
+                              prev ? { ...prev, zoom: Math.min(3, Number((prev.zoom + 0.2).toFixed(1))) } : null
+                            )
+                          }
+                          style={{
+                            background: "transparent",
+                            border: "none",
+                            color: "#fff",
+                            cursor: "pointer",
+                            fontSize: 14,
+                            fontWeight: 700,
+                            padding: "2px 6px",
+                          }}
+                        >
+                          🔍 +
+                        </button>
+                        <button
+                          type="button"
+                          title="Rotar 90°"
+                          onClick={() =>
+                            setPreviewSupport((prev) =>
+                              prev ? { ...prev, rotation: (prev.rotation + 90) % 360 } : null
+                            )
+                          }
+                          style={{
+                            background: "transparent",
+                            border: "none",
+                            color: "#38bdf8",
+                            cursor: "pointer",
+                            fontSize: 12,
+                            marginLeft: 6,
+                            padding: "2px 6px",
+                          }}
+                        >
+                          ↻ 90°
+                        </button>
+                        <button
+                          type="button"
+                          title="Restablecer"
+                          onClick={() =>
+                            setPreviewSupport((prev) =>
+                              prev ? { ...prev, zoom: 1, rotation: 0 } : null
+                            )
+                          }
+                          style={{
+                            background: "transparent",
+                            border: "none",
+                            color: "#94a3b8",
+                            cursor: "pointer",
+                            fontSize: 11,
+                            padding: "2px 6px",
+                          }}
+                        >
+                          Reset
+                        </button>
+                      </div>
+                    )}
+
+                    <a
+                      href={previewSupport.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Abrir en pestaña nueva"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 4,
+                        fontSize: 12,
+                        color: "#38bdf8",
+                        textDecoration: "none",
+                        padding: "5px 10px",
+                        background: "rgba(56, 189, 248, 0.1)",
+                        borderRadius: "6px",
+                        border: "1px solid rgba(56, 189, 248, 0.25)",
+                      }}
+                    >
+                      Abrir original ↗
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={() => setPreviewSupport(null)}
+                      title="Cerrar (Esc)"
+                      style={{
+                        background: "rgba(239, 68, 68, 0.15)",
+                        border: "1px solid rgba(239, 68, 68, 0.3)",
+                        color: "#fca5a5",
+                        cursor: "pointer",
+                        borderRadius: "6px",
+                        padding: "5px 10px",
+                        fontSize: 14,
+                        fontWeight: 700,
+                        lineHeight: 1,
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+
+                {/* Área del visor interactivo */}
+                <div
+                  style={{
+                    flex: 1,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    background: "#090d16",
+                    overflow: "auto",
+                    position: "relative",
+                    padding: 10,
+                  }}
+                >
+                  {previewSupport.url.toLowerCase().includes(".pdf") || previewSupport.tipo === "CUENTA_COBRO" ? (
+                    <iframe
+                      src={previewSupport.url}
+                      title={previewSupport.nombre}
+                      style={{
+                        width: "100%",
+                        height: "100%",
+                        border: "none",
+                        borderRadius: 6,
+                        background: "#fff",
+                      }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        width: "100%",
+                        height: "100%",
+                        overflow: "auto",
+                      }}
+                    >
+                      <img
+                        src={previewSupport.url}
+                        alt={previewSupport.nombre}
+                        style={{
+                          transform: `scale(${previewSupport.zoom}) rotate(${previewSupport.rotation}deg)`,
+                          transformOrigin: "center center",
+                          transition: "transform 0.15s ease-out",
+                          maxWidth: "95%",
+                          maxHeight: "95%",
+                          objectFit: "contain",
+                          boxShadow: "0 10px 25px rgba(0, 0, 0, 0.5)",
+                          borderRadius: 4,
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
