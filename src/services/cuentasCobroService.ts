@@ -220,7 +220,8 @@ export const CuentasCobroService = {
           if (!error && data && data.length > 0) {
             const remote: CuentaCobroFacilitador[] = data.map((row: any) => ({
               id: row.id,
-              numero_consecutivo: row.numero_consecutivo,
+              numero_consecutivo: row.numero_consecutivo || row.consecutivo || "",
+              consecutivo: row.consecutivo || row.numero_consecutivo || "",
               facilitador_id: row.facilitador_id,
               facilitador_nombre: row.titular_cuenta || "Facilitador",
               facilitador_documento: row.documento_titular,

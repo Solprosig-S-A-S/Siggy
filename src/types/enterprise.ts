@@ -245,6 +245,7 @@ export interface ArchivoAdjuntoSoporte {
 export interface CuentaCobroFacilitador {
   id: string;
   numero_consecutivo: string;
+  consecutivo?: string;
   facilitador_id: string;
   facilitador_nombre: string;
   facilitador_documento?: string;
