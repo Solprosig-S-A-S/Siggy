@@ -7,7 +7,8 @@ import { DinamicaRagItem, FacilitadorConPila, RolSistema } from "../types/enterp
 import { getLocalBacklogOrders, removeLocalBacklogOrder, BacklogOrderCard } from "../services/calendarBridgeService";
 import { LudicaCalendarView, calendarDays } from "./LudicaCalendarView";
 import { loadSchedulingRequests } from "../services/schedulingRequestService";
-import { bogotaDate, bogotaTime, calendarTimestamp, getActualLocalEvents, loadLudicaCalendar, layoutDayEvents, LudicaCalendarEvent, saveLudicaCalendarEvent } from "../services/ludicaCalendarService";
+import { bogotaDate, bogotaTime, calendarTimestamp, getActualLocalEvents, loadLudicaCalendar, layoutDayEvents, LudicaCalendarEvent, saveLudicaCalendarEvent, deleteLudicaCalendarEvent, ALL_CALENDAR_CATEGORIES } from "../services/ludicaCalendarService";
+import { CuentasCobroService } from "../services/cuentasCobroService";
 
 interface Props { currentRole: RolSistema; catalogoDinamicas?: DinamicaRagItem[]; facilitadores?: FacilitadorConPila[]; actorName?: string | null; requestQuote?: string | null; onOpenQuote?: (code: string) => void; focusActivityId?: string | null; }
 type EventForm = { id?: string; title: string; company: string; address: string; location: MapLocation | null; facilitatorId: string; date: string; start: string; end: string; description: string; quote: string; reason: string; category: LudicaCalendarEvent["category"]; status: LudicaCalendarEvent["status"]; backlogId?: string };
@@ -34,7 +35,7 @@ export const LudicaCalendar: React.FC<Props> = ({ currentRole, catalogoDinamicas
   const newEventId = useRef<string | null>(null);
   const role = normalizeRole(currentRole);
   const canEditCategory = (category: string) => Boolean(role && canManageCalendarCategory(role, category));
-  const canManage = ["ludica_arl", "pausa_activa", "capacitacion"].some(canEditCategory);
+  const canManage = ALL_CALENDAR_CATEGORIES.some(canEditCategory);
   const actualCatalog = catalogoDinamicas.filter(row => currentRole === "tecnica_higiene" ? row.linea === "TECNICA_HIGIENE" : currentRole === "ludica_vivencial" ? row.linea === "LUDICA_VIVENCIAL" : true);
   const visibleBacklog = backlog.filter(row => canEditCategory(row.category));
   const refresh = async () => {
@@ -43,7 +44,7 @@ export const LudicaCalendar: React.FC<Props> = ({ currentRole, catalogoDinamicas
       const [result, requests] = await Promise.all([loadLudicaCalendar(), loadSchedulingRequests()]);
       setEvents(result.events); setSource(result.source);
       setNotice([result.error, requests.error].filter(Boolean).join(" ") || null);
-      setBacklog(requests.orders.filter(row => ["ludica_arl", "pausa_activa", "capacitacion"].includes(row.category)));
+      setBacklog(requests.orders.filter(row => ALL_CALENDAR_CATEGORIES.includes(row.category as any)));
     } catch (error) { setNotice(error instanceof Error ? error.message : "No se pudo cargar la agenda."); } finally { setLoading(false); }
   };
   useEffect(() => {
@@ -72,7 +73,7 @@ export const LudicaCalendar: React.FC<Props> = ({ currentRole, catalogoDinamicas
   const openForm = (date: string, event?: LudicaCalendarEvent, order?: BacklogOrderCard, startTime = "08:00") => {
     if (!canManage) return;
     if ((event || order) && !canEditCategory((event || order)!.category)) { setNotice("Tu perfil permite modificar solo las actividades de tu línea."); return; }
-    if (date < bogotaDate()) { setNotice("No puedes seleccionar una fecha anterior a hoy."); return; }
+    if (!event && date < bogotaDate()) { setNotice("No puedes seleccionar una fecha anterior a hoy."); return; }
     setFormError("");
     newEventId.current = event?.id ?? crypto.randomUUID();
     const duration = order?.durationMinutes ?? 60;
@@ -99,12 +100,70 @@ export const LudicaCalendar: React.FC<Props> = ({ currentRole, catalogoDinamicas
         activity_location: form.location ? { ...form.location, label: form.address.trim() } : null, latitude: form.location?.latitude, longitude: form.location?.longitude,
         status: form.status, consecutivo_siggy: form.quote.trim() || undefined, is_locked_by_admin: true,
       };
-      const savedSource = await saveLudicaCalendarEvent(data, events, actorName || currentRole, form.reason.trim() || "Actividad creada desde la agenda de Línea A", form.backlogId ? form.quote : undefined);
+      const savedSource = await saveLudicaCalendarEvent(data, events, actorName || currentRole, form.reason.trim() || "Actividad creada desde la agenda", form.backlogId ? form.quote : undefined);
       if (form.backlogId) removeLocalBacklogOrder(form.backlogId);
       setEvents(getActualLocalEvents()); setBacklog(ludicaBacklog()); setSource(savedSource); setFocusDate(form.date);
-      setNotice(savedSource === "cloud" ? "Actividad guardada en Supabase." : "Actividad guardada en este navegador. No está sincronizada con otros equipos."); setForm(null);
+      setNotice(savedSource === "cloud" ? "Actividad guardada en Supabase con éxito." : "Actividad guardada en este navegador. No está sincronizada con otros equipos."); setForm(null);
     } catch (error) { setFormError(error instanceof Error ? error.message : "No fue posible guardar la actividad."); }
     finally { setSaving(false); }
+  };
+
+  const handleDeleteActivity = async () => {
+    if (!form?.id || !canManage || saving) return;
+    if (!window.confirm(`¿Seguro que deseas eliminar definitivamente la actividad "${form.title}" de la base de datos?`)) return;
+    setSaving(true);
+    setFormError("");
+    try {
+      const deletedSource = await deleteLudicaCalendarEvent(form.id, actorName || currentRole);
+      setEvents(getActualLocalEvents());
+      setNotice(deletedSource === "cloud" ? "Actividad eliminada de Supabase con éxito." : "Actividad eliminada localmente.");
+      setForm(null);
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "No fue posible eliminar la actividad.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCancelActivity = async () => {
+    if (!form?.id || !canManage || saving) return;
+    if (!form.reason.trim()) {
+      setFormError("Indica el motivo de la cancelación en el campo 'Motivo del cambio'.");
+      return;
+    }
+    setSaving(true);
+    setFormError("");
+    try {
+      const existing = events.find(row => row.id === form.id);
+      const data: LudicaCalendarEvent = {
+        ...existing,
+        id: form.id,
+        title: form.title.trim(),
+        company_name_snapshot: form.company.trim(),
+        location_address: form.address.trim(),
+        category: form.category,
+        description: form.description.trim(),
+        start_time: calendarTimestamp(form.date, form.start),
+        end_time: calendarTimestamp(form.date, form.end),
+        facilitador_id: form.facilitatorId || null,
+        assigned_worker_id: facilitadores.find(p => p.id === form.facilitatorId)?.user_id || null,
+        assigned_worker_name: facilitadores.find(p => p.id === form.facilitatorId)?.nombre_completo || "",
+        status: "cancelled",
+        activity_location: form.location ? { ...form.location, label: form.address.trim() } : null,
+        latitude: form.location?.latitude,
+        longitude: form.location?.longitude,
+        consecutivo_siggy: form.quote.trim() || undefined,
+        is_locked_by_admin: true,
+      };
+      const savedSource = await saveLudicaCalendarEvent(data, events, actorName || currentRole, form.reason.trim());
+      setEvents(getActualLocalEvents());
+      setNotice(savedSource === "cloud" ? "Actividad cancelada y registrada en el historial de Supabase." : "Actividad cancelada localmente.");
+      setForm(null);
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : "No fue posible cancelar la actividad.");
+    } finally {
+      setSaving(false);
+    }
   };
   const today = bogotaDate();
   const filtered = events.filter(event => (includeCancelled || event.status !== "cancelled") && (!facilitatorFilter || (event.facilitador_id === facilitatorFilter || event.assigned_worker_id === facilitadores.find(person => person.id === facilitatorFilter)?.user_id)) && `${event.title} ${event.company_name_snapshot}`.toLowerCase().includes(search.toLowerCase()));
@@ -113,7 +172,17 @@ export const LudicaCalendar: React.FC<Props> = ({ currentRole, catalogoDinamicas
   return <section className="ludica-calendar" aria-label="Agenda de Línea A">
     <header className="ludica-calendar-heading">
       <div><span className="ludica-calendar-eyebrow">{currentRole === "tecnica_higiene" ? "PLANIFICACIÓN · LÍNEA B" : currentRole === "ludica_vivencial" ? "PLANIFICACIÓN · LÍNEA A" : "PLANIFICACIÓN · MULTILÍNEA A + B"}</span><h2>Agenda de actividades</h2><p>Fechas, responsables y solicitudes en un mismo lugar.</p></div>
-      <div className="ludica-calendar-actions">{canManage && <button type="button" className="action-btn-primary" onClick={() => openForm(focusDate)}>+ Agendar actividad</button>}</div>
+      <div className="ludica-calendar-actions">
+        <button
+          type="button"
+          className="action-btn-outline"
+          onClick={() => CuentasCobroService.exportarAgendaAExcel(events, facilitadores, focusDate.slice(0, 7))}
+          title="Exportar agenda de actividades y solicitudes a archivo Excel (.csv)"
+        >
+          📊 Exportar a Excel
+        </button>
+        {canManage && <button type="button" className="action-btn-primary" onClick={() => openForm(focusDate)}>+ Agendar actividad</button>}
+      </div>
     </header>
     {notice && <div className="ludica-calendar-notice" role="status"><p>{notice}</p><button type="button" aria-label="Cerrar aviso de agenda" onClick={() => setNotice(null)}>×</button></div>}
     <div className="ludica-calendar-controls">
@@ -123,13 +192,66 @@ export const LudicaCalendar: React.FC<Props> = ({ currentRole, catalogoDinamicas
     <div className="ludica-calendar-filters"><input type="search" aria-label="Buscar actividad o empresa" placeholder="Buscar actividad o empresa" value={search} onChange={event => setSearch(event.target.value)} /><select aria-label="Filtrar por facilitador" value={facilitatorFilter} onChange={event => setFacilitatorFilter(event.target.value)}><option value="">Todos los facilitadores</option>{facilitadores.map(person => <option key={person.id} value={person.id}>{person.nombre_completo}</option>)}</select><label className="ludica-cancelled-filter"><input type="checkbox" checked={includeCancelled} onChange={event => setIncludeCancelled(event.target.checked)} />Incluir canceladas</label></div>
     <LudicaCalendarView events={filtered} backlog={visibleBacklog} focusDate={focusDate} view={view} canManage={canManage} canEditEvent={event => canEditCategory(event.category)} requestQuote={requestQuote}
       onSelectDate={setFocusDate} onCreate={(day, time) => openForm(day, undefined, undefined, time)} onEdit={event => openForm(bogotaDate(new Date(event.start_time)), event)} onSchedule={order => openForm(focusDate, undefined, order)} onOpenQuote={onOpenQuote} />
-    <footer className="ludica-calendar-footer"><span>{visibleCount} actividades en el período <span aria-hidden="true">·</span> Hora de Colombia</span><div><span>{source === "cloud" ? "Datos de Supabase" : "Guardado en este navegador"}</span><button type="button" disabled={loading} onClick={refresh}>{loading ? "Consultando…" : "Actualizar"}</button></div></footer>
+    <footer className="ludica-calendar-footer">
+      <span>{visibleCount} actividades en el período <span aria-hidden="true">·</span> Hora de Colombia</span>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <span style={{ fontWeight: 600 }}>
+          {source === "cloud" ? "☁️ Datos en vivo de Supabase" : "💾 Guardado localmente"}
+        </span>
+        <button type="button" disabled={loading} onClick={refresh}>{loading ? "Consultando…" : "Actualizar"}</button>
+      </div>
+    </footer>
     {form && <dialog ref={dialog} aria-labelledby="ludica-event-title" className="ludica-event-dialog" onCancel={event => { event.preventDefault(); setForm(null); }}><form onSubmit={submit}><div className="ludica-event-dialog-heading"><div><span>{currentRole === "tecnica_higiene" ? "LÍNEA B · AGENDA" : currentRole === "ludica_vivencial" ? "LÍNEA A · AGENDA" : "AGENDA OPERATIVA"}</span><h2 id="ludica-event-title">{form.id ? "Editar actividad" : "Agendar actividad"}</h2></div><button type="button" aria-label="Cerrar formulario" onClick={() => setForm(null)}>×</button></div><div className="ludica-event-fields">
       {actualCatalog.length > 0 && <label>Elegir del banco de experiencias<select defaultValue="" onChange={event => { const activity = actualCatalog.find(row => row.id === event.target.value); if (activity) updateForm({ title: activity.titulo, description: activity.descripcion_metodologica }); }}><option value="">Selecciona una experiencia (opcional)</option>{actualCatalog.map(activity => <option key={activity.id} value={activity.id}>{activity.titulo}</option>)}</select></label>}
       <label>Actividad<input autoFocus required maxLength={200} value={form.title} onChange={event => updateForm({ title: event.target.value })} /></label><label>Empresa solicitante<input required maxLength={255} value={form.company} onChange={event => updateForm({ company: event.target.value })} /></label><CoordinateLocationPicker key={form.id || newEventId.current} value={form.location} disabled={saving} onChange={place => updateForm({ location: place, address: place?.label || (place ? `${place.latitude}, ${place.longitude}` : "") })} />
       <div className="ludica-event-time-fields"><label>Fecha<input type="date" required min={today} value={form.date} onChange={event => updateForm({ date: event.target.value })} /></label><label>Inicio<input type="time" required value={form.start} onChange={event => updateForm({ start: event.target.value })} /></label><label>Fin<input type="time" required value={form.end} onChange={event => updateForm({ end: event.target.value })} /></label></div>
-      <label>Facilitador<select value={form.facilitatorId} onChange={event => updateForm({ facilitatorId: event.target.value })}><option value="">Sin asignar · pendiente de coordinación</option>{facilitadores.map(person => <option key={person.id} value={person.id}>{person.nombre_completo}{person.bloqueado_para_servicio || !person.verificado_por_operaciones ? " · pendiente de habilitación" : ""}</option>)}</select></label><p>Sin facilitador habilitado, la actividad se guarda como pendiente; no se confirma su ejecución. La cuenta debe estar vinculada para que aparezca en su app Flutter.</p>
-      <label>Tipo de actividad<select value={form.category} onChange={event => updateForm({ category: event.target.value as LudicaCalendarEvent["category"] })}>{canEditCategory("ludica_arl") && <option value="ludica_arl">Experiencia lúdica</option>}{canEditCategory("pausa_activa") && <option value="pausa_activa">Pausa activa</option>}{canEditCategory("capacitacion") && <option value="capacitacion">Capacitación técnica</option>}</select></label><label>Estado<select value={form.status} onChange={event => updateForm({ status: event.target.value as LudicaCalendarEvent["status"] })}><option value="pending">Pendiente de coordinación</option><option value="confirmed">Confirmada</option><option value="scheduled">Programada</option><option value="on_site">En sitio</option><option value="in_progress">En curso</option><option value="completed">Completada</option><option value="cancelled">Cancelada</option></select></label><label>Cotización relacionada (opcional)<input readOnly={Boolean(form.backlogId)} maxLength={50} value={form.quote} onChange={event => updateForm({ quote: event.target.value })} /></label><label>Indicaciones y materiales<textarea rows={3} maxLength={10000} value={form.description} onChange={event => updateForm({ description: event.target.value })} /></label>{form.id && <label>Motivo del cambio<textarea required rows={2} maxLength={1000} value={form.reason} onChange={event => updateForm({ reason: event.target.value })} /></label>}{formError && <p className="ludica-event-error" role="alert">{formError}</p>}
-    </div><div className="ludica-event-dialog-footer"><button type="button" className="action-btn-outline" onClick={() => setForm(null)}>Cancelar</button><button type="submit" className="action-btn-primary" disabled={saving}>{saving ? "Guardando…" : "Guardar actividad"}</button></div></form></dialog>}
+      <label>Facilitador<select value={form.facilitatorId} onChange={event => updateForm({ facilitatorId: event.target.value })}><option value="">Sin asignar · pendiente de coordinación</option>{facilitadores.map(person => <option key={person.id} value={person.id}>{person.nombre_completo}{person.bloqueado_para_servicio || !person.verificado_por_operaciones ? " · pendiente de habilitación" : ""}</option>)}</select></label><p style={{ fontSize: 12, color: "var(--text-muted, #666)", margin: "4px 0 10px" }}>Sin facilitador habilitado por PILA, la actividad se guarda como pendiente; no se confirma su ejecución. La cuenta debe estar vinculada en Supabase para sincronizarse con la app Flutter.</p>
+      <label>Tipo de actividad / Categoría
+        <select value={form.category} onChange={event => updateForm({ category: event.target.value as LudicaCalendarEvent["category"] })}>
+          {canEditCategory("ludica_arl") && <option value="ludica_arl">Línea A · Dinámica lúdica vivencial</option>}
+          {canEditCategory("pausa_activa") && <option value="pausa_activa">Línea A · Pausa activa lúdica</option>}
+          {canEditCategory("capacitacion") && <option value="capacitacion">Línea B · Capacitación técnica SST</option>}
+          {canEditCategory("inspeccion") && <option value="inspeccion">Línea B · Inspección / Medición ONAC</option>}
+          {canEditCategory("auditoria") && <option value="auditoria">Línea B · Auditoría SG-SST / Res. 0312</option>}
+          {canEditCategory("reunion_coordinacion") && <option value="reunion_coordinacion">Coordinación · Mesa técnica SST</option>}
+          {canEditCategory("despacho") && <option value="despacho">Operaciones · Despacho y logística</option>}
+        </select>
+      </label>
+      <label>Estado<select value={form.status} onChange={event => updateForm({ status: event.target.value as LudicaCalendarEvent["status"] })}><option value="pending">Pendiente de coordinación</option><option value="confirmed">Confirmada</option><option value="scheduled">Programada</option><option value="on_site">En sitio</option><option value="in_progress">En curso</option><option value="completed">Completada</option><option value="cancelled">Cancelada</option></select></label><label>Cotización relacionada (opcional)<input readOnly={Boolean(form.backlogId)} maxLength={50} value={form.quote} onChange={event => updateForm({ quote: event.target.value })} /></label><label>Indicaciones y materiales<textarea rows={3} maxLength={10000} value={form.description} onChange={event => updateForm({ description: event.target.value })} /></label>{form.id && <label>Motivo del cambio o cancelación<textarea required rows={2} maxLength={1000} value={form.reason} onChange={event => updateForm({ reason: event.target.value })} /></label>}{formError && <p className="ludica-event-error" role="alert">{formError}</p>}
+    </div>
+    <div className="ludica-event-dialog-footer" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: 12 }}>
+      <div style={{ display: "flex", gap: 8 }}>
+        {form.id && (
+          <>
+            <button
+              type="button"
+              className="action-btn-outline"
+              style={{ color: "#c0392b", borderColor: "rgba(192, 57, 43, 0.4)" }}
+              onClick={handleDeleteActivity}
+              disabled={saving}
+              title="Eliminar permanentemente de la base de datos Supabase"
+            >
+              🗑️ Eliminar
+            </button>
+            {form.status !== "cancelled" && (
+              <button
+                type="button"
+                className="action-btn-outline"
+                style={{ color: "#d35400", borderColor: "rgba(211, 84, 0, 0.4)" }}
+                onClick={handleCancelActivity}
+                disabled={saving}
+                title="Marcar como cancelada y registrar en auditoría"
+              >
+                🚫 Cancelar
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button type="button" className="action-btn-outline" onClick={() => setForm(null)}>Cerrar</button>
+        <button type="submit" className="action-btn-primary" disabled={saving}>{saving ? "Guardando…" : form.id ? "Guardar cambios" : "Guardar actividad"}</button>
+      </div>
+    </div></form></dialog>}
   </section>;
 };

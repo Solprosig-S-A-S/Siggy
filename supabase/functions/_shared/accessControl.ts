@@ -17,7 +17,7 @@ export function canSeeEconomics(role: AppRole, line: string): boolean {
 export function canManageCalendarCategory(role: AppRole, category: string): boolean {
   return ["gerencia_general", "admin_operaciones"].includes(role) ||
     (role === "ludica_vivencial" && ["ludica_arl", "pausa_activa"].includes(category)) ||
-    (role === "tecnica_higiene" && category === "capacitacion");
+    (role === "tecnica_higiene" && ["capacitacion", "inspeccion", "auditoria", "reunion_coordinacion", "despacho"].includes(category));
 }
 export type Permission = "generate" | "approve" | "dispatch" | "verify_pila" | "logistics" | "audit" | "manage_users" | "governance" | "ludica_catalog" | "technical_catalog";
 const INTERNAL: AppRole[] = ["gerencia_general", "admin_operaciones", "ludica_vivencial", "tecnica_higiene"];

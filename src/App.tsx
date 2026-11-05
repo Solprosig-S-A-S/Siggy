@@ -1645,6 +1645,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             facilitadores={currentRole === "facilitador_externo" ? facilitadores.filter(row => row.id === identity.facilitatorId) : facilitadores}
             bandejaOperaciones={bandejaOperaciones}
             paquetesRadicadosSura={paquetesRadicadosSura}
+            calendarEvents={scheduledActivities}
             onRadicarPaqueteSura={handleRadicarPaqueteSura}
             onTogglePilaVerification={toggleOperacionesPilaVerification}
           />
