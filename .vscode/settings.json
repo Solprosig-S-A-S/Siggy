@@ -11,5 +11,8 @@
   "files.associations": {
     "*.sql": "sql"
   },
-  "python.terminal.useEnvFile": true
+  "python.terminal.useEnvFile": true,
+  "dart.analysisExcludedFolders": [
+    "tmp"
+  ]
 }
