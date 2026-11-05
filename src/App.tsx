@@ -220,7 +220,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   );
 
   const [previewTab, setPreviewTab] = useState<
-    "SALIDA_1A_SIN_PRECIOS" | "SALIDA_1B_FINANCIERA" | "TRAZA_MULTI_AGENTE" | "PAYLOAD_JSON"
+    "SALIDA_1A_SIN_PRECIOS" | "SALIDA_1B_FINANCIERA" | "PRESUPUESTO_GASTOS" | "TRAZA_MULTI_AGENTE" | "PAYLOAD_JSON"
   >("SALIDA_1A_SIN_PRECIOS");
 
   const [consecutivoActual, setConsecutivoActual] = useState<string>(

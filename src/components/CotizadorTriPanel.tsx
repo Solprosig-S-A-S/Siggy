@@ -125,8 +125,8 @@ interface CotizadorTriPanelProps {
   sha256FirewallHash: string;
   firewallScan: { containsPrices: boolean; leakageItems: string[] };
 
-  previewTab: "SALIDA_1A_SIN_PRECIOS" | "SALIDA_1B_FINANCIERA" | "TRAZA_MULTI_AGENTE" | "PAYLOAD_JSON";
-  setPreviewTab: (tab: "SALIDA_1A_SIN_PRECIOS" | "SALIDA_1B_FINANCIERA" | "TRAZA_MULTI_AGENTE" | "PAYLOAD_JSON") => void;
+  previewTab: "SALIDA_1A_SIN_PRECIOS" | "SALIDA_1B_FINANCIERA" | "PRESUPUESTO_GASTOS" | "TRAZA_MULTI_AGENTE" | "PAYLOAD_JSON";
+  setPreviewTab: (tab: "SALIDA_1A_SIN_PRECIOS" | "SALIDA_1B_FINANCIERA" | "PRESUPUESTO_GASTOS" | "TRAZA_MULTI_AGENTE" | "PAYLOAD_JSON") => void;
 
   financialBreakdown: FinancialBreakdownData;
   canSeeFinancials: boolean;
@@ -278,6 +278,11 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const handleSelectEnfoque = (approach: ProposalApproach) => {
     onChangeGenerationOptions({ ...generationOptions, approach });
   };
+
+  // Modalidad / Opciones de Materiales e Insumos en la Ficha de Costeo
+  const [modalidadMateriales, setModalidadMateriales] = useState<
+    "DOMICILIO_NUEVO" | "STOCK_REUTILIZABLE" | "SEDE_CLIENTE"
+  >("DOMICILIO_NUEVO");
 
   // Bloqueo manual vs Asistente IA para parámetros clave (Horas, Aforo, Espacio)
   const [paramLocked, setParamLocked] = useState<{
@@ -1078,10 +1083,17 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     type="button"
                     className="btn-micro"
                     style={{ width: "100%", height: 32, fontSize: 11.5, border: "1px solid var(--border-subtle)", borderRadius: 6, background: "var(--surface-primary)", color: "var(--sura-blue)", fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
-                    onClick={() => alert(`Ficha Técnica Oficial SURA-GAM-2026-BOSQ:\n${resolvedInsumos.map(i => `• ${i.cantidad}x ${i.nombre_insumo} (${i.sku}) - ${i.proveedor_nombre}`).join('\n') || 'Insumos homologados estándar para dinámica vivencial'}`)}
+                    onClick={() => {
+                      setPreviewTab("PRESUPUESTO_GASTOS");
+                      setMobileCol(3);
+                      requestAnimationFrame(() => {
+                        documentPanelRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+                      });
+                    }}
+                    title="Ver costeo de materiales, opciones y pagos al facilitador"
                   >
                     <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.3}><circle cx={11} cy={11} r={8}/><line x1={21} y1={21} x2={16.65} y2={16.65}/></svg>
-                    <span>Ficha Técnica &amp; Desglose Oficial</span>
+                    <span>Ficha de Costeo, Opciones &amp; Presupuesto ↗</span>
                   </button>
                 )}
               </div>
@@ -1479,6 +1491,19 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   </span>
                 </button>
               )}
+              {canSeeFinancials && (
+                <button
+                  type="button"
+                  className={`doc-variant-tab ${previewTab === "PRESUPUESTO_GASTOS" ? "active" : ""}`}
+                  onClick={() => setPreviewTab("PRESUPUESTO_GASTOS")}
+                  style={{
+                    borderLeft: previewTab === "PRESUPUESTO_GASTOS" ? "3px solid var(--sura-blue)" : undefined,
+                  }}
+                >
+                  <span className="doc-variant-tab-title">📊 Presupuesto &amp; Gastos</span>
+                  <span className="doc-variant-tab-desc">Materiales, Pagos a Facilitador y Margen</span>
+                </button>
+              )}
               <button
                 type="button"
                 className={`doc-variant-tab ${previewTab === "TRAZA_MULTI_AGENTE" ? "active" : ""}`}
@@ -1503,6 +1528,356 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             {previewTab === "SALIDA_1B_FINANCIERA" && canSeeFinancials && (
               <DocumentLayoutEditor key={`${consecutivoActual}-commercial`} input={buildDocumentInput(docOrientation)} variant="commercial" draft={proposalDraft} onChange={onUpdateProposal} />
             )}
+
+            {previewTab === "PRESUPUESTO_GASTOS" && canSeeFinancials && (() => {
+              const costoMaterialesEfectivo =
+                modalidadMateriales === "DOMICILIO_NUEVO"
+                  ? financialBreakdown.subtotalInsumos
+                  : modalidadMateriales === "STOCK_REUTILIZABLE"
+                  ? Math.round(financialBreakdown.subtotalInsumos * 0.4)
+                  : 0;
+
+              const totalGastosDirectos =
+                costoMaterialesEfectivo +
+                financialBreakdown.subtotalHonorarios +
+                financialBreakdown.costoTransporte;
+
+              const margenNetoEfectivo =
+                financialBreakdown.baseGravable - totalGastosDirectos;
+
+              const porcentajeMargenEfectivo =
+                financialBreakdown.baseGravable > 0
+                  ? Math.round((margenNetoEfectivo / financialBreakdown.baseGravable) * 100)
+                  : 0;
+
+              return (
+                <div className="document-sheet-preview" style={{ padding: "20px 24px", background: "#fff", borderRadius: 8, boxShadow: "0 2px 10px rgba(0,0,0,0.06)" }}>
+                  {/* Encabezado Presupuestal */}
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "2px solid var(--sura-blue)", paddingBottom: 12, marginBottom: 16 }}>
+                    <div>
+                      <span className="mono-code" style={{ color: "var(--sura-blue)", fontWeight: 800, fontSize: 12 }}>
+                        FICHA DE COSTEO OPERATIVO &amp; EJECUCIÓN PRESUPUESTAL · {consecutivoActual}
+                      </span>
+                      <h3 style={{ margin: "4px 0", fontSize: 17, color: "var(--ink-primary)" }}>
+                        {empresaNombre || "Empresa Cliente"} · {tematicaSst}
+                      </h3>
+                      <p style={{ margin: 0, fontSize: 12, color: "var(--ink-secondary)" }}>
+                        Municipio: <strong>{municipioZona}</strong> · Aforo: <strong>{aforoPersonas} personas</strong> · Duración: <strong>{duracionHoras}h</strong>
+                      </p>
+                    </div>
+                    <div style={{ textAlign: "right" }}>
+                      <span className="status-pill" data-tone="safe" style={{ fontSize: 11, fontWeight: 700 }}>
+                        {proposalStatus.toUpperCase()}
+                      </span>
+                      <div style={{ fontSize: 11, color: "var(--ink-muted)", marginTop: 4 }}>
+                        Canal: {canal === "ARL_SURA" ? "Convenio ARL SURA (0% IVA)" : "Comercial Particular (19% IVA)"}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Resumen Ejecutivo KPI de Costeo vs Venta */}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10, marginBottom: 18 }}>
+                    <div style={{ padding: "10px 12px", background: "rgba(0, 51, 160, 0.05)", borderRadius: 8, border: "1px solid rgba(0, 51, 160, 0.2)" }}>
+                      <span style={{ fontSize: 10.5, color: "var(--sura-blue)", fontWeight: 700, textTransform: "uppercase" }}>
+                        Precio Cotizado Cliente
+                      </span>
+                      <div style={{ fontSize: 16, fontWeight: 800, color: "var(--sura-blue)", marginTop: 2 }}>
+                        {formatCOPCurrency(financialBreakdown.totalPropuesta)}
+                      </div>
+                      <small style={{ fontSize: 10, color: "var(--ink-muted)" }}>
+                        Base: {formatCOPCurrency(financialBreakdown.baseGravable)}
+                      </small>
+                    </div>
+
+                    <div style={{ padding: "10px 12px", background: "#f8fafc", borderRadius: 8, border: "1px solid var(--border-hairline)" }}>
+                      <span style={{ fontSize: 10.5, color: "#d97706", fontWeight: 700, textTransform: "uppercase" }}>
+                        Gasto en Materiales
+                      </span>
+                      <div style={{ fontSize: 16, fontWeight: 800, color: "#b45309", marginTop: 2 }}>
+                        {formatCOPCurrency(costoMaterialesEfectivo)}
+                      </div>
+                      <small style={{ fontSize: 10, color: "var(--ink-muted)" }}>
+                        {resolvedInsumos.length} ítems según aforo
+                      </small>
+                    </div>
+
+                    <div style={{ padding: "10px 12px", background: "#f8fafc", borderRadius: 8, border: "1px solid var(--border-hairline)" }}>
+                      <span style={{ fontSize: 10.5, color: "#0284c7", fontWeight: 700, textTransform: "uppercase" }}>
+                        Gasto Pagos Facilitador
+                      </span>
+                      <div style={{ fontSize: 16, fontWeight: 800, color: "#0369a1", marginTop: 2 }}>
+                        {formatCOPCurrency(financialBreakdown.subtotalHonorarios)}
+                      </div>
+                      <small style={{ fontSize: 10, color: "var(--ink-muted)" }}>
+                        {selectedFacilitador.nombre_completo.split(" ")[0]} ({duracionHoras}h)
+                      </small>
+                    </div>
+
+                    <div style={{ padding: "10px 12px", background: "#f8fafc", borderRadius: 8, border: "1px solid var(--border-hairline)" }}>
+                      <span style={{ fontSize: 10.5, color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>
+                        Gasto Transporte / Logística
+                      </span>
+                      <div style={{ fontSize: 16, fontWeight: 800, color: "#334155", marginTop: 2 }}>
+                        {formatCOPCurrency(financialBreakdown.costoTransporte)}
+                      </div>
+                      <small style={{ fontSize: 10, color: "var(--ink-muted)" }}>
+                        {matchedZonaTransporte.nombre_zona}
+                      </small>
+                    </div>
+
+                    <div style={{ padding: "10px 12px", background: "rgba(16, 185, 129, 0.08)", borderRadius: 8, border: "1px solid rgba(16, 185, 129, 0.25)" }}>
+                      <span style={{ fontSize: 10.5, color: "#047857", fontWeight: 700, textTransform: "uppercase" }}>
+                        Margen de Ganancia Real
+                      </span>
+                      <div style={{ fontSize: 16, fontWeight: 800, color: "#059669", marginTop: 2 }}>
+                        {formatCOPCurrency(margenNetoEfectivo)}
+                      </div>
+                      <small style={{ fontSize: 10, color: "#047857", fontWeight: 700 }}>
+                        {porcentajeMargenEfectivo}% de rentabilidad neta
+                      </small>
+                    </div>
+                  </div>
+
+                  {/* SECCIÓN 1: MATERIALES E INSUMOS (OPCIONES Y DETALLE) */}
+                  <div style={{ marginBottom: 20 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
+                      <h4 style={{ margin: 0, fontSize: 13.5, color: "var(--ink-primary)", display: "flex", alignItems: "center", gap: 6 }}>
+                        <span>📦 1. Opciones y Costeo de Materiales</span>
+                        <span className="mono-code" style={{ fontSize: 11, color: "var(--ink-secondary)" }}>
+                          ({resolvedInsumos.length} materiales presupuestados)
+                        </span>
+                      </h4>
+
+                      {/* Selector de Opciones de Materiales */}
+                      <div style={{ display: "flex", gap: 6 }}>
+                        {[
+                          { id: "DOMICILIO_NUEVO", label: "Kit Domicilio Nuevo (100%)", desc: "Despacho proveedor" },
+                          { id: "STOCK_REUTILIZABLE", label: "Kit Reutilizable Stock (40%)", desc: "Bodega Solprosig" },
+                          { id: "SEDE_CLIENTE", label: "Suministro en Sede ($0)", desc: "Aporta el cliente" },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setModalidadMateriales(opt.id as any)}
+                            style={{
+                              fontSize: 10.5,
+                              padding: "4px 8px",
+                              borderRadius: 6,
+                              cursor: "pointer",
+                              border: modalidadMateriales === opt.id ? "1.5px solid var(--sura-blue)" : "1px solid var(--border-hairline)",
+                              background: modalidadMateriales === opt.id ? "rgba(0, 51, 160, 0.08)" : "#fff",
+                              color: modalidadMateriales === opt.id ? "var(--sura-blue)" : "var(--ink-secondary)",
+                              fontWeight: modalidadMateriales === opt.id ? 700 : 500,
+                            }}
+                            title={opt.desc}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {resolvedInsumos.length === 0 ? (
+                      <p className="text-muted" style={{ fontSize: 12, padding: "8px 0" }}>
+                        No se han seleccionado materiales para esta dinámica o la opción de kit está desactivada.
+                      </p>
+                    ) : (
+                      <div className="table-touch-container" style={{ border: "1px solid var(--border-hairline)", borderRadius: 6, overflow: "hidden" }}>
+                        <table className="financial-breakdown-table" style={{ fontSize: 11.5 }}>
+                          <thead>
+                            <tr style={{ background: "var(--bg-surface-subtle)" }}>
+                              <th>Material / Insumo</th>
+                              <th>SKU</th>
+                              <th>Proveedor</th>
+                              <th>Cantidad</th>
+                              <th>Costo Unitario</th>
+                              <th>Subtotal</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {resolvedInsumos.map((i) => {
+                              const cant = i.cantidad ?? 1;
+                              const costoUnitarioAjustado =
+                                modalidadMateriales === "DOMICILIO_NUEVO"
+                                  ? i.costo_unitario
+                                  : modalidadMateriales === "STOCK_REUTILIZABLE"
+                                  ? Math.round(i.costo_unitario * 0.4)
+                                  : 0;
+                              const subtotalAjustado = costoUnitarioAjustado * cant;
+
+                              return (
+                                <tr key={i.sku}>
+                                  <td>
+                                    <strong>{i.nombre_insumo}</strong>
+                                    <small style={{ display: "block", color: "var(--ink-muted)", fontSize: 10 }}>
+                                      {i.categoria || "Dinámica Vivencial"}
+                                    </small>
+                                  </td>
+                                  <td className="mono-code">{i.sku}</td>
+                                  <td>{i.proveedor_nombre || "Proveedor Homologado"}</td>
+                                  <td style={{ textAlign: "center" }}>
+                                    <strong style={{ color: "var(--sura-blue)" }}>{cant}</strong> und.
+                                  </td>
+                                  <td style={{ textAlign: "right" }}>
+                                    {formatCOPCurrency(costoUnitarioAjustado)}
+                                  </td>
+                                  <td style={{ textAlign: "right", fontWeight: 700 }}>
+                                    {formatCOPCurrency(subtotalAjustado)}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                            <tr style={{ background: "rgba(0, 51, 160, 0.03)", fontWeight: 700 }}>
+                              <td colSpan={5} style={{ textAlign: "right" }}>
+                                Total Gasto en Materiales ({modalidadMateriales.replace("_", " ")}):
+                              </td>
+                              <td style={{ textAlign: "right", color: "#b45309" }}>
+                                {formatCOPCurrency(costoMaterialesEfectivo)}
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* SECCIÓN 2: GASTOS DE PAGOS AL FACILITADOR (HONORARIOS) */}
+                  <div style={{ marginBottom: 20 }}>
+                    <h4 style={{ margin: "0 0 8px 0", fontSize: 13.5, color: "var(--ink-primary)" }}>
+                      👨‍🏫 2. Gastos en Pagos al Facilitador (Honorarios &amp; Viáticos)
+                    </h4>
+                    <div
+                      style={{
+                        padding: 12,
+                        background: "var(--bg-surface-subtle)",
+                        borderRadius: 8,
+                        border: "1px solid var(--border-hairline)",
+                        display: "grid",
+                        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                        gap: 12,
+                      }}
+                    >
+                      <div>
+                        <strong style={{ fontSize: 12, display: "block" }}>Facilitador Titular Asignado:</strong>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: "var(--sura-blue)", marginTop: 2 }}>
+                          {selectedFacilitador.nombre_completo}
+                        </div>
+                        <small style={{ color: "var(--ink-secondary)", fontSize: 11, display: "block" }}>
+                          CC {selectedFacilitador.documento_identidad} · {selectedFacilitador.especialidad}
+                        </small>
+                        <small style={{ color: "var(--ink-muted)", fontSize: 10.5 }}>
+                          EPS {selectedFacilitador.eps_afiliada} · ARL {selectedFacilitador.arl_afiliada} · PILA {selectedFacilitador.numero_planilla_pila} ({selectedFacilitador.pila_periodo})
+                        </small>
+                      </div>
+
+                      <div>
+                        <strong style={{ fontSize: 12, display: "block" }}>Cálculo de Honorarios de Campo:</strong>
+                        <div style={{ fontSize: 12, marginTop: 4 }}>
+                          • Horas de servicio: <strong>{duracionHoras}h</strong><br />
+                          • Tarifa hora contratada: <strong>{formatCOPCurrency(financialBreakdown.tarifaHora)} / h</strong><br />
+                          • Factor aforo (&gt;35 pers): <strong>{financialBreakdown.factorAforo > 1 ? `${financialBreakdown.factorAforo} facilitadores requeridos` : "1 facilitador"}</strong>
+                        </div>
+                        <div style={{ marginTop: 6, fontSize: 13, fontWeight: 700, color: "#0369a1" }}>
+                          Subtotal Honorarios: {formatCOPCurrency(financialBreakdown.subtotalHonorarios)}
+                        </div>
+                      </div>
+
+                      <div>
+                        <strong style={{ fontSize: 12, display: "block" }}>Viáticos y Proyección de Cobro:</strong>
+                        <div style={{ fontSize: 12, marginTop: 4 }}>
+                          • Viáticos de alimentación: <strong>{formatCOPCurrency(matchedZonaTransporte.viaticos_alimentacion)}</strong><br />
+                          • Liquidación en Cuenta de Cobro:
+                        </div>
+                        <div style={{ marginTop: 6, fontSize: 14, fontWeight: 800, color: "#059669" }}>
+                          Total a Pagar: {formatCOPCurrency(financialBreakdown.subtotalHonorarios + matchedZonaTransporte.viaticos_alimentacion)}
+                        </div>
+                        <small style={{ color: "var(--ink-muted)", fontSize: 10 }}>
+                          El facilitador radicará este valor desde la app móvil.
+                        </small>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* SECCIÓN 3: TRANSPORTE Y LOGÍSTICA */}
+                  <div style={{ marginBottom: 20 }}>
+                    <h4 style={{ margin: "0 0 8px 0", fontSize: 13.5, color: "var(--ink-primary)" }}>
+                      🚚 3. Gastos de Transporte y Logística
+                    </h4>
+                    <div
+                      style={{
+                        padding: 12,
+                        background: "#fff",
+                        borderRadius: 8,
+                        border: "1px solid var(--border-hairline)",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 10,
+                      }}
+                    >
+                      <div>
+                        <strong>{matchedZonaTransporte.nombre_zona}</strong> ({municipioZona})
+                        <small style={{ display: "block", color: "var(--ink-secondary)", fontSize: 11 }}>
+                          Proveedor de Transporte: <strong>{matchedZonaTransporte.proveedor_transporte_nombre}</strong>
+                        </small>
+                        <small style={{ color: "var(--ink-muted)", fontSize: 10.5 }}>
+                          Tarifa fija base: {formatCOPCurrency(matchedZonaTransporte.tarifa_base_transporte)} + Peajes: {formatCOPCurrency(matchedZonaTransporte.peajes_estimados)}
+                        </small>
+                      </div>
+                      <div style={{ textAlign: "right" }}>
+                        <strong style={{ fontSize: 14, color: "var(--ink-primary)" }}>
+                          {formatCOPCurrency(financialBreakdown.costoTransporte)}
+                        </strong>
+                        <small style={{ display: "block", color: "var(--ink-muted)", fontSize: 10 }}>
+                          Costo total pactado
+                        </small>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* SECCIÓN 4: ESTADO DE RESULTADOS OPERATIVO (P&L) */}
+                  <div
+                    style={{
+                      padding: 14,
+                      background: "rgba(16, 185, 129, 0.05)",
+                      borderRadius: 8,
+                      border: "1px solid rgba(16, 185, 129, 0.2)",
+                    }}
+                  >
+                    <h4 style={{ margin: "0 0 8px 0", fontSize: 13.5, color: "#065f46" }}>
+                      📈 4. Estado de Resultados de la Operación (P&amp;L del Servicio)
+                    </h4>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10, fontSize: 12 }}>
+                      <div>
+                        <span style={{ color: "var(--ink-secondary)" }}>Facturación Base Cliente:</span>
+                        <div style={{ fontWeight: 700, fontSize: 13 }}>
+                          {formatCOPCurrency(financialBreakdown.baseGravable)}
+                        </div>
+                      </div>
+                      <div>
+                        <span style={{ color: "#b91c1c" }}>(-) Costos Directos Totales:</span>
+                        <div style={{ fontWeight: 700, fontSize: 13, color: "#b91c1c" }}>
+                          - {formatCOPCurrency(totalGastosDirectos)}
+                        </div>
+                        <small style={{ fontSize: 10, color: "var(--ink-muted)" }}>
+                          (Materiales + Facilitador + Transporte)
+                        </small>
+                      </div>
+                      <div>
+                        <span style={{ color: "#047857", fontWeight: 700 }}>(=) Margen Operativo Neto:</span>
+                        <div style={{ fontWeight: 800, fontSize: 16, color: "#059669" }}>
+                          {formatCOPCurrency(margenNetoEfectivo)}
+                        </div>
+                        <span className="status-pill" data-tone="safe" style={{ fontSize: 10 }}>
+                          {porcentajeMargenEfectivo}% de Utilidad
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {previewTab === "TRAZA_MULTI_AGENTE" && (
               <div className="document-sheet-preview">
