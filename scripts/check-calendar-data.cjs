@@ -19,6 +19,7 @@ global.CustomEvent = class { constructor(type) { this.type = type; } };
 const cloudClient = { rpc: async (name, args) => { writes.push({ rpc: name, args }); return { data: args.p_event?.id, error: cloudError }; }, from: table => {
   const query = { select() { return this; }, in() { return this; }, order() { return this; }, eq() { return this; }, neq() { return this; }, lt() { return this; }, gt() { return this; }, limit() { return this; },
     upsert(value) { writes.push({ table, value }); return this; },
+    delete() { writes.push({ table, action: "delete" }); return this; },
     async maybeSingle() { const data = cloudRowsByTable[table] ?? cloudRows; return { data: Array.isArray(data) ? data[0] ?? null : data, error: cloudError }; },
     async single() { return this.maybeSingle(); },
     then(resolve, reject) { return Promise.resolve({ data: cloudRowsByTable[table] ?? cloudRows, error: cloudError }).then(resolve, reject); },
@@ -227,8 +228,23 @@ function load(relative) {
   assert.equal(ac.canUseLine("tecnica_higiene", "TECNICA_HIGIENE"), true);
   assert.equal(ac.canUseLine("tecnica_higiene", "LUDICA"), false);
   assert.equal(ac.canManageCalendarCategory("ludica_vivencial", "ludica_arl"), true);
+  assert.equal(ac.canManageCalendarCategory("ludica_vivencial", "pausa_activa"), true);
   assert.equal(ac.canManageCalendarCategory("ludica_vivencial", "capacitacion"), false);
   assert.equal(ac.canManageCalendarCategory("tecnica_higiene", "capacitacion"), true);
+  assert.equal(ac.canManageCalendarCategory("tecnica_higiene", "inspeccion"), true);
+  assert.equal(ac.canManageCalendarCategory("tecnica_higiene", "auditoria"), true);
+  assert.equal(ac.canManageCalendarCategory("tecnica_higiene", "reunion_coordinacion"), true);
+  assert.equal(ac.canManageCalendarCategory("tecnica_higiene", "despacho"), true);
   assert.equal(ac.canManageCalendarCategory("tecnica_higiene", "ludica_arl"), false);
+  assert.equal(ac.canManageCalendarCategory("gerencia_general", "inspeccion"), true);
+  assert.equal(ac.canManageCalendarCategory("admin_operaciones", "auditoria"), true);
+
+  // Test calendar event deletion
+  cloud = true;
+  const delSource = await service.deleteLudicaCalendarEvent("real-event", "admin_operaciones");
+  assert.equal(delSource, "cloud");
+  assert.equal(writes.at(-1).table, "calendar_events");
+  assert.equal(writes.at(-1).action, "delete");
+
   console.log("Calendar checks passed: drafts, batches, quotation links, requests, scheduling, failed transfers, Bogotá dates, conflicts, empty modules and fixture cleanup.");
 })().catch(error => { console.error(error); process.exitCode = 1; });

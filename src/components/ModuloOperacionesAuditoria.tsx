@@ -12,12 +12,15 @@ import {
   analyzeDocumentWithAI,
   AnalyzedPilaDocument,
 } from "../services/documentVisionService";
+import { LudicaCalendarEvent } from "../services/ludicaCalendarService";
+import { ModuloCuentasCobroFacilitador } from "./ModuloCuentasCobroFacilitador";
 
 interface ModuloOperacionesAuditoriaProps {
   consecutivoActual: string;
   facilitadores: FacilitadorConPila[];
   bandejaOperaciones: BandejaCorreoOperacionesRecord[];
   paquetesRadicadosSura: PaqueteAuditoriaSuraRecord[];
+  calendarEvents?: LudicaCalendarEvent[];
   onRadicarPaqueteSura: () => void;
   onTogglePilaVerification: (id: string) => void;
 }
@@ -27,9 +30,11 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
   facilitadores,
   bandejaOperaciones,
   paquetesRadicadosSura,
+  calendarEvents = [],
   onRadicarPaqueteSura,
   onTogglePilaVerification,
 }) => {
+  const [activeSubTab, setActiveSubTab] = useState<"CUENTAS_COBRO" | "PILA_OCR" | "BANDEJA_SURA">("CUENTAS_COBRO");
   const [operacionesFilterState, setOperacionesFilterState] = useState<"TODOS" | "HABILITADOS" | "BLOQUEADOS">("TODOS");
   const [operacionesSearchQuery, setOperacionesSearchQuery] = useState<string>("");
 
@@ -101,8 +106,51 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
 
   return (
     <main className="module-container">
-      {/* 1. AUDITORÍA AUTOMATIZADA CON IA (SUBIDA DE ARCHIVOS REALES: PDF, FOTOS, PLANILLAS) */}
-      <div className="work-panel" style={{ marginBottom: 18, border: "1px solid var(--sura-blue-light)" }}>
+      {/* SELECTOR DE SUB-PESTAÑAS DE OPERACIONES */}
+      <div style={{ display: "flex", gap: 8, marginBottom: 18, borderBottom: "1px solid var(--border-subtle)", paddingBottom: 10, flexWrap: "wrap" }}>
+        <button
+          type="button"
+          className={`canal-card-btn ${activeSubTab === "CUENTAS_COBRO" ? "active" : ""}`}
+          data-selected={activeSubTab === "CUENTAS_COBRO"}
+          onClick={() => setActiveSubTab("CUENTAS_COBRO")}
+          style={{ padding: "8px 14px", fontWeight: 700, fontSize: 12.5 }}
+        >
+          💰 Cuentas de Cobro &amp; Liquidación Facilitadores
+        </button>
+        <button
+          type="button"
+          className={`canal-card-btn ${activeSubTab === "PILA_OCR" ? "active" : ""}`}
+          data-selected={activeSubTab === "PILA_OCR"}
+          onClick={() => setActiveSubTab("PILA_OCR")}
+          style={{ padding: "8px 14px", fontWeight: 700, fontSize: 12.5 }}
+        >
+          🛡️ Auditoría PILA &amp; Facilitadores
+        </button>
+        <button
+          type="button"
+          className={`canal-card-btn ${activeSubTab === "BANDEJA_SURA" ? "active" : ""}`}
+          data-selected={activeSubTab === "BANDEJA_SURA"}
+          onClick={() => setActiveSubTab("BANDEJA_SURA")}
+          style={{ padding: "8px 14px", fontWeight: 700, fontSize: 12.5 }}
+        >
+          📨 Bandeja Despachos &amp; Paquetes SURA
+        </button>
+      </div>
+
+      {/* SUB-PESTAÑA 1: GESTIÓN Y LIQUIDACIÓN DE CUENTAS DE COBRO */}
+      {activeSubTab === "CUENTAS_COBRO" && (
+        <ModuloCuentasCobroFacilitador
+          mode="OPERACIONES"
+          facilitadores={facilitadores}
+          calendarEvents={calendarEvents}
+        />
+      )}
+
+      {/* SUB-PESTAÑA 2: AUDITORÍA PILA, OCR Y DIRECTORIO DE FACILITADORES */}
+      {activeSubTab === "PILA_OCR" && (
+        <>
+          {/* 1. AUDITORÍA AUTOMATIZADA CON IA (SUBIDA DE ARCHIVOS REALES: PDF, FOTOS, PLANILLAS) */}
+          <div className="work-panel" style={{ marginBottom: 18, border: "1px solid var(--sura-blue-light)" }}>
         <div className="panel-header" style={{ background: "var(--bg-surface-subtle)" }}>
           <div>
             <span className="panel-step-badge" style={{ background: "var(--sura-blue)", color: "#fff" }}>
@@ -286,7 +334,12 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
           </div>
         </div>
       </div>
+      </>
+      )}
 
+      {/* SUB-PESTAÑA 3: BANDEJA DE DESPACHOS Y PAQUETES RADICADOS SURA */}
+      {activeSubTab === "BANDEJA_SURA" && (
+        <>
       {/* BANDEJA CENTRALIZADA DE CORREOS Y DESPACHOS DUALES DE OPERACIONES */}
       <div className="work-panel" style={{ marginBottom: 18 }}>
         <div className="panel-header">
@@ -392,6 +445,8 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
           </div>
         </div>
       </div>
+      </>
+      )}
     </main>
   );
 };

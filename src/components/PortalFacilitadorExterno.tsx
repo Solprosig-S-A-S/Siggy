@@ -2,6 +2,7 @@ import { hasCoordinates, openStreetMapUrl } from "../../supabase/functions/_shar
 import { isLocalFileUrl } from "../services/localPersistence";
 import { EMPTY_FACILITADOR } from "../lib/emptyEnterpriseData";
 import { bogotaDate, bogotaTime, LudicaCalendarEvent } from "../services/ludicaCalendarService";
+import { ModuloCuentasCobroFacilitador } from "./ModuloCuentasCobroFacilitador";
 // ========================================================================================
 // PORTAL DEL FACILITADOR EXTERNO (`facilitador_externo` - CIERRE DE BRECHAS #3 y #5)
 // ========================================================================================
@@ -444,6 +445,16 @@ export const PortalFacilitadorExterno: React.FC<
             )}
           </form>
         </section>
+      </div>
+
+      {/* SECCIÓN 03: CUENTAS DE COBRO & LIQUIDACIÓN DE ACTIVIDADES DESDE EL CALENDARIO */}
+      <div style={{ marginTop: 24 }}>
+        <ModuloCuentasCobroFacilitador
+          mode="FACILITADOR"
+          currentFacilitadorId={facilitadorActual.id}
+          facilitadores={facilitadores}
+          calendarEvents={agendaProgramada}
+        />
       </div>
     </div>
   );

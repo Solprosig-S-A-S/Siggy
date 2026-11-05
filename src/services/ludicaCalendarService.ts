@@ -4,7 +4,7 @@ import { captureAccountGuard } from "../lib/accountStorage";
 import { appStorage as localStorage } from "../lib/accountStorage";
 import { getSupabaseClient, isLiveSupabaseConfigured, hasCloudSession } from "../lib/supabase";
 import { isDemoRecord } from "../lib/demoDataCleanup";
-import { getLocalScheduledEvents, removeLocalBacklogOrder, saveLocalScheduledEvent, saveLocalMovementLog, ProgramacionEventoPayload } from "./calendarBridgeService";
+import { getLocalScheduledEvents, removeLocalScheduledEvent, removeLocalBacklogOrder, saveLocalScheduledEvent, saveLocalMovementLog, ProgramacionEventoPayload } from "./calendarBridgeService";
 import { getLocalBacklogOrders } from "./calendarBridgeService";
 import { queuePendingAction } from "./pendingChangesService";
 import { deleteLocalRecord, readLocalRecords } from "./localPersistence";
@@ -60,8 +60,18 @@ export function layoutDayEvents(events: LudicaCalendarEvent[], day: string) {
   finishGroup();
   return rows;
 }
+export const ALL_CALENDAR_CATEGORIES = [
+  "ludica_arl",
+  "pausa_activa",
+  "capacitacion",
+  "inspeccion",
+  "auditoria",
+  "reunion_coordinacion",
+  "despacho",
+] as const;
+
 export function getActualLocalEvents(): LudicaCalendarEvent[] {
-  return getLocalScheduledEvents().filter(row => !isDemoRecord(row) && ["ludica_arl", "pausa_activa", "capacitacion"].includes(row.category) && row.id && Number.isFinite(Date.parse(row.start_time)) && Number.isFinite(Date.parse(row.end_time))) as LudicaCalendarEvent[];
+  return getLocalScheduledEvents().filter(row => !isDemoRecord(row) && ALL_CALENDAR_CATEGORIES.includes(row.category as any) && row.id && Number.isFinite(Date.parse(row.start_time)) && Number.isFinite(Date.parse(row.end_time))) as LudicaCalendarEvent[];
 }
 export async function loadLudicaCalendar(): Promise<{ events: LudicaCalendarEvent[]; source: "local" | "cloud"; error?: string }> {
   const assertAccount = captureAccountGuard();
@@ -71,7 +81,7 @@ export async function loadLudicaCalendar(): Promise<{ events: LudicaCalendarEven
     assertAccount();
     const client = getSupabaseClient();
     if (!client) return { events: local, source: "local" };
-    const { data, error } = await client.from("calendar_events").select("*").in("category", ["ludica_arl", "pausa_activa", "capacitacion"]).order("start_time");
+    const { data, error } = await client.from("calendar_events").select("*").in("category", ALL_CALENDAR_CATEGORIES as unknown as string[]).order("start_time");
     assertAccount();
     if (error) throw error;
     const events = (data ?? []).filter(row => !isDemoRecord(row)) as LudicaCalendarEvent[];
@@ -92,7 +102,7 @@ export async function loadLudicaCalendar(): Promise<{ events: LudicaCalendarEven
     const merged = [...events.filter(row => !pendingEvents.some(pending => pending.id === row.id)), ...pendingEvents, ...unknownLocal];
     events.forEach(row => knownCloudIds.add(row.id));
     localStorage.setItem("siggy_calendar_cloud_ids", JSON.stringify([...knownCloudIds]));
-    const otherCategories = getLocalScheduledEvents().filter(row => !["ludica_arl", "pausa_activa", "capacitacion"].includes(row.category));
+    const otherCategories = getLocalScheduledEvents().filter(row => !ALL_CALENDAR_CATEGORIES.includes(row.category as any));
     localStorage.setItem("siggy_scheduled_calendar_events", JSON.stringify([...merged, ...otherCategories]));
     const hasLocalOnly = pendingEvents.length > 0 || unknownLocal.length > 0;
     return { events: merged, source: hasLocalOnly ? "local" : "cloud", ...(hasLocalOnly ? { error: "Hay actividades guardadas solo en este navegador. Ábrelas y guarda para enviarlas a Supabase." } : {}) };
@@ -119,21 +129,44 @@ export async function saveLudicaCalendarEvent(event: LudicaCalendarEvent, existi
       validateCalendarEvent(event, (data ?? []) as LudicaCalendarEvent[]);
     }
     const payload = {
-      id: event.id, title: event.title, description: event.description, category: event.category,
-      company_name_snapshot: event.company_name_snapshot, assigned_worker_id: event.assigned_worker_id || null,
-      facilitador_id: event.facilitador_id || null, co_workers: event.co_workers || [],
-      assigned_worker_name: event.assigned_worker_name || null, start_time: event.start_time, end_time: event.end_time,
+      id: event.id,
+      title: event.title,
+      description: event.description,
+      category: event.category,
+      company_name_snapshot: event.company_name_snapshot,
+      location_name: event.company_name_snapshot,
+      assigned_worker_id: event.assigned_worker_id || null,
+      facilitador_id: event.facilitador_id || null,
+      co_workers: event.co_workers || [],
+      assigned_worker_name: event.assigned_worker_name || null,
+      start_time: event.start_time,
+      end_time: event.end_time,
       activity_location: event.activity_location || null,
-      location_address: event.location_address, latitude: event.latitude ?? null, longitude: event.longitude ?? null,
-      status: event.status, consecutivo_siggy: event.consecutivo_siggy || null, is_locked_by_admin: true,
-      change_reason: reason, updated_by: actor,
+      location_address: event.location_address,
+      latitude: event.latitude ?? null,
+      longitude: event.longitude ?? null,
+      status: event.status,
+      consecutivo_siggy: event.consecutivo_siggy || null,
+      is_locked_by_admin: true,
+      change_reason: reason,
+      cancellation_reason: event.status === "cancelled" ? reason : undefined,
+      updated_by: actor,
       updated_at: new Date().toISOString(),
     };
-    const { error } = requestQuote
-      ? await client.rpc("schedule_ludica_activity", { p_event: payload, p_quote_code: requestQuote })
-      : await client.from("calendar_events").upsert(payload);
+    let saveError: { message: string } | null = null;
+    if (requestQuote) {
+      const res = await client.rpc("schedule_ludica_activity", { p_event: payload, p_quote_code: requestQuote });
+      saveError = res.error;
+      if (saveError && (saveError.message?.includes("ya fue agendada") || saveError.message?.includes("no está disponible"))) {
+        const directRes = await client.from("calendar_events").upsert(payload);
+        saveError = directRes.error;
+      }
+    } else {
+      const directRes = await client.from("calendar_events").upsert(payload);
+      saveError = directRes.error;
+    }
     assertAccount();
-    if (error) throw new Error(`No se guardó la actividad en Supabase: ${error.message}`);
+    if (saveError) throw new Error(`No se guardó la actividad en Supabase: ${saveError.message}`);
     source = "cloud";
   }
   const actionKey = `action:calendar:${event.id}`;
@@ -154,6 +187,34 @@ export async function saveLudicaCalendarEvent(event: LudicaCalendarEvent, existi
     previous_start_time: previous ? bogotaTime(previous.start_time) : undefined,
     previous_end_time: previous ? bogotaTime(previous.end_time) : undefined,
     new_date: bogotaDate(new Date(event.start_time)), new_start_time: bogotaTime(event.start_time), new_end_time: bogotaTime(event.end_time),
+    created_at: new Date().toISOString(),
+  });
+  return source;
+}
+
+export async function deleteLudicaCalendarEvent(id: string, actor: string): Promise<"local" | "cloud"> {
+  const assertAccount = captureAccountGuard();
+  let source: "local" | "cloud" = "local";
+  if (isLiveSupabaseConfigured() && await hasCloudSession()) {
+    assertAccount();
+    const client = getSupabaseClient();
+    if (!client) throw new Error("La conexión con Supabase no está disponible.");
+    const { error } = await client.from("calendar_events").delete().eq("id", id);
+    assertAccount();
+    if (error) throw new Error(`No se pudo eliminar la actividad de Supabase: ${error.message}`);
+    source = "cloud";
+  }
+  removeLocalScheduledEvent(id);
+  const actionKey = `action:calendar:${id}`;
+  await deleteLocalRecord(actionKey);
+  saveLocalMovementLog({
+    id: crypto.randomUUID(),
+    event_id: id,
+    event_title: "Actividad eliminada",
+    company: "Operaciones",
+    action_type: "DESAGENDADO",
+    rescheduled_by: actor,
+    reason: "Eliminada permanentemente del calendario",
     created_at: new Date().toISOString(),
   });
   return source;

@@ -1,0 +1,1095 @@
+import { appStorage as localStorage } from "../lib/accountStorage";
+// ========================================================================================
+// MÓDULO DE GESTIÓN Y LIQUIDACIÓN DE CUENTAS DE COBRO DE FACILITADORES (SIGGY CLOUD)
+// ========================================================================================
+// Conexión integral con la app móvil en Flutter:
+// - Los facilitadores suben sus cuentas de cobro y soportes desde Flutter.
+// - Desde SIGGY Cloud (esta web): Operaciones aprueba, rechaza o devuelve las cuentas
+//   con los archivos y observaciones que indican qué pasa y cómo pasa.
+// - Exportación directa de la agenda y solicitudes a Excel (.xlsx / .csv).
+// ========================================================================================
+
+import React, { useEffect, useState } from "react";
+import { formatCOPCurrency } from "../lib/supabase";
+import {
+  CuentaCobroFacilitador,
+  EstadoCuentaCobro,
+  FacilitadorConPila,
+  NotificacionFacilitador,
+} from "../types/enterprise";
+import {
+  CuentasCobroService,
+  TARIFA_HORA_FACILITADOR_DEFECTO,
+} from "../services/cuentasCobroService";
+import {
+  bogotaDate,
+  bogotaTime,
+  LudicaCalendarEvent,
+} from "../services/ludicaCalendarService";
+import { SupabaseEnterpriseRepository } from "../services/supabaseRepository";
+
+interface ModuloCuentasCobroFacilitadorProps {
+  mode: "OPERACIONES" | "FACILITADOR";
+  currentFacilitadorId?: string;
+  facilitadores?: FacilitadorConPila[];
+  calendarEvents?: LudicaCalendarEvent[];
+  onUploadActaForActivity?: (
+    consecutivo: string,
+    file: File
+  ) => Promise<string | null>;
+}
+
+export const ModuloCuentasCobroFacilitador: React.FC<
+  ModuloCuentasCobroFacilitadorProps
+> = ({
+  mode,
+  currentFacilitadorId,
+  facilitadores = [],
+  calendarEvents = [],
+}) => {
+  const [cuentas, setCuentas] = useState<CuentaCobroFacilitador[]>([]);
+  const [notificaciones, setNotificaciones] = useState<
+    NotificacionFacilitador[]
+  >([]);
+  const [selectedCuenta, setSelectedCuenta] =
+    useState<CuentaCobroFacilitador | null>(null);
+  const [filterEstado, setFilterEstado] = useState<string>("TODOS");
+  const [selectedPeriodo, setSelectedPeriodo] = useState<string>(
+    bogotaDate().slice(0, 7)
+  );
+
+  // Estados para modal de devolución / rechazo con archivo
+  const [motivoInput, setMotivoInput] = useState<string>("");
+  const [archivoDevolucion, setArchivoDevolucion] = useState<File | null>(null);
+  const [actionPromptType, setActionPromptType] = useState<
+    "DEVOLVER" | "RECHAZO" | null
+  >(null);
+  const [isProcessingAction, setIsProcessingAction] = useState<boolean>(false);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+
+  // Estados para creación de cuenta de cobro en modo facilitador
+  const [isCreatingDraft, setIsCreatingDraft] = useState<boolean>(false);
+  const [draftBanco, setDraftBanco] = useState<string>("Bancolombia");
+  const [draftTipoCuenta, setDraftTipoCuenta] = useState<string>("Ahorros");
+  const [draftNumeroCuenta, setDraftNumeroCuenta] = useState<string>("");
+  const [draftViaticos, setDraftViaticos] = useState<number>(0);
+  const [draftObservaciones, setDraftObservaciones] = useState<string>("");
+
+  const facilitadorActual =
+    facilitadores.find((f) => f.id === currentFacilitadorId) ||
+    facilitadores[0];
+
+  const refreshData = async () => {
+    try {
+      const data = await CuentasCobroService.getCuentasCobro(
+        mode === "FACILITADOR" && currentFacilitadorId
+          ? currentFacilitadorId
+          : undefined
+      );
+      setCuentas(data);
+
+      const notifs = await CuentasCobroService.getNotificaciones(
+        mode === "FACILITADOR" && currentFacilitadorId
+          ? currentFacilitadorId
+          : undefined
+      );
+      setNotificaciones(notifs);
+
+      if (selectedCuenta) {
+        const refreshedSelected = data.find((c) => c.id === selectedCuenta.id);
+        if (refreshedSelected) setSelectedCuenta(refreshedSelected);
+      }
+    } catch {
+      // Ignorar
+    }
+  };
+
+  useEffect(() => {
+    void refreshData();
+    const handleUpdate = () => void refreshData();
+    window.addEventListener("siggy_cuentas_cobro_updated", handleUpdate);
+    window.addEventListener("siggy_notificaciones_updated", handleUpdate);
+    return () => {
+      window.removeEventListener("siggy_cuentas_cobro_updated", handleUpdate);
+      window.removeEventListener("siggy_notificaciones_updated", handleUpdate);
+    };
+  }, [mode, currentFacilitadorId]);
+
+  // Actividades del calendario del periodo seleccionado
+  const eventosPeriodo = calendarEvents.filter((ev) => {
+    const matchFac = currentFacilitadorId
+      ? ev.facilitador_id === currentFacilitadorId ||
+        ev.assigned_worker_id === currentFacilitadorId
+      : true;
+    const matchPeriod = ev.start_time?.slice(0, 7) === selectedPeriodo;
+    const matchStatus = ev.status !== "cancelled";
+    return matchFac && matchPeriod && matchStatus;
+  });
+
+  // Operaciones de aprobación, devolución con archivos y rechazo
+  const handleAprobar = async (cuenta: CuentaCobroFacilitador) => {
+    setIsProcessingAction(true);
+    try {
+      await CuentasCobroService.actualizarEstadoRevision(
+        cuenta.id,
+        "APROBADA",
+        undefined,
+        undefined,
+        "Coordinación de Operaciones"
+      );
+      setFeedbackMsg(
+        `✓ Cuenta de cobro ${cuenta.numero_consecutivo} APROBADA con éxito. Notificación enviada a la app del facilitador.`
+      );
+      await refreshData();
+    } catch {
+      setFeedbackMsg("Error al aprobar la cuenta de cobro.");
+    } finally {
+      setIsProcessingAction(false);
+    }
+  };
+
+  const handleConfirmarDevolucionORechazo = async () => {
+    if (!selectedCuenta || !motivoInput.trim()) return;
+    setIsProcessingAction(true);
+    try {
+      let archivoObservacionUrl: string | undefined = undefined;
+
+      // Subir archivo explicativo a Supabase Storage si se adjuntó
+      if (archivoDevolucion) {
+        try {
+          const uploadRes = await SupabaseEnterpriseRepository.uploadFileToSupabaseBucket(
+            "auditoria-operaciones",
+            `devoluciones/${selectedCuenta.numero_consecutivo}_${archivoDevolucion.name}`,
+            archivoDevolucion
+          );
+          archivoObservacionUrl = uploadRes.url;
+        } catch {
+          // Si falla, se continúa con la observación de texto
+        }
+      }
+
+      const nuevoEstado: EstadoCuentaCobro =
+        actionPromptType === "DEVOLVER" ? "DEVUELTA" : "RECHAZADA";
+
+      await CuentasCobroService.actualizarEstadoRevision(
+        selectedCuenta.id,
+        nuevoEstado,
+        motivoInput.trim(),
+        archivoObservacionUrl,
+        "Mesa de Control y Operaciones SIGGY"
+      );
+
+      setFeedbackMsg(
+        actionPromptType === "DEVOLVER"
+          ? `Cuenta ${selectedCuenta.numero_consecutivo} DEVUELTA al facilitador con el archivo y observaciones explicativas.`
+          : `Cuenta ${selectedCuenta.numero_consecutivo} RECHAZADA. Justificación guardada.`
+      );
+      setActionPromptType(null);
+      setMotivoInput("");
+      setArchivoDevolucion(null);
+      await refreshData();
+    } catch {
+      setFeedbackMsg("Error al procesar la acción.");
+    } finally {
+      setIsProcessingAction(false);
+    }
+  };
+
+  // Generar borrador desde la agenda en modo facilitador
+  const handleIniciarBorradorDesdeAgenda = () => {
+    if (!facilitadorActual) return;
+    const borrador = CuentasCobroService.generarDesdeEventosCalendario(
+      facilitadorActual.id,
+      facilitadorActual.nombre_completo,
+      facilitadorActual.documento_identidad,
+      selectedPeriodo,
+      calendarEvents,
+      TARIFA_HORA_FACILITADOR_DEFECTO,
+      draftViaticos
+    );
+    setSelectedCuenta(borrador);
+    setIsCreatingDraft(true);
+  };
+
+  const handleRadicarCuentaCobro = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCuenta) return;
+
+    setIsProcessingAction(true);
+    try {
+      const cuentaFinal: CuentaCobroFacilitador = {
+        ...selectedCuenta,
+        banco_nombre: draftBanco,
+        tipo_cuenta: draftTipoCuenta,
+        numero_cuenta: draftNumeroCuenta,
+        total_viaticos: draftViaticos,
+        total_liquidado: selectedCuenta.total_honorarios + Number(draftViaticos),
+        observaciones_facilitador: draftObservaciones,
+        estado: "RADICADA",
+        fecha_radicacion: new Date().toISOString(),
+      };
+
+      await CuentasCobroService.saveCuentaCobro(cuentaFinal);
+      setFeedbackMsg(
+        `¡Cuenta de cobro ${cuentaFinal.numero_consecutivo} radicada con éxito! Queda disponible para revisión en SIGGY Cloud.`
+      );
+      setIsCreatingDraft(false);
+      setSelectedCuenta(null);
+      await refreshData();
+    } catch {
+      setFeedbackMsg("No se pudo radicar la cuenta de cobro.");
+    } finally {
+      setIsProcessingAction(false);
+    }
+  };
+
+  const filteredCuentas = cuentas.filter((c) => {
+    if (filterEstado !== "TODOS" && c.estado !== filterEstado) return false;
+    return true;
+  });
+
+  const getBadgeColor = (estado: EstadoCuentaCobro) => {
+    switch (estado) {
+      case "APROBADA":
+      case "PAGADA":
+        return "safe";
+      case "DEVUELTA":
+      case "REQUIERE_DETALLES":
+        return "warning";
+      case "RECHAZADA":
+        return "danger";
+      case "RADICADA":
+      case "EN_REVISION":
+        return "neutral";
+      default:
+        return "neutral";
+    }
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {/* NOTIFICACIONES PARA EL FACILITADOR */}
+      {mode === "FACILITADOR" && notificaciones.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {notificaciones.slice(0, 3).map((notif) => (
+            <div
+              key={notif.id}
+              className="surface-card"
+              style={{
+                borderLeft: `4px solid ${
+                  notif.tipo === "APROBADA"
+                    ? "var(--state-safe)"
+                    : notif.tipo === "REQUIERE_DETALLES"
+                    ? "var(--state-warning)"
+                    : "var(--state-danger)"
+                }`,
+                padding: "10px 14px",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                background: "var(--bg-surface-elevated)",
+              }}
+            >
+              <div>
+                <strong style={{ fontSize: 13, color: "var(--ink-primary)" }}>
+                  {notif.titulo}
+                </strong>
+                <p style={{ fontSize: 12, margin: "2px 0 0 0", color: "var(--ink-secondary)" }}>
+                  {notif.mensaje}
+                </p>
+                <small className="text-muted" style={{ fontSize: 10.5 }}>
+                  {new Date(notif.fecha).toLocaleString("es-CO", { timeZone: "America/Bogota" })}
+                </small>
+              </div>
+              {!notif.leida && (
+                <button
+                  type="button"
+                  className="action-btn-outline"
+                  style={{ fontSize: 11, padding: "2px 8px" }}
+                  onClick={() => CuentasCobroService.marcarLeida(notif.id)}
+                >
+                  Entendido ✓
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* FEEDBACK MSG */}
+      {feedbackMsg && (
+        <div
+          className="surface-card"
+          style={{
+            padding: 12,
+            background: "rgba(0, 51, 160, 0.08)",
+            border: "1px solid var(--sura-blue)",
+            color: "var(--sura-blue)",
+            borderRadius: 8,
+            fontSize: 12.5,
+            fontWeight: 600,
+          }}
+        >
+          {feedbackMsg}
+        </div>
+      )}
+
+      {/* CONTENEDOR PRINCIPAL */}
+      <div className="work-panel" style={{ border: "1px solid var(--border-hairline)" }}>
+        <div className="panel-header" style={{ flexWrap: "wrap", gap: 10 }}>
+          <div>
+            <span className="panel-step-badge" style={{ background: "var(--sura-blue)", color: "#fff" }}>
+              {mode === "OPERACIONES" ? "SIGGY CLOUD · MESA DE CONTROL" : "PORTAL FACILITADOR"}
+            </span>
+            <h2 style={{ fontSize: 17, marginTop: 4 }}>
+              {mode === "OPERACIONES"
+                ? "Gestión de Cuentas de Cobro (Enviadas desde Flutter)"
+                : "Administración de Cuentas de Cobro y Actividades"}
+            </h2>
+          </div>
+
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <label style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-secondary)" }}>
+              Periodo:
+            </label>
+            <input
+              type="month"
+              className="input-clean"
+              style={{ width: 140, padding: "4px 8px", fontSize: 12 }}
+              value={selectedPeriodo}
+              onChange={(e) => setSelectedPeriodo(e.target.value)}
+            />
+
+            {/* BOTÓN DE EXPORTACIÓN A EXCEL */}
+            <button
+              type="button"
+              className="action-btn-outline"
+              style={{ fontSize: 12, padding: "5px 12px", display: "inline-flex", alignItems: "center", gap: 6 }}
+              onClick={() =>
+                CuentasCobroService.exportarAgendaAExcel(calendarEvents, facilitadores, selectedPeriodo)
+              }
+              title="Exportar todas las actividades y datos de este periodo a archivo Excel (.csv)"
+            >
+              📊 Exportar a Excel
+            </button>
+
+            {mode === "FACILITADOR" && (
+              <button
+                type="button"
+                className="action-btn-primary"
+                style={{ fontSize: 12, padding: "6px 12px" }}
+                onClick={handleIniciarBorradorDesdeAgenda}
+              >
+                + Generar Cuenta desde mi Agenda
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="panel-body">
+          {/* MODO FACILITADOR: CUADRO DE A DÓNDE VAN, QUÉ HACEN Y TIEMPOS */}
+          {mode === "FACILITADOR" && (
+            <div style={{ marginBottom: 20 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                <h3 style={{ fontSize: 14, margin: 0, color: "var(--ink-primary)" }}>
+                  Actividades en tu Agenda ({selectedPeriodo}): Dónde fuiste, qué hiciste y tiempos
+                </h3>
+                <span className="mono-code text-muted" style={{ fontSize: 11 }}>
+                  {eventosPeriodo.length} actividades programadas
+                </span>
+              </div>
+
+              {eventosPeriodo.length === 0 ? (
+                <p className="text-muted" style={{ padding: "12px 0" }}>
+                  No tienes actividades agendadas en el periodo {selectedPeriodo}.
+                </p>
+              ) : (
+                <div className="table-touch-container">
+                  <table className="financial-breakdown-table">
+                    <thead>
+                      <tr>
+                        <th>Fecha y Tiempos</th>
+                        <th>Empresa / Sede (A dónde fuiste)</th>
+                        <th>Actividad / Temática (Qué hiciste)</th>
+                        <th>Horas</th>
+                        <th>Honorarios Estimados</th>
+                        <th>Soportes de Campo</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {eventosPeriodo.map((ev) => {
+                        const start = new Date(ev.start_time);
+                        const end = new Date(ev.end_time);
+                        const diffHours = Math.max(
+                          1,
+                          Math.round(((end.getTime() - start.getTime()) / (1000 * 60 * 60)) * 10) / 10
+                        );
+                        return (
+                          <tr key={ev.id}>
+                            <td>
+                              <strong className="mono-code" style={{ fontSize: 11.5 }}>
+                                {ev.start_time.slice(0, 10)}
+                              </strong>
+                              <small style={{ display: "block", color: "var(--ink-muted)", fontSize: 10.5 }}>
+                                {bogotaTime(ev.start_time)} – {bogotaTime(ev.end_time)}
+                              </small>
+                            </td>
+                            <td>
+                              <strong>{ev.company_name_snapshot || "Empresa Cliente"}</strong>
+                              <small style={{ display: "block", color: "var(--ink-secondary)", fontSize: 11 }}>
+                                {ev.location_address || "Cartagena"}
+                              </small>
+                            </td>
+                            <td>
+                              <div>{ev.title}</div>
+                              {ev.consecutivo_siggy && (
+                                <span className="mono-code text-muted" style={{ fontSize: 10 }}>
+                                  {ev.consecutivo_siggy}
+                                </span>
+                              )}
+                            </td>
+                            <td>
+                              <strong>{diffHours}h</strong>
+                            </td>
+                            <td>
+                              <span style={{ color: "var(--sura-blue)", fontWeight: 700 }}>
+                                {formatCOPCurrency(diffHours * TARIFA_HORA_FACILITADOR_DEFECTO)}
+                              </span>
+                            </td>
+                            <td>
+                              <span className="status-pill" data-tone="safe" style={{ fontSize: 10 }}>
+                                {ev.status === "completed" ? "Ejecutado" : "Programado"}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* KPI CARDS EN MODO OPERACIONES */}
+          {mode === "OPERACIONES" && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 18 }}>
+              <div className="surface-card" style={{ padding: 12, borderLeft: "4px solid var(--sura-blue)" }}>
+                <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700 }}>TOTAL CUENTAS</span>
+                <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4 }}>{cuentas.length}</div>
+              </div>
+              <div className="surface-card" style={{ padding: 12, borderLeft: "4px solid #0284c7" }}>
+                <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700 }}>POR REVISAR</span>
+                <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: "#0284c7" }}>
+                  {cuentas.filter((c) => c.estado === "RADICADA" || c.estado === "EN_REVISION").length}
+                </div>
+              </div>
+              <div className="surface-card" style={{ padding: 12, borderLeft: "4px solid var(--state-warning)" }}>
+                <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700 }}>DEVUELTAS / CON DETALLES</span>
+                <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: "#d97706" }}>
+                  {cuentas.filter((c) => c.estado === "DEVUELTA" || c.estado === "REQUIERE_DETALLES").length}
+                </div>
+              </div>
+              <div className="surface-card" style={{ padding: 12, borderLeft: "4px solid var(--state-safe)" }}>
+                <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700 }}>APROBADAS</span>
+                <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: "#059669" }}>
+                  {cuentas.filter((c) => c.estado === "APROBADA" || c.estado === "PAGADA").length}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* FILTROS DE ESTADO */}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+            {[
+              { id: "TODOS", label: "Todas" },
+              { id: "RADICADA", label: "⏳ Radicadas / En Revisión" },
+              { id: "DEVUELTA", label: "⚠️ Devueltas con Observaciones" },
+              { id: "APROBADA", label: "✅ Aprobadas" },
+              { id: "RECHAZADA", label: "❌ Rechazadas" },
+            ].map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={`preset-pill ${filterEstado === f.id ? "active" : ""}`}
+                onClick={() => setFilterEstado(f.id)}
+                style={{ fontSize: 11 }}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          {/* TABLA PRINCIPAL DE CUENTAS DE COBRO */}
+          <div className="table-touch-container">
+            <table className="financial-breakdown-table">
+              <thead>
+                <tr>
+                  <th>Consecutivo</th>
+                  {mode === "OPERACIONES" && <th>Facilitador</th>}
+                  <th>Periodo</th>
+                  <th>Actividades</th>
+                  <th>Total Horas</th>
+                  <th>Total Liquidado</th>
+                  <th>Documentos</th>
+                  <th>Estado</th>
+                  <th>Acción</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredCuentas.length === 0 ? (
+                  <tr>
+                    <td colSpan={mode === "OPERACIONES" ? 9 : 8} style={{ textAlign: "center", padding: "18px 0" }}>
+                      No hay cuentas de cobro registradas con este filtro.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredCuentas.map((c) => (
+                    <tr
+                      key={c.id}
+                      style={{
+                        background: selectedCuenta?.id === c.id ? "rgba(0, 51, 160, 0.05)" : undefined,
+                      }}
+                    >
+                      <td className="mono-code">
+                        <strong>{c.numero_consecutivo}</strong>
+                        <small style={{ display: "block", color: "var(--ink-muted)", fontSize: 10.5 }}>
+                          {c.fecha_radicacion.slice(0, 10)}
+                        </small>
+                      </td>
+                      {mode === "OPERACIONES" && (
+                        <td>
+                          <strong>{c.facilitador_nombre}</strong>
+                          <small style={{ display: "block", color: "var(--ink-secondary)", fontSize: 11 }}>
+                            CC {c.facilitador_documento}
+                          </small>
+                        </td>
+                      )}
+                      <td className="mono-code">{c.periodo_mes_anio}</td>
+                      <td>{c.items.length} ses.</td>
+                      <td>{c.total_horas}h</td>
+                      <td>
+                        <strong style={{ color: "var(--sura-blue)" }}>
+                          {formatCOPCurrency(c.total_liquidado)}
+                        </strong>
+                      </td>
+                      <td>
+                        {c.soporte_cuenta_cobro_url ? (
+                          <a
+                            href={c.soporte_cuenta_cobro_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="status-pill"
+                            data-tone="safe"
+                            style={{ fontSize: 10, textDecoration: "none" }}
+                            title="Abrir PDF de cuenta de cobro"
+                          >
+                            PDF Adjunto ↗
+                          </a>
+                        ) : (
+                          <span className="text-muted" style={{ fontSize: 10.5 }}>Digital</span>
+                        )}
+                      </td>
+                      <td>
+                        <span className="status-pill" data-tone={getBadgeColor(c.estado)} style={{ fontSize: 10.5 }}>
+                          {c.estado.replace("_", " ")}
+                        </span>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="action-btn-outline"
+                          style={{ fontSize: 11, padding: "3px 8px" }}
+                          onClick={() => {
+                            setSelectedCuenta(c);
+                            setIsCreatingDraft(false);
+                          }}
+                        >
+                          Revisar detalle →
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* DETALLE COMPLETO DE LA CUENTA DE COBRO SELECCIONADA */}
+          {selectedCuenta && !isCreatingDraft && (
+            <div
+              className="surface-card"
+              style={{
+                marginTop: 20,
+                padding: 16,
+                border: "1px solid var(--border-subtle)",
+                borderRadius: "var(--radius-card)",
+                background: "var(--bg-surface-elevated)",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
+                <div>
+                  <span className="mono-code" style={{ color: "var(--sura-blue)", fontWeight: 800, fontSize: 12 }}>
+                    DETALLE DE CUENTA DE COBRO · {selectedCuenta.numero_consecutivo}
+                  </span>
+                  <h3 style={{ margin: "4px 0", fontSize: 16, color: "var(--ink-primary)" }}>
+                    Facilitador: {selectedCuenta.facilitador_nombre} (CC {selectedCuenta.facilitador_documento})
+                  </h3>
+                  <p style={{ margin: 0, fontSize: 12, color: "var(--ink-secondary)" }}>
+                    Periodo: <strong>{selectedCuenta.periodo_mes_anio}</strong> · Radicada el {selectedCuenta.fecha_radicacion.slice(0, 10)}
+                  </p>
+                </div>
+
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <span className="status-pill" data-tone={getBadgeColor(selectedCuenta.estado)}>
+                    {selectedCuenta.estado.replace("_", " ")}
+                  </span>
+                  <button
+                    type="button"
+                    className="action-btn-outline"
+                    style={{ fontSize: 11, padding: "2px 6px" }}
+                    onClick={() => setSelectedCuenta(null)}
+                  >
+                    Cerrar ✕
+                  </button>
+                </div>
+              </div>
+
+              {/* ARCHIVO ADJUNTO DE LA CUENTA DE COBRO ENVIADO DESDE FLUTTER */}
+              {selectedCuenta.soporte_cuenta_cobro_url && (
+                <div
+                  style={{
+                    marginTop: 12,
+                    padding: "10px 14px",
+                    background: "rgba(0, 51, 160, 0.05)",
+                    border: "1px solid rgba(0, 51, 160, 0.15)",
+                    borderRadius: 6,
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: 8,
+                  }}
+                >
+                  <span style={{ fontSize: 12 }}>
+                    <strong>📄 Documento Cuenta de Cobro (Enviado desde Flutter):</strong>{" "}
+                    <span className="text-muted">Archivo original firmado por el facilitador</span>
+                  </span>
+                  <a
+                    href={selectedCuenta.soporte_cuenta_cobro_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="action-btn-primary"
+                    style={{ fontSize: 11, padding: "5px 12px", textDecoration: "none" }}
+                  >
+                    Abrir Documento Adjunto ↗
+                  </a>
+                </div>
+              )}
+
+              {/* OBSERVACIÓN DEL REVISOR EN CASO DE DEVOLUCIÓN O RECHAZO */}
+              {selectedCuenta.motivo_observacion && (
+                <div
+                  style={{
+                    margin: "12px 0",
+                    padding: "12px 14px",
+                    borderRadius: 6,
+                    background: selectedCuenta.estado === "DEVUELTA" || selectedCuenta.estado === "REQUIERE_DETALLES" ? "#fffbeb" : "#fef2f2",
+                    border: `1px solid ${selectedCuenta.estado === "DEVUELTA" || selectedCuenta.estado === "REQUIERE_DETALLES" ? "#fcd34d" : "#fca5a5"}`,
+                    color: selectedCuenta.estado === "DEVUELTA" || selectedCuenta.estado === "REQUIERE_DETALLES" ? "#92400e" : "#991b1b",
+                    fontSize: 12.5,
+                  }}
+                >
+                  <strong>Motivo de Devolución / Observaciones de Mesa de Control:</strong>
+                  <p style={{ margin: "4px 0 0 0", lineHeight: 1.4 }}>{selectedCuenta.motivo_observacion}</p>
+                  
+                  {selectedCuenta.soporte_observacion_url && (
+                    <div style={{ marginTop: 8 }}>
+                      <a
+                        href={selectedCuenta.soporte_observacion_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="action-btn-outline"
+                        style={{ fontSize: 11, padding: "3px 8px", background: "#fff", textDecoration: "none" }}
+                      >
+                        📎 Ver archivo soporte con observaciones adjunto por Operaciones ↗
+                      </a>
+                    </div>
+                  )}
+
+                  {selectedCuenta.revisado_por && (
+                    <small style={{ display: "block", marginTop: 6, opacity: 0.85 }}>
+                      Emitido por: {selectedCuenta.revisado_por} ({selectedCuenta.fecha_revision?.slice(0, 10)})
+                    </small>
+                  )}
+                </div>
+              )}
+
+              {/* CUADRO DESGLOSADO DE A DÓNDE FUERON, QUÉ HICIERON Y TIEMPOS */}
+              <h4 style={{ fontSize: 13, margin: "14px 0 8px 0" }}>
+                Actividades Ejecutadas Incluidas ({selectedCuenta.items.length})
+              </h4>
+              <div className="table-touch-container">
+                <table className="financial-breakdown-table">
+                  <thead>
+                    <tr>
+                      <th>Fecha / Horas</th>
+                      <th>Empresa y Sede (A dónde fue)</th>
+                      <th>Actividad (Qué hizo)</th>
+                      <th>Horas</th>
+                      <th>Honorarios</th>
+                      <th>Soportes (Acta &amp; Foto)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedCuenta.items.map((item) => (
+                      <tr key={item.id}>
+                        <td>
+                          <span className="mono-code" style={{ fontSize: 11 }}>{item.fecha}</span>
+                          <small style={{ display: "block", color: "var(--ink-muted)", fontSize: 10 }}>
+                            {item.hora_inicio} - {item.hora_fin}
+                          </small>
+                        </td>
+                        <td>
+                          <strong>{item.empresa}</strong>
+                          <small style={{ display: "block", color: "var(--ink-secondary)", fontSize: 10.5 }}>
+                            {item.ubicacion}
+                          </small>
+                        </td>
+                        <td>
+                          <div>{item.actividad_titulo}</div>
+                          {item.consecutivo_siggy && (
+                            <span className="mono-code text-muted" style={{ fontSize: 10 }}>
+                              {item.consecutivo_siggy}
+                            </span>
+                          )}
+                        </td>
+                        <td><strong>{item.horas}h</strong></td>
+                        <td>{formatCOPCurrency(item.subtotal)}</td>
+                        <td>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            {item.acta_asistencia_url ? (
+                              <a
+                                href={item.acta_asistencia_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="action-btn-outline"
+                                style={{ fontSize: 10, padding: "2px 6px" }}
+                              >
+                                Ver Acta ↗
+                              </a>
+                            ) : (
+                              <span style={{ fontSize: 10, color: "var(--ink-muted)" }}>Acta adjunta</span>
+                            )}
+                            {item.foto_evidencia_url && (
+                              <a
+                                href={item.foto_evidencia_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="action-btn-outline"
+                                style={{ fontSize: 10, padding: "2px 6px" }}
+                              >
+                                Foto ↗
+                              </a>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* RESUMEN FINANCIERO Y DATOS DE TRANSFERENCIA */}
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                  gap: 12,
+                  marginTop: 14,
+                  padding: "12px 14px",
+                  background: "rgba(0,0,0,0.02)",
+                  borderRadius: 6,
+                  border: "1px solid var(--border-hairline)",
+                  fontSize: 12,
+                }}
+              >
+                <div>
+                  <strong style={{ display: "block", marginBottom: 4 }}>Datos de Transferencia Bancaria</strong>
+                  <div>Banco: <strong>{selectedCuenta.banco_nombre}</strong></div>
+                  <div>Tipo: <strong>{selectedCuenta.tipo_cuenta}</strong></div>
+                  <div>Cuenta: <span className="mono-code">{selectedCuenta.numero_cuenta}</span></div>
+                  <div>Titular: {selectedCuenta.titular_cuenta || selectedCuenta.facilitador_nombre}</div>
+                </div>
+
+                <div>
+                  <strong style={{ display: "block", marginBottom: 4 }}>Liquidación Final</strong>
+                  <div>Subtotal Honorarios ({selectedCuenta.total_horas}h): {formatCOPCurrency(selectedCuenta.total_honorarios)}</div>
+                  <div>Viáticos y Transporte: {formatCOPCurrency(selectedCuenta.total_viaticos)}</div>
+                  <div style={{ marginTop: 4, fontSize: 13.5 }}>
+                    Total a Pagar: <strong style={{ color: "var(--sura-blue)" }}>{formatCOPCurrency(selectedCuenta.total_liquidado)}</strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* ACCIONES DE OPERACIONES: APROBAR, DEVOLVER CON ARCHIVO, RECHAZAR */}
+              {mode === "OPERACIONES" && (
+                <div style={{ marginTop: 16, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="action-btn-primary"
+                    style={{ background: "#059669", fontSize: 12, padding: "6px 14px" }}
+                    disabled={isProcessingAction || selectedCuenta.estado === "APROBADA"}
+                    onClick={() => handleAprobar(selectedCuenta)}
+                  >
+                    ✓ Aprobar Cuenta de Cobro
+                  </button>
+
+                  <button
+                    type="button"
+                    className="action-btn-outline"
+                    style={{ color: "#d97706", borderColor: "#f59e0b", fontSize: 12, padding: "6px 14px" }}
+                    disabled={isProcessingAction}
+                    onClick={() => {
+                      setActionPromptType("DEVOLVER");
+                      setMotivoInput("");
+                      setArchivoDevolucion(null);
+                    }}
+                  >
+                    ⚠️ Devolver con Observaciones y Archivos
+                  </button>
+
+                  <button
+                    type="button"
+                    className="action-btn-outline"
+                    style={{ color: "#dc2626", borderColor: "#f87171", fontSize: 12, padding: "6px 14px" }}
+                    disabled={isProcessingAction}
+                    onClick={() => {
+                      setActionPromptType("RECHAZO");
+                      setMotivoInput("");
+                      setArchivoDevolucion(null);
+                    }}
+                  >
+                    ✕ Rechazar Cuenta de Cobro
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* FORMULARIO PARA CREAR O RADICAR CUENTA DE COBRO (MODO FACILITADOR) */}
+          {isCreatingDraft && selectedCuenta && (
+            <form
+              onSubmit={handleRadicarCuentaCobro}
+              style={{
+                marginTop: 20,
+                padding: 18,
+                background: "var(--bg-surface-elevated)",
+                borderRadius: "var(--radius-card)",
+                border: "2px solid var(--sura-blue-light)",
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                <h3 style={{ margin: 0, fontSize: 15, color: "var(--ink-primary)" }}>
+                  Radicación de Cuenta de Cobro · {selectedCuenta.numero_consecutivo} ({selectedPeriodo})
+                </h3>
+                <button
+                  type="button"
+                  className="action-btn-outline"
+                  onClick={() => setIsCreatingDraft(false)}
+                  style={{ fontSize: 11 }}
+                >
+                  Cancelar
+                </button>
+              </div>
+
+              <p style={{ fontSize: 12, color: "var(--ink-secondary)", marginBottom: 14 }}>
+                Se han compilado automáticamente <strong>{selectedCuenta.items.length} actividades</strong> de tu agenda con un total de <strong>{selectedCuenta.total_horas} horas</strong>. Verifica tus datos de desembolso antes de radicar.
+              </p>
+
+              <div className="grid-responsive-two" style={{ gap: 12, marginBottom: 12 }}>
+                <div className="field-group">
+                  <label className="field-label">Entidad Bancaria</label>
+                  <input
+                    type="text"
+                    className="input-clean"
+                    value={draftBanco}
+                    onChange={(e) => setDraftBanco(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Tipo de Cuenta</label>
+                  <select
+                    className="input-clean"
+                    value={draftTipoCuenta}
+                    onChange={(e) => setDraftTipoCuenta(e.target.value)}
+                  >
+                    <option value="Ahorros">Cuenta de Ahorros</option>
+                    <option value="Corriente">Cuenta Corriente</option>
+                    <option value="Nequi">Nequi</option>
+                    <option value="Daviplata">Daviplata</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid-responsive-two" style={{ gap: 12, marginBottom: 12 }}>
+                <div className="field-group">
+                  <label className="field-label">Número de Cuenta</label>
+                  <input
+                    type="text"
+                    className="input-clean"
+                    value={draftNumeroCuenta}
+                    placeholder="Ej. 123-456789-00"
+                    onChange={(e) => setDraftNumeroCuenta(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Viáticos y Transporte Aprobados (COP)</label>
+                  <input
+                    type="number"
+                    className="input-clean"
+                    min={0}
+                    value={draftViaticos}
+                    onChange={(e) => setDraftViaticos(Number(e.target.value))}
+                  />
+                </div>
+              </div>
+
+              <div className="field-group" style={{ marginBottom: 14 }}>
+                <label className="field-label">Observaciones adicionales para Operaciones</label>
+                <textarea
+                  rows={2}
+                  className="input-clean"
+                  placeholder="Información relevante sobre las actividades ejecutadas o los soportes adjuntos..."
+                  value={draftObservaciones}
+                  onChange={(e) => setDraftObservaciones(e.target.value)}
+                />
+              </div>
+
+              <div
+                style={{
+                  padding: 12,
+                  background: "rgba(0, 51, 160, 0.04)",
+                  borderRadius: 6,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 14,
+                }}
+              >
+                <div>
+                  <span style={{ fontSize: 11, color: "var(--ink-secondary)" }}>Total a Radicar:</span>
+                  <div style={{ fontSize: 16, fontWeight: 800, color: "var(--sura-blue)" }}>
+                    {formatCOPCurrency(selectedCuenta.total_honorarios + Number(draftViaticos))}
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="action-btn-primary"
+                  disabled={isProcessingAction || !draftNumeroCuenta.trim()}
+                  style={{ fontSize: 12, padding: "8px 16px" }}
+                >
+                  {isProcessingAction ? "Radicando..." : "Radicar Cuenta de Cobro a Operaciones"}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* MODAL INLINE PARA DEVOLVER CON ARCHIVOS O RECHAZAR (MODO OPERACIONES) */}
+          {actionPromptType && selectedCuenta && (
+            <div
+              style={{
+                marginTop: 16,
+                padding: 16,
+                borderRadius: 8,
+                background: actionPromptType === "DEVOLVER" ? "#fffbeb" : "#fef2f2",
+                border: `1px solid ${actionPromptType === "DEVOLVER" ? "#fcd34d" : "#fca5a5"}`,
+              }}
+            >
+              <h4 style={{ margin: "0 0 6px 0", fontSize: 14, color: actionPromptType === "DEVOLVER" ? "#92400e" : "#991b1b" }}>
+                {actionPromptType === "DEVOLVER"
+                  ? "Devolución de Cuenta de Cobro: Indica qué es lo que pasa y cómo pasa"
+                  : "Justificación formal de rechazo de la cuenta de cobro"}
+              </h4>
+
+              <div className="field-group" style={{ marginBottom: 10 }}>
+                <label className="field-label" style={{ fontSize: 11.5, color: actionPromptType === "DEVOLVER" ? "#92400e" : "#991b1b" }}>
+                  Explicación detallada de las inconsistencias u observaciones:
+                </label>
+                <textarea
+                  rows={3}
+                  className="input-clean"
+                  style={{ width: "100%", background: "#fff" }}
+                  placeholder={
+                    actionPromptType === "DEVOLVER"
+                      ? "Ej: Se devuelve la cuenta de cobro porque el acta de asistencia del 18 de marzo en Tenaris TuboCaribe carece de la firma y sello de recepción. Además, las horas reportadas (6h) deben conciliarse con la orden de servicio original (4h)."
+                      : "Ej: Las actividades reportadas no cuentan con orden de despacho ni autorización de coordinación."
+                  }
+                  value={motivoInput}
+                  onChange={(e) => setMotivoInput(e.target.value)}
+                  autoFocus
+                />
+              </div>
+
+              {/* SUBIDA DE ARCHIVO DE SOPORTE DE DEVOLUCIÓN */}
+              {actionPromptType === "DEVOLVER" && (
+                <div className="field-group" style={{ marginBottom: 12 }}>
+                  <label className="field-label" style={{ fontSize: 11.5, color: "#92400e" }}>
+                    Adjuntar archivo soporte de la observación (PDF / Imagen / Reporte marcado):
+                  </label>
+                  <input
+                    type="file"
+                    accept=".pdf,image/*,.xlsx,.docx"
+                    className="input-clean"
+                    style={{ background: "#fff", padding: "6px 10px" }}
+                    onChange={(e) => setArchivoDevolucion(e.target.files?.[0] ?? null)}
+                  />
+                  {archivoDevolucion && (
+                    <small style={{ display: "block", marginTop: 4, color: "#065f46" }}>
+                      ✓ Archivo seleccionado: {archivoDevolucion.name} ({(archivoDevolucion.size / 1024).toFixed(1)} KB)
+                    </small>
+                  )}
+                </div>
+              )}
+
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="action-btn-primary"
+                  style={{
+                    background: actionPromptType === "DEVOLVER" ? "#d97706" : "#dc2626",
+                    fontSize: 12,
+                    padding: "6px 14px",
+                  }}
+                  disabled={!motivoInput.trim() || isProcessingAction}
+                  onClick={handleConfirmarDevolucionORechazo}
+                >
+                  {isProcessingAction
+                    ? "Enviando..."
+                    : actionPromptType === "DEVOLVER"
+                    ? "Confirmar Devolución con Archivo al Facilitador"
+                    : "Confirmar Rechazo"}
+                </button>
+                <button
+                  type="button"
+                  className="action-btn-outline"
+                  style={{ fontSize: 12 }}
+                  onClick={() => {
+                    setActionPromptType(null);
+                    setMotivoInput("");
+                    setArchivoDevolucion(null);
+                  }}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

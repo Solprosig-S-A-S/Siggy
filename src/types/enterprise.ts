@@ -203,6 +203,85 @@ export interface AiTrainingDiffRecord {
   creado_en: string;
 }
 
+// ========================================================================================
+// CUENTAS DE COBRO Y NOTIFICACIONES DE FACILITADORES (LIQUIDACIÓN DE SERVICIOS)
+// ========================================================================================
+export type EstadoCuentaCobro =
+  | "BORRADOR"
+  | "RADICADA"
+  | "EN_REVISION"
+  | "APROBADA"
+  | "DEVUELTA"
+  | "REQUIERE_DETALLES"
+  | "RECHAZADA"
+  | "PAGADA";
+
+export interface ItemCuentaCobro {
+  id: string;
+  evento_id?: string;
+  consecutivo_siggy?: string;
+  fecha: string;
+  hora_inicio: string;
+  hora_fin: string;
+  horas: number;
+  empresa: string;
+  ubicacion: string;
+  actividad_titulo: string;
+  categoria?: string;
+  acta_asistencia_url?: string;
+  foto_evidencia_url?: string;
+  tarifa_hora: number;
+  subtotal: number;
+}
+
+export interface ArchivoAdjuntoSoporte {
+  nombre: string;
+  url: string;
+  tipo: "CUENTA_COBRO" | "ACTA_ASISTENCIA" | "FOTO_CAMPO" | "PILA" | "DEVOLUCION_OBSERVACION" | "OTRO";
+  tamano_kb?: number;
+  subido_en?: string;
+}
+
+export interface CuentaCobroFacilitador {
+  id: string;
+  numero_consecutivo: string;
+  facilitador_id: string;
+  facilitador_nombre: string;
+  facilitador_documento?: string;
+  periodo_mes_anio: string;
+  fecha_radicacion: string;
+  banco_nombre: string;
+  tipo_cuenta: string;
+  numero_cuenta: string;
+  titular_cuenta?: string;
+  total_horas: number;
+  total_honorarios: number;
+  total_viaticos: number;
+  total_liquidado: number;
+  soporte_cuenta_cobro_url?: string;
+  soporte_pila_url?: string;
+  soporte_pila_numero?: string;
+  soporte_observacion_url?: string;
+  archivos_adjuntos?: ArchivoAdjuntoSoporte[];
+  estado: EstadoCuentaCobro;
+  motivo_observacion?: string;
+  observaciones_facilitador?: string;
+  revisado_por?: string;
+  fecha_revision?: string;
+  items: ItemCuentaCobro[];
+}
+
+export interface NotificacionFacilitador {
+  id: string;
+  facilitador_id: string;
+  cuenta_cobro_id?: string;
+  tipo: "APROBADA" | "REQUIERE_DETALLES" | "RECHAZADA" | "INFO";
+  titulo: string;
+  mensaje: string;
+  fecha: string;
+  leida: boolean;
+}
+
 export { scanPayloadForMonetaryLeakage } from "../../supabase/functions/_shared/proposalGuard.ts";
 export type { FirewallScanResult } from "../../supabase/functions/_shared/proposalGuard.ts";
 

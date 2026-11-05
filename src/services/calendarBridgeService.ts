@@ -295,3 +295,13 @@ export function saveLocalScheduledEvent(event: ProgramacionEventoPayload): Progr
   return updated;
 }
 
+export function removeLocalScheduledEvent(id: string): ProgramacionEventoPayload[] {
+  const current = getLocalScheduledEvents();
+  const updated = current.filter((e) => e.id !== id);
+  localStorage.setItem(STORAGE_CALENDAR_KEY, JSON.stringify(updated));
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("siggy_calendar_updated", { detail: updated }));
+  }
+  return updated;
+}
+
