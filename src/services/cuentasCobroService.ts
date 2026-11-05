@@ -543,6 +543,35 @@ export const CuentasCobroService = {
       notifs = NOTIFICACIONES_INICIALES;
     }
 
+    // Hidratar con Supabase si está disponible
+    if (isLiveSupabaseConfigured()) {
+      try {
+        const client = getSupabaseClient();
+        if (client) {
+          let query = client.from("notificaciones_facilitador").select("*").order("creado_en", { ascending: false });
+          if (facilitadorId) {
+            query = query.eq("facilitador_id", facilitadorId);
+          }
+          const { data, error } = await query;
+          if (!error && data && data.length > 0) {
+            const remote: NotificacionFacilitador[] = data.map((row: any) => ({
+              id: row.id,
+              facilitador_id: row.facilitador_id,
+              cuenta_cobro_id: row.cuenta_cobro_id,
+              tipo: row.tipo,
+              titulo: row.titulo,
+              mensaje: row.mensaje,
+              fecha: row.creado_en || new Date().toISOString(),
+              leida: Boolean(row.leida),
+            }));
+            notifs = [...remote, ...notifs.filter((n) => !remote.some((r) => r.id === n.id))];
+          }
+        }
+      } catch {
+        // Fallback local
+      }
+    }
+
     if (facilitadorId) {
       return notifs.filter((n) => n.facilitador_id === facilitadorId);
     }
