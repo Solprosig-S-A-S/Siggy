@@ -10,5 +10,6 @@
   "scss.lint.unknownAtRules": "ignore",
   "files.associations": {
     "*.sql": "sql"
-  }
+  },
+  "python.terminal.useEnvFile": true
 }

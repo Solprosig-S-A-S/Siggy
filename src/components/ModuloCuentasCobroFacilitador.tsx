@@ -75,6 +75,36 @@ export const ModuloCuentasCobroFacilitador: React.FC<
   const [draftViaticos, setDraftViaticos] = useState<number>(0);
   const [draftObservaciones, setDraftObservaciones] = useState<string>("");
 
+  // Estados para Modal de Purga y Ciclo de Vida de Storage
+  const [isPurgaModalOpen, setIsPurgaModalOpen] = useState<boolean>(false);
+  const [diasRetencion, setDiasRetencion] = useState<number>(90);
+  const [isProcessingPurga, setIsProcessingPurga] = useState<boolean>(false);
+  const [purgaResult, setPurgaResult] = useState<{
+    status: string;
+    cuentas_afectadas: number;
+    espacio_liberado_estimado_mb: number;
+    simulacion: boolean;
+  } | null>(null);
+
+  const handleEjecutarPurga = async (simulacion: boolean) => {
+    setIsProcessingPurga(true);
+    setPurgaResult(null);
+    try {
+      const res = await CuentasCobroService.purgarSoportesAntiguos(diasRetencion, simulacion);
+      setPurgaResult(res);
+      if (!simulacion) {
+        setFeedbackMsg(
+          `🧹 Purga completada: ${res.cuentas_afectadas} cuentas optimizadas (~${res.espacio_liberado_estimado_mb} MB de almacenamiento liberados).`
+        );
+        await refreshData();
+      }
+    } catch {
+      setFeedbackMsg("Error al ejecutar la purga de almacenamiento.");
+    } finally {
+      setIsProcessingPurga(false);
+    }
+  };
+
   const facilitadorActual =
     facilitadores.find((f) => f.id === currentFacilitadorId) ||
     facilitadores[0];
@@ -373,6 +403,29 @@ export const ModuloCuentasCobroFacilitador: React.FC<
               📊 Exportar a Excel
             </button>
 
+            {mode === "OPERACIONES" && (
+              <button
+                type="button"
+                className="action-btn-outline"
+                style={{
+                  fontSize: 12,
+                  padding: "5px 12px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  borderColor: "var(--state-warning)",
+                  color: "#b45309",
+                }}
+                onClick={() => {
+                  setPurgaResult(null);
+                  setIsPurgaModalOpen(true);
+                }}
+                title="Configurar política de retención contable y purgar soportes antiguos (> 90 días)"
+              >
+                🧹 Retención &amp; Purga
+              </button>
+            )}
+
             {mode === "FACILITADOR" && (
               <button
                 type="button"
@@ -574,7 +627,16 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                         </strong>
                       </td>
                       <td>
-                        {c.soporte_cuenta_cobro_url ? (
+                        {c.archivos_purgados ? (
+                          <span
+                            className="status-pill"
+                            data-tone="warning"
+                            style={{ fontSize: 9.5, cursor: "help", padding: "2px 6px" }}
+                            title="Soportes físicos purgados (> 90 días) para optimizar almacenamiento. La cuenta y sus valores permanecen inalterables en PostgreSQL."
+                          >
+                            🧹 Purgado (&gt;90d)
+                          </span>
+                        ) : c.soporte_cuenta_cobro_url ? (
                           <a
                             href={c.soporte_cuenta_cobro_url}
                             target="_blank"
@@ -1085,6 +1147,150 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 >
                   Cancelar
                 </button>
+              </div>
+            </div>
+          )}
+
+          {/* MODAL DE POLÍTICA DE RETENCIÓN Y PURGA DE ALMACENAMIENTO */}
+          {isPurgaModalOpen && (
+            <div
+              style={{
+                position: "fixed",
+                inset: 0,
+                background: "rgba(15, 23, 42, 0.65)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                zIndex: 9999,
+                padding: 16,
+              }}
+            >
+              <div
+                className="surface-card"
+                style={{
+                  maxWidth: 580,
+                  width: "100%",
+                  borderRadius: 16,
+                  padding: 24,
+                  background: "var(--bg-surface)",
+                  boxShadow: "0 20px 40px rgba(0,0,0,0.25)",
+                  border: "1px solid var(--border-hairline)",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
+                  <div>
+                    <span className="status-pill" data-tone="warning" style={{ fontSize: 11, marginBottom: 6 }}>
+                      ⚡ GESTIÓN DE ESPACIO CLOUD
+                    </span>
+                    <h3 style={{ margin: 0, fontSize: 17, color: "var(--ink-primary)" }}>
+                      Política de Retención y Purga de Soportes
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    className="action-btn-outline"
+                    style={{ fontSize: 14, padding: "2px 8px" }}
+                    onClick={() => setIsPurgaModalOpen(false)}
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <p style={{ fontSize: 12.5, color: "var(--ink-muted)", lineHeight: 1.5, marginBottom: 16 }}>
+                  Los facilitadores suben fotos y escaneos de asistencia que pueden pesar entre 8 y 20 MB cada uno.
+                  Para evitar exceder la cuota de Supabase Storage, esta directiva purga los archivos binarios pesados
+                  de cuentas que ya fueron <strong>PAGADAS</strong> o <strong>APROBADAS</strong> tras cumplirse el periodo de retención.
+                </p>
+
+                <div
+                  style={{
+                    padding: 12,
+                    background: "rgba(16, 185, 129, 0.08)",
+                    border: "1px solid var(--state-safe)",
+                    borderRadius: 10,
+                    marginBottom: 16,
+                    fontSize: 12,
+                    color: "#065f46",
+                  }}
+                >
+                  🔒 <strong>Garantía de Auditoría:</strong> El registro contable, fechas, nombres, horas trabajadas,
+                  totales liquidados y firmas del facilitador quedan <strong>permanentemente blindados</strong> en la base de datos PostgreSQL.
+                </div>
+
+                <div style={{ marginBottom: 16 }}>
+                  <label style={{ fontSize: 12, fontWeight: 700, display: "block", marginBottom: 8, color: "var(--ink-secondary)" }}>
+                    Periodo de Retención de Soportes:
+                  </label>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {[
+                      { dias: 30, label: "30 Días" },
+                      { dias: 60, label: "60 Días" },
+                      { dias: 90, label: "90 Días (Recomendado)" },
+                      { dias: 180, label: "180 Días" },
+                    ].map((opt) => (
+                      <button
+                        key={opt.dias}
+                        type="button"
+                        className={`preset-pill ${diasRetencion === opt.dias ? "active" : ""}`}
+                        style={{ fontSize: 12, padding: "6px 12px" }}
+                        onClick={() => {
+                          setDiasRetencion(opt.dias);
+                          setPurgaResult(null);
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {purgaResult && (
+                  <div
+                    style={{
+                      padding: 14,
+                      background: purgaResult.simulacion ? "rgba(0, 51, 160, 0.06)" : "rgba(16, 185, 129, 0.1)",
+                      border: `1px solid ${purgaResult.simulacion ? "var(--sura-blue)" : "var(--state-safe)"}`,
+                      borderRadius: 10,
+                      marginBottom: 16,
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>
+                      {purgaResult.simulacion ? "📊 Resultado de la Simulación (Dry-Run):" : "✅ Purga Ejecutada con Éxito:"}
+                    </div>
+                    <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: "var(--ink-primary)" }}>
+                      <li>Cuentas identificadas: <strong>{purgaResult.cuentas_afectadas}</strong></li>
+                      <li>Espacio liberable estimado: <strong>~{purgaResult.espacio_liberado_estimado_mb} MB</strong></li>
+                      <li>Criterio: Cuentas Pagadas/Aprobadas con más de {diasRetencion} días.</li>
+                    </ul>
+                  </div>
+                )}
+
+                <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+                  <button
+                    type="button"
+                    className="action-btn-outline"
+                    style={{ fontSize: 12, padding: "6px 14px" }}
+                    disabled={isProcessingPurga}
+                    onClick={() => handleEjecutarPurga(true)}
+                  >
+                    {isProcessingPurga ? "Analizando..." : "🔍 Simular Purga"}
+                  </button>
+                  <button
+                    type="button"
+                    className="action-btn-primary"
+                    style={{
+                      fontSize: 12,
+                      padding: "6px 16px",
+                      background: "var(--state-warning)",
+                      color: "#000",
+                      fontWeight: 700,
+                    }}
+                    disabled={isProcessingPurga}
+                    onClick={() => handleEjecutarPurga(false)}
+                  >
+                    {isProcessingPurga ? "Purgando..." : "🧹 Ejecutar Purga Ahora"}
+                  </button>
+                </div>
               </div>
             </div>
           )}
