@@ -239,6 +239,8 @@ export const CuentasCobroService = {
               soporte_pila_numero: row.soporte_pila_numero,
               soporte_observacion_url: row.soporte_observacion_url,
               archivos_adjuntos: Array.isArray(row.archivos_adjuntos) ? row.archivos_adjuntos : [],
+              archivos_purgados: Boolean(row.archivos_purgados),
+              fecha_purga: row.fecha_purga,
               estado: row.estado as EstadoCuentaCobro,
               motivo_observacion: row.motivo_observacion,
               observaciones_facilitador: row.observaciones_facilitador,
@@ -303,6 +305,8 @@ export const CuentasCobroService = {
             soporte_pila_numero: cuenta.soporte_pila_numero,
             soporte_observacion_url: cuenta.soporte_observacion_url,
             archivos_adjuntos: cuenta.archivos_adjuntos || [],
+            archivos_purgados: cuenta.archivos_purgados ?? false,
+            fecha_purga: cuenta.fecha_purga ?? null,
             estado: cuenta.estado,
             motivo_observacion: cuenta.motivo_observacion,
             observaciones_facilitador: cuenta.observaciones_facilitador,
@@ -623,5 +627,83 @@ export const CuentasCobroService = {
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("siggy_notificaciones_updated"));
     }
+  },
+
+  /**
+   * Ejecuta la política de retención contable: elimina los soportes binarios pesados (fotos/PILA)
+   * de cuentas de cobro liquidadas/pagadas con más de N días (por defecto 90 días),
+   * liberando espacio en el bucket sin afectar los registros contables ni la trazabilidad.
+   */
+  async purgarSoportesAntiguos(
+    diasRetencion = 90,
+    simulacion = false
+  ): Promise<{ status: string; cuentas_afectadas: number; espacio_liberado_estimado_mb: number; simulacion: boolean }> {
+    let resultado = {
+      status: "success",
+      cuentas_afectadas: 0,
+      espacio_liberado_estimado_mb: 0,
+      simulacion,
+    };
+
+    if (isLiveSupabaseConfigured()) {
+      try {
+        const client = getSupabaseClient();
+        if (client) {
+          const { data, error } = await client.rpc("purgar_soportes_cuentas_pagadas", {
+            p_retencion_dias: diasRetencion,
+            p_simulacion: simulacion,
+          });
+          if (!error && data) {
+            resultado = data;
+          }
+        }
+      } catch (err) {
+        console.warn("[CuentasCobroService] Error al purgar soportes en Supabase:", err);
+      }
+    }
+
+    if (!simulacion) {
+      const cuentas = await this.getCuentasCobro();
+      const cutoffDate = new Date();
+      cutoffDate.setDate(cutoffDate.getDate() - diasRetencion);
+
+      let count = 0;
+      const updated = cuentas.map((c: CuentaCobroFacilitador) => {
+        const fecha = new Date(c.fecha_radicacion);
+        if (
+          (c.estado === "PAGADA" || c.estado === "APROBADA") &&
+          !c.archivos_purgados &&
+          fecha < cutoffDate
+        ) {
+          count++;
+          return {
+            ...c,
+            soporte_cuenta_cobro_url: c.soporte_cuenta_cobro_url?.startsWith("data:application/pdf")
+              ? c.soporte_cuenta_cobro_url
+              : undefined,
+            soporte_pila_url: undefined,
+            archivos_adjuntos: [],
+            archivos_purgados: true,
+            fecha_purga: new Date().toISOString(),
+          };
+        }
+        return c;
+      });
+
+      if (resultado.cuentas_afectadas === 0) {
+        resultado.cuentas_afectadas = count;
+        resultado.espacio_liberado_estimado_mb = Math.round(count * 12.5);
+      }
+
+      try {
+        localStorage.setItem(STORAGE_KEYS.CUENTAS, JSON.stringify(updated));
+      } catch {}
+
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("siggy_cuentas_cobro_updated"));
+      }
+    }
+
+    return resultado;
   },
 };

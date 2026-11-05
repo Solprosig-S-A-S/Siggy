@@ -263,6 +263,8 @@ export interface CuentaCobroFacilitador {
   soporte_pila_numero?: string;
   soporte_observacion_url?: string;
   archivos_adjuntos?: ArchivoAdjuntoSoporte[];
+  archivos_purgados?: boolean;
+  fecha_purga?: string;
   estado: EstadoCuentaCobro;
   motivo_observacion?: string;
   observaciones_facilitador?: string;
