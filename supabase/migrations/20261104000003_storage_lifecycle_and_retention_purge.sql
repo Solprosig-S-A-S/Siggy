@@ -100,3 +100,4 @@ GRANT EXECUTE ON FUNCTION public.purgar_soportes_cuentas_pagadas(integer, boolea
 GRANT EXECUTE ON FUNCTION public.purgar_soportes_cuentas_pagadas(integer, boolean) TO anon;
 
 COMMIT;
+

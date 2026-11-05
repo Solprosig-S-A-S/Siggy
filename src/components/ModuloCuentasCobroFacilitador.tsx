@@ -717,37 +717,145 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 </div>
               </div>
 
-              {/* ARCHIVO ADJUNTO DE LA CUENTA DE COBRO ENVIADO DESDE FLUTTER */}
-              {selectedCuenta.soporte_cuenta_cobro_url && (
-                <div
-                  style={{
-                    marginTop: 12,
-                    padding: "10px 14px",
-                    background: "rgba(0, 51, 160, 0.05)",
-                    border: "1px solid rgba(0, 51, 160, 0.15)",
-                    borderRadius: 6,
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: 8,
-                  }}
-                >
-                  <span style={{ fontSize: 12 }}>
-                    <strong>📄 Documento Cuenta de Cobro (Enviado desde Flutter):</strong>{" "}
-                    <span className="text-muted">Archivo original firmado por el facilitador</span>
-                  </span>
-                  <a
-                    href={selectedCuenta.soporte_cuenta_cobro_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="action-btn-primary"
-                    style={{ fontSize: 11, padding: "5px 12px", textDecoration: "none" }}
-                  >
-                    Abrir Documento Adjunto ↗
-                  </a>
+              {/* GALERÍA Y SOPORTES DIGITALES COMPRIMIDOS SUBIDOS DESDE FLUTTER */}
+              <div
+                style={{
+                  marginTop: 14,
+                  padding: "14px 16px",
+                  background: "var(--bg-surface-subtle)",
+                  border: "1px solid var(--border-hairline)",
+                  borderRadius: 8,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                  <h4 style={{ margin: 0, fontSize: 13, color: "var(--ink-primary)" }}>
+                    📁 Soportes y Documentos Adjuntos ({selectedCuenta.archivos_adjuntos?.length || (selectedCuenta.soporte_cuenta_cobro_url ? 1 : 0)})
+                  </h4>
+                  {selectedCuenta.archivos_purgados ? (
+                    <span className="status-pill" data-tone="warning" style={{ fontSize: 10 }}>
+                      🧹 Soportes físicos purgados (&gt; 90 días)
+                    </span>
+                  ) : (
+                    <span className="mono-code text-muted" style={{ fontSize: 10.5 }}>
+                      ⚡ Almacenamiento optimizado (&lt; 5% peso)
+                    </span>
+                  )}
                 </div>
-              )}
+
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10 }}>
+                  {/* Documento Cuenta de Cobro Oficial */}
+                  {selectedCuenta.soporte_cuenta_cobro_url && (
+                    <div
+                      style={{
+                        padding: "10px 12px",
+                        background: "#fff",
+                        border: "1px solid rgba(0, 51, 160, 0.2)",
+                        borderRadius: 6,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span style={{ fontSize: 20 }}>📄</span>
+                        <div>
+                          <strong style={{ fontSize: 11.5, display: "block" }}>Cuenta de Cobro Oficial</strong>
+                          <small style={{ color: "var(--ink-muted)", fontSize: 10 }}>PDF Vectorial Certificado</small>
+                        </div>
+                      </div>
+                      <a
+                        href={selectedCuenta.soporte_cuenta_cobro_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="action-btn-primary"
+                        style={{ fontSize: 10.5, padding: "4px 8px", textDecoration: "none" }}
+                      >
+                        Abrir PDF ↗
+                      </a>
+                    </div>
+                  )}
+
+                  {/* Comprobante PILA */}
+                  {(selectedCuenta.soporte_pila_url || selectedCuenta.soporte_pila_numero) && (
+                    <div
+                      style={{
+                        padding: "10px 12px",
+                        background: "#fff",
+                        border: "1px solid rgba(16, 185, 129, 0.2)",
+                        borderRadius: 6,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span style={{ fontSize: 20 }}>🛡️</span>
+                        <div>
+                          <strong style={{ fontSize: 11.5, display: "block" }}>Planilla PILA del Mes</strong>
+                          <small style={{ color: "var(--ink-muted)", fontSize: 10 }}>
+                            {selectedCuenta.soporte_pila_numero ? `N° ${selectedCuenta.soporte_pila_numero}` : "Soporte registrado"}
+                          </small>
+                        </div>
+                      </div>
+                      {selectedCuenta.soporte_pila_url ? (
+                        <a
+                          href={selectedCuenta.soporte_pila_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="action-btn-outline"
+                          style={{ fontSize: 10.5, padding: "4px 8px", textDecoration: "none" }}
+                        >
+                          Ver PILA ↗
+                        </a>
+                      ) : (
+                        <span className="status-pill" data-tone="safe" style={{ fontSize: 10 }}>Verificada</span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Otros archivos adjuntos (Fotos de asistencias / actas) */}
+                  {selectedCuenta.archivos_adjuntos && selectedCuenta.archivos_adjuntos.length > 0 &&
+                    selectedCuenta.archivos_adjuntos.map((arch, idx) => (
+                      <div
+                        key={idx}
+                        style={{
+                          padding: "10px 12px",
+                          background: "#fff",
+                          border: "1px solid var(--border-hairline)",
+                          borderRadius: 6,
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, overflow: "hidden" }}>
+                          <span style={{ fontSize: 18 }}>
+                            {arch.tipo === "PILA" ? "🛡️" : arch.nombre.endsWith(".pdf") ? "📑" : "📸"}
+                          </span>
+                          <div style={{ overflow: "hidden" }}>
+                            <strong style={{ fontSize: 11.5, display: "block", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
+                              {arch.nombre}
+                            </strong>
+                            <small style={{ color: "var(--ink-muted)", fontSize: 10 }}>
+                              {arch.tamano_kb ? `${arch.tamano_kb} KB` : "Comprimido"} · {arch.tipo}
+                            </small>
+                          </div>
+                        </div>
+                        {arch.url && (
+                          <a
+                            href={arch.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="action-btn-outline"
+                            style={{ fontSize: 10.5, padding: "4px 8px", textDecoration: "none", flexShrink: 0 }}
+                          >
+                            Ver ↗
+                          </a>
+                        )}
+                      </div>
+                    ))}
+                </div>
+              </div>
 
               {/* OBSERVACIÓN DEL REVISOR EN CASO DE DEVOLUCIÓN O RECHAZO */}
               {selectedCuenta.motivo_observacion && (
