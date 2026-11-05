@@ -790,7 +790,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                           onClick={() =>
                             setPreviewSupport({
                               url: selectedCuenta.soporte_cuenta_cobro_url!,
-                              nombre: `Cuenta de Cobro - ${selectedCuenta.numero_consecutivo}.pdf`,
+                              nombre: `Cuenta de Cobro - ${selectedCuenta.numero_consecutivo || selectedCuenta.consecutivo}.pdf`,
                               tipo: "CUENTA_COBRO",
                               zoom: 1,
                               rotation: 0,
@@ -843,7 +843,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                             onClick={() =>
                               setPreviewSupport({
                                 url: selectedCuenta.soporte_pila_url!,
-                                nombre: `Soporte PILA - ${selectedCuenta.soporte_pila_numero || selectedCuenta.numero_consecutivo}`,
+                                nombre: `Soporte PILA - ${selectedCuenta.soporte_pila_numero || selectedCuenta.numero_consecutivo || selectedCuenta.consecutivo}`,
                                 tipo: "PILA",
                                 zoom: 1,
                                 rotation: 0,
@@ -955,7 +955,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                         onClick={() =>
                           setPreviewSupport({
                             url: selectedCuenta.soporte_observacion_url!,
-                            nombre: `Soporte_Devolucion_${selectedCuenta.numero_consecutivo}`,
+                            nombre: `Soporte_Devolucion_${selectedCuenta.numero_consecutivo || selectedCuenta.consecutivo}`,
                             tipo: "DEVOLUCION_OBSERVACION",
                             zoom: 1,
                             rotation: 0,
