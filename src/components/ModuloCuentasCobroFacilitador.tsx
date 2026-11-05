@@ -297,6 +297,65 @@ export const ModuloCuentasCobroFacilitador: React.FC<
     return true;
   });
 
+  // Métricas financieras para Dashboard de Liquidación (Mejora #5)
+  const totalMontoRadicado = cuentas.reduce((acc, c) => acc + (c.total_liquidado || 0), 0);
+  const totalHorasRadicadas = cuentas.reduce((acc, c) => acc + (c.total_horas || 0), 0);
+  const totalMontoAprobado = cuentas
+    .filter((c) => c.estado === "APROBADA" || c.estado === "PAGADA")
+    .reduce((acc, c) => acc + (c.total_liquidado || 0), 0);
+  const totalMontoEnRevision = cuentas
+    .filter((c) => c.estado === "RADICADA" || c.estado === "EN_REVISION")
+    .reduce((acc, c) => acc + (c.total_liquidado || 0), 0);
+  const totalMontoDevuelto = cuentas
+    .filter((c) => c.estado === "DEVUELTA" || c.estado === "REQUIERE_DETALLES")
+    .reduce((acc, c) => acc + (c.total_liquidado || 0), 0);
+  const porcentajeAprobado = totalMontoRadicado > 0 ? Math.round((totalMontoAprobado / totalMontoRadicado) * 100) : 0;
+
+  // Semáforo de Vencimiento y Conformidad de Seguridad Social PILA (Mejora #3)
+  const getPilaStatus = (cuenta: CuentaCobroFacilitador) => {
+    if (!cuenta.soporte_pila_numero && !cuenta.soporte_pila_url) {
+      return {
+        status: "FALTA_PILA" as const,
+        tone: "critical" as const,
+        label: "Sin Planilla PILA",
+        badge: "🔴 Sin PILA",
+        title: "No se ha registrado número ni soporte de planilla PILA obligatoria.",
+      };
+    }
+
+    const fac = facilitadores.find((f) => f.id === cuenta.facilitador_id);
+    const pilaPeriodo = fac?.pila_periodo;
+    const periodoCuenta = cuenta.periodo_mes_anio;
+
+    if (pilaPeriodo && periodoCuenta && pilaPeriodo < periodoCuenta) {
+      return {
+        status: "DESFASADA" as const,
+        tone: "warning" as const,
+        label: "PILA Desfasada",
+        badge: "🟡 Desfasada",
+        title: `Planilla PILA (${pilaPeriodo}) es anterior al periodo cobrado (${periodoCuenta}).`,
+      };
+    }
+
+    if (cuenta.soporte_pila_url) {
+      return {
+        status: "VIGENTE" as const,
+        tone: "safe" as const,
+        label: "PILA Vigente",
+        badge: "🟢 Vigente",
+        title: `Planilla PILA verificada con archivo adjunto (N° ${cuenta.soporte_pila_numero || "Registrado"}).`,
+      };
+    }
+
+    return {
+      status: "POR_VERIFICAR" as const,
+      tone: "warning" as const,
+      label: "N° sin Archivo PDF",
+      badge: "🟡 N° sin PDF",
+      title: `Registró N° ${cuenta.soporte_pila_numero}, pero no ha adjuntado el archivo soporte.`,
+    };
+  };
+
   const getBadgeColor = (estado: EstadoCuentaCobro) => {
     switch (estado) {
       case "APROBADA":
@@ -543,31 +602,161 @@ export const ModuloCuentasCobroFacilitador: React.FC<
             </div>
           )}
 
-          {/* KPI CARDS EN MODO OPERACIONES */}
+          {/* DASHBOARD EJECUTIVO DE LIQUIDACIÓN Y CONTROL DE PRESUPUESTO (Mejora #5) */}
           {mode === "OPERACIONES" && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 18 }}>
-              <div className="surface-card" style={{ padding: 12, borderLeft: "4px solid var(--sura-blue)" }}>
-                <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700 }}>TOTAL CUENTAS</span>
-                <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4 }}>{cuentas.length}</div>
-              </div>
-              <div className="surface-card" style={{ padding: 12, borderLeft: "4px solid #0284c7" }}>
-                <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700 }}>POR REVISAR</span>
-                <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: "#0284c7" }}>
-                  {cuentas.filter((c) => c.estado === "RADICADA" || c.estado === "EN_REVISION").length}
+            <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 18 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
+                {/* KPI 1: Presupuesto Total Radicado */}
+                <div
+                  className="surface-card"
+                  style={{
+                    padding: "14px 16px",
+                    borderLeft: "4px solid var(--sura-blue)",
+                    background: "#fff",
+                    boxShadow: "0 2px 8px rgba(0, 0, 0, 0.04)",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700, textTransform: "uppercase" }}>
+                      Total Radicado ({cuentas.length})
+                    </span>
+                    <span style={{ fontSize: 16 }}>💰</span>
+                  </div>
+                  <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: "var(--sura-blue)" }}>
+                    {formatCOPCurrency(totalMontoRadicado)}
+                  </div>
+                  <small style={{ color: "var(--ink-muted)", fontSize: 11 }}>
+                    {totalHorasRadicadas.toFixed(1)} horas de campo consolidadas
+                  </small>
+                </div>
+
+                {/* KPI 2: Por Revisar en Mesa de Control */}
+                <div
+                  className="surface-card"
+                  style={{
+                    padding: "14px 16px",
+                    borderLeft: "4px solid #0284c7",
+                    background: "#fff",
+                    boxShadow: "0 2px 8px rgba(0, 0, 0, 0.04)",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700, textTransform: "uppercase" }}>
+                      Por Revisar ({cuentas.filter((c) => c.estado === "RADICADA" || c.estado === "EN_REVISION").length})
+                    </span>
+                    <span style={{ fontSize: 16 }}>⏳</span>
+                  </div>
+                  <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: "#0284c7" }}>
+                    {formatCOPCurrency(totalMontoEnRevision)}
+                  </div>
+                  <small style={{ color: "var(--ink-muted)", fontSize: 11 }}>
+                    En espera de validación de soportes
+                  </small>
+                </div>
+
+                {/* KPI 3: Devueltas con Observaciones */}
+                <div
+                  className="surface-card"
+                  style={{
+                    padding: "14px 16px",
+                    borderLeft: "4px solid var(--state-warning)",
+                    background: "#fff",
+                    boxShadow: "0 2px 8px rgba(0, 0, 0, 0.04)",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700, textTransform: "uppercase" }}>
+                      Devueltas / Ajuste ({cuentas.filter((c) => c.estado === "DEVUELTA" || c.estado === "REQUIERE_DETALLES").length})
+                    </span>
+                    <span style={{ fontSize: 16 }}>⚠️</span>
+                  </div>
+                  <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: "#d97706" }}>
+                    {formatCOPCurrency(totalMontoDevuelto)}
+                  </div>
+                  <small style={{ color: "var(--ink-muted)", fontSize: 11 }}>
+                    Pendiente reenvío de facilitador
+                  </small>
+                </div>
+
+                {/* KPI 4: Aprobadas Listas para Desembolso */}
+                <div
+                  className="surface-card"
+                  style={{
+                    padding: "14px 16px",
+                    borderLeft: "4px solid var(--state-safe)",
+                    background: "#fff",
+                    boxShadow: "0 2px 8px rgba(0, 0, 0, 0.04)",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700, textTransform: "uppercase" }}>
+                      Aprobadas ({cuentas.filter((c) => c.estado === "APROBADA" || c.estado === "PAGADA").length})
+                    </span>
+                    <span style={{ fontSize: 16 }}>✅</span>
+                  </div>
+                  <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: "#059669" }}>
+                    {formatCOPCurrency(totalMontoAprobado)}
+                  </div>
+                  <small style={{ color: "var(--ink-muted)", fontSize: 11 }}>
+                    {porcentajeAprobado}% del presupuesto liquidado
+                  </small>
                 </div>
               </div>
-              <div className="surface-card" style={{ padding: 12, borderLeft: "4px solid var(--state-warning)" }}>
-                <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700 }}>DEVUELTAS / CON DETALLES</span>
-                <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: "#d97706" }}>
-                  {cuentas.filter((c) => c.estado === "DEVUELTA" || c.estado === "REQUIERE_DETALLES").length}
+
+              {/* Barra de Distribución Presupuestal */}
+              {totalMontoRadicado > 0 && (
+                <div
+                  style={{
+                    background: "var(--bg-surface-subtle)",
+                    border: "1px solid var(--border-hairline)",
+                    borderRadius: 8,
+                    padding: "10px 14px",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                    <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-primary)" }}>
+                      Distribución del Presupuesto de Honorarios
+                    </span>
+                    <span style={{ fontSize: 11, color: "var(--ink-secondary)" }}>
+                      Avance de liquidación: <strong>{porcentajeAprobado}%</strong>
+                    </span>
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      height: 8,
+                      borderRadius: 4,
+                      overflow: "hidden",
+                      background: "rgba(0, 0, 0, 0.06)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${(totalMontoAprobado / totalMontoRadicado) * 100}%`,
+                        background: "#059669",
+                        transition: "width 0.3s ease",
+                      }}
+                      title={`Aprobado: ${formatCOPCurrency(totalMontoAprobado)}`}
+                    />
+                    <div
+                      style={{
+                        width: `${(totalMontoEnRevision / totalMontoRadicado) * 100}%`,
+                        background: "#0284c7",
+                        transition: "width 0.3s ease",
+                      }}
+                      title={`Por Revisar: ${formatCOPCurrency(totalMontoEnRevision)}`}
+                    />
+                    <div
+                      style={{
+                        width: `${(totalMontoDevuelto / totalMontoRadicado) * 100}%`,
+                        background: "#d97706",
+                        transition: "width 0.3s ease",
+                      }}
+                      title={`Devueltas: ${formatCOPCurrency(totalMontoDevuelto)}`}
+                    />
+                  </div>
                 </div>
-              </div>
-              <div className="surface-card" style={{ padding: 12, borderLeft: "4px solid var(--state-safe)" }}>
-                <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700 }}>APROBADAS</span>
-                <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: "#059669" }}>
-                  {cuentas.filter((c) => c.estado === "APROBADA" || c.estado === "PAGADA").length}
-                </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -604,6 +793,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   <th>Total Horas</th>
                   <th>Total Liquidado</th>
                   <th>Documentos</th>
+                  <th>PILA (Seg. Social)</th>
                   <th>Estado</th>
                   <th>Acción</th>
                 </tr>
@@ -611,7 +801,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
               <tbody>
                 {filteredCuentas.length === 0 ? (
                   <tr>
-                    <td colSpan={mode === "OPERACIONES" ? 9 : 8} style={{ textAlign: "center", padding: "18px 0" }}>
+                    <td colSpan={mode === "OPERACIONES" ? 10 : 9} style={{ textAlign: "center", padding: "18px 0" }}>
                       No hay cuentas de cobro registradas con este filtro.
                     </td>
                   </tr>
@@ -670,6 +860,21 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                         ) : (
                           <span className="text-muted" style={{ fontSize: 10.5 }}>Digital</span>
                         )}
+                      </td>
+                      <td>
+                        {(() => {
+                          const pilaInfo = getPilaStatus(c);
+                          return (
+                            <span
+                              className="status-pill"
+                              data-tone={pilaInfo.tone}
+                              style={{ fontSize: 10, cursor: "help", whiteSpace: "nowrap" }}
+                              title={pilaInfo.title}
+                            >
+                              {pilaInfo.badge}
+                            </span>
+                          );
+                        })()}
                       </td>
                       <td>
                         <span className="status-pill" data-tone={getBadgeColor(c.estado)} style={{ fontSize: 10.5 }}>
@@ -735,6 +940,59 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   </button>
                 </div>
               </div>
+
+              {/* SEMÁFORO DE CONFORMIDAD DE SEGURIDAD SOCIAL PILA (Mejora #3) */}
+              {(() => {
+                const pila = getPilaStatus(selectedCuenta);
+                return (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      padding: "10px 14px",
+                      borderRadius: 8,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      flexWrap: "wrap",
+                      gap: 8,
+                      background:
+                        pila.status === "VIGENTE"
+                          ? "rgba(16, 185, 129, 0.08)"
+                          : pila.status === "FALTA_PILA"
+                          ? "rgba(239, 68, 68, 0.08)"
+                          : "rgba(245, 158, 11, 0.08)",
+                      border: `1px solid ${
+                        pila.status === "VIGENTE"
+                          ? "rgba(16, 185, 129, 0.25)"
+                          : pila.status === "FALTA_PILA"
+                          ? "rgba(239, 68, 68, 0.25)"
+                          : "rgba(245, 158, 11, 0.25)"
+                      }`,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      <span style={{ fontSize: 20 }}>
+                        {pila.status === "VIGENTE" ? "🛡️" : pila.status === "FALTA_PILA" ? "🚨" : "⚠️"}
+                      </span>
+                      <div>
+                        <strong style={{ fontSize: 12.5, display: "block", color: "var(--ink-primary)" }}>
+                          Auditoría de Seguridad Social: {pila.label}
+                        </strong>
+                        <small style={{ color: "var(--ink-secondary)", fontSize: 11 }}>
+                          {pila.title} · Periodo de radicación: <strong>{selectedCuenta.periodo_mes_anio}</strong>
+                        </small>
+                      </div>
+                    </div>
+                    <span
+                      className="status-pill"
+                      data-tone={pila.tone}
+                      style={{ fontSize: 11, fontWeight: 700, padding: "3px 10px" }}
+                    >
+                      {pila.status === "VIGENTE" ? "SEGURIDAD SOCIAL AL DÍA ✓" : "REVISAR ANTES DE APROBAR ⚠️"}
+                    </span>
+                  </div>
+                );
+              })()}
 
               {/* GALERÍA Y SOPORTES DIGITALES COMPRIMIDOS SUBIDOS DESDE FLUTTER */}
               <div
