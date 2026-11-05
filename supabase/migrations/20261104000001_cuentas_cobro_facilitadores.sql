@@ -4,9 +4,9 @@ BEGIN;
 -- TABLA: CUENTAS DE COBRO DE FACILITADORES (LIQUIDACIÓN DE SERVICIOS EN CAMPO)
 -- ========================================================================================
 CREATE TABLE IF NOT EXISTS public.cuentas_cobro_facilitadores (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
   numero_consecutivo text UNIQUE NOT NULL,
-  facilitador_id uuid NOT NULL REFERENCES public.facilitadores(id) ON DELETE RESTRICT,
+  facilitador_id text NOT NULL,
   assigned_worker_id uuid REFERENCES auth.users(id) ON DELETE SET NULL,
   periodo_mes_anio text NOT NULL,
   fecha_radicacion timestamptz NOT NULL DEFAULT now(),
@@ -44,10 +44,10 @@ CREATE INDEX IF NOT EXISTS cdc_periodo_idx ON public.cuentas_cobro_facilitadores
 -- TABLA: NOTIFICACIONES DE GESTIÓN PARA FACILITADORES
 -- ========================================================================================
 CREATE TABLE IF NOT EXISTS public.notificaciones_facilitador (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  facilitador_id uuid NOT NULL REFERENCES public.facilitadores(id) ON DELETE CASCADE,
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  facilitador_id text NOT NULL,
   user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
-  cuenta_cobro_id uuid REFERENCES public.cuentas_cobro_facilitadores(id) ON DELETE CASCADE,
+  cuenta_cobro_id text,
   tipo text NOT NULL CHECK (tipo IN ('APROBADA','REQUIERE_DETALLES','RECHAZADA','INFO')),
   titulo text NOT NULL,
   mensaje text NOT NULL,
@@ -68,37 +68,35 @@ DROP POLICY IF EXISTS cdc_read_authorized ON public.cuentas_cobro_facilitadores;
 CREATE POLICY cdc_read_authorized ON public.cuentas_cobro_facilitadores FOR SELECT TO authenticated
   USING (
     public.current_app_role() IN ('gerencia_general','admin_operaciones') OR
-    (public.current_app_role() = 'facilitador_externo' AND (
-      assigned_worker_id = auth.uid() OR
-      facilitador_id IN (SELECT id FROM public.facilitadores WHERE user_id = auth.uid())
-    ))
+    assigned_worker_id = auth.uid() OR
+    facilitador_id = auth.uid()::text OR
+    facilitador_id IN (SELECT id::text FROM public.facilitadores WHERE user_id = auth.uid())
   );
 
 DROP POLICY IF EXISTS cdc_insert_facilitador ON public.cuentas_cobro_facilitadores;
 CREATE POLICY cdc_insert_facilitador ON public.cuentas_cobro_facilitadores FOR INSERT TO authenticated
   WITH CHECK (
     public.current_app_role() IN ('gerencia_general','admin_operaciones') OR
-    (public.current_app_role() = 'facilitador_externo' AND (
-      assigned_worker_id = auth.uid() OR
-      facilitador_id IN (SELECT id FROM public.facilitadores WHERE user_id = auth.uid())
-    ))
+    assigned_worker_id = auth.uid() OR
+    facilitador_id = auth.uid()::text OR
+    facilitador_id IN (SELECT id::text FROM public.facilitadores WHERE user_id = auth.uid())
   );
 
 DROP POLICY IF EXISTS cdc_update_authorized ON public.cuentas_cobro_facilitadores;
 CREATE POLICY cdc_update_authorized ON public.cuentas_cobro_facilitadores FOR UPDATE TO authenticated
   USING (
     public.current_app_role() IN ('gerencia_general','admin_operaciones') OR
-    (public.current_app_role() = 'facilitador_externo' AND estado IN ('BORRADOR','REQUIERE_DETALLES') AND (
+    (estado IN ('BORRADOR','REQUIERE_DETALLES','DEVUELTA') AND (
       assigned_worker_id = auth.uid() OR
-      facilitador_id IN (SELECT id FROM public.facilitadores WHERE user_id = auth.uid())
+      facilitador_id = auth.uid()::text OR
+      facilitador_id IN (SELECT id::text FROM public.facilitadores WHERE user_id = auth.uid())
     ))
   )
   WITH CHECK (
     public.current_app_role() IN ('gerencia_general','admin_operaciones') OR
-    (public.current_app_role() = 'facilitador_externo' AND (
-      assigned_worker_id = auth.uid() OR
-      facilitador_id IN (SELECT id FROM public.facilitadores WHERE user_id = auth.uid())
-    ))
+    assigned_worker_id = auth.uid() OR
+    facilitador_id = auth.uid()::text OR
+    facilitador_id IN (SELECT id::text FROM public.facilitadores WHERE user_id = auth.uid())
   );
 
 -- Políticas Notificaciones
@@ -106,23 +104,26 @@ DROP POLICY IF EXISTS notif_read_authorized ON public.notificaciones_facilitador
 CREATE POLICY notif_read_authorized ON public.notificaciones_facilitador FOR SELECT TO authenticated
   USING (
     public.current_app_role() IN ('gerencia_general','admin_operaciones') OR
-    (public.current_app_role() = 'facilitador_externo' AND (
-      user_id = auth.uid() OR
-      facilitador_id IN (SELECT id FROM public.facilitadores WHERE user_id = auth.uid())
-    ))
+    user_id = auth.uid() OR
+    facilitador_id = auth.uid()::text OR
+    facilitador_id IN (SELECT id::text FROM public.facilitadores WHERE user_id = auth.uid())
   );
 
 DROP POLICY IF EXISTS notif_update_facilitador ON public.notificaciones_facilitador;
 CREATE POLICY notif_update_facilitador ON public.notificaciones_facilitador FOR UPDATE TO authenticated
   USING (
     user_id = auth.uid() OR
-    facilitador_id IN (SELECT id FROM public.facilitadores WHERE user_id = auth.uid()) OR
+    facilitador_id = auth.uid()::text OR
+    facilitador_id IN (SELECT id::text FROM public.facilitadores WHERE user_id = auth.uid()) OR
     public.current_app_role() IN ('gerencia_general','admin_operaciones')
   );
 
 DROP POLICY IF EXISTS notif_insert_operations ON public.notificaciones_facilitador;
 CREATE POLICY notif_insert_operations ON public.notificaciones_facilitador FOR INSERT TO authenticated
-  WITH CHECK (public.current_app_role() IN ('gerencia_general','admin_operaciones'));
+  WITH CHECK (
+    public.current_app_role() IN ('gerencia_general','admin_operaciones') OR
+    user_id = auth.uid()
+  );
 
 COMMIT;
 
