@@ -27,6 +27,20 @@ export interface BacklogOrderCard {
 }
 
 export interface ProgramacionEventoPayload {
+  updated_at?: string | null;
+  created_by?: string | null;
+  client_id?: string | null;
+  cotizacion_id?: string | null;
+  arl_name?: string | null;
+  location_name?: string;
+  location_notes?: string | null;
+  is_recurring?: boolean;
+  recurrence_rule?: string | null;
+  series_id?: string | null;
+  cancellation_reason?: string | null;
+  technical_workspace_id?:string|null;
+  technical_activity_id?:string|null;
+  technical_assignment_id?:string|null;
   id?: string;
   facilitador_id?: string | null;
   assigned_worker_id?: string | null;
@@ -216,6 +230,7 @@ export interface QuoteSchedulingInput {
   tematicaSst: string;
   duracionHoras: number;
   canal: string;
+  nombreArl?: string;
   tipoActividad?: "LUDICA" | "NO_LUDICA" | "MIXTA";
   facilitadorNombre: string;
   facilitadorId?: string;
@@ -227,6 +242,7 @@ export interface QuoteSchedulingInput {
 
 export function buildQuoteSchedulingRequest(params: QuoteSchedulingInput): BacklogOrderCard {
   if (!params.consecutivo || !params.empresaNombre.trim() || !(params.duracionHoras > 0)) throw new Error("Completa la propuesta antes de enviarla a la agenda.");
+  const arlLabel = params.nombreArl || (params.canal === "ARL_SURA" ? "ARL SURA" : "Particular");
   const card: BacklogOrderCard = {
     id: `backlog-${params.consecutivo}`,
     consecutivo_siggy: params.consecutivo,
@@ -236,7 +252,7 @@ export function buildQuoteSchedulingRequest(params: QuoteSchedulingInput): Backl
     address: params.activityLocation?.label || (hasCoordinates(params.activityLocation) ? `${params.activityLocation.latitude}, ${params.activityLocation.longitude}` : params.municipioZona),
     activity_location: params.activityLocation || null,
     durationMinutes: Math.round(params.duracionHoras * 60),
-    arl: params.canal === "ARL_SURA" ? "Sura" : "Particular",
+    arl: arlLabel,
     facilitatorName: params.facilitadorNombre,
     facilitatorId: params.facilitadorId || undefined,
     materials: [params.descripcion, params.insumosResumen].filter(Boolean).join("\n\n"),

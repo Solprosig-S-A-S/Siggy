@@ -4,10 +4,26 @@ import type { MapLocation } from "../../supabase/functions/_shared/location.ts";
 // ========================================================================================
 
 import type { DocumentImage } from "./proposal";
+import { SOLPROSIG_BANCO_RAG } from "../data/solprosigBancoRag";
 
 export type CanalCliente = "ARL_SURA" | "PARTICULAR";
+
+export const ARL_OPTIONS_COLOMBIA = [
+  "ARL SURA",
+  "ARL Positiva",
+  "ARL Seguros Bolívar",
+  "ARL AXA Colpatria",
+  "ARL Colmena Seguros",
+  "ARL La Equidad",
+  "ARL Aurora",
+] as const;
+
+export type ArlColombiaPredeterminada = (typeof ARL_OPTIONS_COLOMBIA)[number];
 export type TipoActividad = "LUDICA" | "NO_LUDICA" | "MIXTA";
-export type TipoLineaMisional = "LUDICA_VIVENCIAL" | "TECNICA_HIGIENE" | "MIXTA";
+export type TipoLineaMisional =
+  | "LUDICA_VIVENCIAL"
+  | "TECNICA_HIGIENE"
+  | "MIXTA";
 export type TipoEspacio =
   | "ABIERTO"
   | "CERRADO"
@@ -123,6 +139,7 @@ export interface CotizacionGuardadaRecord {
   empresa_nit: string;
   contacto_email: string;
   gestor_sura_email?: string;
+  nombre_arl?: string;
   canal: CanalCliente;
   linea_operativa: TipoLineaMisional;
   tematica: string;
@@ -146,12 +163,27 @@ export interface CotizacionGuardadaRecord {
     | "APROBADO_LIDER"
     | "DESPACHADO"
     | "EJECUTADO_AUDITADO";
+  requiere_equipos_tech?: boolean;
+  tipo_equipo_tech?: TipoTecnologia;
+  cantidad_equipos_tech?: number;
   acta_asistencia_url?: string;
   fotos_campo_urls?: string[];
   creado_en: string;
 }
 
-export type FacilitatorAgendaItem = Pick<CotizacionGuardadaRecord, "id" | "codigo_consecutivo" | "facilitador_id" | "facilitador_nombre" | "empresa_nombre" | "tematica" | "aforo" | "duracion_horas" | "municipio_destino" | "activity_location">;
+export type FacilitatorAgendaItem = Pick<
+  CotizacionGuardadaRecord,
+  | "id"
+  | "codigo_consecutivo"
+  | "facilitador_id"
+  | "facilitador_nombre"
+  | "empresa_nombre"
+  | "tematica"
+  | "aforo"
+  | "duracion_horas"
+  | "municipio_destino"
+  | "activity_location"
+>;
 
 export interface OrdenLogisticaRecord {
   id: string;
@@ -217,6 +249,7 @@ export type EstadoCuentaCobro =
   | "PAGADA";
 
 export interface ItemCuentaCobro {
+  technical_execution_id?: string;
   id: string;
   evento_id?: string;
   consecutivo_siggy?: string;
@@ -228,6 +261,9 @@ export interface ItemCuentaCobro {
   ubicacion: string;
   actividad_titulo: string;
   categoria?: string;
+  requiere_equipos_tech?: boolean;
+  tipo_equipo_tech?: TipoTecnologia;
+  cantidad_equipos_tech?: number;
   acta_asistencia_url?: string;
   foto_evidencia_url?: string;
   tarifa_hora: number;
@@ -237,12 +273,19 @@ export interface ItemCuentaCobro {
 export interface ArchivoAdjuntoSoporte {
   nombre: string;
   url: string;
-  tipo: "CUENTA_COBRO" | "ACTA_ASISTENCIA" | "FOTO_CAMPO" | "PILA" | "DEVOLUCION_OBSERVACION" | "OTRO";
+  tipo:
+    | "CUENTA_COBRO"
+    | "ACTA_ASISTENCIA"
+    | "FOTO_CAMPO"
+    | "PILA"
+    | "DEVOLUCION_OBSERVACION"
+    | "OTRO";
   tamano_kb?: number;
   subido_en?: string;
 }
 
 export interface CuentaCobroFacilitador {
+  assigned_worker_id?: string | null;
   id: string;
   numero_consecutivo: string;
   consecutivo?: string;
@@ -288,8 +331,82 @@ export interface NotificacionFacilitador {
 export { scanPayloadForMonetaryLeakage } from "../../supabase/functions/_shared/proposalGuard.ts";
 export type { FirewallScanResult } from "../../supabase/functions/_shared/proposalGuard.ts";
 
-// Operational data starts empty; load actual records from storage or Supabase.
+// Catálogos operacionales de transporte e insumos (sin datos ficticios pre-cargados)
 export const ZONAS_TRANSPORTE_SEED: ZonaTransporte[] = [];
+
 export const INSUMOS_CATALOGO_SEED: InsumoHomologado[] = [];
-export const BANCO_RAG_SEED: DinamicaRagItem[] = [];
+export const BANCO_RAG_SEED: DinamicaRagItem[] = SOLPROSIG_BANCO_RAG;
 export const FACILITADORES_PILA_SEED: FacilitadorConPila[] = [];
+
+// ========================================================================================
+// INVENTARIO TECNOLÓGICO Y CUSTODIA DE ACTIVOS FIJOS (FLUTTER APP + SIGGY WEB)
+// ========================================================================================
+export type TipoTecnologia =
+  | "REALIDAD_VIRTUAL"
+  | "TABLET_EVALUACION"
+  | "EQUIPO_MEDICION_ONAC"
+  | "SIMULADOR_BIOMECANICO"
+  | "AUDIOVISUAL_PROYECTOR"
+  | "OTRO";
+
+export type EstadoOperativoActivo =
+  | "DISPONIBLE"
+  | "RESERVADO"
+  | "EN_CUSTODIA_CAMPO"
+  | "EN_MANTENIMIENTO"
+  | "DE_BAJA";
+
+export interface DispositivoTecnologico {
+  id: string;
+  codigo_activo: string;
+  nombre_dispositivo: string;
+  tipo_tecnologia: TipoTecnologia;
+  marca_modelo: string;
+  serial: string;
+  codigo_qr: string;
+  estado_operativo: EstadoOperativoActivo;
+  nivel_bateria_pct: number;
+  custodio_actual_id?: string | null;
+  custodio_actual_nombre?: string | null;
+  ubicacion_actual: string;
+  ultimo_check_in: string;
+  especificaciones?: Record<string, unknown>;
+  foto_activo_url?: string;
+  creado_por?: string;
+  creado_en?: string;
+  actualizado_en?: string;
+}
+
+export type EstadoCustodiaPrestamo =
+  | "RESERVADO"
+  | "DESPACHADO"
+  | "EN_USO"
+  | "RETORNADO"
+  | "INCIDENCIA";
+
+export interface CustodiaDispositivo {
+  id: string;
+  dispositivo_id: string;
+  consecutivo_siggy?: string;
+  evento_calendario_id?: string;
+  empresa_cliente: string;
+  facilitador_id?: string;
+  assigned_worker_id?: string;
+  facilitador_nombre: string;
+  fecha_prestamo: string;
+  fecha_devolucion_esperada?: string;
+  fecha_devolucion_real?: string;
+  estado_prestamo: EstadoCustodiaPrestamo;
+  bateria_salida_pct?: number;
+  bateria_retorno_pct?: number;
+  acta_entrega_firma_url?: string;
+  foto_estado_salida_url?: string;
+  foto_estado_retorno_url?: string;
+  observaciones_salida?: string;
+  observaciones_retorno?: string;
+  autorizado_por?: string;
+  creado_en?: string;
+  actualizado_en?: string;
+}
+
+export const INVENTARIO_TECNOLOGICO_SEED: DispositivoTecnologico[] = [];

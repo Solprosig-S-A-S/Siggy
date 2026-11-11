@@ -18,11 +18,27 @@ export interface KnowledgeDocument {
 }
 
 const STORAGE_KNOWLEDGE_KEY = "siggy_sst_knowledge_base";
+const DEMO_KNOWLEDGE_IDS = new Set([
+  "solprosig-fs-001",
+  "solprosig-fs-002",
+  "solprosig-fs-003",
+  "solprosig-fs-004",
+  "solprosig-fs-005",
+]);
+
+export const SOLPROSIG_FEW_SHOT_KNOWLEDGE: KnowledgeDocument[] = [];
 
 export function getLocalKnowledgeBase(): KnowledgeDocument[] {
   try {
     const raw = localStorage.getItem(STORAGE_KNOWLEDGE_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const parsed: KnowledgeDocument[] = raw ? JSON.parse(raw) : [];
+    const clean = Array.isArray(parsed)
+      ? parsed.filter((doc) => !DEMO_KNOWLEDGE_IDS.has(String(doc?.id || "")))
+      : [];
+    if (Array.isArray(parsed) && clean.length !== parsed.length) {
+      localStorage.setItem(STORAGE_KNOWLEDGE_KEY, JSON.stringify(clean));
+    }
+    return clean;
   } catch {
     return [];
   }
@@ -64,7 +80,7 @@ Responde ÚNICAMENTE con un JSON en este formato:
 
     const parsed = await requestGeminiJson("Extrae únicamente contenido presente en el documento. No inventes párrafos ni patrones ausentes.", [{ text: promptText }, ...parts]);
     assertAccount();
-    if (!parsed?.resumenMetodologico?.trim() || !parsed?.textoClaveExtraido?.trim()) throw new Error("No se pudo extraer contenido ?til del documento.");
+    if (!parsed?.resumenMetodologico?.trim() || !parsed?.textoClaveExtraido?.trim()) throw new Error("No se pudo extraer contenido útil del documento.");
     const newDoc: KnowledgeDocument = {
       id: "doc_" + Date.now(),
       nombreArchivo: file.name,
@@ -84,4 +100,3 @@ Responde ÚNICAMENTE con un JSON en este formato:
     };
   }
 }
-

@@ -60,6 +60,13 @@ export interface MultiAgentQuoteSynthesisResult {
   insumosDomicilio: Array<
     InsumoHomologado & { cantidad: number; subtotal: number }
   >;
+  materialesSugeridosIA?: Array<{
+    nombre_insumo: string;
+    categoria?: string;
+    cantidad_sugerida?: number;
+    justificacion?: string;
+    costo_unitario_estimado?: number;
+  }>;
   zonaTransporte: ZonaTransporte;
   financials: {
     tarifaHora: number;
@@ -440,6 +447,13 @@ export async function runMultiAgentCognitivePipeline(params: {
   let usedLiveGemini = false;
   let liveModel = "";
   let generationIssue = "Gemini no devolvió una propuesta completa con la estructura requerida.";
+  let materialesSugeridosIA: Array<{
+    nombre_insumo: string;
+    categoria?: string;
+    cantidad_sugerida?: number;
+    justificacion?: string;
+    costo_unitario_estimado?: number;
+  }> = [];
 
   {
     try {
@@ -540,6 +554,15 @@ ${fewShotContext}${knowledgeContext}`;
               String(f.descripcion_vivencial ?? ""),
             ),
           })), totalMin);
+        }
+        if (Array.isArray(parsed.materiales_sugeridos)) {
+          materialesSugeridosIA = parsed.materiales_sugeridos.map((m) => ({
+            nombre_insumo: sanitizeMonetaryLeakageFromText(String(m.nombre_insumo ?? "")),
+            categoria: m.categoria ? sanitizeMonetaryLeakageFromText(String(m.categoria)) : "Vivencial",
+            cantidad_sugerida: typeof m.cantidad_sugerida === "number" ? m.cantidad_sugerida : Math.max(1, Math.ceil(params.aforoPersonas / 15)),
+            justificacion: m.justificacion ? sanitizeMonetaryLeakageFromText(String(m.justificacion)) : undefined,
+            costo_unitario_estimado: typeof m.costo_unitario_estimado === "number" ? m.costo_unitario_estimado : 0,
+          }));
         }
         usedLiveGemini = true;
       }
@@ -724,6 +747,7 @@ ${fewShotContext}${knowledgeContext}`;
     aiExpectedImpact,
     cronogramaMinutos,
     insumosDomicilio,
+    materialesSugeridosIA,
     zonaTransporte,
     financials: {
       tarifaHora,

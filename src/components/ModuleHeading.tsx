@@ -9,17 +9,19 @@ const MODULE_ICONS: Record<string, string[]> = {
   LOGISTICA_TRANSPORTE: ["M3 6h11v12H3zM14 10h4l3 4v4h-7", "M7 18a2 2 0 1 0 0 .1M18 18a2 2 0 1 0 0 .1"],
   FACILITADOR_PORTAL: ["M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z", "M5 21v-2a7 7 0 0 1 14 0v2"],
   DIRECCION_GOBERNANZA_RAG: ["M12 5C8 2 3 3 3 3v16s5-1 9 2c4-3 9-2 9-2V3s-5-1-9 2ZM12 5v16"],
+  USUARIOS_ACCESOS: ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z", "M22 21v-2a4 4 0 0 0-3-3.87", "M16 3.13a4 4 0 0 1 0 7.75"],
 };
 
 const MODULE_PRESENTATION: Record<string, { section: string; title: string; description: string; mark: string }> = {
   COTIZADOR_TRI_PANEL: { section: "Gestión comercial", title: "Cotizador de servicios", description: "Configura el servicio, construye la propuesta con Gemini y revisa el documento final.", mark: "01" },
-  BATCH_MASIVO_SURA: { section: "Gestión comercial", title: "Lotes masivos SURA", description: "Importa solicitudes, revisa los datos y procesa tus cotizaciones en un solo lugar.", mark: "02" },
+  BATCH_MASIVO_SURA: { section: "Gestión comercial", title: "Lotes masivos ARL", description: "Importa solicitudes, revisa los datos y procesa tus cotizaciones en un solo lugar.", mark: "02" },
   LUDICA_ESTUDIO_PEDAGOGICO: { section: "Línea A · Lúdica", title: "Experiencias y agenda", description: "Administra el calendario, programa las actividades y gestiona tu banco de experiencias.", mark: "A" },
-  TECNICA_CONSULTORIA_SST: { section: "Línea B · Consultoría", title: "Técnica e higiene", description: "Consulta el portafolio técnico y revisa los estándares de seguridad y salud.", mark: "B" },
+  TECNICA_CONSULTORIA_SST: { section: "Línea B · Consultoría", title: "Operación técnica y proyectos", description: "Organiza órdenes, presupuesto, planificación, consultores, entregables y seguimiento del proyecto.", mark: "B" },
   OPERACIONES_PILA_AUDITORIA: { section: "Control operativo", title: "Operaciones y auditoría", description: "Revisa documentos, valida evidencias y da seguimiento a la operación.", mark: "03" },
   LOGISTICA_TRANSPORTE: { section: "Recursos y entregas", title: "Logística y transporte", description: "Organiza los despachos de materiales, los insumos y las tarifas de transporte.", mark: "04" },
   FACILITADOR_PORTAL: { section: "Equipo de campo", title: "Portal del facilitador", description: "Presenta tu planilla, consulta tu habilitación y gestiona las evidencias del servicio.", mark: "05" },
   DIRECCION_GOBERNANZA_RAG: { section: "Conocimiento y mejora", title: "Centro de conocimiento", description: "Reúne documentos de referencia y mejoras para las propuestas de Gemini.", mark: "06" },
+  USUARIOS_ACCESOS: { section: "Dirección y seguridad", title: "Usuarios y accesos", description: "Administra cuentas activas, invitaciones, perfiles de rol y fichas de facilitadores.", mark: "07" },
 };
 
 export function ModuleHeading({ module, currentRole, onNavigateToMap }: { module: string; currentRole?: string; onNavigateToMap?: () => void }) {

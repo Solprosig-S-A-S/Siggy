@@ -11,8 +11,8 @@ export function canUseLine(role: AppRole, line: string): boolean {
   return ["gerencia_general", "admin_operaciones"].includes(role) || (role === "ludica_vivencial" && normalizedLine === "LUDICA_VIVENCIAL") || (role === "tecnica_higiene" && normalizedLine === "TECNICA_HIGIENE");
 }
 export function canSeeEconomics(role: AppRole, line: string): boolean {
-  return ["gerencia_general", "admin_operaciones"].includes(role) ||
-    (role === "tecnica_higiene" && (line === "TECNICA_HIGIENE" || line === "NO_LUDICA"));
+  // Commercial sales/margins are distinct from a project's operational budget.
+  return ["gerencia_general", "admin_operaciones"].includes(role);
 }
 export function canManageCalendarCategory(role: AppRole, category: string): boolean {
   return ["gerencia_general", "admin_operaciones"].includes(role) ||

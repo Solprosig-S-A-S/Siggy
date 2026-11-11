@@ -3,6 +3,7 @@ import { isLocalFileUrl } from "../services/localPersistence";
 import { EMPTY_FACILITADOR } from "../lib/emptyEnterpriseData";
 import { bogotaDate, bogotaTime, LudicaCalendarEvent } from "../services/ludicaCalendarService";
 import { ModuloCuentasCobroFacilitador } from "./ModuloCuentasCobroFacilitador";
+import { ModuloCarritoBodega } from "./ModuloCarritoBodega";
 // ========================================================================================
 // PORTAL DEL FACILITADOR EXTERNO (`facilitador_externo` - CIERRE DE BRECHAS #3 y #5)
 // ========================================================================================
@@ -21,6 +22,8 @@ import {
 } from "../services/supabaseRepository";
 
 interface PortalFacilitadorExternoProps {
+  technicalProjects?: React.ReactNode;
+  technicalFocusKey?:string;
   lockedFacilitatorId?: string;
   facilitadores: FacilitadorConPila[];
   agendaServicios: FacilitatorAgendaItem[];
@@ -45,6 +48,8 @@ interface PortalFacilitadorExternoProps {
 export const PortalFacilitadorExterno: React.FC<
   PortalFacilitadorExternoProps
 > = ({
+  technicalProjects,
+  technicalFocusKey,
   lockedFacilitatorId,
   facilitadores,
   agendaServicios,
@@ -74,6 +79,8 @@ export const PortalFacilitadorExterno: React.FC<
   );
   const [isSubmittingEvidence, setIsSubmittingEvidence] =
     useState<boolean>(false);
+  const [portalSubTab, setPortalSubTab] = useState<"PILA_EVIDENCIAS" | "CUENTAS_COBRO" | "CARRITO_BODEGA" | "TECHNICAL_PROJECTS">("PILA_EVIDENCIAS");
+  useEffect(()=>{if(technicalFocusKey)setPortalSubTab("TECHNICAL_PROJECTS");},[technicalFocusKey]);
 
   const facilitadorActual =
     facilitadores.find((f) => f.id === selectedFacilitadorId) ??
@@ -183,24 +190,36 @@ export const PortalFacilitadorExterno: React.FC<
     }
   };
 
-  if (!facilitadorActual.id) return <div className="module-container"><section className="work-panel"><div className="panel-body"><h2>{lockedFacilitatorId !== undefined ? "Tu ficha de facilitador no está disponible" : "No hay facilitadores registrados"}</h2><p>{lockedFacilitatorId !== undefined ? "Pide a administración que vincule tu cuenta con una ficha activa para consultar tu agenda y subir soportes." : "Crea la ficha real desde Usuarios y permisos antes de asignar actividades."}</p></div></section></div>;
+  if (!facilitadorActual.id) return <div className="module-container"><section className="work-panel"><div className="panel-body"><h2>{lockedFacilitatorId !== undefined ? "Tu ficha de facilitador no está disponible" : "No hay facilitadores registrados"}</h2><p>{lockedFacilitatorId !== undefined ? "Pide a administración que vincule tu cuenta con una ficha activa para consultar tu agenda y subir soportes." : "Crea la ficha real desde Usuarios y permisos antes de asignar actividades."}</p></div></section>{technicalProjects}</div>;
 
   return (
     <div className="module-container">
-      <div
-        className="firewall-seal-banner"
-        style={{ marginBottom: 18 }}
-      >
-        <div className="seal-indicator">
-          <span className="pulse-dot" />
-          <span>
-            DOCUMENTOS Y SERVICIOS ASIGNADOS
-          </span>
-        </div>
-        <span className="mono-code">
-          Perfil de facilitador externo
-        </span>
-      </div>
+      <nav className="module-subnav" aria-label="Secciones del Portal del Facilitador">
+        {technicalProjects&&<button type="button" className={`module-subnav-btn ${portalSubTab==="TECHNICAL_PROJECTS"?"active":""}`} onClick={()=>setPortalSubTab("TECHNICAL_PROJECTS")}>Mis proyectos técnicos</button>}
+        <button
+          type="button"
+          className={`module-subnav-btn ${portalSubTab === "PILA_EVIDENCIAS" ? "active" : ""}`}
+          onClick={() => setPortalSubTab("PILA_EVIDENCIAS")}
+        >
+          <span>01 · Seguridad Social PILA y Evidencias</span>
+          <span className="module-subnav-badge">{actividadesAsignadas.length}</span>
+        </button>
+        <button
+          type="button"
+          className={`module-subnav-btn ${portalSubTab === "CUENTAS_COBRO" ? "active" : ""}`}
+          onClick={() => setPortalSubTab("CUENTAS_COBRO")}
+        >
+          <span>02 · Mis Cuentas de Cobro y Liquidación</span>
+        </button>
+        <button
+          type="button"
+          className={`module-subnav-btn ${portalSubTab === "CARRITO_BODEGA" ? "active" : ""}`}
+          onClick={() => setPortalSubTab("CARRITO_BODEGA")}
+        >
+          <span>03 · Bodega, Códigos SKU y Carrito de Dotación</span>
+        </button>
+      </nav>
+      {portalSubTab === "TECHNICAL_PROJECTS" && technicalProjects}
 
       {ocrStatusText && (
         <div
@@ -218,6 +237,7 @@ export const PortalFacilitadorExterno: React.FC<
         </div>
       )}
 
+      {portalSubTab === "PILA_EVIDENCIAS" && (
       <div className="grid-two-columns">
         {/* COLUMNA 1: SUBIDA REAL DE PLANILLA PILA CON PRE-VALIDACIÓN OCR */}
         <section className="work-panel">
@@ -446,16 +466,24 @@ export const PortalFacilitadorExterno: React.FC<
           </form>
         </section>
       </div>
+      )}
 
-      {/* SECCIÓN 03: CUENTAS DE COBRO & LIQUIDACIÓN DE ACTIVIDADES DESDE EL CALENDARIO */}
-      <div style={{ marginTop: 24 }}>
-        <ModuloCuentasCobroFacilitador
-          mode="FACILITADOR"
-          currentFacilitadorId={facilitadorActual.id}
-          facilitadores={facilitadores}
-          calendarEvents={agendaProgramada}
-        />
-      </div>
+      {/* SECCIÓN 02: CUENTAS DE COBRO & LIQUIDACIÓN DE ACTIVIDADES DESDE EL CALENDARIO */}
+      {portalSubTab === "CUENTAS_COBRO" && (
+        <div>
+          <ModuloCuentasCobroFacilitador
+            mode="FACILITADOR"
+            currentFacilitadorId={facilitadorActual.id}
+            facilitadores={facilitadores}
+            calendarEvents={agendaProgramada}
+          />
+        </div>
+      )}
+
+      {/* SECCIÓN 03: BODEGA Y CARRITO DE PEDIDOS SKU DEL FACILITADOR */}
+      {portalSubTab === "CARRITO_BODEGA" && (
+        <ModuloCarritoBodega facilitadorNombre={facilitadorActual.nombre_completo} />
+      )}
     </div>
   );
 };

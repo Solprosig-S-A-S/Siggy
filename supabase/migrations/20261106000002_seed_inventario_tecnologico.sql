@@ -1,0 +1,12 @@
+-- Semilla de inventario tecnológico inicial Solprosig S.A.S.
+INSERT INTO public.inventario_tecnologico (
+    codigo_activo, nombre_dispositivo, tipo_tecnologia, marca_modelo, serial, codigo_qr, estado_operativo, nivel_bateria_pct, ubicacion_actual, especificaciones
+) VALUES
+    ('ACT-VR-01', 'Visor Realidad Virtual Meta Quest 3 128GB (Lúdica Alturas)', 'REALIDAD_VIRTUAL', 'Meta Quest 3', 'MQ3-8821094-01', 'QR-SOL-VR-01', 'DISPONIBLE', 100, 'Sede El Nuevo Bosque (Bodega Tech)', '{"app": "Simulador de Alturas y Vértigo SST v2.4", "accesorios": "2 Mandos Touch Plus, Correa élite, Cable link"}'::jsonb),
+    ('ACT-VR-02', 'Visor Realidad Virtual Meta Quest 3 128GB (Seguridad Vial)', 'REALIDAD_VIRTUAL', 'Meta Quest 3', 'MQ3-8821094-02', 'QR-SOL-VR-02', 'DISPONIBLE', 95, 'Sede El Nuevo Bosque (Bodega Tech)', '{"app": "Simulador de Conducción Defensiva y Distracciones", "accesorios": "2 Mandos Touch Plus, Estuche rígido"}'::jsonb),
+    ('ACT-VR-03', 'Visor Realidad Virtual Meta Quest 3 128GB (Espacios Confinados)', 'REALIDAD_VIRTUAL', 'Meta Quest 3', 'MQ3-8821094-03', 'QR-SOL-VR-03', 'DISPONIBLE', 90, 'Sede El Nuevo Bosque (Bodega Tech)', '{"app": "Simulador LOTO y Espacios Confinados", "accesorios": "2 Mandos Touch Plus, Estuche rígido"}'::jsonb),
+    ('ACT-VR-04', 'Visor Realidad Virtual Meta Quest 3 128GB (Extintores y Fuego)', 'REALIDAD_VIRTUAL', 'Meta Quest 3', 'MQ3-8821094-04', 'QR-SOL-VR-04', 'DISPONIBLE', 100, 'Sede El Nuevo Bosque (Bodega Tech)', '{"app": "Simulador Extinción de Incendios Clase A/B/C", "accesorios": "2 Mandos Touch Plus, Estuche rígido"}'::jsonb),
+    ('ACT-TAB-01', 'Tablet Samsung Galaxy Tab S9 FE 128GB (Encuestas Clima SST)', 'TABLET_EVALUACION', 'Samsung Galaxy Tab S9 FE', 'R52X309981A', 'QR-SOL-TAB-01', 'DISPONIBLE', 100, 'Sede El Nuevo Bosque (Bodega Tech)', '{"funda_antigolpes": true, "lapiz_spen": true, "modo_kiosko": true}'::jsonb),
+    ('ACT-TAB-02', 'Tablet Samsung Galaxy Tab S9 FE 128GB (Batería Psicosocial)', 'TABLET_EVALUACION', 'Samsung Galaxy Tab S9 FE', 'R52X309982B', 'QR-SOL-TAB-02', 'DISPONIBLE', 88, 'Sede El Nuevo Bosque (Bodega Tech)', '{"funda_antigolpes": true, "lapiz_spen": true, "modo_kiosko": true}'::jsonb),
+    ('ACT-TAB-03', 'Tablet Samsung Galaxy Tab S9 FE 128GB (Inspecciones en Campo)', 'TABLET_EVALUACION', 'Samsung Galaxy Tab S9 FE', 'R52X309983C', 'QR-SOL-TAB-03', 'DISPONIBLE', 92, 'Sede El Nuevo Bosque (Bodega Tech)', '{"funda_antigolpes": true, "lapiz_spen": true, "modo_kiosko": true}'::jsonb)
+ON CONFLICT (codigo_activo) DO NOTHING;

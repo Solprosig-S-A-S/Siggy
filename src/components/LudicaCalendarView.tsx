@@ -1,17 +1,9 @@
 import { hasCoordinates, openStreetMapUrl } from "../../supabase/functions/_shared/location.ts";
 import React, { useEffect, useState } from "react";
 import { BacklogOrderCard } from "../services/calendarBridgeService";
-import { bogotaDate, bogotaTime, layoutDayEvents, LudicaCalendarEvent } from "../services/ludicaCalendarService";
+import { bogotaDate, bogotaTime, calendarDays, layoutDayEvents, LudicaCalendarEvent } from "../services/ludicaCalendarService";
 
-export function calendarDays(focus: string, view: "week" | "month"): string[] {
-  const date = new Date(`${view === "month" ? focus.slice(0, 7) + "-01" : focus}T12:00:00-05:00`);
-  const offset = (date.getUTCDay() + 6) % 7;
-  date.setUTCDate(date.getUTCDate() - offset);
-  const count = view === "week" ? 7 : Math.ceil((offset + new Date(Number(focus.slice(0, 4)), Number(focus.slice(5, 7)), 0).getDate()) / 7) * 7;
-  return Array.from({ length: count }, (_, index) => {
-    const next = new Date(date); next.setUTCDate(next.getUTCDate() + index); return bogotaDate(next);
-  });
-}
+export { calendarDays };
 
 const STATUS = { pending: "Pendiente", confirmed: "Confirmada", scheduled: "Programada", in_progress: "En ruta", on_site: "En sitio", completed: "Completada", cancelled: "Cancelada" };
 const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
@@ -35,7 +27,7 @@ export function LudicaCalendarView({ events, backlog, focusDate, view, canManage
   const startHour = Math.min(7, ...segments.map(row => Math.floor(row.start / 60)));
   const endHour = Math.max(20, ...segments.map(row => Math.ceil(row.end / 60)));
   const hours = Array.from({ length: endHour - startHour }, (_, index) => startHour + index);
-  const selectDate = (day: string) => { if (day < bogotaDate()) return; onSelectDate(day); setPanel("day"); };
+  const selectDate = (day: string) => { onSelectDate(day); setPanel("day"); };
   const dayLabel = new Date(`${focusDate}T12:00:00-05:00`).toLocaleDateString("es-CO", { timeZone: "America/Bogota", weekday: "long", day: "numeric", month: "long" });
 
   return <div className="ludica-calendar-layout">
@@ -45,22 +37,22 @@ export function LudicaCalendarView({ events, backlog, focusDate, view, canManage
         {days.map(day => {
           const rows = layoutDayEvents(events, day);
           return <div key={day} className={`ludica-month-day ${day === today ? "is-today" : ""} ${day === focusDate ? "is-selected" : ""} ${day.slice(0, 7) !== focusDate.slice(0, 7) ? "outside-month" : ""}`}>
-            <button type="button" className="ludica-month-date" disabled={day < today} aria-pressed={day === focusDate} aria-label={`Ver agenda del ${day}`} onClick={() => selectDate(day)}>
+            <button type="button" className="ludica-month-date" aria-pressed={day === focusDate} aria-label={`Ver agenda del ${day}`} onClick={() => selectDate(day)}>
               <span>{Number(day.slice(-2))}</span>{rows.length > 0 && <small>{rows.length}</small>}
             </button>
-            <div className="ludica-month-items">{rows.slice(0, 2).map(({ event }) => <button type="button" key={event.id} className={`ludica-month-item ${event.status === "cancelled" ? "is-cancelled" : ""}`} aria-label={`${event.title} · ${bogotaTime(event.start_time)}`} title={`${event.title} · ${bogotaTime(event.start_time)}`} disabled={day < today} onClick={() => selectDate(day)}>
+            <div className="ludica-month-items">{rows.slice(0, 2).map(({ event }) => <button type="button" key={event.id} className={`ludica-month-item ${event.status === "cancelled" ? "is-cancelled" : ""}`} aria-label={`${event.title} · ${bogotaTime(event.start_time)}`} title={`${event.title} · ${bogotaTime(event.start_time)}`} onClick={() => selectDate(day)}>
               <time>{bogotaTime(event.start_time)}</time><span>{event.title}</span>
             </button>)}</div>
-            {rows.length > 2 && <button type="button" className="ludica-month-more" disabled={day < today} onClick={() => selectDate(day)}>+{rows.length - 2} actividades</button>}
+            {rows.length > 2 && <button type="button" className="ludica-month-more" onClick={() => selectDate(day)}>+{rows.length - 2} actividades</button>}
           </div>;
         })}
       </div> : <div className="ludica-week-grid">
         <div className="ludica-time-column"><span className="ludica-day-heading">Hora</span><div style={{ height: hours.length * 64 }}>{hours.map(hour => <span key={hour} style={{ top: (hour - startHour) * 64 }}>{String(hour).padStart(2, "0")}:00</span>)}</div></div>
         {days.map((day, index) => <div className="ludica-day-column" key={day}>
-          <button type="button" className={`ludica-day-heading ${day === today ? "is-today" : ""} ${day === focusDate ? "is-selected" : ""}`} disabled={day < today} onClick={() => selectDate(day)}><span>{WEEKDAYS[index]}</span><strong>{Number(day.slice(-2))}</strong></button>
+          <button type="button" className={`ludica-day-heading ${day === today ? "is-today" : ""} ${day === focusDate ? "is-selected" : ""}`} onClick={() => selectDate(day)}><span>{WEEKDAYS[index]}</span><strong>{Number(day.slice(-2))}</strong></button>
           <div className="ludica-day-track" style={{ height: hours.length * 64 }}>
             {hours.map(hour => <button type="button" key={hour} className="ludica-hour-line" disabled={!canManage || day < today} aria-label={`Agendar el ${day} a las ${hour}:00`} onClick={() => onCreate(day, `${String(hour).padStart(2, "0")}:00`)} />)}
-            {layoutDayEvents(events, day).map(({ event, start, end, column, columns }) => <button type="button" key={event.id} className={`ludica-calendar-event ${end - start < 40 ? "is-compact" : ""} ${event.status === "cancelled" ? "is-cancelled" : ""}`} style={{ top: (start - startHour * 60) / 60 * 64, height: Math.max(16, (end - start) / 60 * 64 - 2), left: `calc(${column * 100 / columns}% + 3px)`, width: `calc(${100 / columns}% - 6px)` }} title={`${event.title} · ${event.company_name_snapshot} · ${bogotaTime(event.start_time)}–${bogotaTime(event.end_time)}`} disabled={day < today} onClick={() => selectDate(day)}>
+            {layoutDayEvents(events, day).map(({ event, start, end, column, columns }) => <button type="button" key={event.id} className={`ludica-calendar-event ${end - start < 40 ? "is-compact" : ""} ${event.status === "cancelled" ? "is-cancelled" : ""}`} style={{ top: (start - startHour * 60) / 60 * 64, height: Math.max(16, (end - start) / 60 * 64 - 2), left: `calc(${column * 100 / columns}% + 3px)`, width: `calc(${100 / columns}% - 6px)` }} title={`${event.title} · ${event.company_name_snapshot} · ${bogotaTime(event.start_time)}–${bogotaTime(event.end_time)}`} onClick={() => selectDate(day)}>
               <span>{bogotaTime(event.start_time)}–{bogotaTime(event.end_time)}</span><strong>{event.title}</strong><small>{event.company_name_snapshot}</small>
             </button>)}
           </div>

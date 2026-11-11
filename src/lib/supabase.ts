@@ -63,7 +63,7 @@ export function isLiveGeminiConfigured(): boolean {
   return Boolean(import.meta.env.DEV || import.meta.env.MODE === "review" || isLiveSupabaseConfigured());
 }
 
-/** Observe an existing session without opening or changing the login flow. */
+/** Configuration does not grant access: sharing requires a real Auth session. */
 export async function hasCloudSession(): Promise<boolean> {
   try { return Boolean((await getSupabaseClient()?.auth.getSession())?.data?.session?.access_token); }
   catch { return false; }

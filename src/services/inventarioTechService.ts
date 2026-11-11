@@ -1,0 +1,296 @@
+// ========================================================================================
+// SERVICIO DE INVENTARIO TECNOLÓGICO Y CADENA DE CUSTODIA (SOLPROSIG TECH CORE)
+// ========================================================================================
+// Conexión dual:
+// 1. App Móvil Flutter: Escaneo de códigos QR con cámara, firmas digitales de actas y check-in de batería.
+// 2. Siggy Web (Samuel Henríquez): Supervisión ejecutiva, reservas automáticas desde Cotizaciones y RLS.
+// ========================================================================================
+
+import { appStorage as localStorage } from "../lib/accountStorage";
+import { isDemoRecord } from "../lib/demoDataCleanup";
+import { getSupabaseClient, isLiveSupabaseConfigured } from "../lib/supabase";
+import {
+  CustodiaDispositivo,
+  DispositivoTecnologico,
+  EstadoCustodiaPrestamo,
+  EstadoOperativoActivo,
+  INVENTARIO_TECNOLOGICO_SEED,
+  TipoTecnologia,
+} from "../types/enterprise";
+
+const STORAGE_KEYS = {
+  INVENTARIO: "siggy_v45_inventario_tecnologico",
+  CUSTODIAS: "siggy_v45_custodia_dispositivos",
+};
+
+export const InventarioTechService = {
+  // Obtener todo el inventario de activos tecnológicos
+  async getInventarioTecnologico(): Promise<DispositivoTecnologico[]> {
+    let local: DispositivoTecnologico[] = [];
+    try {
+      const stored = localStorage.getItem(STORAGE_KEYS.INVENTARIO);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        local = Array.isArray(parsed) ? parsed.filter((row) => !isDemoRecord(row)) : [];
+      } else {
+        local = INVENTARIO_TECNOLOGICO_SEED;
+      }
+    } catch {
+      local = INVENTARIO_TECNOLOGICO_SEED;
+    }
+
+    if (isLiveSupabaseConfigured()) {
+      try {
+        const client = getSupabaseClient();
+        if (client) {
+          const { data, error } = await client
+            .from("inventario_tecnologico")
+            .select("*")
+            .order("codigo_activo", { ascending: true });
+
+          if (!error && data) {
+            const remote: DispositivoTecnologico[] = data.filter((row: any) => !isDemoRecord(row)).map((row: any) => ({
+              id: row.id,
+              codigo_activo: row.codigo_activo,
+              nombre_dispositivo: row.nombre_dispositivo,
+              tipo_tecnologia: row.tipo_tecnologia as TipoTecnologia,
+              marca_modelo: row.marca_modelo || "",
+              serial: row.serial,
+              codigo_qr: row.codigo_qr,
+              estado_operativo: row.estado_operativo as EstadoOperativoActivo,
+              nivel_bateria_pct: Number(row.nivel_bateria_pct) || 100,
+              custodio_actual_id: row.custodio_actual_id,
+              custodio_actual_nombre: row.custodio_actual_nombre,
+              ubicacion_actual: row.ubicacion_actual || "Sede El Nuevo Bosque (Bodega Tech)",
+              ultimo_check_in: row.ultimo_check_in || row.actualizado_en || new Date().toISOString(),
+              especificaciones: typeof row.especificaciones === "object" ? row.especificaciones : {},
+              foto_activo_url: row.foto_activo_url,
+              creado_por: row.creado_por,
+              creado_en: row.creado_en,
+              actualizado_en: row.actualizado_en,
+            }));
+
+            // Merge local and remote
+            const merged = [...remote];
+            local.forEach((item) => {
+              if (!merged.some((m) => m.id === item.id || m.codigo_activo === item.codigo_activo)) {
+                merged.push(item);
+              }
+            });
+            localStorage.setItem(STORAGE_KEYS.INVENTARIO, JSON.stringify(merged));
+            return merged;
+          }
+        }
+      } catch {
+        // Fallback local seguro
+      }
+    }
+
+    return local;
+  },
+
+  // Guardar o actualizar un activo tecnológico
+  async saveDispositivo(dispositivo: DispositivoTecnologico): Promise<DispositivoTecnologico> {
+    const list = await this.getInventarioTecnologico();
+    const idx = list.findIndex((d) => d.id === dispositivo.id || d.codigo_activo === dispositivo.codigo_activo);
+    let updated: DispositivoTecnologico[];
+
+    if (idx >= 0) {
+      updated = [...list];
+      updated[idx] = { ...dispositivo, actualizado_en: new Date().toISOString() };
+    } else {
+      updated = [dispositivo, ...list];
+    }
+
+    try {
+      localStorage.setItem(STORAGE_KEYS.INVENTARIO, JSON.stringify(updated));
+    } catch {}
+
+    if (isLiveSupabaseConfigured()) {
+      try {
+        const client = getSupabaseClient();
+        if (client) {
+          await client.from("inventario_tecnologico").upsert({
+            id: dispositivo.id.includes("-") && dispositivo.id.length === 36 ? dispositivo.id : undefined,
+            codigo_activo: dispositivo.codigo_activo,
+            nombre_dispositivo: dispositivo.nombre_dispositivo,
+            tipo_tecnologia: dispositivo.tipo_tecnologia,
+            marca_modelo: dispositivo.marca_modelo,
+            serial: dispositivo.serial,
+            codigo_qr: dispositivo.codigo_qr,
+            estado_operativo: dispositivo.estado_operativo,
+            nivel_bateria_pct: dispositivo.nivel_bateria_pct,
+            custodio_actual_id: dispositivo.custodio_actual_id,
+            custodio_actual_nombre: dispositivo.custodio_actual_nombre,
+            ubicacion_actual: dispositivo.ubicacion_actual,
+            especificaciones: dispositivo.especificaciones || {},
+            foto_activo_url: dispositivo.foto_activo_url,
+            actualizado_en: new Date().toISOString(),
+          });
+        }
+      } catch {}
+    }
+
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("siggy_inventario_tech_updated", { detail: updated }));
+    }
+
+    return dispositivo;
+  },
+
+  // Obtener historial de custodias y préstamos
+  async getCustodias(): Promise<CustodiaDispositivo[]> {
+    let local: CustodiaDispositivo[] = [];
+    try {
+      const stored = localStorage.getItem(STORAGE_KEYS.CUSTODIAS);
+      if (stored) local = JSON.parse(stored);
+    } catch {}
+
+    if (isLiveSupabaseConfigured()) {
+      try {
+        const client = getSupabaseClient();
+        if (client) {
+          const { data, error } = await client
+            .from("custodia_dispositivos")
+            .select("*")
+            .order("fecha_prestamo", { ascending: false });
+
+          if (!error && data && data.length > 0) {
+            const remote: CustodiaDispositivo[] = data.map((row: any) => ({
+              id: row.id,
+              dispositivo_id: row.dispositivo_id,
+              consecutivo_siggy: row.consecutivo_siggy,
+              evento_calendario_id: row.evento_calendario_id,
+              empresa_cliente: row.empresa_cliente,
+              facilitador_id: row.facilitador_id,
+              assigned_worker_id: row.assigned_worker_id,
+              facilitador_nombre: row.facilitador_nombre,
+              fecha_prestamo: row.fecha_prestamo,
+              fecha_devolucion_esperada: row.fecha_devolucion_esperada,
+              fecha_devolucion_real: row.fecha_devolucion_real,
+              estado_prestamo: row.estado_prestamo as EstadoCustodiaPrestamo,
+              bateria_salida_pct: Number(row.bateria_salida_pct) || undefined,
+              bateria_retorno_pct: Number(row.bateria_retorno_pct) || undefined,
+              acta_entrega_firma_url: row.acta_entrega_firma_url,
+              foto_estado_salida_url: row.foto_estado_salida_url,
+              foto_estado_retorno_url: row.foto_estado_retorno_url,
+              observaciones_salida: row.observaciones_salida,
+              observaciones_retorno: row.observaciones_retorno,
+              autorizado_por: row.autorizado_por,
+              creado_en: row.creado_en,
+              actualizado_en: row.actualizado_en,
+            }));
+            localStorage.setItem(STORAGE_KEYS.CUSTODIAS, JSON.stringify(remote));
+            return remote;
+          }
+        }
+      } catch {}
+    }
+
+    return local;
+  },
+
+  // Registrar un préstamo o entrega en custodia
+  async registrarCustodia(custodia: CustodiaDispositivo): Promise<CustodiaDispositivo> {
+    const list = await this.getCustodias();
+    const updated = [custodia, ...list];
+    try {
+      localStorage.setItem(STORAGE_KEYS.CUSTODIAS, JSON.stringify(updated));
+    } catch {}
+
+    // Sincronizar estado en inventario local
+    const inventario = await this.getInventarioTecnologico();
+    const targetDisp = inventario.find((d) => d.id === custodia.dispositivo_id);
+    if (targetDisp) {
+      targetDisp.estado_operativo = custodia.estado_prestamo === "RESERVADO" ? "RESERVADO" : "EN_CUSTODIA_CAMPO";
+      targetDisp.custodio_actual_id = custodia.facilitador_id;
+      targetDisp.custodio_actual_nombre = custodia.facilitador_nombre;
+      targetDisp.ubicacion_actual = `En Campo · ${custodia.empresa_cliente}`;
+      if (custodia.bateria_salida_pct !== undefined) {
+        targetDisp.nivel_bateria_pct = custodia.bateria_salida_pct;
+      }
+      await this.saveDispositivo(targetDisp);
+    }
+
+    if (isLiveSupabaseConfigured()) {
+      try {
+        const client = getSupabaseClient();
+        if (client) {
+          await client.from("custodia_dispositivos").insert({
+            id: custodia.id.includes("-") && custodia.id.length === 36 ? custodia.id : undefined,
+            dispositivo_id: custodia.dispositivo_id,
+            consecutivo_siggy: custodia.consecutivo_siggy,
+            evento_calendario_id: custodia.evento_calendario_id,
+            empresa_cliente: custodia.empresa_cliente,
+            facilitador_id: custodia.facilitador_id,
+            assigned_worker_id: custodia.assigned_worker_id,
+            facilitador_nombre: custodia.facilitador_nombre,
+            fecha_prestamo: custodia.fecha_prestamo,
+            fecha_devolucion_esperada: custodia.fecha_devolucion_esperada,
+            estado_prestamo: custodia.estado_prestamo,
+            bateria_salida_pct: custodia.bateria_salida_pct,
+            observaciones_salida: custodia.observaciones_salida,
+            autorizado_por: custodia.autorizado_por,
+          });
+        }
+      } catch {}
+    }
+
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("siggy_custodias_updated", { detail: updated }));
+    }
+
+    return custodia;
+  },
+
+  // Check de disponibilidad para el Cotizador Tri-Panel (Opción 2)
+  async checkDisponibilidad(tipo: TipoTecnologia): Promise<{
+    disponibles: number;
+    total: number;
+    itemsDisponibles: DispositivoTecnologico[];
+  }> {
+    const todos = await this.getInventarioTecnologico();
+    const filtrados = todos.filter((d) => d.tipo_tecnologia === tipo);
+    const disponibles = filtrados.filter((d) => d.estado_operativo === "DISPONIBLE");
+
+    return {
+      disponibles: disponibles.length,
+      total: filtrados.length,
+      itemsDisponibles: disponibles,
+    };
+  },
+
+  // Reservar equipos automáticamente para una cotización aprobada o agendada
+  async reservarEquiposParaCotizacion(params: {
+    consecutivo: string;
+    empresa: string;
+    tipo: TipoTecnologia;
+    cantidad: number;
+    facilitadorNombre?: string;
+    facilitadorId?: string;
+    fechaEsperada?: string;
+  }): Promise<DispositivoTecnologico[]> {
+    const { itemsDisponibles } = await this.checkDisponibilidad(params.tipo);
+    const seleccionados = itemsDisponibles.slice(0, params.cantidad);
+
+    for (const disp of seleccionados) {
+      const nuevaCustodia: CustodiaDispositivo = {
+        id: "CUST-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
+        dispositivo_id: disp.id,
+        consecutivo_siggy: params.consecutivo,
+        empresa_cliente: params.empresa,
+        facilitador_id: params.facilitadorId,
+        facilitador_nombre: params.facilitadorNombre || "Facilitador por asignar",
+        fecha_prestamo: new Date().toISOString(),
+        fecha_devolucion_esperada: params.fechaEsperada,
+        estado_prestamo: "RESERVADO",
+        bateria_salida_pct: disp.nivel_bateria_pct,
+        observaciones_salida: `Reserva automática generada desde cotización ${params.consecutivo}. Preparar en Bodega Tech El Nuevo Bosque.`,
+        autorizado_por: "Dirección General (Samuel Henríquez)",
+      };
+      await this.registrarCustodia(nuevaCustodia);
+    }
+
+    return seleccionados;
+  },
+};

@@ -40,6 +40,7 @@ export interface BatchRowItem {
   dinamicaId?: string;
   consecutivo: string;
   canal: CanalCliente;
+  nombreArl?: string;
   empresaNombre: string;
   empresa?: string;
   nit: string;
@@ -212,7 +213,11 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
       }
 
       const canal: CanalCliente =
-        parts[0]?.toUpperCase() === "PARTICULAR" ? "PARTICULAR" : "ARL_SURA";
+        ((parts[0] || "").trim().toUpperCase() === "PARTICULAR" ? "PARTICULAR" : "ARL_SURA");
+      const rawCanal = (parts[0] || "").trim();
+      const detectedArl = canal === "ARL_SURA"
+        ? (/^ARL/i.test(rawCanal) ? rawCanal : (rawCanal && rawCanal.toUpperCase() !== "CONVENIO" ? `ARL ${rawCanal}` : "ARL SURA"))
+        : undefined;
       const empresaNombre = parts[1], nit = parts[2], emailEmpresa = parts[3], municipio = parts[4];
       const linea: "LUDICA" | "NO_LUDICA" = parts[5]?.toUpperCase() === "NO_LUDICA" ? "NO_LUDICA" : "LUDICA";
       if (!canUseLine(normalizedRole, linea)) {
@@ -257,9 +262,10 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
       const totalPropuesta = baseGravable + valorIva;
 
       out.push({
-        consecutivo: `COT-${canal === "ARL_SURA" ? "SURA" : "PART"}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+        consecutivo: `COT-${canal === "ARL_SURA" ? (detectedArl ? detectedArl.replace(/^ARL\s*/i, "").slice(0, 4).toUpperCase() : "SURA") : "PART"}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
         dinamicaId: matchedDinamica.id,
         canal,
+        nombreArl: detectedArl,
         empresaNombre,
         empresa: empresaNombre,
         nit,
@@ -324,6 +330,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
 
     const compilerInput: DualDocumentCompilerInput = {
       consecutivo: row.consecutivo,
+      nombreArl: row.canal === "ARL_SURA" ? (row.nombreArl || "ARL SURA") : "Particular",
       canal: row.canal,
       empresaNombre: row.empresaNombre,
       empresaNit: row.nit,
@@ -336,7 +343,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
       dinamica,
       cronogramaEscalado: dinamica.fases_cronograma,
       notasMetodologicas:
-        "Intervención generada en procesamiento masivo por lotes bajo estándares del Firewall Comercial ARL SURA.",
+        `Intervención generada en procesamiento masivo por lotes bajo estándares del Firewall Comercial ${row.nombreArl || "ARL"}.`,
       insumosIncluidos: skusToRender.map((i) => ({
         sku: i.sku,
         nombre_insumo: i.nombre_insumo,

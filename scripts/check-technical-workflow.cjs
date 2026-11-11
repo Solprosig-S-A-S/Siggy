@@ -1,0 +1,1035 @@
+const assert = require("node:assert/strict"),
+  fs = require("node:fs"),
+  path = require("node:path"),
+  Module = require("node:module"),
+  esbuild = require("esbuild");
+require("./check-technical-hooks.cjs");
+if (process.exitCode) throw new Error("Technical UI hook validation failed.");
+const cache = new Map(),
+  database = new Map();
+let account = "test-a",
+  epoch = 0;
+function load(relative) {
+  const filename = path.resolve(relative);
+  if (cache.has(filename)) return cache.get(filename).exports;
+  const compiled = new Module(filename);
+  compiled.paths = Module._nodeModulePaths(process.cwd());
+  cache.set(filename, compiled);
+  const native = compiled.require.bind(compiled);
+  compiled.require = (name) => {
+    if (name.endsWith("/lib/accountStorage"))
+      return {
+        captureAccountGuard() {
+          const current = epoch;
+          return () => {
+            if (current !== epoch) throw new Error("Account changed");
+          };
+        },
+      };
+    if (name.endsWith("/lib/supabase"))
+      return {
+        getSupabaseClient: () => null,
+        isLiveSupabaseConfigured: () => false,
+      };
+    if (name === "./localPersistence")
+      return {
+        readLocalRecord: async (key) => database.get(`${account}|${key}`),
+        readLocalRecords: async (prefix) =>
+          [...database]
+            .filter(([key]) => key.startsWith(`${account}|${prefix}`))
+            .map(([, value]) => value),
+        writeLocalRecord: async (key, value) =>
+          database.set(`${account}|${key}`, structuredClone(value)),
+        deleteLocalRecord: async (key) => database.delete(`${account}|${key}`),
+        writeLocalRecordIfRevision: async (key, value, expected) => {
+          const scoped = `${account}|${key}`;
+          assert.equal(database.get(scoped)?.revision || 0, expected);
+          database.set(scoped, structuredClone(value));
+        },
+      };
+    if (name.startsWith(".")) {
+      const target = path.resolve(path.dirname(filename), name);
+      for (const candidate of [target, target + ".ts"])
+        if (fs.existsSync(candidate) && !fs.statSync(candidate).isDirectory())
+          return load(candidate);
+    }
+    return native(name);
+  };
+  compiled._compile(
+    esbuild.transformSync(fs.readFileSync(filename, "utf8"), {
+      loader: "ts",
+      format: "cjs",
+    }).code,
+    filename,
+  );
+  return compiled.exports;
+}
+(async () => {
+  const {
+    applyTechnicalCommand: apply,
+    technicalSummary,
+    technicalClosureBlockers,
+    technicalAlerts,
+    projectTechnicalWorkspace,
+  } = load("supabase/functions/_shared/technicalWorkflow.ts");
+  const uuid = () => crypto.randomUUID(),
+    admin = { id: uuid(), name: "Test director", role: "gerencia_general" },
+    coordinator = {
+      id: uuid(),
+      name: "Test coordinator",
+      role: "tecnica_higiene",
+    },
+    worker = {
+      id: uuid(),
+      name: "Test worker",
+      role: "facilitador_externo",
+      facilitatorId: uuid(),
+    },
+    other = { ...worker, id: uuid(), facilitatorId: uuid() };
+  let now = "2026-11-10T12:00:00Z";
+  const core = {
+    id: uuid(),
+    title: "Isolated workflow fixture",
+    company: "Test fixture, not an operational record",
+    companyNit: "",
+    contactEmail: "",
+    kind: "project",
+    origin: "arl",
+    arl: "Test agreement",
+    quoteId: null,
+    quoteReference: "",
+    directorId: admin.id,
+    startDate: "2027-01-01",
+    endDate: "2027-02-28",
+    scope: "Test scope",
+  };
+  let data = apply(null, { type: "create", core }, admin, now);
+  const send = (command, actor = admin) =>
+    (data = apply(data, command, actor, now));
+  assert.throws(
+    () =>
+      apply(
+        null,
+        { type: "create", core: { ...core, contactEmail: "invalid" } },
+        admin,
+        now,
+      ),
+    /correo/,
+  );
+  assert.throws(
+    () => apply(null, { type: "create", core }, worker, now),
+    /crear/,
+  );
+  const order = {
+    id: uuid(),
+    reference: "TEST-ORDER",
+    arl: "Test agreement",
+    contact: "",
+    notes: "",
+    startDate: core.startDate,
+    endDate: core.endDate,
+    authorizedHours: 8,
+    authorizedHourlyValue: 900,
+    paymentCeiling: 150,
+    level: "Recorded order level",
+    status: "active",
+    reason: "",
+  };
+  send({ type: "order", item: order });
+  const period = {
+    id: uuid(),
+    month: "2027-01",
+    authorizedAmount: 1000,
+    reserveAmount: 100,
+    fixedCosts: 100,
+    notes: "Isolated budget fixture",
+    approved: true,
+  };
+  assert.throws(
+    () => apply(data, { type: "period", item: period }, coordinator, now),
+    /autorizar/,
+  );
+  send({ type: "period", item: period });
+  const activity = {
+    id: uuid(),
+    title: "January fixture",
+    description: "",
+    month: "2027-01",
+    orderId: order.id,
+    requirement: "",
+    finding: "",
+    action: "",
+    deliverables: "Recorded output",
+    plannedHours: 4,
+    hourType: "operational",
+    billable: true,
+    dueDate: "2027-01-31",
+    status: "planned",
+    reason: "",
+  };
+  send({ type: "activity", item: activity });
+  send({
+    type: "activity",
+    item: {
+      ...activity,
+      id: uuid(),
+      title: "February fixture",
+      month: "2027-02",
+      dueDate: "2027-02-28",
+    },
+  });
+  assert.equal(data.orders.length, 1);
+  assert.equal(data.activities.length, 2);
+  assert.equal(technicalSummary(data).plannedHours, 8);
+  assert.throws(
+    () =>
+      apply(
+        data,
+        {
+          type: "activity",
+          item: { ...activity, id: uuid(), plannedHours: 1 },
+        },
+        admin,
+        now,
+      ),
+    /autorizadas/,
+  );
+  const assignment = {
+    id: uuid(),
+    activityId: activity.id,
+    facilitatorId: worker.facilitatorId,
+    personName: worker.name,
+    userId: worker.id,
+    hours: 4,
+    hourlyPay: 100,
+    start: "2027-01-15T08:00:00-05:00",
+    end: "2027-01-15T12:00:00-05:00",
+    location: {
+      latitude: 10.4,
+      longitude: -75.5,
+      label: "Test coordinates",
+      municipality: "Test fixture",
+      source: "map",
+    },
+    notes: "",
+    status: "planned",
+    reason: "",
+  };
+  assert.throws(
+    () =>
+      apply(
+        data,
+        { type: "assignment", item: { ...assignment, hourlyPay: 151 } },
+        admin,
+        now,
+      ),
+    /tope/,
+  );
+  assert.throws(
+    () =>
+      apply(
+        data,
+        { type: "assignment", item: { ...assignment, location: null } },
+        admin,
+        now,
+      ),
+    /mapa/,
+  );
+  assert.throws(
+    () =>
+      apply(
+        data,
+        {
+          type: "assignment",
+          item: { ...assignment, start: "2026-01-01T08:00:00-05:00" },
+        },
+        admin,
+        now,
+      ),
+    /anteriores/,
+  );
+  send({ type: "assignment", item: assignment });
+  assert.throws(
+    () =>
+      apply(
+        data,
+        { type: "period", item: { ...period, authorizedAmount: 300 } },
+        admin,
+        now,
+      ),
+    /presupuesto/,
+  );
+  now = "2027-01-15T19:00:00Z";
+  const execution = {
+    id: uuid(),
+    assignmentId: assignment.id,
+    date: "2027-01-15",
+    actualHours: 2,
+    result: "Partial test output",
+    justification: "Partial execution fixture",
+    outcome: "partial",
+    authorId: admin.id,
+    review: "approved",
+    recognizedHours: 999,
+    reviewNotes: "forged",
+    reviewerId: admin.id,
+  };
+  assert.throws(
+    () => apply(data, { type: "execution", item: execution }, other, now),
+    /acceso|asignado/,
+  );
+  send({ type: "execution", item: execution }, worker);
+  assert.equal(data.executions[0].authorId, worker.id);
+  assert.equal(data.executions[0].review, "pending");
+  assert.equal(data.executions[0].recognizedHours, null);
+  assert.throws(
+    () =>
+      apply(
+        data,
+        {
+          type: "review_execution",
+          id: execution.id,
+          approved: true,
+          recognizedHours: 2,
+          notes: "Review",
+        },
+        coordinator,
+        now,
+      ),
+    /director/,
+  );
+  assert.throws(
+    () =>
+      apply(
+        data,
+        {
+          type: "review_execution",
+          id: execution.id,
+          approved: true,
+          recognizedHours: 5,
+          notes: "Review",
+        },
+        admin,
+        now,
+      ),
+    /reconocidas/,
+  );
+  send({
+    type: "review_execution",
+    id: execution.id,
+    approved: true,
+    recognizedHours: 2,
+    notes: "Director accepted output",
+  });
+  require("./check-technical-logic.cjs")({
+    apply,
+    data,
+    admin,
+    worker,
+    assignment,
+    activity,
+    now,
+    technicalSummary,
+    technicalClosureBlockers,
+    technicalCalendarChangeIds: load(
+      "supabase/functions/_shared/technicalScheduling.ts",
+    ).technicalCalendarChangeIds,
+  });
+  send({
+    type: "assignment",
+    item: {
+      ...assignment,
+      status: "cancelled",
+      reason: "Reassign remaining hours",
+    },
+  });
+  assert.equal(
+    technicalSummary(data).committed,
+    200,
+    "Accepted work must retain its resource after cancellation",
+  );
+  assert.throws(
+    () =>
+      apply(
+        data,
+        {
+          type: "assignment",
+          item: { ...assignment, id: uuid(), hours: 3, start: "", end: "" },
+        },
+        admin,
+        now,
+      ),
+    /aceptadas|planificadas/,
+  );
+  const replacement = {
+    ...assignment,
+    id: uuid(),
+    hours: 2,
+    start: "",
+    end: "",
+  };
+  send({ type: "assignment", item: replacement });
+  assert.equal(technicalSummary(data).committed, 400);
+  const report = {
+    id: uuid(),
+    title: "Test consolidated report",
+    from: "2027-01-01",
+    to: "2027-01-31",
+    cadence: "bimonthly",
+    scope: "Fixture",
+    results: "Recorded results",
+    obstacles: "",
+    contributors: [
+      {
+        facilitatorId: worker.facilitatorId,
+        name: worker.name,
+        text: "forged submission",
+        submitted: true,
+        authorId: worker.id,
+      },
+    ],
+    status: "approved",
+    reviewerId: admin.id,
+  };
+  send({ type: "report", item: report });
+  assert.equal(data.reports[0].contributors[0].submitted, false);
+  assert.throws(
+    () => apply(data, { type: "approve_report", id: report.id }, admin, now),
+    /aportes/,
+  );
+  send(
+    {
+      type: "contribution",
+      id: report.id,
+      text: "Actual test contribution",
+      submitted: true,
+      facilitatorId: worker.facilitatorId,
+    },
+    worker,
+  );
+  send({ type: "approve_report", id: report.id });
+  assert.equal(data.reports[0].status, "approved");
+  const snapshot = structuredClone(data.reports[0].approvedSnapshot);
+  assert.equal(snapshot.actualHours, 2);
+  assert.equal(snapshot.recognizedHours, 2);
+  assert.equal(snapshot.projectTitle, core.title);
+  send({
+    type: "details",
+    core: { ...data.core, title: "Changed planning title" },
+  });
+  assert.deepEqual(
+    data.reports[0].approvedSnapshot,
+    snapshot,
+    "Approved report metrics and identity must stay frozen when planning changes",
+  );
+  assert.throws(
+    () => apply(data, { type: "approve_report", id: report.id }, admin, now),
+    /aprobación anterior/,
+  );
+  assert.throws(
+    () =>
+      apply(
+        data,
+        {
+          type: "review_activity",
+          id: activity.id,
+          percentage: 50,
+          notes: "Attempt",
+        },
+        coordinator,
+        now,
+      ),
+    /director/,
+  );
+  assert.throws(
+    () =>
+      apply(
+        data,
+        {
+          type: "review_activity",
+          id: activity.id,
+          percentage: 101,
+          notes: "Outside range",
+        },
+        admin,
+        now,
+      ),
+    /100/,
+  );
+  send({
+    type: "review_activity",
+    id: activity.id,
+    percentage: 35,
+    notes: "Director verified the actual outputs",
+  });
+  send({
+    type: "activity",
+    item: {
+      ...data.activities[0],
+      verifiedProgress: 100,
+      progressReviewerId: coordinator.id,
+    },
+  });
+  assert.equal(
+    data.activities[0].verifiedProgress,
+    35,
+    "Editing a plan must not forge director-verified progress",
+  );
+  assert.equal(data.activities[0].progressReviewerId, admin.id);
+
+  assert.throws(
+    () =>
+      apply(
+        data,
+        {
+          type: "contribution",
+          id: report.id,
+          text: "Change",
+          submitted: true,
+          facilitatorId: worker.facilitatorId,
+        },
+        worker,
+        now,
+      ),
+    /abierto/,
+  );
+  const doc = {
+    id: uuid(),
+    activityId: activity.id,
+    executionId: execution.id,
+    type: "visit_record",
+    title: "Test visit record",
+    period: "2027-01",
+    summary: "Work",
+    results: "Results",
+    commitments: "",
+    attachments: [
+      {
+        name: "Test attachment",
+        url: "storage://auditoria-operaciones/test-only",
+      },
+    ],
+    templateName: "",
+    officialTemplatePending: true,
+    dueDate: "2027-01-16",
+    authorId: admin.id,
+    status: "submitted",
+    reviewerId: null,
+    reviewNotes: "",
+    version: 1,
+  };
+  send({ type: "document", item: doc }, worker);
+  assert.throws(
+    () =>
+      apply(
+        data,
+        {
+          type: "review_document",
+          id: doc.id,
+          approved: true,
+          notes: "Reviewed",
+        },
+        admin,
+        now,
+      ),
+    /formato/,
+  );
+  send(
+    {
+      type: "document",
+      item: {
+        ...data.documents[0],
+        officialTemplatePending: false,
+        templateName: "Isolated test template",
+        status: "submitted",
+      },
+    },
+    worker,
+  );
+  send({
+    type: "review_document",
+    id: doc.id,
+    approved: true,
+    notes: "Test review",
+  });
+  const approved = data.documents[0];
+  assert.throws(
+    () =>
+      apply(
+        data,
+        { type: "document", item: { ...approved, status: "draft" } },
+        worker,
+        now,
+      ),
+    /otra versión/,
+  );
+  send({
+    type: "document",
+    item: {
+      ...approved,
+      id: uuid(),
+      previousVersionId: approved.id,
+      status: "draft",
+    },
+  });
+  assert.equal(data.documents[0].id, approved.id);
+  assert.ok(data.documents[1].version > approved.version);
+  send({
+    type: "finance",
+    item: {
+      id: uuid(),
+      type: "client_invoice",
+      reference: "TEST-INVOICE",
+      date: "2027-01-20",
+      month: "2027-01",
+      amount: 300,
+      status: "pending",
+      assignmentId: null,
+      notes: "Test-only invoice",
+    },
+  });
+  const projected = projectTechnicalWorkspace(data, worker);
+  assert.equal(projected.finance.length, 0);
+  assert.equal(projected.periods.length, 0);
+  assert.equal(projected.orders.length, 0);
+  assert.ok(projected.assignments.every((item) => item.hourlyPay === null));
+  assert.equal(projectTechnicalWorkspace(data, coordinator).finance.length, 0);
+  assert.equal(
+    data.finance.length,
+    1,
+    "Projection must not mutate authoritative data",
+  );
+  assert.ok(technicalClosureBlockers(data).length > 0);
+  assert.ok(technicalAlerts(data, "2027-02-01").length > 0);
+  send({
+    type: "order",
+    item: { ...order, status: "withdrawn", reason: "Test withdrawal" },
+  });
+  assert.equal(data.orders.length, 1);
+  assert.ok(data.assignments.every((item) => item.status === "cancelled"));
+  assert.equal(data.executions[0].review, "approved");
+  const service = load("src/services/technicalWorkflowService.ts");
+  const local = await service.commitTechnicalCommand(
+    null,
+    { type: "create", core: { ...core, id: uuid(), origin: "provisional" } },
+    admin,
+    true,
+  );
+  assert.equal(local.source, "local");
+  assert.equal(local.pending.length, 1);
+  await service.commitTechnicalCommand(
+    local,
+    { type: "activate" },
+    admin,
+    true,
+  );
+  await assert.rejects(
+    service.commitTechnicalCommand(local, { type: "activate" }, admin, true),
+    /otra ventana/,
+  );
+  account = "test-b";
+  epoch++;
+  assert.equal(
+    (await service.loadTechnicalWorkspaces(true)).records.length,
+    0,
+    "Local projects must be isolated by account",
+  );
+  const permissions = load("supabase/functions/_shared/accessControl.ts");
+  assert.equal(
+    permissions.canSeeEconomics("tecnica_higiene", "TECNICA_HIGIENE"),
+    false,
+  );
+  assert.equal(
+    permissions.canSeeEconomics("gerencia_general", "TECNICA_HIGIENE"),
+    true,
+  );
+  const source = load(
+    "supabase/functions/_shared/technicalQuotationSource.ts",
+  ).technicalQuotationSource(
+    {
+      titulo: "Source title",
+      objetivo: "Recorded objective",
+      requerimientos_empresa: ["Client supplies workspace"],
+      propuesta_economica_payload: { total: 999 },
+    },
+    6,
+    null,
+  );
+  assert.deepEqual(
+    source.deliverables,
+    [],
+    "Client requirements must not be invented as consultant deliverables",
+  );
+  assert.deepEqual(source.requirements, ["Client supplies workspace"]);
+  assert.equal(source.hours, 6);
+  assert.ok(!JSON.stringify(source).includes("999"));
+  const { buildTechnicalVisits } = load(
+    "supabase/functions/_shared/technicalScheduling.ts",
+  );
+  const visits = buildTechnicalVisits(
+    {
+      ...assignment,
+      hours: 1,
+      start: "2027-01-20T08:00:00-05:00",
+      end: "2027-01-20T09:00:00-05:00",
+    },
+    "2027-01-22",
+    [0, 1, 2, 3, 4, 5, 6],
+  );
+  assert.equal(visits.length, 3);
+  assert.equal(new Set(visits.map((item) => item.id)).size, 3);
+  assert.throws(
+    () => buildTechnicalVisits(assignment, "2027-02-01", [1]),
+    /mes/,
+  );
+  let hierarchy = apply(
+    null,
+    { type: "create", core: { ...core, id: uuid() } },
+    admin,
+    now,
+  );
+  hierarchy = apply(
+    hierarchy,
+    { type: "order", item: { ...order, authorizedHours: 20 } },
+    admin,
+    now,
+  );
+  const parent = { ...activity, id: uuid(), plannedHours: 10 };
+  hierarchy = apply(hierarchy, { type: "activity", item: parent }, admin, now);
+  const child = {
+    ...activity,
+    id: uuid(),
+    parentId: parent.id,
+    plannedHours: 4,
+  };
+  hierarchy = apply(hierarchy, { type: "activity", item: child }, admin, now);
+  hierarchy = apply(
+    hierarchy,
+    {
+      type: "activity",
+      item: { ...activity, id: uuid(), parentId: parent.id, plannedHours: 6 },
+    },
+    admin,
+    now,
+  );
+  assert.equal(
+    technicalSummary(hierarchy).plannedHours,
+    10,
+    "PDT children must not double-count the general activity",
+  );
+  assert.throws(
+    () =>
+      apply(
+        hierarchy,
+        {
+          type: "assignment",
+          item: {
+            ...assignment,
+            id: uuid(),
+            activityId: parent.id,
+            start: "",
+            end: "",
+          },
+        },
+        admin,
+        now,
+      ),
+    /desglosadas/,
+  );
+  const planned = visits.map((item) => ({ ...item, activityId: child.id }));
+  const before = JSON.stringify(hierarchy);
+  assert.throws(
+    () =>
+      apply(
+        hierarchy,
+        {
+          type: "visits",
+          items: planned.map((item) => ({ ...item, hours: 2 })),
+        },
+        admin,
+        now,
+      ),
+    /horas/,
+  );
+  assert.equal(
+    JSON.stringify(hierarchy),
+    before,
+    "Rejected visit batches must not mutate the original plan",
+  );
+  hierarchy = apply(hierarchy, { type: "visits", items: planned }, admin, now);
+  assert.equal(hierarchy.assignments.length, 3);
+  assert.throws(
+    () =>
+      apply(
+        hierarchy,
+        {
+          type: "details",
+          core: { ...hierarchy.core, directorId: coordinator.id },
+        },
+        coordinator,
+        now,
+      ),
+    /director actual/,
+  );
+  const issue = {
+    id: uuid(),
+    activityId: child.id,
+    type: "risk",
+    title: "Fixture risk",
+    description: "",
+    owner: "Fixture owner",
+    responsibleParty: "client",
+    dueDate: "2027-01-16",
+    severity: "high",
+    immediateAction: "",
+    status: "open",
+    resolution: "",
+  };
+  hierarchy = apply(hierarchy, { type: "issue", item: issue }, admin, now);
+  assert.throws(
+    () =>
+      apply(
+        hierarchy,
+        { type: "issue", item: { ...issue, title: "Unauthorized change" } },
+        worker,
+        now,
+      ),
+    /otra persona/,
+  );
+  const projectedHierarchy = projectTechnicalWorkspace(hierarchy, worker);
+  load(
+    "supabase/functions/_shared/technicalWorkflow.ts",
+  ).validateTechnicalWorkspace(projectedHierarchy);
+  assert.ok(
+    projectedHierarchy.activities.every((item) => item.parentId === null),
+  );
+  hierarchy = apply(
+    hierarchy,
+    {
+      type: "assignment",
+      item: {
+        ...hierarchy.assignments[0],
+        requiredDocumentType: "visit_record",
+        documentDueDate: "2027-01-19",
+      },
+    },
+    admin,
+    now,
+  );
+  assert.ok(
+    technicalAlerts(hierarchy, "2027-01-23").some((item) =>
+      item.id.startsWith("expected-"),
+    ),
+    "Expected documents need alerts even before a document has been created",
+  );
+  assert.ok(
+    technicalClosureBlockers(hierarchy).some((item) =>
+      item.includes("documentales"),
+    ),
+  );
+  const observations = load("supabase/functions/_shared/technicalWorkflow.ts");
+  observations.validateStandaloneObservation({
+    id: issue.id,
+    company: "",
+    issue: { ...issue, activityId: null },
+  });
+  const tokens = load("supabase/functions/_shared/technicalClientReview.ts"),
+    token = tokens.technicalReviewToken();
+  assert.match(token, /^[a-f0-9]{64}$/);
+  assert.equal((await tokens.technicalTokenHash(token)).length, 64);
+  assert.notEqual(await tokens.technicalTokenHash(token), token);
+  assert.equal(
+    tokens.parseTechnicalReviewAccess(`${core.id}.${token}`).id,
+    core.id,
+  );
+  assert.throws(() => tokens.parseTechnicalReviewAccess("invalid"), /válido/);
+  const lists = load("supabase/functions/_shared/technicalCollections.ts");
+  assert.throws(
+    () => lists.technicalListQuery("projects", { pageSize: 51 }),
+    /50/,
+  );
+  assert.throws(
+    () =>
+      lists.technicalListQuery("projects", {
+        cursor: { at: "bad", id: uuid() },
+      }),
+    /p.gina/,
+  );
+  assert.throws(
+    () => lists.technicalListQuery("projects", { status: "admin" }),
+    /Filtro/,
+  );
+  const localRows = Array.from({ length: 61 }, (_, i) => ({
+    data: {
+      ...hierarchy,
+      core: { ...hierarchy.core, id: uuid(), title: "Local " + i },
+    },
+    revision: 1,
+    cloudRevision: 0,
+    pending: [],
+    source: "local",
+  }));
+  let localCursor = null;
+  const localSeen = new Set();
+  do {
+    const result = lists.technicalLocalPage(
+      "projects",
+      localRows,
+      { cursor: localCursor, pageSize: 20 },
+      () => now,
+      (row) => row.data.core.id,
+    );
+    result.records.forEach((row) => {
+      assert.ok(!localSeen.has(row.data.core.id));
+      localSeen.add(row.data.core.id);
+    });
+    localCursor = result.nextCursor;
+  } while (localCursor);
+  assert.equal(localSeen.size, 61);
+  const conflicts = load("supabase/functions/_shared/technicalConflicts.ts");
+  const baseline = {
+    data: hierarchy,
+    revision: 1,
+    cloudRevision: 1,
+    pending: [],
+    source: "cloud",
+  };
+  const pendingCommand = {
+    type: "issue",
+    item: { ...hierarchy.issues[0], description: "Local description" },
+  };
+  const offline = {
+    ...baseline,
+    baseData: hierarchy,
+    data: apply(hierarchy, pendingCommand, admin, now),
+    pending: [pendingCommand],
+    source: "local",
+  };
+  const remoteOther = {
+    ...baseline,
+    data: apply(
+      hierarchy,
+      {
+        type: "activity",
+        item: { ...hierarchy.activities[0], description: "Another editor" },
+      },
+      admin,
+      now,
+    ),
+    cloudRevision: 2,
+  };
+  assert.equal(
+    conflicts.compareTechnicalChanges(offline, remoteOther, admin, now)[0]
+      .status,
+    "safe",
+  );
+  const remoteSame = {
+    ...baseline,
+    data: apply(
+      hierarchy,
+      {
+        type: "issue",
+        item: { ...hierarchy.issues[0], description: "Server description" },
+      },
+      admin,
+      now,
+    ),
+    cloudRevision: 2,
+  };
+  assert.equal(
+    conflicts.compareTechnicalChanges(offline, remoteSame, admin, now)[0]
+      .status,
+    "conflict",
+  );
+  const reconciled = conflicts.replayTechnicalChanges(
+    remoteOther,
+    [pendingCommand],
+    admin,
+    now,
+  );
+  assert.equal(reconciled.activities[0].description, "Another editor");
+  assert.equal(reconciled.issues[0].description, "Local description");
+  assert.equal(
+    conflicts.replayTechnicalChanges(remoteOther, [], admin, now),
+    remoteOther.data,
+  );
+  const drafts = load("src/services/technicalFormDraftService.ts"),
+    draftKey = "technical-form:test",
+    draftGuard = () => {};
+  const draftValue = {
+    schemaVersion: 1,
+    savedAt: now,
+    sourceFingerprint: "original",
+    item: { title: "Unsaved text" },
+    repeatUntil: "",
+    weekdays: [],
+  };
+  await Promise.all([
+    drafts.saveTechnicalFormDraft(draftKey, draftValue, draftGuard),
+    drafts.saveTechnicalFormDraft(
+      draftKey,
+      { ...draftValue, item: { title: "Latest text" } },
+      draftGuard,
+    ),
+  ]);
+  assert.equal(
+    (await drafts.readTechnicalFormDraft(draftKey, draftGuard)).item.title,
+    "Latest text",
+  );
+  await Promise.all([
+    drafts.saveTechnicalFormDraft(draftKey, draftValue, draftGuard),
+    drafts.deleteTechnicalFormDraft(draftKey, draftGuard),
+  ]);
+  assert.equal(
+    await drafts.readTechnicalFormDraft(draftKey, draftGuard),
+    undefined,
+    "A confirmed save must not resurrect an older draft",
+  );
+  const draftEpoch = epoch,
+    oldAccountGuard = () => {
+      if (epoch !== draftEpoch) throw new Error("Account changed");
+    };
+  epoch++;
+  await assert.rejects(
+    drafts.saveTechnicalFormDraft(draftKey, draftValue, oldAccountGuard),
+    /Account changed/,
+  );
+  assert.equal(
+    await drafts.readTechnicalFormDraft(draftKey, draftGuard),
+    undefined,
+  );
+  const firstDraft = uuid(),
+    secondDraft = uuid();
+  await Promise.all([
+    drafts.saveTechnicalFormDraft(
+      `${draftKey}:draft:${firstDraft}`,
+      { ...draftValue, draftId: firstDraft },
+      draftGuard,
+    ),
+    drafts.saveTechnicalFormDraft(
+      `${draftKey}:draft:${secondDraft}`,
+      { ...draftValue, draftId: secondDraft, item: { title: "Other tab" } },
+      draftGuard,
+    ),
+  ]);
+  assert.equal(
+    (await drafts.listTechnicalFormDrafts(draftKey, draftGuard)).length,
+    2,
+    "Independent form sessions must retain both drafts",
+  );
+  await drafts.deleteTechnicalFormDraft(
+    `${draftKey}:draft:${firstDraft}`,
+    draftGuard,
+  );
+  assert.equal(
+    (await drafts.listTechnicalFormDrafts(draftKey, draftGuard))[0].value.item
+      .title,
+    "Other tab",
+  );
+  console.log(
+    "Technical workflow passed: budgets, order hours, assignment ceilings, partial execution, reviewer permissions, cancellation resource retention, report contributions, document versions, privacy, local revisions and account isolation. No network or operational data used.",
+  );
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

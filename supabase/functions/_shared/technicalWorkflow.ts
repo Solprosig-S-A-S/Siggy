@@ -1,0 +1,1990 @@
+// Shared by the browser and the Edge Function. No financial percentages or ARL
+// templates are inferred here: amounts, ceilings and deliverables are explicit.
+import type { MapLocation } from "./location.ts";
+import { hasCoordinates } from "./location.ts";
+import type { TechnicalQuotationSource } from "./technicalQuotationSource.ts";
+export type TechnicalRole =
+  | "gerencia_general"
+  | "admin_operaciones"
+  | "tecnica_higiene"
+  | "facilitador_externo";
+export interface TechnicalActor {
+  id: string;
+  name: string;
+  role: TechnicalRole;
+  facilitatorId?: string | null;
+}
+export interface TechnicalDirectoryPerson {
+  id: string;
+  name: string;
+  role: string;
+  facilitatorId?: string;
+  active: boolean;
+  userId?: string;
+  level?: string;
+  hourlyRate?: number | null;
+}
+export interface TechnicalCore {
+  sourceTechnical?: TechnicalQuotationSource;
+  id: string;
+  title: string;
+  company: string;
+  companyNit: string;
+  contactEmail: string;
+  kind: "project" | "single";
+  origin: "quotation" | "arl" | "provisional";
+  arl: string;
+  quoteId: string | null;
+  quoteReference: string;
+  directorId: string;
+  startDate: string;
+  endDate: string;
+  scope: string;
+}
+export interface TechnicalOrder {
+  id: string;
+  reference: string;
+  arl: string;
+  contact: string;
+  notes: string;
+  startDate: string;
+  endDate: string;
+  authorizedHours: number | null;
+  authorizedHourlyValue: number | null;
+  paymentCeiling: number | null;
+  level: string;
+  status: "provisional" | "active" | "cancelled" | "withdrawn";
+  reason: string;
+}
+export interface TechnicalPeriod {
+  id: string;
+  month: string;
+  authorizedAmount: number | null;
+  reserveAmount: number;
+  fixedCosts: number;
+  notes: string;
+  approved: boolean;
+}
+export interface TechnicalActivity {
+  verifiedProgress?: number | null;
+  progressReviewerId?: string | null;
+  progressReviewNotes?: string;
+  id: string;
+  parentId?: string | null;
+  category?:
+    | "capacitacion"
+    | "inspeccion"
+    | "auditoria"
+    | "reunion_coordinacion";
+  title: string;
+  description: string;
+  month: string;
+  orderId: string | null;
+  requirement: string;
+  finding: string;
+  action: string;
+  deliverables: string;
+  plannedHours: number;
+  hourType: "operational" | "administrative" | "documentary";
+  billable: boolean;
+  dueDate: string;
+  status: "planned" | "cancelled";
+  reason: string;
+}
+export interface TechnicalAssignment {
+  id: string;
+  requiredDocumentType?: TechnicalDocument["type"] | null;
+  documentDueDate?: string;
+  activityId: string;
+  facilitatorId: string;
+  personName: string;
+  userId: string | null;
+  hours: number;
+  hourlyPay: number | null;
+  start: string;
+  end: string;
+  location: MapLocation | null;
+  notes: string;
+  status: "planned" | "cancelled";
+  reason: string;
+}
+export interface TechnicalExecution {
+  reportedProgress?: number | null;
+  id: string;
+  assignmentId: string;
+  date: string;
+  actualHours: number;
+  result: string;
+  justification: string;
+  outcome: "completed" | "partial" | "cancelled";
+  authorId: string;
+  review: "pending" | "approved" | "returned";
+  recognizedHours: number | null;
+  reviewNotes: string;
+  reviewerId: string | null;
+}
+export interface TechnicalAttachment {
+  name: string;
+  url: string;
+}
+export interface TechnicalDocument {
+  id: string;
+  assignmentId?: string | null;
+  previousVersionId?: string | null;
+  activityId: string | null;
+  executionId: string | null;
+  type:
+    | "visit_record"
+    | "weekly_report"
+    | "deliverable"
+    | "final_report"
+    | "arl_attachment";
+  title: string;
+  period: string;
+  summary: string;
+  results: string;
+  commitments: string;
+  attachments: TechnicalAttachment[];
+  templateName: string;
+  officialTemplatePending: boolean;
+  dueDate: string;
+  authorId: string;
+  status: "draft" | "submitted" | "approved" | "returned";
+  reviewerId: string | null;
+  reviewNotes: string;
+  version: number;
+}
+export interface TechnicalIssue {
+  id: string;
+  authorId?: string;
+  activityId: string | null;
+  type: "commitment" | "risk" | "observation";
+  title: string;
+  description: string;
+  owner: string;
+  responsibleParty: "solprosig" | "client" | "other";
+  dueDate: string;
+  severity: "low" | "medium" | "high";
+  immediateAction: string;
+  status: "open" | "in_progress" | "closed";
+  resolution: string;
+}
+export interface TechnicalContribution {
+  facilitatorId: string;
+  name: string;
+  text: string;
+  submitted: boolean;
+  authorId: string | null;
+}
+export interface TechnicalReport {
+  approvedSnapshot?: {
+    projectTitle: string;
+    company: string;
+    actualHours: number;
+    recognizedHours: number;
+    approvedAt: string;
+    approvedBy: string;
+  };
+  id: string;
+  title: string;
+  from: string;
+  to: string;
+  cadence: "weekly" | "monthly" | "bimonthly" | "final";
+  scope: string;
+  results: string;
+  obstacles: string;
+  contributors: TechnicalContribution[];
+  status: "draft" | "approved";
+  reviewerId: string | null;
+}
+export interface TechnicalFinance {
+  id: string;
+  type:
+    | "expense"
+    | "consultant_payment"
+    | "client_invoice"
+    | "additional_resource";
+  reference: string;
+  date: string;
+  month: string;
+  amount: number;
+  status: "pending" | "paid" | "cancelled";
+  assignmentId: string | null;
+  notes: string;
+}
+export interface TechnicalHistory {
+  id: string;
+  at: string;
+  actorId: string;
+  actor: string;
+  action: string;
+  itemId: string;
+}
+export interface TechnicalWorkspace {
+  schemaVersion: 1;
+  core: TechnicalCore;
+  state: "planning" | "active" | "closed";
+  closureNotes: string;
+  orders: TechnicalOrder[];
+  periods: TechnicalPeriod[];
+  activities: TechnicalActivity[];
+  assignments: TechnicalAssignment[];
+  executions: TechnicalExecution[];
+  documents: TechnicalDocument[];
+  issues: TechnicalIssue[];
+  reports: TechnicalReport[];
+  finance: TechnicalFinance[];
+  history: TechnicalHistory[];
+}
+export interface TechnicalEnvelope {
+  baseData?: TechnicalWorkspace;
+  data: TechnicalWorkspace;
+  revision: number;
+  cloudRevision: number;
+  pending: TechnicalCommand[];
+  source: "local" | "cloud";
+}
+export interface StandaloneTechnicalObservation {
+  id: string;
+  company: string;
+  issue: TechnicalIssue;
+  authorId: string;
+  updatedAt: string;
+  revision: number;
+  cloudRevision: number;
+  source: "local" | "cloud";
+  pending: boolean;
+}
+export function validateStandaloneObservation(
+  value: StandaloneTechnicalObservation,
+) {
+  id(value.id);
+  string(value.company, "Empresa", 200);
+  requireCondition(
+    value.issue &&
+      value.issue.id === value.id &&
+      value.issue.activityId === null,
+    "La observación independiente no debe vincular una actividad de otro expediente.",
+  );
+  const item = value.issue;
+  oneOf(item.type, ["commitment", "risk", "observation"]);
+  string(item.title, "Asunto", 200, true);
+  string(item.description, "Descripción");
+  string(item.owner, "Responsable", 200, true);
+  oneOf(item.responsibleParty, ["solprosig", "client", "other"]);
+  date(item.dueDate, "Plazo", true);
+  oneOf(item.severity, ["low", "medium", "high"]);
+  oneOf(item.status, ["open", "in_progress", "closed"]);
+  string(item.immediateAction, "Acción inmediata");
+  string(item.resolution, "Cierre");
+  requireCondition(
+    item.status !== "closed" || item.resolution.trim(),
+    "Explica cómo se resolvió la observación.",
+  );
+}
+export type TechnicalCommand =
+  | { type: "create"; core: TechnicalCore }
+  | { type: "details"; core: TechnicalCore }
+  | { type: "order"; item: TechnicalOrder }
+  | { type: "period"; item: TechnicalPeriod }
+  | { type: "activity"; item: TechnicalActivity }
+  | { type: "review_activity"; id: string; percentage: number; notes: string }
+  | { type: "assignment"; item: TechnicalAssignment }
+  | { type: "visits"; items: TechnicalAssignment[] }
+  | { type: "execution"; item: TechnicalExecution }
+  | {
+      type: "review_execution";
+      id: string;
+      approved: boolean;
+      recognizedHours: number;
+      notes: string;
+    }
+  | { type: "document"; item: TechnicalDocument }
+  | { type: "review_document"; id: string; approved: boolean; notes: string }
+  | { type: "issue"; item: TechnicalIssue }
+  | { type: "report"; item: TechnicalReport }
+  | {
+      type: "contribution";
+      id: string;
+      text: string;
+      submitted: boolean;
+      facilitatorId: string;
+    }
+  | { type: "approve_report"; id: string }
+  | { type: "finance"; item: TechnicalFinance }
+  | { type: "activate" }
+  | { type: "close"; notes: string };
+
+const INTERNAL = ["gerencia_general", "admin_operaciones", "tecnica_higiene"];
+export const canManageTechnical = (actor: TechnicalActor) =>
+  INTERNAL.includes(actor.role);
+export const canManageTechnicalFinance = (actor: TechnicalActor) =>
+  ["gerencia_general", "admin_operaciones"].includes(actor.role);
+export const canReviewTechnical = (
+  actor: TechnicalActor,
+  data: TechnicalWorkspace,
+) =>
+  actor.role === "gerencia_general" ||
+  (canManageTechnical(actor) && data.core.directorId === actor.id);
+function requireCondition(value: unknown, message: string): asserts value {
+  if (!value) throw new Error(message);
+}
+const uuid = (value: string) =>
+  typeof value === "string" &&
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
+    value,
+  );
+function string(
+  value: unknown,
+  label: string,
+  max = 10000,
+  required = false,
+): asserts value is string {
+  requireCondition(
+    typeof value === "string" &&
+      value.length <= max &&
+      (!required || value.trim()),
+    `${label}: revisa el contenido y su longitud (máximo ${max}).`,
+  );
+}
+function number(
+  value: unknown,
+  label: string,
+  nullable = false,
+): asserts value is number | null {
+  requireCondition(
+    (nullable && value === null) ||
+      (typeof value === "number" &&
+        Number.isFinite(value) &&
+        value >= 0 &&
+        value <= 1e12),
+    `${label}: indica un número válido mayor o igual a cero.`,
+  );
+}
+function date(
+  value: unknown,
+  label: string,
+  optional = false,
+): asserts value is string {
+  requireCondition(
+    (optional && value === "") ||
+      (typeof value === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+        Number.isFinite(Date.parse(value + "T12:00:00Z")) &&
+        new Date(value + "T12:00:00Z").toISOString().slice(0, 10) === value),
+    `${label}: fecha inválida.`,
+  );
+}
+function month(value: unknown): asserts value is string {
+  requireCondition(
+    typeof value === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(value),
+    "Selecciona un mes válido.",
+  );
+}
+function id(value: string) {
+  requireCondition(uuid(value), "Identificador de registro inválido.");
+}
+function oneOf(value: unknown, options: string[]) {
+  requireCondition(
+    typeof value === "string" && options.includes(value),
+    "Estado o clasificación no admitidos.",
+  );
+}
+function upsert<T extends { id: string }>(items: T[], item: T): T[] {
+  return items.some((row) => row.id === item.id)
+    ? items.map((row) => (row.id === item.id ? item : row))
+    : [...items, item];
+}
+function ownedAssignment(
+  data: TechnicalWorkspace,
+  assignmentId: string,
+  actor: TechnicalActor,
+) {
+  const row = data.assignments.find((item) => item.id === assignmentId);
+  requireCondition(row, "La asignación no existe.");
+  requireCondition(
+    canManageTechnical(actor) ||
+      (actor.facilitatorId && row.facilitatorId === actor.facilitatorId),
+    "Solo puedes registrar tu trabajo asignado.",
+  );
+  return row;
+}
+const allocationHours = (
+  data: TechnicalWorkspace,
+  item: TechnicalAssignment,
+) =>
+  item.status !== "cancelled"
+    ? item.hours
+    : data.executions
+        .filter(
+          (row) => row.assignmentId === item.id && row.review === "approved",
+        )
+        .reduce((sum, row) => sum + (row.recognizedHours ?? 0), 0);
+export const technicalAllocationHours = allocationHours;
+// Cancelling planned scope releases only its unperformed portion. Accepted
+// outputs remain charged against their parent PDT and original order.
+const plannedOrRetainedHours = (
+  data: TechnicalWorkspace,
+  activity: TechnicalActivity,
+) => {
+  if (activity.status !== "cancelled") return activity.plannedHours;
+  const family = new Set([
+    activity.id,
+    ...data.activities
+      .filter((item) => item.parentId === activity.id)
+      .map((item) => item.id),
+  ]);
+  const assignments = new Set(
+    data.assignments
+      .filter((item) => family.has(item.activityId))
+      .map((item) => item.id),
+  );
+  return data.executions
+    .filter(
+      (item) =>
+        assignments.has(item.assignmentId) && item.review === "approved",
+    )
+    .reduce((sum, item) => sum + (item.recognizedHours ?? 0), 0);
+};
+export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
+  requireCondition(
+    data?.schemaVersion === 1,
+    "Versión de proyecto no admitida.",
+  );
+  const core = data.core;
+  requireCondition(core, "Faltan los datos del servicio.");
+  id(core.id);
+  string(core.title, "Título", 200, true);
+  string(core.company, "Empresa", 200, true);
+  string(core.companyNit, "NIT", 40);
+  string(core.contactEmail, "Correo", 254);
+  requireCondition(
+    !core.contactEmail || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(core.contactEmail),
+    "Escribe un correo válido.",
+  );
+  oneOf(core.kind, ["project", "single"]);
+  oneOf(core.origin, ["quotation", "arl", "provisional"]);
+  string(core.arl, "ARL", 150);
+  string(core.quoteReference, "Referencia", 120);
+  string(core.scope, "Alcance");
+  if (core.sourceTechnical) {
+    const source = core.sourceTechnical;
+    requireCondition(
+      core.origin === "quotation",
+      "La referencia técnica debe proceder de una cotización aprobada.",
+    );
+    for (const field of [source.title, source.objective, source.methodology])
+      string(field, "Referencia de propuesta");
+    for (const values of [source.requirements, source.deliverables]) {
+      requireCondition(
+        Array.isArray(values) && values.length <= 200,
+        "Revisa los requisitos/entregables de origen.",
+      );
+      for (const value of values) string(value, "Referencia de propuesta");
+    }
+    number(source.hours, "Horas de propuesta", true);
+    if (source.location)
+      requireCondition(
+        hasCoordinates(source.location),
+        "Ubicación de propuesta inválida.",
+      );
+  }
+  if (core.quoteId !== null) id(core.quoteId);
+  if (core.directorId) id(core.directorId);
+  requireCondition(
+    core.origin !== "quotation" || (core.quoteId && core.quoteReference),
+    "Selecciona la cotización aprobada de origen.",
+  );
+  requireCondition(
+    core.origin !== "arl" || core.arl.trim(),
+    "Indica la ARL de origen.",
+  );
+  date(core.startDate, "Inicio");
+  date(core.endDate, "Vencimiento");
+  requireCondition(
+    core.endDate >= core.startDate,
+    "El vencimiento no puede ser anterior al inicio.",
+  );
+  oneOf(data.state, ["planning", "active", "closed"]);
+  string(data.closureNotes, "Cierre");
+  const collections = [
+    data.orders,
+    data.periods,
+    data.activities,
+    data.assignments,
+    data.executions,
+    data.documents,
+    data.issues,
+    data.reports,
+    data.finance,
+    data.history,
+  ];
+  for (const rows of collections) {
+    requireCondition(
+      Array.isArray(rows) && rows.length <= 5000,
+      "El proyecto supera el límite de registros por sección.",
+    );
+    const ids = new Set<string>();
+    for (const row of rows) {
+      id(row.id);
+      requireCondition(
+        !ids.has(row.id),
+        "Hay identificadores duplicados en una sección.",
+      );
+      ids.add(row.id);
+    }
+  }
+  const within = (value: string) =>
+    value >= core.startDate && value <= core.endDate;
+  requireCondition(
+    new Set(
+      data.orders.map(
+        (item) =>
+          `${item.arl.trim().toLocaleLowerCase()}:${item.reference.trim().toLocaleLowerCase()}`,
+      ),
+    ).size === data.orders.length,
+    "Esa orden de la misma ARL ya está registrada en el proyecto; distribuye sus horas sin duplicarla.",
+  );
+  for (const row of data.orders) {
+    string(row.reference, "Orden", 120, true);
+    string(row.arl, "ARL", 150, true);
+    string(row.contact, "Contacto", 500);
+    string(row.notes, "Observaciones");
+    date(row.startDate, "Inicio de orden");
+    date(row.endDate, "Vencimiento de orden");
+    requireCondition(
+      row.endDate >= row.startDate,
+      "Revisa la vigencia de la orden.",
+    );
+    number(row.authorizedHours, "Horas de orden", true);
+    number(row.authorizedHourlyValue, "Valor autorizado por hora", true);
+    number(row.paymentCeiling, "Tope de pago", true);
+    string(row.level, "Nivel", 120);
+    oneOf(row.status, ["provisional", "active", "cancelled", "withdrawn"]);
+    string(row.reason, "Motivo");
+    requireCondition(
+      row.status === "active" || row.reason.trim(),
+      "Explica la provisionalidad, cancelación o retiro de la orden.",
+    );
+  }
+  for (const row of data.periods) {
+    month(row.month);
+    requireCondition(
+      row.month >= core.startDate.slice(0, 7) &&
+        row.month <= core.endDate.slice(0, 7),
+      "El período queda fuera de la vigencia del proyecto.",
+    );
+    number(row.authorizedAmount, "Recurso autorizado", true);
+    number(row.reserveAmount, "Reserva");
+    number(row.fixedCosts, "Costos fijos");
+    string(row.notes, "Notas de presupuesto");
+    requireCondition(
+      typeof row.approved === "boolean",
+      "Estado de presupuesto inválido.",
+    );
+    requireCondition(
+      !row.approved || row.authorizedAmount !== null,
+      "Indica el recurso antes de autorizar el presupuesto.",
+    );
+    requireCondition(
+      row.authorizedAmount === null ||
+        row.reserveAmount + row.fixedCosts <= row.authorizedAmount,
+      "La reserva y los costos fijos superan el recurso del mes.",
+    );
+  }
+  requireCondition(
+    new Set(data.periods.map((row) => row.month)).size === data.periods.length,
+    "Ya existe un presupuesto para ese mes.",
+  );
+  for (const row of data.activities) {
+    if (row.verifiedProgress !== null && row.verifiedProgress !== undefined) {
+      number(row.verifiedProgress, "Avance verificado");
+      requireCondition(
+        row.verifiedProgress <= 100 && row.progressReviewerId,
+        "El avance verificado debe estar entre 0 y 100 y tener revisor.",
+      );
+      id(row.progressReviewerId);
+    }
+    if (row.progressReviewNotes !== undefined)
+      string(row.progressReviewNotes, "Revisión de avance");
+    if (row.parentId) {
+      requireCondition(
+        row.parentId !== row.id,
+        "Una actividad no puede depender de sí misma.",
+      );
+      const parent = data.activities.find((item) => item.id === row.parentId);
+      requireCondition(
+        parent && !parent.parentId,
+        "Selecciona una actividad general válida para el desglose del PDT.",
+      );
+      requireCondition(
+        !parent.orderId || parent.orderId === row.orderId,
+        "La acción del PDT debe conservar la orden de su actividad general.",
+      );
+    }
+    if (row.category)
+      oneOf(row.category, [
+        "capacitacion",
+        "inspeccion",
+        "auditoria",
+        "reunion_coordinacion",
+      ]);
+    string(row.title, "Actividad", 200, true);
+    string(row.description, "Descripción");
+    month(row.month);
+    requireCondition(
+      row.month >= core.startDate.slice(0, 7) &&
+        row.month <= core.endDate.slice(0, 7),
+      "La actividad queda fuera de la vigencia del proyecto.",
+    );
+    if (row.orderId !== null)
+      requireCondition(
+        data.orders.some((order) => order.id === row.orderId),
+        "La orden de la actividad no existe.",
+      );
+    for (const field of [
+      row.requirement,
+      row.finding,
+      row.action,
+      row.deliverables,
+      row.reason,
+    ])
+      string(field, "Planeación");
+    number(row.plannedHours, "Horas planificadas");
+    requireCondition(
+      typeof row.billable === "boolean",
+      "Indica si la actividad es facturable.",
+    );
+    oneOf(row.hourType, ["operational", "administrative", "documentary"]);
+    oneOf(row.status, ["planned", "cancelled"]);
+    date(row.dueDate, "Entrega", true);
+    requireCondition(
+      !row.dueDate || within(row.dueDate),
+      "La entrega queda fuera de la vigencia.",
+    );
+    requireCondition(
+      row.status !== "cancelled" || row.reason.trim(),
+      "Explica la cancelación de la actividad.",
+    );
+  }
+  for (const row of data.assignments) {
+    if (row.requiredDocumentType)
+      oneOf(row.requiredDocumentType, [
+        "visit_record",
+        "weekly_report",
+        "deliverable",
+        "final_report",
+        "arl_attachment",
+      ]);
+    if (row.documentDueDate) date(row.documentDueDate, "Plazo documental");
+    const activity = data.activities.find((item) => item.id === row.activityId);
+    requireCondition(activity, "La actividad de la asignación no existe.");
+    requireCondition(
+      !data.activities.some((item) => item.parentId === activity.id),
+      "Asigna las acciones desglosadas del PDT para no contar dos veces la actividad general.",
+    );
+    id(row.facilitatorId);
+    if (row.userId !== null) id(row.userId);
+    string(row.personName, "Consultor", 200, true);
+    number(row.hours, "Horas asignadas");
+    number(row.hourlyPay, "Pago por hora", true);
+    string(row.notes, "Indicaciones");
+    string(row.reason, "Motivo");
+    oneOf(row.status, ["planned", "cancelled"]);
+    requireCondition(
+      row.status !== "cancelled" || row.reason.trim(),
+      "Explica la desasignación.",
+    );
+    if (row.start || row.end) {
+      const start = Date.parse(row.start),
+        end = Date.parse(row.end);
+      requireCondition(
+        Number.isFinite(start) && Number.isFinite(end) && end > start,
+        "Revisa el horario de la asignación.",
+      );
+      requireCondition(
+        hasCoordinates(row.location),
+        "Selecciona la ubicación en el mapa.",
+      );
+      const localDate = new Date(start - 5 * 3600000)
+        .toISOString()
+        .slice(0, 10);
+      requireCondition(
+        within(localDate) && localDate.slice(0, 7) === activity.month,
+        "El horario debe corresponder al mes de la actividad y a la vigencia.",
+      );
+      requireCondition(
+        new Date(end - 5 * 3600000).toISOString().slice(0, 10) === localDate,
+        "Programa cada visita en una misma fecha.",
+      );
+      requireCondition(
+        (end - start) / 3600000 <= row.hours + 0.0001,
+        "La visita supera las horas de esta asignación; distribuye las visitas en asignaciones separadas.",
+      );
+    }
+    const order = data.orders.find((item) => item.id === activity.orderId);
+    requireCondition(
+      row.status === "cancelled" ||
+        !order ||
+        order.paymentCeiling === null ||
+        row.hourlyPay === null ||
+        row.hourlyPay <= order.paymentCeiling,
+      "El pago por hora supera el tope registrado de la orden.",
+    );
+    requireCondition(
+      row.status === "cancelled" || activity.status !== "cancelled",
+      "No se puede asignar una actividad cancelada.",
+    );
+    requireCondition(
+      row.status === "cancelled" ||
+        !order ||
+        !["cancelled", "withdrawn"].includes(order.status),
+      "La orden ya no es ejecutable; cancela sus asignaciones.",
+    );
+  }
+  for (const activity of data.activities) {
+    const children = data.activities.filter(
+      (item) => item.parentId === activity.id,
+    );
+    requireCondition(
+      children.reduce(
+        (sum, item) => sum + plannedOrRetainedHours(data, item),
+        0,
+      ) <=
+        activity.plannedHours + 0.0001,
+      "El desglose del PDT supera las horas de la actividad general.",
+    );
+    const hours = data.assignments
+      .filter((row) => row.activityId === activity.id)
+      .reduce((sum, row) => sum + allocationHours(data, row), 0);
+    requireCondition(
+      hours <= activity.plannedHours + 0.0001,
+      "Las asignaciones y horas ya aceptadas superan las horas planificadas de una actividad.",
+    );
+  }
+  for (const order of data.orders) {
+    const hours = data.activities
+      .filter(
+        (row) =>
+          row.orderId === order.id &&
+          (!row.parentId ||
+            !data.activities.some(
+              (parent) =>
+                parent.id === row.parentId && parent.orderId === order.id,
+            )),
+      )
+      .reduce((sum, row) => sum + plannedOrRetainedHours(data, row), 0);
+    requireCondition(
+      order.authorizedHours === null || hours <= order.authorizedHours + 0.0001,
+      "La planeación y el trabajo ya aceptado superan las horas autorizadas de la orden.",
+    );
+  }
+  for (const period of data.periods) {
+    const planned = data.assignments
+      .filter((row) =>
+        data.activities.some(
+          (activity) =>
+            activity.id === row.activityId && activity.month === period.month,
+        ),
+      )
+      .reduce(
+        (sum, row) => sum + allocationHours(data, row) * (row.hourlyPay ?? 0),
+        0,
+      );
+    requireCondition(
+      !period.approved ||
+        planned + period.fixedCosts + period.reserveAmount <=
+          (period.authorizedAmount ?? 0) + 0.01,
+      "Las asignaciones, fijos y reserva superan el presupuesto autorizado del mes.",
+    );
+  }
+  for (const row of data.executions) {
+    if (row.reportedProgress !== null && row.reportedProgress !== undefined) {
+      number(row.reportedProgress, "Avance reportado");
+      requireCondition(
+        row.reportedProgress <= 100,
+        "El avance reportado debe estar entre 0 y 100.",
+      );
+    }
+    const assignment = data.assignments.find(
+      (item) => item.id === row.assignmentId,
+    );
+    requireCondition(assignment, "La ejecución no tiene asignación.");
+    date(row.date, "Fecha de ejecución");
+    requireCondition(
+      within(row.date),
+      "La ejecución queda fuera de la vigencia.",
+    );
+    number(row.actualHours, "Horas reales");
+    requireCondition(
+      row.outcome !== "cancelled" || row.actualHours === 0,
+      "Si hubo trabajo parcial, registra ejecución parcial y sus horas reales.",
+    );
+    string(row.result, "Resultado", 10000, row.outcome !== "cancelled");
+    string(row.justification, "Justificación");
+    if (assignment.start) {
+      const scheduledDate = new Date(Date.parse(assignment.start) - 5 * 3600000)
+        .toISOString()
+        .slice(0, 10);
+      requireCondition(
+        row.date === scheduledDate || row.justification.trim(),
+        "Explica la diferencia entre la fecha planificada y la ejecución real.",
+      );
+    }
+    oneOf(row.outcome, ["completed", "partial", "cancelled"]);
+    oneOf(row.review, ["pending", "approved", "returned"]);
+    number(row.recognizedHours, "Horas reconocidas", true);
+    id(row.authorId);
+    if (row.reviewerId !== null) id(row.reviewerId);
+    string(row.reviewNotes, "Revisión");
+    requireCondition(
+      row.outcome === "completed" || row.justification.trim(),
+      "Justifica la ejecución parcial o cancelada.",
+    );
+    requireCondition(
+      row.actualHours === assignment.hours || row.justification.trim(),
+      "Explica la diferencia entre las horas asignadas y las reales.",
+    );
+    requireCondition(
+      row.review !== "approved" ||
+        (row.reviewerId && row.recognizedHours !== null),
+      "La aceptación requiere revisor y horas reconocidas explícitas.",
+    );
+  }
+  for (const assignment of data.assignments) {
+    const accepted = data.executions
+      .filter(
+        (row) =>
+          row.assignmentId === assignment.id && row.review === "approved",
+      )
+      .reduce((sum, row) => sum + (row.recognizedHours ?? 0), 0);
+    requireCondition(
+      accepted <= assignment.hours + 0.0001,
+      "Las horas reconocidas superan las horas asignadas.",
+    );
+  }
+  for (const row of data.documents) {
+    if (row.assignmentId) {
+      const assignment = data.assignments.find(
+        (item) => item.id === row.assignmentId,
+      );
+      requireCondition(
+        assignment && assignment.activityId === row.activityId,
+        "Relaciona el documento con la actividad de esa asignación.",
+      );
+      if (row.executionId)
+        requireCondition(
+          data.executions.some(
+            (item) =>
+              item.id === row.executionId &&
+              item.assignmentId === row.assignmentId,
+          ),
+          "La ejecución no corresponde a esa asignación.",
+        );
+    }
+    if (row.activityId !== null)
+      requireCondition(
+        data.activities.some((item) => item.id === row.activityId),
+        "La actividad del documento no existe.",
+      );
+    if (row.executionId !== null)
+      requireCondition(
+        data.executions.some(
+          (item) =>
+            item.id === row.executionId &&
+            data.assignments.some(
+              (assignment) =>
+                assignment.id === item.assignmentId &&
+                assignment.activityId === row.activityId,
+            ),
+        ),
+        "La ejecución del documento no existe.",
+      );
+    oneOf(row.type, [
+      "visit_record",
+      "weekly_report",
+      "deliverable",
+      "final_report",
+      "arl_attachment",
+    ]);
+    string(row.title, "Documento", 200, true);
+    for (const field of [
+      row.period,
+      row.summary,
+      row.results,
+      row.commitments,
+      row.templateName,
+      row.reviewNotes,
+    ])
+      string(field, "Contenido documental");
+    date(row.dueDate, "Plazo del documento", true);
+    id(row.authorId);
+    if (row.reviewerId !== null) id(row.reviewerId);
+    oneOf(row.status, ["draft", "submitted", "approved", "returned"]);
+    requireCondition(
+      typeof row.officialTemplatePending === "boolean",
+      "Indica si falta el formato oficial.",
+    );
+    requireCondition(
+      Number.isInteger(row.version) && row.version >= 1,
+      "Versión documental inválida.",
+    );
+    requireCondition(
+      Array.isArray(row.attachments) && row.attachments.length <= 30,
+      "Máximo 30 archivos por documento.",
+    );
+    for (const file of row.attachments) {
+      string(file.name, "Archivo", 255, true);
+      string(file.url, "Archivo", 2048, true);
+      requireCondition(
+        /^(https:\/\/|storage:\/\/|\/_siggy\/files\/|http:\/\/[^/]+\/_siggy\/files\/)/.test(
+          file.url,
+        ),
+        "Usa archivos del almacenamiento o enlaces HTTPS.",
+      );
+    }
+    requireCondition(
+      row.status !== "approved" ||
+        (!row.officialTemplatePending &&
+          row.reviewerId &&
+          row.templateName.trim() &&
+          row.attachments.length > 0),
+      "Recibe y relaciona el formato oficial antes de aprobar ese documento.",
+    );
+  }
+  for (const row of data.issues) {
+    if (row.activityId !== null)
+      requireCondition(
+        data.activities.some((item) => item.id === row.activityId),
+        "La actividad del seguimiento no existe.",
+      );
+    oneOf(row.type, ["commitment", "risk", "observation"]);
+    string(row.title, "Seguimiento", 200, true);
+    string(row.description, "Descripción");
+    string(row.owner, "Responsable", 200, true);
+    oneOf(row.responsibleParty, ["solprosig", "client", "other"]);
+    date(row.dueDate, "Plazo", true);
+    oneOf(row.severity, ["low", "medium", "high"]);
+    oneOf(row.status, ["open", "in_progress", "closed"]);
+    string(row.immediateAction, "Acción inmediata");
+    string(row.resolution, "Cierre");
+    requireCondition(
+      row.status !== "closed" || row.resolution.trim(),
+      "Describe cómo se resolvió el seguimiento.",
+    );
+  }
+  for (const row of data.reports) {
+    if (row.approvedSnapshot) {
+      const snapshot = row.approvedSnapshot;
+      string(snapshot.projectTitle, "Proyecto del informe", 200, true);
+      string(snapshot.company, "Empresa del informe", 200, true);
+      number(snapshot.actualHours, "Horas capturadas");
+      number(snapshot.recognizedHours, "Horas capturadas");
+      id(snapshot.approvedBy);
+      requireCondition(
+        Number.isFinite(Date.parse(snapshot.approvedAt)),
+        "Fecha de aprobación de informe inválida.",
+      );
+    }
+    string(row.title, "Informe", 200, true);
+    date(row.from, "Inicio del corte");
+    date(row.to, "Fin del corte");
+    requireCondition(
+      row.from <= row.to && within(row.from) && within(row.to),
+      "Revisa el período del informe.",
+    );
+    oneOf(row.cadence, ["weekly", "monthly", "bimonthly", "final"]);
+    for (const field of [row.scope, row.results, row.obstacles])
+      string(field, "Informe");
+    oneOf(row.status, ["draft", "approved"]);
+    if (row.reviewerId !== null) id(row.reviewerId);
+    requireCondition(
+      Array.isArray(row.contributors) && row.contributors.length <= 100,
+      "Revisa los aportantes.",
+    );
+    requireCondition(
+      new Set(row.contributors.map((item) => item.facilitatorId)).size ===
+        row.contributors.length,
+      "Hay aportantes duplicados.",
+    );
+    for (const person of row.contributors) {
+      id(person.facilitatorId);
+      string(person.name, "Consultor", 200, true);
+      string(person.text, "Aporte");
+      requireCondition(
+        typeof person.submitted === "boolean",
+        "Estado de aporte inválido.",
+      );
+      if (person.authorId !== null) id(person.authorId);
+      requireCondition(
+        !person.submitted || person.text.trim(),
+        "Un aporte vacío no puede marcarse como entregado.",
+      );
+    }
+    requireCondition(
+      row.status !== "approved" ||
+        (row.reviewerId &&
+          row.contributors.every((person) => person.submitted)),
+      "Faltan aportes o revisión del director para finalizar el informe.",
+    );
+  }
+  for (const row of data.finance) {
+    oneOf(row.type, [
+      "expense",
+      "consultant_payment",
+      "client_invoice",
+      "additional_resource",
+    ]);
+    string(row.reference, "Referencia", 150, true);
+    date(row.date, "Fecha del movimiento");
+    month(row.month);
+    number(row.amount, "Importe");
+    oneOf(row.status, ["pending", "paid", "cancelled"]);
+    if (row.assignmentId !== null)
+      requireCondition(
+        data.assignments.some((item) => item.id === row.assignmentId),
+        "La asignación del movimiento no existe.",
+      );
+    string(row.notes, "Soporte/motivo", 10000, true);
+  }
+  requireCondition(
+    JSON.stringify(data).length <= 2_000_000,
+    "El proyecto supera 2 MB de datos estructurados. Adjunta archivos mediante almacenamiento.",
+  );
+}
+
+export function applyTechnicalCommand(
+  current: TechnicalWorkspace | null,
+  command: TechnicalCommand,
+  actor: TechnicalActor,
+  now = new Date().toISOString(),
+): TechnicalWorkspace {
+  requireCondition(actor && uuid(actor.id), "Identidad de usuario inválida.");
+  requireCondition(
+    command && typeof command.type === "string",
+    "Operación inválida.",
+  );
+  if (command.type === "visits") {
+    requireCondition(
+      current && canManageTechnical(actor),
+      "La programación de visitas corresponde a coordinación.",
+    );
+    requireCondition(
+      Array.isArray(command.items) &&
+        command.items.length > 0 &&
+        command.items.length <= 100,
+      "Programa de 1 a 100 visitas por operación.",
+    );
+    let result = current;
+    for (const item of command.items)
+      result = applyTechnicalCommand(
+        result,
+        { type: "assignment", item },
+        actor,
+        now,
+      );
+    return result;
+  }
+  if (command.type === "create") {
+    requireCondition(
+      canManageTechnical(actor),
+      "Tu perfil no puede crear proyectos.",
+    );
+    requireCondition(!current, "El servicio ya existe.");
+    const data: TechnicalWorkspace = {
+      schemaVersion: 1,
+      core: command.core,
+      state: "planning",
+      closureNotes: "",
+      orders: [],
+      periods: [],
+      activities: [],
+      assignments: [],
+      executions: [],
+      documents: [],
+      issues: [],
+      reports: [],
+      finance: [],
+      history: [],
+    };
+    validateTechnicalWorkspace(data);
+    data.history.push({
+      id: crypto.randomUUID(),
+      at: now,
+      actorId: actor.id,
+      actor: actor.name,
+      action: "create",
+      itemId: data.core.id,
+    });
+    return data;
+  }
+  requireCondition(current, "El proyecto no existe.");
+  requireCondition(
+    current.state !== "closed",
+    "El proyecto está cerrado; su historial se conserva.",
+  );
+  const data: TechnicalWorkspace = JSON.parse(JSON.stringify(current));
+  const own = data.assignments.some(
+    (item) => item.facilitatorId === actor.facilitatorId,
+  );
+  requireCondition(
+    canManageTechnical(actor) || (actor.role === "facilitador_externo" && own),
+    "No tienes acceso a este proyecto.",
+  );
+  const collaborative = ["execution", "document", "contribution", "issue"];
+  requireCondition(
+    canManageTechnical(actor) || collaborative.includes(command.type),
+    "Esta acción corresponde a la coordinación del proyecto.",
+  );
+  const director = canReviewTechnical(actor, data),
+    finance = canManageTechnicalFinance(actor);
+  switch (command.type) {
+    case "details":
+      requireCondition(
+        command.core.id === data.core.id,
+        "No se puede cambiar la identidad del proyecto.",
+      );
+      requireCondition(
+        command.core.quoteId === data.core.quoteId &&
+          command.core.quoteReference === data.core.quoteReference,
+        "Conserva la cotización original del proyecto.",
+      );
+      requireCondition(
+        command.core.directorId === data.core.directorId ||
+          !data.core.directorId ||
+          director ||
+          finance,
+        "Solo el director actual, Dirección u Operaciones pueden cambiar la dirección del proyecto.",
+      );
+      requireCondition(
+        JSON.stringify(command.core.sourceTechnical) ===
+          JSON.stringify(data.core.sourceTechnical),
+        "La referencia técnica de la cotización se conserva sin sobrescribirla.",
+      );
+      data.core = command.core;
+      break;
+    case "order": {
+      const old = data.orders.find((item) => item.id === command.item.id);
+      if (old && ["cancelled", "withdrawn"].includes(old.status))
+        requireCondition(
+          command.item.status === old.status,
+          "Una orden cancelada o retirada conserva su estado histórico.",
+        );
+      data.orders = upsert(data.orders, command.item);
+      if (["cancelled", "withdrawn"].includes(command.item.status)) {
+        const activities = new Set(
+          data.activities
+            .filter((item) => item.orderId === command.item.id)
+            .map((item) => item.id),
+        );
+        data.assignments = data.assignments.map((item) =>
+          activities.has(item.activityId)
+            ? { ...item, status: "cancelled", reason: command.item.reason }
+            : item,
+        );
+        data.activities = data.activities.map((item) =>
+          activities.has(item.id)
+            ? { ...item, status: "cancelled", reason: command.item.reason }
+            : item,
+        );
+      }
+      break;
+    }
+    case "period": {
+      const old = data.periods.find((item) => item.id === command.item.id);
+      requireCondition(
+        finance || (!command.item.approved && !old?.approved),
+        "Solo Dirección u Operaciones pueden autorizar o cambiar un presupuesto autorizado.",
+      );
+      data.periods = upsert(data.periods, command.item);
+      break;
+    }
+    case "activity": {
+      const previousActivity = data.activities.find(
+        (item) => item.id === command.item.id,
+      );
+      data.activities = upsert(data.activities, {
+        ...command.item,
+        verifiedProgress: previousActivity?.verifiedProgress ?? null,
+        progressReviewerId: previousActivity?.progressReviewerId ?? null,
+        progressReviewNotes: previousActivity?.progressReviewNotes || "",
+      });
+      if (command.item.status === "cancelled") {
+        const ids = new Set([
+          command.item.id,
+          ...data.activities
+            .filter((item) => item.parentId === command.item.id)
+            .map((item) => item.id),
+        ]);
+        data.activities = data.activities.map((item) =>
+          ids.has(item.id)
+            ? { ...item, status: "cancelled", reason: command.item.reason }
+            : item,
+        );
+        data.assignments = data.assignments.map((item) =>
+          ids.has(item.activityId)
+            ? { ...item, status: "cancelled", reason: command.item.reason }
+            : item,
+        );
+      }
+      break;
+    }
+    case "review_activity": {
+      requireCondition(
+        director,
+        "El avance real lo verifica el director del proyecto.",
+      );
+      number(command.percentage, "Avance verificado");
+      requireCondition(
+        command.percentage <= 100,
+        "El avance debe estar entre 0 y 100.",
+      );
+      string(command.notes, "Resultado de verificación", 10000, true);
+      requireCondition(
+        data.activities.some((item) => item.id === command.id),
+        "La actividad no existe.",
+      );
+      data.activities = data.activities.map((item) =>
+        item.id === command.id
+          ? {
+              ...item,
+              verifiedProgress: command.percentage,
+              progressReviewerId: actor.id,
+              progressReviewNotes: command.notes,
+            }
+          : item,
+      );
+      break;
+    }
+    case "assignment": {
+      const old = data.assignments.find((item) => item.id === command.item.id);
+      requireCondition(
+        !old ||
+          old.status !== "cancelled" ||
+          command.item.status === "cancelled",
+        "Una asignación cancelada conserva su historial; crea otra para reprogramar.",
+      );
+      requireCondition(
+        !old?.start || Boolean(command.item.start && command.item.end),
+        "Una visita agendada conserva su horario. Cancélala con motivo si ya no se realizará.",
+      );
+      requireCondition(
+        !old ||
+          old.hourlyPay === command.item.hourlyPay ||
+          old.hourlyPay === null ||
+          !data.executions.some(
+            (item) =>
+              item.assignmentId === old.id && item.review === "approved",
+          ),
+        "Conserva la tarifa del trabajo ya aceptado; documenta los ajustes con su autorización.",
+      );
+      requireCondition(
+        !old ||
+          old.facilitatorId === command.item.facilitatorId ||
+          !data.executions.some((item) => item.assignmentId === old.id),
+        "Conserva la asignación ejecutada; cancélala y crea una nueva para reasignar.",
+      );
+      if (
+        command.item.status !== "cancelled" &&
+        command.item.start &&
+        (!old ||
+          old.start !== command.item.start ||
+          old.end !== command.item.end)
+      ) {
+        const localDate = new Date(Date.parse(command.item.start) - 5 * 3600000)
+            .toISOString()
+            .slice(0, 10),
+          today = new Date(Date.parse(now) - 5 * 3600000)
+            .toISOString()
+            .slice(0, 10);
+        requireCondition(
+          localDate >= today,
+          "No puedes programar fechas anteriores a hoy.",
+        );
+      }
+      data.assignments = upsert(data.assignments, command.item);
+      break;
+    }
+    case "execution": {
+      date(command.item.date, "Fecha de ejecución");
+      requireCondition(
+        command.item.date <=
+          new Date(Date.parse(now) - 5 * 3600000).toISOString().slice(0, 10),
+        "No puedes registrar como realizada una ejecución futura.",
+      );
+      const assignment = ownedAssignment(
+          data,
+          command.item.assignmentId,
+          actor,
+        ),
+        activity = data.activities.find(
+          (item) => item.id === assignment.activityId,
+        ),
+        order = data.orders.find((item) => item.id === activity?.orderId);
+      requireCondition(
+        assignment.status !== "cancelled" &&
+          activity?.status !== "cancelled" &&
+          !order?.status.match(/^(cancelled|withdrawn)$/),
+        "La asignación ya no está habilitada para ejecutar.",
+      );
+      const old = data.executions.find((item) => item.id === command.item.id);
+      requireCondition(
+        !old || old.review !== "approved",
+        "La ejecución aceptada se conserva; registra un ajuste nuevo.",
+      );
+      requireCondition(
+        !old || canManageTechnical(actor) || old.authorId === actor.id,
+        "No puedes editar el reporte de otra persona.",
+      );
+      data.executions = upsert(data.executions, {
+        ...command.item,
+        authorId: old?.authorId || actor.id,
+        review: "pending",
+        recognizedHours: null,
+        reviewNotes: "",
+        reviewerId: null,
+      });
+      break;
+    }
+    case "review_execution": {
+      requireCondition(
+        director,
+        "La revisión corresponde al director del proyecto.",
+      );
+      const row = data.executions.find((item) => item.id === command.id);
+      requireCondition(row, "La ejecución no existe.");
+      requireCondition(
+        row.review === "pending",
+        "La ejecución debe estar pendiente de revisión. Una aceptación anterior se conserva.",
+      );
+      requireCondition(
+        !command.approved ||
+          row.outcome !== "cancelled" ||
+          command.recognizedHours === 0,
+        "La cancelación no acredita horas ejecutadas; registra cualquier cargo separado con su soporte.",
+      );
+      number(command.recognizedHours, "Horas reconocidas");
+      string(command.notes, "Revisión", 10000, true);
+      data.executions = data.executions.map((item) =>
+        item.id === command.id
+          ? {
+              ...item,
+              review: command.approved ? "approved" : "returned",
+              recognizedHours: command.approved
+                ? command.recognizedHours
+                : null,
+              reviewerId: actor.id,
+              reviewNotes: command.notes,
+            }
+          : item,
+      );
+      break;
+    }
+    case "document": {
+      const old = data.documents.find((item) => item.id === command.item.id);
+      requireCondition(
+        !old || old.status !== "approved",
+        "El documento aprobado se conserva; crea otra versión.",
+      );
+      requireCondition(
+        !old || canManageTechnical(actor) || old.authorId === actor.id,
+        "Solo puedes editar tus documentos.",
+      );
+      if (!canManageTechnical(actor)) {
+        if (command.item.assignmentId)
+          ownedAssignment(data, command.item.assignmentId, actor);
+        if (command.item.executionId) {
+          const execution = data.executions.find(
+            (item) => item.id === command.item.executionId,
+          );
+          requireCondition(execution, "La ejecución relacionada no existe.");
+          ownedAssignment(data, execution.assignmentId, actor);
+        }
+        requireCondition(
+          command.item.activityId &&
+            data.assignments.some(
+              (item) =>
+                item.activityId === command.item.activityId &&
+                item.facilitatorId === actor.facilitatorId,
+            ),
+          "Relaciona el documento con una actividad asignada a ti.",
+        );
+      }
+      const previousVersion = command.item.previousVersionId
+        ? data.documents.find(
+            (item) => item.id === command.item.previousVersionId,
+          )
+        : undefined;
+      requireCondition(
+        !command.item.previousVersionId ||
+          previousVersion?.status === "approved",
+        "La versión anterior debe corresponder a un documento aprobado.",
+      );
+      requireCondition(
+        !old ||
+          (old.previousVersionId || null) ===
+            (command.item.previousVersionId || null),
+        "Conserva la versión anterior de este documento.",
+      );
+      requireCondition(
+        !previousVersion ||
+          (previousVersion.type === command.item.type &&
+            previousVersion.activityId === command.item.activityId &&
+            (previousVersion.assignmentId || null) ===
+              (command.item.assignmentId || null) &&
+            (canManageTechnical(actor) ||
+              previousVersion.authorId === actor.id)),
+        "La versión anterior debe ser del mismo tipo, actividad, asignación y autor autorizado.",
+      );
+      requireCondition(
+        ["draft", "submitted"].includes(command.item.status),
+        "La revisión se realiza mediante la acción del director.",
+      );
+      data.documents = upsert(data.documents, {
+        ...command.item,
+        version: old
+          ? old.version + 1
+          : previousVersion
+            ? previousVersion.version + 1
+            : 1,
+        authorId: old?.authorId || actor.id,
+        reviewerId: null,
+        reviewNotes: "",
+      });
+      break;
+    }
+    case "review_document": {
+      requireCondition(
+        director,
+        "La revisión corresponde al director del proyecto.",
+      );
+      requireCondition(
+        data.documents.some(
+          (item) => item.id === command.id && item.status === "submitted",
+        ),
+        "El documento debe estar presentado para revisión.",
+      );
+      string(command.notes, "Revisión", 10000, true);
+      data.documents = data.documents.map((item) =>
+        item.id === command.id
+          ? {
+              ...item,
+              status: command.approved ? "approved" : "returned",
+              reviewerId: actor.id,
+              reviewNotes: command.notes,
+            }
+          : item,
+      );
+      break;
+    }
+    case "issue": {
+      const old = data.issues.find((item) => item.id === command.item.id);
+      requireCondition(
+        !old || canManageTechnical(actor) || old.authorId === actor.id,
+        "No puedes modificar el seguimiento registrado por otra persona.",
+      );
+      if (!canManageTechnical(actor))
+        requireCondition(
+          command.item.status !== "closed" &&
+            command.item.activityId &&
+            data.assignments.some(
+              (item) =>
+                item.activityId === command.item.activityId &&
+                item.facilitatorId === actor.facilitatorId,
+            ),
+          "Reporta el seguimiento sobre una actividad asignada; coordinación registra el cierre.",
+        );
+      data.issues = upsert(data.issues, {
+        ...command.item,
+        authorId: old?.authorId || actor.id,
+      });
+      break;
+    }
+    case "report": {
+      const old = data.reports.find((item) => item.id === command.item.id);
+      requireCondition(
+        !old || old.status !== "approved",
+        "El informe aprobado se conserva.",
+      );
+      for (const person of command.item.contributors)
+        requireCondition(
+          data.assignments.some(
+            (item) => item.facilitatorId === person.facilitatorId,
+          ),
+          "Los aportantes deben proceder de asignaciones reales del proyecto.",
+        );
+      const contributors = command.item.contributors.map(
+        (person) =>
+          old?.contributors.find(
+            (item) => item.facilitatorId === person.facilitatorId,
+          ) || {
+            ...person,
+            name: data.assignments.find(
+              (item) => item.facilitatorId === person.facilitatorId,
+            )!.personName,
+            text: "",
+            submitted: false,
+            authorId: null,
+          },
+      );
+      requireCondition(
+        !old ||
+          old.contributors.every(
+            (person) =>
+              !person.submitted ||
+              contributors.some(
+                (item) => item.facilitatorId === person.facilitatorId,
+              ),
+          ),
+        "No se puede eliminar un aporte ya presentado.",
+      );
+      data.reports = upsert(data.reports, {
+        ...command.item,
+        contributors,
+        status: "draft",
+        reviewerId: null,
+        approvedSnapshot: undefined,
+      });
+      break;
+    }
+    case "contribution": {
+      const report = data.reports.find((item) => item.id === command.id);
+      requireCondition(
+        report && report.status === "draft",
+        "El informe no está abierto para aportes.",
+      );
+      requireCondition(
+        canManageTechnical(actor) ||
+          command.facilitatorId === actor.facilitatorId,
+        "Solo puedes presentar tu propio aporte.",
+      );
+      requireCondition(
+        report.contributors.some(
+          (item) => item.facilitatorId === command.facilitatorId,
+        ),
+        "No figura esa persona en el corte del informe.",
+      );
+      string(command.text, "Aporte");
+      requireCondition(
+        !command.submitted || command.text.trim(),
+        "Completa el aporte antes de presentarlo.",
+      );
+      data.reports = data.reports.map((item) =>
+        item.id === command.id
+          ? {
+              ...item,
+              contributors: item.contributors.map((person) =>
+                person.facilitatorId === command.facilitatorId
+                  ? {
+                      ...person,
+                      text: command.text,
+                      submitted: command.submitted,
+                      authorId: actor.id,
+                    }
+                  : person,
+              ),
+            }
+          : item,
+      );
+      break;
+    }
+    case "approve_report": {
+      requireCondition(
+        director,
+        "La revisión corresponde al director del proyecto.",
+      );
+      requireCondition(
+        data.reports.some(
+          (item) =>
+            item.id === command.id &&
+            item.status === "draft" &&
+            item.contributors.length > 0 &&
+            item.results.trim(),
+        ),
+        "El informe debe estar abierto y tener resultados y aportantes definidos. Una aprobación anterior se conserva.",
+      );
+      data.reports = data.reports.map((item) =>
+        item.id === command.id
+          ? {
+              ...item,
+              status: "approved",
+              reviewerId: actor.id,
+              approvedSnapshot: {
+                projectTitle: data.core.title,
+                company: data.core.company,
+                actualHours: data.executions
+                  .filter(
+                    (execution) =>
+                      execution.date >= item.from &&
+                      execution.date <= item.to &&
+                      execution.outcome !== "cancelled",
+                  )
+                  .reduce((sum, execution) => sum + execution.actualHours, 0),
+                recognizedHours: data.executions
+                  .filter(
+                    (execution) =>
+                      execution.date >= item.from &&
+                      execution.date <= item.to &&
+                      execution.review === "approved",
+                  )
+                  .reduce(
+                    (sum, execution) => sum + (execution.recognizedHours ?? 0),
+                    0,
+                  ),
+                approvedAt: now,
+                approvedBy: actor.id,
+              },
+            }
+          : item,
+      );
+      break;
+    }
+    case "finance":
+      requireCondition(
+        finance,
+        "Solo Dirección y Operaciones registran facturas y pagos.",
+      );
+      data.finance = upsert(data.finance, command.item);
+      break;
+    case "activate":
+      requireCondition(
+        data.core.directorId,
+        "Asigna director antes de activar el proyecto.",
+      );
+      requireCondition(
+        data.core.origin !== "arl" ||
+          data.orders.some((item) =>
+            ["active", "provisional"].includes(item.status),
+          ),
+        "Relaciona una orden real o provisional antes de activar el proyecto ARL.",
+      );
+      data.state = "active";
+      break;
+    case "close":
+      requireCondition(
+        director,
+        "El cierre corresponde al director del proyecto.",
+      );
+      requireCondition(
+        !technicalClosureBlockers(data).length,
+        technicalClosureBlockers(data).join(" "),
+      );
+      string(command.notes, "Liquidación/cierre", 10000, true);
+      data.state = "closed";
+      data.closureNotes = command.notes;
+      break;
+    default:
+      throw new Error("Operación técnica no admitida.");
+  }
+  validateTechnicalWorkspace(data);
+  const itemId =
+    "item" in command
+      ? command.item.id
+      : "id" in command
+        ? command.id
+        : data.core.id;
+  data.history.push({
+    id: crypto.randomUUID(),
+    at: now,
+    actorId: actor.id,
+    actor: actor.name,
+    action: command.type,
+    itemId,
+  });
+  return data;
+}
+
+export function technicalSummary(data: TechnicalWorkspace) {
+  const active = data.assignments.filter((item) => item.status !== "cancelled"),
+    actual = data.executions.filter((item) => item.outcome !== "cancelled");
+  const resource = data.periods
+    .filter((item) => item.approved)
+    .reduce((sum, item) => sum + (item.authorizedAmount ?? 0), 0);
+  const committed = data.assignments.reduce(
+      (sum, item) => sum + allocationHours(data, item) * (item.hourlyPay ?? 0),
+      0,
+    ),
+    fixed = data.periods.reduce((sum, item) => sum + item.fixedCosts, 0),
+    reserve = data.periods.reduce((sum, item) => sum + item.reserveAmount, 0);
+  const expenses = data.finance
+      .filter(
+        (item) =>
+          ["expense", "consultant_payment"].includes(item.type) &&
+          item.status === "paid",
+      )
+      .reduce((sum, item) => sum + item.amount, 0),
+    additional = data.finance
+      .filter(
+        (item) => item.type === "additional_resource" && item.status === "paid",
+      )
+      .reduce((sum, item) => sum + item.amount, 0);
+  return {
+    authorizedHours: data.orders
+      .filter((item) => !["cancelled", "withdrawn"].includes(item.status))
+      .reduce((sum, item) => sum + (item.authorizedHours ?? 0), 0),
+    plannedHours: data.activities
+      .filter((item) => item.status !== "cancelled" && !item.parentId)
+      .reduce((sum, item) => sum + item.plannedHours, 0),
+    assignedHours: active.reduce((sum, item) => sum + item.hours, 0),
+    actualHours: actual.reduce((sum, item) => sum + item.actualHours, 0),
+    recognizedHours: actual
+      .filter((item) => item.review === "approved")
+      .reduce((sum, item) => sum + (item.recognizedHours ?? 0), 0),
+    resource,
+    committed,
+    fixed,
+    reserve,
+    expenses,
+    additional,
+    balance: resource + additional - expenses,
+    hasBudget: data.periods.some((item) => item.approved),
+    missingRates: data.assignments.filter(
+      (item) =>
+        item.hourlyPay === null &&
+        (item.status !== "cancelled" || allocationHours(data, item) > 0),
+    ).length,
+    unassigned: data.activities.filter(
+      (item) =>
+        item.status !== "cancelled" &&
+        !data.activities.some((child) => child.parentId === item.id) &&
+        !active.some((row) => row.activityId === item.id),
+    ).length,
+    cancelledOrders: data.orders.filter((item) =>
+      ["cancelled", "withdrawn"].includes(item.status),
+    ).length,
+  };
+}
+export function technicalAlerts(
+  data: TechnicalWorkspace,
+  today = new Date(Date.now() - 5 * 3600000).toISOString().slice(0, 10),
+) {
+  const alerts: Array<{
+    id: string;
+    section: string;
+    title: string;
+    tone: "warning" | "danger";
+  }> = [];
+  const summary = technicalSummary(data);
+  if (summary.assignedHours > 0 && !summary.hasBudget)
+    alerts.push({
+      id: "budget-pending",
+      section: "budget",
+      title: "Hay asignaciones sin presupuesto mensual autorizado",
+      tone: "warning",
+    });
+  if (summary.missingRates)
+    alerts.push({
+      id: "rates-pending",
+      section: "assignments",
+      title: `${summary.missingRates} asignación(es) con tarifa pendiente`,
+      tone: "warning",
+    });
+  if (summary.hasBudget && summary.balance < 0)
+    alerts.push({
+      id: "negative-balance",
+      section: "finance",
+      title: "Los gastos y pagos registrados superan el recurso operativo",
+      tone: "danger",
+    });
+  for (const assignment of data.assignments) {
+    if (
+      assignment.status !== "cancelled" &&
+      assignment.requiredDocumentType &&
+      assignment.documentDueDate &&
+      assignment.documentDueDate < today &&
+      !data.documents.some(
+        (document) =>
+          document.assignmentId === assignment.id &&
+          document.type === assignment.requiredDocumentType &&
+          ["submitted", "approved"].includes(document.status) &&
+          document.attachments.length > 0,
+      )
+    )
+      alerts.push({
+        id: `expected-${assignment.id}`,
+        section: "documents",
+        title: `Entrega documental vencida de ${assignment.personName}`,
+        tone: "danger",
+      });
+  }
+  data.orders
+    .filter((item) => item.status === "provisional")
+    .forEach((item) =>
+      alerts.push({
+        id: item.id,
+        section: "orders",
+        title: `Orden provisional: ${item.reference}`,
+        tone: "warning",
+      }),
+    );
+  data.documents
+    .filter(
+      (item) =>
+        item.dueDate &&
+        item.dueDate < today &&
+        !["approved"].includes(item.status),
+    )
+    .forEach((item) =>
+      alerts.push({
+        id: item.id,
+        section: "documents",
+        title: `Documento pendiente vencido: ${item.title}`,
+        tone: "danger",
+      }),
+    );
+  data.issues
+    .filter(
+      (item) =>
+        item.status !== "closed" &&
+        ((item.dueDate && item.dueDate < today) || item.severity === "high"),
+    )
+    .forEach((item) =>
+      alerts.push({
+        id: item.id,
+        section: "issues",
+        title: `${item.severity === "high" ? "Atención prioritaria" : "Seguimiento vencido"}: ${item.title}`,
+        tone: "danger",
+      }),
+    );
+  data.reports
+    .filter((item) => item.status === "draft" && item.to < today)
+    .forEach((item) =>
+      alerts.push({
+        id: item.id,
+        section: "reports",
+        title: `Informe pendiente: ${item.title} (${item.contributors.filter((person) => !person.submitted).length} aporte(s) sin presentar)`,
+        tone: "warning",
+      }),
+    );
+  data.executions
+    .filter((item) => item.review === "pending")
+    .forEach((item) =>
+      alerts.push({
+        id: item.id,
+        section: "execution",
+        title: "Ejecución pendiente de revisión del director",
+        tone: "warning",
+      }),
+    );
+  return alerts;
+}
+export function technicalClosureBlockers(data: TechnicalWorkspace): string[] {
+  const errors: string[] = [];
+  if (data.orders.some((item) => item.status === "provisional"))
+    errors.push("Hay órdenes provisionales sin formalizar.");
+  if (
+    data.executions.some(
+      (item) => item.review === "pending" || item.review === "returned",
+    )
+  )
+    errors.push("Hay ejecuciones pendientes de revisión.");
+  if (data.documents.some((item) => item.status !== "approved"))
+    errors.push("Hay documentos pendientes o sin formato oficial.");
+  if (data.reports.some((item) => item.status !== "approved"))
+    errors.push("Hay informes sin finalizar.");
+  if (data.finance.some((item) => item.status === "pending"))
+    errors.push("Hay movimientos económicos pendientes.");
+  if (data.issues.some((item) => item.status !== "closed"))
+    errors.push("Hay compromisos o riesgos abiertos.");
+  if (
+    data.activities.some(
+      (item) =>
+        item.status !== "cancelled" &&
+        !data.activities.some((child) => child.parentId === item.id) &&
+        !data.assignments.some(
+          (row) => row.activityId === item.id && row.status !== "cancelled",
+        ),
+    )
+  )
+    errors.push("Hay actividades sin asignar o sin cancelar.");
+  if (
+    data.assignments.some(
+      (item) =>
+        item.hourlyPay === null &&
+        (item.status !== "cancelled" || allocationHours(data, item) > 0),
+    )
+  )
+    errors.push("Hay asignaciones con tarifa pendiente.");
+  if (
+    data.assignments.some(
+      (item) =>
+        item.status !== "cancelled" &&
+        !data.executions.some(
+          (row) => row.assignmentId === item.id && row.review === "approved",
+        ),
+    )
+  )
+    errors.push("Hay asignaciones sin ejecución aceptada o cancelación.");
+  if (
+    data.assignments.some(
+      (item) =>
+        item.status !== "cancelled" &&
+        item.requiredDocumentType &&
+        !data.documents.some(
+          (document) =>
+            document.assignmentId === item.id &&
+            document.type === item.requiredDocumentType &&
+            document.status === "approved",
+        ),
+    )
+  )
+    errors.push("Hay entregas documentales acordadas sin aceptación.");
+  return errors;
+}
+export function projectTechnicalWorkspace(
+  data: TechnicalWorkspace,
+  actor: TechnicalActor,
+): TechnicalWorkspace {
+  const copy: TechnicalWorkspace = JSON.parse(JSON.stringify(data));
+  if (canManageTechnical(actor)) {
+    if (!canManageTechnicalFinance(actor))
+      copy.finance = copy.finance.filter(
+        (item) => item.type !== "client_invoice",
+      );
+    return copy;
+  }
+  const assignments = copy.assignments.filter(
+      (item) => item.facilitatorId === actor.facilitatorId,
+    ),
+    activityIds = new Set(assignments.map((item) => item.activityId)),
+    assignmentIds = new Set(assignments.map((item) => item.id));
+  requireCondition(
+    assignments.length,
+    "No tienes asignaciones en este proyecto.",
+  );
+  copy.core = { ...copy.core, contactEmail: "" };
+  copy.orders = [];
+  copy.periods = [];
+  copy.finance = [];
+  copy.history = [];
+  copy.activities = copy.activities
+    .filter((item) => activityIds.has(item.id))
+    .map((item) => ({ ...item, orderId: null, parentId: null }));
+  copy.assignments = assignments.map((item) => ({ ...item, hourlyPay: null }));
+  copy.executions = copy.executions.filter((item) =>
+    assignmentIds.has(item.assignmentId),
+  );
+  copy.documents = copy.documents.filter(
+    (item) =>
+      item.authorId === actor.id &&
+      item.activityId &&
+      activityIds.has(item.activityId),
+  );
+  copy.issues = copy.issues.filter(
+    (item) => item.activityId && activityIds.has(item.activityId),
+  );
+  copy.reports = copy.reports
+    .filter((item) =>
+      item.contributors.some(
+        (person) => person.facilitatorId === actor.facilitatorId,
+      ),
+    )
+    .map((item) => ({
+      ...item,
+      approvedSnapshot: undefined,
+      contributors: item.contributors.filter(
+        (person) => person.facilitatorId === actor.facilitatorId,
+      ),
+    }));
+  return copy;
+}

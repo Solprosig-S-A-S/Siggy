@@ -1,5 +1,15 @@
 # Agenda y propuestas
 
+La [revisión de conexión web–Flutter](web-flutter-connection.md) documenta la bandeja compartida, el RPC transaccional, los conflictos entre dispositivos y la migración adicional pendiente de activación.
+
+## Extensión local para línea técnica
+
+La revisión de la reunión del 10 de noviembre está en [Proceso de la línea técnica](technical-line-process.md), con [55 necesidades trazadas a la reunión](technical-line-traceability.md). La extensión está implementada en código y pendiente de activación remota: conecta proyecto, órdenes ARL, PDT, meses, visitas y entregables mediante identificadores propios. El consecutivo de una cotización se conserva como referencia de origen.
+
+La visita técnica y su evento de `calendar_events` comparten UUID y coordenadas, con `technical_workspace_id`, `technical_activity_id` y `technical_assignment_id`. Proyecto y agenda se guardan en una transacción. Los movimientos directos actualizan la asignación y el historial; un cambio de mes, alcance o consultor se revisa desde el proyecto. Los estados operativos y motivos de cancelación se conservan. No se borran eventos vinculados ni se reprograman visitas en fechas pasadas. Las visitas canceladas mantienen sus horas ya aceptadas para no liberar recursos consumidos.
+
+Flutter ya incluye pantallas nativas para proyectos, visitas, reportes, documentos y revisiones. El contrato de facilitadores, PILA, cobros y custodia está en [Facilitadores y calendario](facilitator-calendar-contract.md). Las ocho migraciones, funciones y límites están en [Implementación técnica](technical-line-implementation.md). Sigue pendiente activar y verificar el entorno compartido con un dispositivo real.
+
 La agenda se abre dentro de Línea A · Lúdica (`/?modulo=ludica`). La vista principal es mensual; el panel derecho muestra el día seleccionado o las solicitudes pendientes. La vista semanal queda disponible en el selector.
 
 El flujo comparte los mismos registros:
@@ -24,6 +34,8 @@ Para una base existente, aplicar las migraciones en su orden habitual:
 Desplegar también la versión actual de `ingest-rag-dinamica` para mantener los identificadores de experiencias y utilizar las columnas reales del catálogo técnico. El código local no ejecuta ni despliega automáticamente estos cambios remotos.
 
 ## Comprobación
+
+`npm run test:technical` comprueba el dominio técnico y la cola local aislada. `node scripts/check-technical-db.cjs`, con su dependencia temporal opcional, comprueba las ocho migraciones técnicas contra un PostgreSQL embebido con esquema mínimo: transacciones, conflictos, movimientos, revisión del cliente y avisos. No sustituye comprobar las políticas, Storage y dispositivos del entorno real.
 
 `npm run test:calendar` comprueba limpieza, conservación de borradores, flujo de solicitudes, fallos de transferencia, Bogotá, asignaciones, distribución de actividades y formulario. Las llamadas de Supabase están simuladas en la prueba; no escribe datos en producción.
 
