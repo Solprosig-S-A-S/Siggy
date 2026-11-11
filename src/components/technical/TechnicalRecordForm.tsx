@@ -1,0 +1,664 @@
+import { useTechnicalDialog } from "./useTechnicalDialog";
+import { technicalQuotationSource } from "../../../supabase/functions/_shared/technicalQuotationSource.ts";
+import React, { useEffect, useRef, useState } from "react";
+import { CoordinateLocationPicker } from "../CoordinateLocationPicker";
+import { storeAndUploadFile } from "../../services/fileUploadService";
+import type { CotizacionGuardadaRecord } from "../../types/enterprise";
+import type {
+  TechnicalActor,
+  TechnicalCommand,
+  TechnicalCore,
+  TechnicalDirectoryPerson,
+  TechnicalWorkspace,
+  TechnicalAttachment,
+  TechnicalQuotationEntry,
+} from "../../services/technicalWorkflowService";
+import type { MapLocation } from "../../../supabase/functions/_shared/location.ts";
+import { buildTechnicalVisits } from "../../../supabase/functions/_shared/technicalScheduling.ts";
+import type { TechnicalAssignment } from "../../services/technicalWorkflowService";
+import { useTechnicalFormDraft } from "./forms/useTechnicalFormDraft";
+
+import { fieldsFor } from "./forms/formFields";
+import { today, localDateTime, TECHNICAL_LABELS } from "./forms/formModel";
+import type { TechnicalFormKind } from "./forms/formModel";
+export { emptyTechnicalItem, TECHNICAL_LABELS } from "./forms/formModel";
+export type { TechnicalFormKind, TechnicalSection } from "./forms/formModel";
+interface Props {
+  kind: TechnicalFormKind;
+  initial: Record<string, unknown>;
+  data: TechnicalWorkspace | null;
+  actor: TechnicalActor;
+  people: TechnicalDirectoryPerson[];
+  quotes: TechnicalQuotationEntry[];
+  onSave: (command: TechnicalCommand) => Promise<void>;
+  onCancel: () => void;
+  draftScope?: string;
+}
+export function TechnicalRecordForm({
+  kind,
+  initial,
+  data,
+  actor,
+  people,
+  quotes,
+  onSave,
+  onCancel,
+  draftScope,
+}: Props) {
+  const [item, setItem] = useState(initial),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [uploading, setUploading] = useState(false);
+  const [repeatUntil, setRepeatUntil] = useState(""),
+    [weekdays, setWeekdays] = useState<number[]>([]);
+  const ref = useTechnicalDialog(() => {
+      if (!busy && !uploading) onCancel();
+    }),
+    alive = useRef(true);
+  const existing =
+    kind === "details" ||
+    Boolean(
+      data &&
+        [
+          data.orders,
+          data.periods,
+          data.activities,
+          data.assignments,
+          data.executions,
+          data.documents,
+          data.issues,
+          data.reports,
+          data.finance,
+        ].some((rows) => rows.some((row) => row.id === initial.id)),
+    );
+  const draftKey = `technical-form:${actor.id}:${actor.role}:${data?.core.id || "standalone"}:${kind}:${draftScope || (existing ? String(initial.id) : String(initial.quoteId || "new"))}`;
+  const draft = useTechnicalFormDraft(
+    draftKey,
+    {
+      item,
+      repeatUntil,
+      weekdays,
+      sourceFingerprint: JSON.stringify(
+        existing ? initial : { ...initial, id: undefined },
+      ),
+    },
+    (value) => {
+      setItem(value.item);
+      setRepeatUntil(value.repeatUntil);
+      setWeekdays(value.weekdays);
+    },
+  );
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  const set = (key: string, value: unknown) =>
+    setItem((previous) => ({ ...previous, [key]: value }));
+  const fields = fieldsFor(kind, data, people);
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!draft.ready || draft.candidate) return;
+    draft.beginSubmit();
+    setBusy(true);
+    setError("");
+    try {
+      const next = { ...item };
+      if (kind === "assignment") {
+        const person = people.find(
+          (person) => person.id === next.facilitatorId,
+        );
+        if (person) {
+          next.personName = person.name;
+          next.userId = person.userId || null;
+        }
+        for (const key of ["start", "end"])
+          if (next[key] && !String(next[key]).match(/(Z|[+-]\d{2}:\d{2})$/))
+            next[key] = `${next[key]}:00-05:00`;
+      }
+      if (kind === "document") {
+        if (next.executionId) {
+          const execution = data?.executions.find(
+            (row) => row.id === next.executionId,
+          );
+          if (execution) next.assignmentId = execution.assignmentId;
+        }
+        if (next.assignmentId) {
+          const assignment = data?.assignments.find(
+            (row) => row.id === next.assignmentId,
+          );
+          if (assignment) next.activityId = assignment.activityId;
+        }
+      }
+      if (kind === "create" || kind === "details")
+        await onSave({
+          type: kind === "create" ? "create" : "details",
+          core: next as unknown as TechnicalCore,
+        });
+      else if (kind === "assignment" && repeatUntil)
+        await onSave({
+          type: "visits",
+          items: buildTechnicalVisits(
+            next as unknown as TechnicalAssignment,
+            repeatUntil,
+            weekdays,
+          ),
+        });
+      else
+        await onSave({ type: kind, item: next } as unknown as TechnicalCommand);
+      await draft.saved();
+    } catch (error) {
+      draft.failed();
+      if (alive.current)
+        setError(
+          error instanceof Error ? error.message : "No se pudo guardar.",
+        );
+    } finally {
+      if (alive.current) setBusy(false);
+    }
+  };
+  const attach = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = "";
+    setUploading(true);
+    setError("");
+    try {
+      const additions: TechnicalAttachment[] = [];
+      for (const file of files) {
+        if (file.size > 20 * 1024 * 1024)
+          throw new Error("Cada archivo admite hasta 20 MB.");
+        const saved = await storeAndUploadFile(
+          "auditoria-operaciones",
+          `technical/${data?.core.id}/${crypto.randomUUID()}-${file.name.replace(/[^\w. -]/g, "_")}`,
+          file,
+        );
+        additions.push({ name: file.name, url: saved.url });
+      }
+      if (alive.current)
+        setItem((previous) => ({
+          ...previous,
+          attachments: [
+            ...((previous.attachments as TechnicalAttachment[]) || []),
+            ...additions,
+          ],
+        }));
+    } catch (error) {
+      if (alive.current)
+        setError(
+          error instanceof Error
+            ? error.message
+            : "No se pudieron conservar los archivos.",
+        );
+    } finally {
+      if (alive.current) setUploading(false);
+    }
+  };
+  return (
+    <div
+      className="technical-form-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !busy && !uploading)
+          onCancel();
+      }}
+    >
+      <div
+        className="technical-form"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="technical-form-title"
+        ref={ref}
+      >
+        <header>
+          <div>
+            <small>Línea B · Registro operativo</small>
+            <h3 id="technical-form-title">
+              {
+                {
+                  create: "Crear proyecto o servicio",
+                  details: "Datos y alcance",
+                  order: "Orden de servicio",
+                  period: "Presupuesto mensual",
+                  activity: "Planeación y PDT",
+                  assignment: "Asignación del consultor",
+                  execution: "Registrar ejecución real",
+                  document: "Documento y entregables",
+                  issue: "Compromiso, riesgo u observación",
+                  report: "Informe consolidado",
+                  finance: "Movimiento económico",
+                }[kind]
+              }
+            </h3>
+          </div>
+          <button
+            type="button"
+            disabled={busy || uploading}
+            onClick={onCancel}
+            aria-label="Cerrar formulario"
+          >
+            ×
+          </button>
+        </header>
+        <form onSubmit={submit}>
+          <div className="technical-form-draft" role="status">
+            <p>{draft.message}</p>
+            {draft.candidate && (
+              <>
+                {draft.choices.length > 1 && (
+                  <label>
+                    Elegir borrador
+                    <select
+                      value={draft.candidateKey}
+                      onChange={(event) => draft.choose(event.target.value)}
+                    >
+                      {draft.choices.map((row, index) => (
+                        <option key={row.key} value={row.key}>
+                          {index + 1}.{" "}
+                          {new Date(row.value.savedAt).toLocaleString("es-CO", {
+                            timeZone: "America/Bogota",
+                          })}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <p>
+                  Conservado:{" "}
+                  {new Date(draft.candidate.savedAt).toLocaleString("es-CO", {
+                    timeZone: "America/Bogota",
+                  })}
+                  .
+                  {draft.sourceChanged
+                    ? " El registro de origen cambió; revisa el contenido antes de guardarlo."
+                    : ""}
+                </p>
+                <div className="technical-actions">
+                  <button type="button" onClick={draft.restore}>
+                    Recuperar mi borrador
+                  </button>
+                  <button type="button" onClick={() => void draft.discard()}>
+                    Descartar borrador anterior
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+          <fieldset
+            className="technical-form-fields"
+            disabled={!draft.ready || Boolean(draft.candidate)}
+          >
+            {kind === "issue" && !data && (
+              <label className="technical-field-wide">
+                Empresa relacionada (opcional)
+                <input
+                  maxLength={200}
+                  value={String(item.company || "")}
+                  onChange={(event) => set("company", event.target.value)}
+                />
+                <small>
+                  Este seguimiento se registra sin crear un proyecto.
+                </small>
+              </label>
+            )}
+            {kind === "create" && item.origin === "quotation" && (
+              <label className="technical-field-wide">
+                Cotización técnica aprobada
+                <select
+                  required
+                  value={String(item.quoteId || "")}
+                  onChange={(event) => {
+                    const quote = quotes.find(
+                      (row) => row.id === event.target.value,
+                    );
+                    if (quote) {
+                      const source = technicalQuotationSource(
+                        quote.propuesta_tecnica_payload,
+                        quote.duracion_horas,
+                        quote.activity_location,
+                      );
+                      setItem((previous) => ({
+                        ...previous,
+                        sourceTechnical: source,
+                        quoteId: quote.id,
+                        quoteReference: quote.codigo_consecutivo,
+                        company: quote.empresa_nombre,
+                        companyNit: quote.empresa_nit,
+                        contactEmail: quote.contacto_email,
+                        title: source.title || quote.tematica,
+                        scope: [source.objective, source.methodology]
+                          .filter(Boolean)
+                          .join("\n\n"),
+                        arl: quote.nombre_arl || "",
+                      }));
+                    }
+                  }}
+                >
+                  <option value="">Seleccionar cotización aprobada</option>
+                  {quotes
+                    .filter(
+                      (row) =>
+                        row.linea_operativa === "TECNICA_HIGIENE" &&
+                        ["APROBADO_LIDER", "DESPACHADO"].includes(row.estado) &&
+                        row.requires_financial_review !== true,
+                    )
+                    .map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {row.codigo_consecutivo} · {row.empresa_nombre}
+                      </option>
+                    ))}
+                </select>
+                <small>
+                  Se vincula el origen; el recurso operativo se autoriza por
+                  separado, sin deducir porcentajes de la venta.
+                </small>
+              </label>
+            )}
+            {fields.map((field) => {
+              const value = item[field.key],
+                name = `technical-${field.key}`,
+                disabled =
+                  kind === "period" &&
+                  field.key === "approved" &&
+                  !["gerencia_general", "admin_operaciones"].includes(
+                    actor.role,
+                  );
+              return (
+                <label
+                  key={field.key}
+                  htmlFor={name}
+                  className={
+                    field.type === "textarea" ? "technical-field-wide" : ""
+                  }
+                >
+                  <span>{field.label}</span>
+                  {field.type === "select" ? (
+                    <select
+                      id={name}
+                      value={String(value ?? "")}
+                      required={field.required}
+                      disabled={disabled}
+                      onChange={(event) => {
+                        set(
+                          field.key,
+                          event.target.value || (field.nullable ? null : ""),
+                        );
+                        if (
+                          field.key === "origin" &&
+                          event.target.value !== "quotation"
+                        ) {
+                          set("quoteId", null);
+                          set("quoteReference", "");
+                        }
+                      }}
+                    >
+                      <option value="">
+                        {field.nullable ? "Sin relacionar" : "Seleccionar"}
+                      </option>
+                      {field.options
+                        ?.filter(
+                          (option) =>
+                            !(
+                              field.key === "parentId" &&
+                              option.value === item.id
+                            ),
+                        )
+                        .map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                    </select>
+                  ) : field.type === "textarea" ? (
+                    <textarea
+                      id={name}
+                      rows={3}
+                      maxLength={10000}
+                      required={field.required}
+                      value={String(value ?? "")}
+                      onChange={(event) => set(field.key, event.target.value)}
+                    />
+                  ) : field.type === "checkbox" ? (
+                    <input
+                      id={name}
+                      type="checkbox"
+                      checked={Boolean(value)}
+                      disabled={disabled}
+                      onChange={(event) => set(field.key, event.target.checked)}
+                    />
+                  ) : (
+                    <input
+                      id={name}
+                      type={field.type || "text"}
+                      required={field.required}
+                      maxLength={
+                        field.type === "email"
+                          ? 254
+                          : field.type
+                            ? undefined
+                            : 200
+                      }
+                      min={
+                        field.type === "number"
+                          ? 0
+                          : kind === "assignment" &&
+                              field.type === "datetime-local" &&
+                              value !== initial[field.key]
+                            ? `${today()}T00:00`
+                            : kind === "assignment" &&
+                                field.type === "datetime-local" &&
+                                !initial[field.key]
+                              ? `${today()}T00:00`
+                              : undefined
+                      }
+                      max={field.key === "reportedProgress" ? 100 : undefined}
+                      step={field.type === "number" ? "any" : undefined}
+                      value={
+                        field.type === "datetime-local"
+                          ? localDateTime(value)
+                          : String(value ?? "")
+                      }
+                      onChange={(event) =>
+                        set(
+                          field.key,
+                          field.type === "number"
+                            ? event.target.value === ""
+                              ? field.nullable
+                                ? null
+                                : 0
+                              : Number(event.target.value)
+                            : event.target.value,
+                        )
+                      }
+                    />
+                  )}{" "}
+                  {field.hint && <small>{field.hint}</small>}
+                </label>
+              );
+            })}
+            {kind === "assignment" && (
+              <div className="technical-field-wide">
+                <p>
+                  La ubicación y el horario programados se comparten con la
+                  agenda. El mapa conserva coordenadas reales.
+                </p>
+                <CoordinateLocationPicker
+                  value={item.location as MapLocation | null}
+                  onChange={(point) => set("location", point)}
+                />
+                {!data?.assignments.some((row) => row.id === item.id) && (
+                  <fieldset>
+                    <legend>Repetir visitas durante el mes (opcional)</legend>
+                    <label>
+                      Repetir hasta
+                      <input
+                        type="date"
+                        value={repeatUntil}
+                        onChange={(event) => setRepeatUntil(event.target.value)}
+                      />
+                    </label>
+                    <p>
+                      Elige días y horario. Se guardan visitas individuales y se
+                      verifica el total de horas antes de confirmar todo el
+                      grupo.
+                    </p>
+                    <div className="technical-actions">
+                      {[
+                        [1, "Lun"],
+                        [2, "Mar"],
+                        [3, "Mié"],
+                        [4, "Jue"],
+                        [5, "Vie"],
+                        [6, "Sáb"],
+                        [0, "Dom"],
+                      ].map(([day, label]) => (
+                        <label key={day} className="technical-check">
+                          <input
+                            type="checkbox"
+                            checked={weekdays.includes(Number(day))}
+                            onChange={(event) =>
+                              setWeekdays((previous) =>
+                                event.target.checked
+                                  ? [...previous, Number(day)]
+                                  : previous.filter((value) => value !== day),
+                              )
+                            }
+                          />
+                          {label}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                )}
+              </div>
+            )}
+            {kind === "document" && (
+              <div className="technical-field-wide">
+                <label>
+                  Archivos reales
+                  <input
+                    type="file"
+                    multiple
+                    accept=".pdf,.doc,.docx,.xlsx,.xls,.jpg,.jpeg,.png,.webp"
+                    disabled={uploading}
+                    onChange={(event) => void attach(event)}
+                  />
+                </label>
+                <small>
+                  {uploading
+                    ? "Conservando archivos…"
+                    : "Los archivos locales se distinguen de los ya compartidos en Supabase."}
+                </small>
+                {((item.attachments as TechnicalAttachment[]) || []).map(
+                  (file, index) => (
+                    <div
+                      key={`${file.url}-${index}`}
+                      className="technical-file"
+                    >
+                      <span>{file.name}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          set(
+                            "attachments",
+                            (item.attachments as TechnicalAttachment[]).filter(
+                              (_, i) => i !== index,
+                            ),
+                          )
+                        }
+                      >
+                        Quitar del documento
+                      </button>
+                    </div>
+                  ),
+                )}
+              </div>
+            )}
+            {kind === "report" && (
+              <fieldset className="technical-field-wide">
+                <legend>Aportantes de este corte</legend>
+                <p>
+                  Un integrante: avance bimestral; varios: mensual. Confirma el
+                  corte aplicable. No se finalizará hasta recibir los aportes
+                  seleccionados.
+                </p>
+                {Array.from(
+                  new Map(
+                    (data?.assignments || []).map((person) => [
+                      person.facilitatorId,
+                      person,
+                    ]),
+                  ).values(),
+                ).map((person) => {
+                  const contributors = item.contributors as Array<{
+                    facilitatorId: string;
+                    name: string;
+                    text: string;
+                    submitted: boolean;
+                    authorId: string | null;
+                  }>;
+                  return (
+                    <label
+                      key={person.facilitatorId}
+                      className="technical-check"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={contributors.some(
+                          (row) => row.facilitatorId === person.facilitatorId,
+                        )}
+                        onChange={(event) =>
+                          set(
+                            "contributors",
+                            event.target.checked
+                              ? [
+                                  ...contributors,
+                                  {
+                                    facilitatorId: person.facilitatorId,
+                                    name: person.personName,
+                                    text: "",
+                                    submitted: false,
+                                    authorId: null,
+                                  },
+                                ]
+                              : contributors.filter(
+                                  (row) =>
+                                    row.facilitatorId !== person.facilitatorId,
+                                ),
+                          )
+                        }
+                      />
+                      {person.personName}
+                    </label>
+                  );
+                })}
+              </fieldset>
+            )}
+          </fieldset>
+          {error && (
+            <p role="alert" className="technical-error">
+              {error}
+            </p>
+          )}
+          <footer>
+            <button
+              type="button"
+              disabled={busy || uploading}
+              onClick={onCancel}
+            >
+              Cerrar y conservar borrador
+            </button>
+            <button
+              type="submit"
+              className="action-btn-primary"
+              disabled={
+                busy || uploading || !draft.ready || Boolean(draft.candidate)
+              }
+            >
+              {busy ? "Guardando…" : "Guardar registro"}
+            </button>
+          </footer>
+        </form>
+      </div>
+    </div>
+  );
+}

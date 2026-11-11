@@ -5,6 +5,7 @@
 import React, { useState } from "react";
 import { InsumoHomologado, OrdenLogisticaRecord, ZonaTransporte } from "../types/enterprise";
 import { formatCOPCurrency } from "../lib/supabase";
+import { ModuloCarritoBodega } from "./ModuloCarritoBodega";
 
 interface ModuloLogisticaTransporteProps {
   ordenesLogistica: OrdenLogisticaRecord[];
@@ -12,15 +13,17 @@ interface ModuloLogisticaTransporteProps {
   zonasTransporte: ZonaTransporte[];
   onAdvanceLogisticsState: (orden: OrdenLogisticaRecord) => Promise<void>;
   onUpdateZonaTransporte?: (id: string, nuevaTarifaBase: number) => Promise<boolean>;
+  onCreateZonaTransporte?: (zona: ZonaTransporte) => Promise<boolean>;
 }
 
 export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps> = ({
   ordenesLogistica,
-  catalogoInsumos,
   zonasTransporte,
   onAdvanceLogisticsState,
   onUpdateZonaTransporte,
+  onCreateZonaTransporte,
 }) => {
+  const [activeSubTab, setActiveSubTab] = useState<"DESPACHOS_DOMICILIO" | "CARRITO_BODEGA">("DESPACHOS_DOMICILIO");
   const [logisticaFilterState, setLogisticaFilterState] = useState<string>("TODOS");
   const [logisticaSearchQuery, setLogisticaSearchQuery] = useState<string>("");
   const [editingZonaId, setEditingZonaId] = useState<string | null>(null);
@@ -28,6 +31,47 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
 
   const [savingRate, setSavingRate] = useState(false);
   const [savingOrder, setSavingOrder] = useState<string | null>(null);
+
+  const [showModalNuevaZona, setShowModalNuevaZona] = useState(false);
+  const [nuevaZonaCodigo, setNuevaZonaCodigo] = useState("");
+  const [nuevaZonaNombre, setNuevaZonaNombre] = useState("");
+  const [nuevaZonaMunicipios, setNuevaZonaMunicipios] = useState("");
+  const [nuevaZonaProveedor, setNuevaZonaProveedor] = useState("");
+  const [nuevaZonaTarifaBase, setNuevaZonaTarifaBase] = useState(0);
+  const [nuevaZonaPeajes, setNuevaZonaPeajes] = useState(0);
+  const [nuevaZonaViaticos, setNuevaZonaViaticos] = useState(0);
+
+  const handleCrearZona = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onCreateZonaTransporte || !nuevaZonaCodigo.trim() || !nuevaZonaNombre.trim()) return;
+    setSavingRate(true);
+    try {
+      const ok = await onCreateZonaTransporte({
+        id: `zona-${Date.now().toString(36)}`,
+        codigo_zona: nuevaZonaCodigo.trim().toUpperCase(),
+        nombre_zona: nuevaZonaNombre.trim(),
+        municipios_incluidos: nuevaZonaMunicipios.split(",").map((m) => m.trim()).filter(Boolean),
+        tarifa_base_transporte: Math.max(0, Number(nuevaZonaTarifaBase) || 0),
+        peajes_estimados: Math.max(0, Number(nuevaZonaPeajes) || 0),
+        viaticos_alimentacion: Math.max(0, Number(nuevaZonaViaticos) || 0),
+        tiempo_desplazamiento_min: 30,
+        proveedor_transporte_nombre: nuevaZonaProveedor.trim() || "Transporte Operativo",
+        proveedor_telefono: "",
+      });
+      if (ok) {
+        setShowModalNuevaZona(false);
+        setNuevaZonaCodigo("");
+        setNuevaZonaNombre("");
+        setNuevaZonaMunicipios("");
+        setNuevaZonaProveedor("");
+        setNuevaZonaTarifaBase(0);
+        setNuevaZonaPeajes(0);
+        setNuevaZonaViaticos(0);
+      }
+    } finally {
+      setSavingRate(false);
+    }
+  };
 
   const startEditZona = (z: ZonaTransporte) => {
     if (savingRate) return;
@@ -60,8 +104,32 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
 
   return (
     <main className="module-container">
-      {/* TABLA ACTIVA DE ÓRDENES DE LOGÍSTICA A DOMICILIO GENERADAS */}
-      <section className="work-panel" style={{ marginBottom: 18 }}>
+      <nav className="module-subnav" aria-label="Secciones de Logística y Bodega">
+        <button
+          type="button"
+          className="module-subnav-btn"
+          aria-pressed={activeSubTab === "DESPACHOS_DOMICILIO"}
+          onClick={() => setActiveSubTab("DESPACHOS_DOMICILIO")}
+        >
+          <span>Despachos a Domicilio &amp; Tarifas</span>
+          <span className="module-subnav-badge">{ordenesLogistica.length}</span>
+        </button>
+        <button
+          type="button"
+          className="module-subnav-btn"
+          aria-pressed={activeSubTab === "CARRITO_BODEGA"}
+          onClick={() => setActiveSubTab("CARRITO_BODEGA")}
+        >
+          <span>Bodega, Códigos SKU &amp; Carrito de Pedidos</span>
+        </button>
+      </nav>
+
+      {activeSubTab === "CARRITO_BODEGA" ? (
+        <ModuloCarritoBodega />
+      ) : (
+        <>
+          {/* TABLA ACTIVA DE ÓRDENES DE LOGÍSTICA A DOMICILIO GENERADAS */}
+          <section className="work-panel" style={{ marginBottom: 18 }}>
         <div className="panel-header">
           <div>
             <span className="panel-step-badge">
@@ -76,20 +144,20 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
           <div className="filter-search-bar">
             <div className="chip-cloud">
               {[
-                "TODOS",
-                "DESPACHO_DOMICILIO_PROGRAMADO",
-                "SOLICITADO_PROVEEDOR",
-                "EN_RUTA_DOMICILIO",
-                "ENTREGADO_EN_PLANTA",
+                { id: "TODOS", label: "Todas las órdenes" },
+                { id: "DESPACHO_DOMICILIO_PROGRAMADO", label: "Programadas" },
+                { id: "SOLICITADO_PROVEEDOR", label: "Solicitadas" },
+                { id: "EN_RUTA_DOMICILIO", label: "En ruta" },
+                { id: "ENTREGADO_EN_PLANTA", label: "Entregadas" },
               ].map((st) => (
                 <button
-                  key={st}
+                  key={st.id}
                   type="button"
                   className="interactive-chip"
-                  data-active={logisticaFilterState === st}
-                  onClick={() => setLogisticaFilterState(st)}
+                  data-active={logisticaFilterState === st.id}
+                  onClick={() => setLogisticaFilterState(st.id)}
                 >
-                  {st === "TODOS" ? "TODAS LAS ÓRDENES" : st}
+                  {st.label}
                 </button>
               ))}
             </div>
@@ -117,7 +185,14 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                 </tr>
               </thead>
               <tbody>
-                {filteredOrdenes.map((ord) => (
+                {filteredOrdenes.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="text-muted" style={{ textAlign: "center", padding: "24px 16px" }}>
+                      No hay órdenes de despacho registradas para el filtro actual.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredOrdenes.map((ord) => (
                   <tr key={ord.id}>
                     <td className="mono-code">
                       <strong>{ord.codigo_orden}</strong>
@@ -153,177 +228,258 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                       </button>
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
-          </div>
-          <div className="table-scroll-hint">
-            <span>↔ Desliza horizontalmente para consultar despacho de kits a domicilio</span>
           </div>
         </div>
       </section>
 
-      <div className="grid-two-columns">
-        <section className="work-panel">
-          <div className="panel-header">
-            <div>
-              <span className="panel-step-badge">
-                CATÁLOGO DE INSUMOS
-              </span>
-              <h2 style={{ fontSize: 16, marginTop: 4 }}>
-                Materiales y proveedores
-              </h2>
+          <section className="work-panel">
+            <div className="panel-header">
+              <div>
+                <span className="panel-step-badge">
+                  TARIFAS POR ZONA
+                </span>
+                <h2 style={{ fontSize: 16, marginTop: 4 }}>
+                  Tarifas de transporte
+                </h2>
+              </div>
+              {onCreateZonaTransporte && (
+                <button
+                  type="button"
+                  className="action-btn-primary"
+                  onClick={() => setShowModalNuevaZona(true)}
+                >
+                  + Registrar Zona de Transporte
+                </button>
+              )}
             </div>
-          </div>
-          <div className="panel-body">
-            <p className="text-muted" style={{ fontSize: 12.5 }}>
-              Queda terminantemente prohibido que el personal pedagógico, técnico o facilitadores salgan a tiendas a comprar pinturas, lazos, baldes o papelería. Todos los ítems tienen despacho directo a domicilio.
-            </p>
-            <div className="table-touch-container">
-              <table className="financial-breakdown-table">
-                <thead>
-                  <tr>
-                    <th>SKU</th>
-                    <th>Insumo Pedagógico / Técnico</th>
-                    <th>Proveedor Homologado</th>
-                    <th>Costo Unitario</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {catalogoInsumos.map((ins) => (
-                    <tr key={ins.id}>
-                      <td className="mono-code">{ins.sku}</td>
-                      <td>
-                        <strong>{ins.nombre_insumo}</strong>
-                        <div className="text-muted" style={{ fontSize: 11 }}>
-                          SLA Entrega: {ins.sla_entrega_horas}h · Domicilio: {ins.entrega_a_domicilio ? "SÍ" : "NO"}
-                        </div>
-                      </td>
-                      <td>{ins.proveedor_principal}</td>
-                      <td className="mono-code">
-                        {formatCOPCurrency(ins.costo_unitario)}
-                      </td>
+            <div className="panel-body">
+              <p className="text-muted" style={{ fontSize: 12.5 }}>
+                <strong>Sede Operativa Base: El Nuevo Bosque (Cartagena).</strong> Tarifas editables y configurables según condiciones de desplazamiento hacia Mamonal, Manga, conurbación Bolívar o corredor Caribe.
+              </p>
+              <div className="table-touch-container">
+                <table className="financial-breakdown-table">
+                  <thead>
+                    <tr>
+                      <th>Zona Geográfica</th>
+                      <th>Municipios Incluidos</th>
+                      <th>Proveedor Logístico</th>
+                      <th>Tarifa Total Fija</th>
+                      <th>Gestión Tarifa</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="table-scroll-hint">
-              <span>↔ Desliza horizontalmente para ver insumos</span>
-            </div>
-          </div>
-        </section>
-
-        <section className="work-panel">
-          <div className="panel-header">
-            <div>
-              <span className="panel-step-badge">
-                TARIFAS POR ZONA
-              </span>
-              <h2 style={{ fontSize: 16, marginTop: 4 }}>
-                Tarifas de transporte
-              </h2>
-            </div>
-          </div>
-          <div className="panel-body">
-            <p className="text-muted" style={{ fontSize: 12.5 }}>
-              <strong>Sede Operativa Base: El Nuevo Bosque (Cartagena).</strong> Tarifas editables y configurables según condiciones de desplazamiento hacia Mamonal, Manga, conurbación Bolívar o corredor Caribe.
-            </p>
-            <div className="table-touch-container">
-              <table className="financial-breakdown-table">
-                <thead>
-                  <tr>
-                    <th>Zona Geográfica</th>
-                    <th>Municipios Incluidos</th>
-                    <th>Proveedor Logístico</th>
-                    <th>Tarifa Total Fija</th>
-                    <th>Gestión Tarifa</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {zonasTransporte.map((z) => (
-                    <tr key={z.id}>
-                      <td>
-                        <strong>{z.nombre_zona}</strong>
-                        <div className="mono-code text-muted">{z.codigo_zona}</div>
-                      </td>
-                      <td style={{ fontSize: 12 }}>{z.municipios_incluidos.join(", ")}</td>
-                      <td>{z.proveedor_transporte_nombre}</td>
-                      <td className="mono-code">
-                        <strong>
-                          {formatCOPCurrency(
-                            (editingZonaId === z.id ? editTarifaVal : z.tarifa_base_transporte) +
-                            z.peajes_estimados +
-                            z.viaticos_alimentacion,
-                          )}
-                        </strong>
-                        <div className="text-muted" style={{ fontSize: 10 }}>
-                          Base: {formatCOPCurrency(editingZonaId === z.id ? editTarifaVal : z.tarifa_base_transporte)} + Viáticos: {formatCOPCurrency(z.peajes_estimados + z.viaticos_alimentacion)}
-                        </div>
-                      </td>
-                      <td>
-                        {editingZonaId === z.id ? (
-                          <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-                            <input
-                              type="number"
-                              className="input-clean"
-                              style={{ width: 90, fontSize: 12, padding: "3px 6px" }}
-                              value={editTarifaVal}
-                              disabled={savingRate}
-                              max={9999999999.99}
-                              min={0}
-                              step={5000}
-                              onChange={(e) => setEditTarifaVal(Number(e.target.value) || 0)}
-                            />
-                            <button
-                              type="button"
-                              className="btn-success"
-                              style={{ fontSize: 11, padding: "3px 8px" }}
-                              disabled={savingRate}
-                              onClick={() => { void handleSaveZona(z.id); }}
-                            >
-                              Guardar
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-clean"
-                              style={{ fontSize: 11, padding: "3px 6px", display: "inline-flex", alignItems: "center" }}
-                              disabled={savingRate}
-                              onClick={() => setEditingZonaId(null)}
-                              title="Cancelar edición"
-                            >
-                              <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
-                                <line x1="18" y1="6" x2="6" y2="18" />
-                                <line x1="6" y1="6" x2="18" y2="18" />
-                              </svg>
-                            </button>
+                  </thead>
+                  <tbody>
+                    {zonasTransporte.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="text-muted" style={{ textAlign: "center", padding: "24px 16px" }}>
+                          No hay tarifas ni zonas de transporte registradas.
+                        </td>
+                      </tr>
+                    ) : (
+                      zonasTransporte.map((z) => (
+                      <tr key={z.id}>
+                        <td>
+                          <strong>{z.nombre_zona}</strong>
+                          <div className="mono-code text-muted">{z.codigo_zona}</div>
+                        </td>
+                        <td style={{ fontSize: 12 }}>{z.municipios_incluidos.join(", ")}</td>
+                        <td>{z.proveedor_transporte_nombre}</td>
+                        <td className="mono-code">
+                          <strong>
+                            {formatCOPCurrency(
+                              (editingZonaId === z.id ? editTarifaVal : z.tarifa_base_transporte) +
+                              z.peajes_estimados +
+                              z.viaticos_alimentacion,
+                            )}
+                          </strong>
+                          <div className="text-muted" style={{ fontSize: 10 }}>
+                            Base: {formatCOPCurrency(editingZonaId === z.id ? editTarifaVal : z.tarifa_base_transporte)} + Viáticos: {formatCOPCurrency(z.peajes_estimados + z.viaticos_alimentacion)}
                           </div>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn-clean"
-                            style={{ fontSize: 11, padding: "3px 8px", display: "inline-flex", alignItems: "center", gap: 4 }}
-                            onClick={() => startEditZona(z)}
-                          >
-                            <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                            </svg>
-                            <span>Editar Tarifa</span>
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                        </td>
+                        <td>
+                          {editingZonaId === z.id ? (
+                            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                              <input
+                                type="number"
+                                className="input-clean"
+                                style={{ width: 110, fontSize: 12 }}
+                                value={editTarifaVal}
+                                disabled={savingRate}
+                                max={9999999999.99}
+                                min={0}
+                                step={5000}
+                                onChange={(e) => setEditTarifaVal(Number(e.target.value) || 0)}
+                              />
+                              <button
+                                type="button"
+                                className="action-btn-primary"
+                                disabled={savingRate}
+                                onClick={() => { void handleSaveZona(z.id); }}
+                              >
+                                Guardar
+                              </button>
+                              <button
+                                type="button"
+                                className="action-btn-outline"
+                                disabled={savingRate}
+                                onClick={() => setEditingZonaId(null)}
+                                title="Cancelar edición"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="action-btn-outline"
+                              onClick={() => startEditZona(z)}
+                            >
+                              <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                              </svg>
+                              <span>Editar Tarifa</span>
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <div className="table-scroll-hint">
-              <span>↔ Desliza horizontalmente para ver tabulador de zonas</span>
+          </section>
+
+          {showModalNuevaZona && (
+            <div className="modal-backdrop-clean" onClick={() => setShowModalNuevaZona(false)}>
+              <div className="modal-surface-clean" onClick={(e) => e.stopPropagation()}>
+                <div className="flex-between" style={{ marginBottom: 14 }}>
+                  <div>
+                    <span className="mono-code" style={{ fontSize: 11, color: "var(--area-ink)", fontWeight: 800 }}>
+                      TABULADOR DE TRANSPORTE
+                    </span>
+                    <h3 style={{ margin: "4px 0 0 0", fontSize: 17 }}>
+                      Registrar Zona de Transporte
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    className="action-btn-outline"
+                    onClick={() => setShowModalNuevaZona(false)}
+                  >
+                    Cerrar
+                  </button>
+                </div>
+
+                <form onSubmit={handleCrearZona} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div className="grid-two-columns" style={{ gap: 10 }}>
+                    <div className="field-group" style={{ margin: 0 }}>
+                      <label className="field-label">Código de zona</label>
+                      <input
+                        type="text"
+                        className="input-clean mono-code"
+                        placeholder="Ej. ZONA-CTG-NORTE"
+                        value={nuevaZonaCodigo}
+                        onChange={(e) => setNuevaZonaCodigo(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="field-group" style={{ margin: 0 }}>
+                      <label className="field-label">Proveedor logístico</label>
+                      <input
+                        type="text"
+                        className="input-clean"
+                        placeholder="Nombre del proveedor"
+                        value={nuevaZonaProveedor}
+                        onChange={(e) => setNuevaZonaProveedor(e.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="field-group" style={{ margin: 0 }}>
+                    <label className="field-label">Nombre de la zona</label>
+                    <input
+                      type="text"
+                      className="input-clean"
+                      placeholder="Ej. Zona Industrial Mamonal"
+                      value={nuevaZonaNombre}
+                      onChange={(e) => setNuevaZonaNombre(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div className="field-group" style={{ margin: 0 }}>
+                    <label className="field-label">Municipios o sectores incluidos (separados por coma)</label>
+                    <input
+                      type="text"
+                      className="input-clean"
+                      placeholder="Cartagena, Mamonal, Pasacaballos"
+                      value={nuevaZonaMunicipios}
+                      onChange={(e) => setNuevaZonaMunicipios(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div className="grid-three-cards" style={{ gap: 10 }}>
+                    <div className="field-group" style={{ margin: 0 }}>
+                      <label className="field-label">Tarifa base (COP)</label>
+                      <input
+                        type="number"
+                        className="input-clean"
+                        min={0}
+                        step={1000}
+                        value={nuevaZonaTarifaBase}
+                        onChange={(e) => setNuevaZonaTarifaBase(Number(e.target.value) || 0)}
+                        required
+                      />
+                    </div>
+                    <div className="field-group" style={{ margin: 0 }}>
+                      <label className="field-label">Peajes (COP)</label>
+                      <input
+                        type="number"
+                        className="input-clean"
+                        min={0}
+                        step={1000}
+                        value={nuevaZonaPeajes}
+                        onChange={(e) => setNuevaZonaPeajes(Number(e.target.value) || 0)}
+                      />
+                    </div>
+                    <div className="field-group" style={{ margin: 0 }}>
+                      <label className="field-label">Viáticos (COP)</label>
+                      <input
+                        type="number"
+                        className="input-clean"
+                        min={0}
+                        step={1000}
+                        value={nuevaZonaViaticos}
+                        onChange={(e) => setNuevaZonaViaticos(Number(e.target.value) || 0)}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 6 }}>
+                    <button
+                      type="button"
+                      className="action-btn-outline"
+                      onClick={() => setShowModalNuevaZona(false)}
+                    >
+                      Cancelar
+                    </button>
+                    <button type="submit" className="action-btn-primary" disabled={savingRate}>
+                      Guardar Zona
+                    </button>
+                  </div>
+                </form>
+              </div>
             </div>
-          </div>
-        </section>
-      </div>
+          )}
+        </>
+      )}
     </main>
   );
 };

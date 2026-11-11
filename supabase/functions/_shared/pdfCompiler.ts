@@ -21,6 +21,7 @@ export interface DualDocumentCompilerInput {
   empresaNit: string;
   contactoEmail: string;
   gestorSuraEmail: string;
+  nombreArl?: string;
   municipioDestino: string;
   activityLocation?: MapLocation | null;
   aforo: number;

@@ -19,6 +19,7 @@ import { bogotaDate, bogotaTime, LudicaCalendarEvent } from "../services/ludicaC
 
 import React, { useEffect, useState, useRef } from "react";
 import {
+  ARL_OPTIONS_COLOMBIA,
   CanalCliente,
   CotizacionGuardadaRecord,
   DinamicaRagItem,
@@ -28,11 +29,27 @@ import {
   TipoActividad,
   TipoEspacio,
   ZonaTransporte,
+  TipoTecnologia,
 } from "../types/enterprise";
+import { InventarioTechService } from "../services/inventarioTechService";
 import { formatCOPCurrency } from "../lib/supabase";
 import { AgentExecutionStepLog } from "../services/geminiMultiAgentEngine";
 import { ProposalEditor, ProposalSummary } from "./ProposalEditor";
 import { ProposalApproach, ProposalGenerationOptions, StructuredProposalDraft } from "../types/proposal";
+import { sugerirInsumosConGemini, InsumoSugeridoIA } from "../services/geminiProposalService";
+
+export interface ItemGastoPresupuestado {
+  id: string;
+  nombre: string;
+  sku?: string;
+  categoria: string;
+  proveedor?: string;
+  cantidad: number;
+  costoUnitario: number;
+  incluido: boolean;
+  origen: "IA" | "CATALOGO" | "MANUAL";
+  justificacion?: string;
+}
 
 interface TimelinePhaseItem {
   minuto_inicio: number;
@@ -64,6 +81,8 @@ interface CotizadorTriPanelProps {
 
   canal: CanalCliente;
   setCanal: (c: CanalCliente) => void;
+  nombreArl?: string;
+  setNombreArl?: (arl: string) => void;
   tipoActividad: TipoActividad;
   setTipoActividad: (t: TipoActividad) => void;
   tematicaSst: string;
@@ -96,6 +115,13 @@ interface CotizadorTriPanelProps {
 
   requiereInsumos: boolean;
   setRequiereInsumos: (req: boolean) => void;
+  requiereEquiposTech?: boolean;
+  setRequiereEquiposTech?: (req: boolean) => void;
+  tipoEquipoTech?: TipoTecnologia;
+  setTipoEquipoTech?: (tipo: TipoTecnologia) => void;
+  cantidadEquiposTech?: number;
+  setCantidadEquiposTech?: (cant: number) => void;
+  onNavigateToInventarioTech?: () => void;
   resolvedInsumos: InsumoHomologado[];
   matchedZonaTransporte: ZonaTransporte;
   costoTransportePersonalizado?: number | null;
@@ -146,6 +172,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
 
   canal,
   setCanal,
+  nombreArl = "ARL SURA",
+  setNombreArl = () => {},
   tipoActividad,
   setTipoActividad,
   tematicaSst,
@@ -178,6 +206,13 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
 
   requiereInsumos,
   setRequiereInsumos,
+  requiereEquiposTech,
+  setRequiereEquiposTech,
+  tipoEquipoTech,
+  setTipoEquipoTech,
+  cantidadEquiposTech,
+  setCantidadEquiposTech,
+  onNavigateToInventarioTech,
   resolvedInsumos,
   matchedZonaTransporte,
   costoTransportePersonalizado,
@@ -258,15 +293,109 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const setDocOrientation = (orientation: "portrait" | "landscape") => onUpdateProposal({ layout: { ...normalizeDocumentLayout(proposalDraft.layout), orientation } });
   const documentPanelRef = useRef<HTMLElement>(null);
   const proposalBlocked = agentTraceLogs.some((log) => log.status === "BLOCKED");
+
+  const currentSavedQuote = cotizacionesGuardadas.find(
+    (quote) => quote.codigo_consecutivo === consecutivoActual
+  );
+  const isCotizacionAprobada =
+    currentSavedQuote?.estado === "APROBADO_LIDER" ||
+    currentSavedQuote?.estado === "EJECUTADO_AUDITADO" ||
+    !!scheduledActivity;
+
+  const [mostrarGastosBorrador, setMostrarGastosBorrador] = useState(false);
+
+  const isPresetArl = ARL_OPTIONS_COLOMBIA.includes(nombreArl as any);
+  const [isCustomArl, setIsCustomArl] = useState<boolean>(() => !isPresetArl && Boolean(nombreArl));
+
+  useEffect(() => {
+    if (nombreArl && !ARL_OPTIONS_COLOMBIA.includes(nombreArl as any)) {
+      setIsCustomArl(true);
+    }
+  }, [nombreArl]);
+
+  const getArlEmailPlaceholder = (arl: string) => {
+    const lower = (arl || "").toLowerCase();
+    if (lower.includes("positiva")) return "gestor@positiva.gov.co";
+    if (lower.includes("bolivar") || lower.includes("bolívar")) return "gestor@segurosbolivar.com";
+    if (lower.includes("colpatria")) return "gestor@axacolpatria.co";
+    if (lower.includes("colmena")) return "gestor@colmenaseguros.com";
+    if (lower.includes("equidad")) return "gestor@laequidadseguros.co";
+    if (lower.includes("aurora")) return "gestor@arlaurora.com";
+    if (lower.includes("sura")) return "gestor@sura.com.co";
+    const slug = lower.replace(/[^a-z0-9]/g, "");
+    return slug ? `gestor@${slug}.com.co` : "gestor@arl.com.co";
+  };
+
+  // Equipamiento Tecnológico & Custodia Móvil (Solprosig Tech · Flutter Bridge)
+  const [internalReqTech, setInternalReqTech] = useState<boolean>(false);
+  const [internalTipoTech, setInternalTipoTech] = useState<TipoTecnologia>("REALIDAD_VIRTUAL");
+  const [internalCantTech, setInternalCantTech] = useState<number>(2);
+
+  const effectiveRequiereTech = requiereEquiposTech !== undefined ? requiereEquiposTech : internalReqTech;
+  const handleSetRequiereTech = setRequiereEquiposTech || setInternalReqTech;
+
+  const effectiveTipoTech = tipoEquipoTech !== undefined ? tipoEquipoTech : internalTipoTech;
+  const handleSetTipoTech = setTipoEquipoTech || setInternalTipoTech;
+
+  const effectiveCantidadTech = cantidadEquiposTech !== undefined ? cantidadEquiposTech : internalCantTech;
+  const handleSetCantidadTech = setCantidadEquiposTech || setInternalCantTech;
+
+  const [techDisponibilidad, setTechDisponibilidad] = useState<{
+    disponibles: number;
+    total: number;
+  }>({ disponibles: 0, total: 0 });
+  const [isCheckingTech, setIsCheckingTech] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    const fetchDisp = async () => {
+      setIsCheckingTech(true);
+      try {
+        const res = await InventarioTechService.checkDisponibilidad(effectiveTipoTech);
+        if (active) {
+          setTechDisponibilidad({ disponibles: res.disponibles, total: res.total });
+        }
+      } catch {
+        // Fallback seguro
+      } finally {
+        if (active) setIsCheckingTech(false);
+      }
+    };
+    fetchDisp();
+    const handleUpdate = () => fetchDisp();
+    window.addEventListener("siggy_inventario_tech_updated", handleUpdate);
+    window.addEventListener("siggy_custodias_updated", handleUpdate);
+    return () => {
+      active = false;
+      window.removeEventListener("siggy_inventario_tech_updated", handleUpdate);
+      window.removeEventListener("siggy_custodias_updated", handleUpdate);
+    };
+  }, [effectiveTipoTech]);
+
+  const tematicaLower = (tematicaSst || "").toLowerCase();
+  const sugiereTechAutomatica =
+    tematicaLower.includes("virtual") ||
+    tematicaLower.includes("vr") ||
+    tematicaLower.includes("inmersiv") ||
+    tematicaLower.includes("simulac") ||
+    tematicaLower.includes("tablet") ||
+    tematicaLower.includes("encuesta") ||
+    tematicaLower.includes("batería") ||
+    tematicaLower.includes("bateria");
+
   const proposalStatus = isRunningPipeline
     ? "Generando propuesta"
     : proposalBlocked
       ? "Requiere revisión"
-      : agentTraceLogs.length > 0
-        ? "Borrador generado"
-        : cotizacionesGuardadas.some((quote) => quote.codigo_consecutivo === consecutivoActual)
-          ? "Propuesta guardada"
-          : "Sin generar";
+      : isCotizacionAprobada
+        ? "Propuesta aprobada"
+        : currentSavedQuote?.estado === "DESPACHADO"
+          ? "Despachada / Esperando firma"
+          : agentTraceLogs.length > 0
+            ? "Borrador generado"
+            : currentSavedQuote
+              ? "Propuesta guardada"
+              : "Sin generar";
 
   const handleViewDocument = () => {
     setMobileCol(3);
@@ -283,6 +412,191 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const [modalidadMateriales, setModalidadMateriales] = useState<
     "DOMICILIO_NUEVO" | "STOCK_REUTILIZABLE" | "SEDE_CLIENTE"
   >("DOMICILIO_NUEVO");
+
+  // Materiales y Gastos interactivos (La IA propone, nosotros decidimos qué y cuánto se gasta)
+  const [itemsGastos, setItemsGastos] = useState<ItemGastoPresupuestado[]>([]);
+  const [isSugerirIaLoading, setIsSugerirIaLoading] = useState(false);
+  const [mostrarFormNuevoGasto, setMostrarFormNuevoGasto] = useState(false);
+  const [nuevoGastoNombre, setNuevoGastoNombre] = useState("");
+  const [nuevoGastoCategoria, setNuevoGastoCategoria] = useState("Material");
+  const [nuevoGastoCantidad, setNuevoGastoCantidad] = useState(1);
+  const [nuevoGastoCostoUnitario, setNuevoGastoCostoUnitario] = useState(0);
+  const [nuevoGastoProveedor, setNuevoGastoProveedor] = useState("");
+
+  // Cuentas del Facilitador & Logística (Nosotros ponemos las cuentas)
+  const [incluirHonorariosFacilitador, setIncluirHonorariosFacilitador] = useState(true);
+  const [customTarifaHora, setCustomTarifaHora] = useState<number | null>(null);
+  const [incluirViaticosFacilitador, setIncluirViaticosFacilitador] = useState(true);
+  const [customViaticosFacilitador, setCustomViaticosFacilitador] = useState<number | null>(null);
+  const [tarifaReteFuentePresupuesto, setTarifaReteFuentePresupuesto] = useState<number>(10);
+  const [tarifaReteIcaPresupuesto, setTarifaReteIcaPresupuesto] = useState<number>(9.66);
+
+  const [incluirTransporte, setIncluirTransporte] = useState(true);
+  const [customCostoTransporte, setCustomCostoTransporte] = useState<number | null>(null);
+  const [guardadoPresupuestoFeedback, setGuardadoPresupuestoFeedback] = useState<string | null>(null);
+
+  // Sincronizar catálogo e insumos iniciales cuando cambie resolvedInsumos o proposalDraft.materialesSugeridosIA
+  useEffect(() => {
+    setItemsGastos((prev) => {
+      if (prev.length === 0 && proposalDraft.presupuestoGastos?.itemsGastos?.length) {
+        return proposalDraft.presupuestoGastos.itemsGastos;
+      }
+      const existingMap = new Map(prev.map((item) => [item.id, item]));
+
+      const fromResolved: ItemGastoPresupuestado[] = resolvedInsumos.map((i) => {
+        const existing = existingMap.get(i.sku);
+        if (existing) {
+          return {
+            ...existing,
+            cantidad: existing.cantidad,
+            costoUnitario: existing.costoUnitario,
+          };
+        }
+        return {
+          id: i.sku,
+          sku: i.sku,
+          nombre: i.nombre_insumo,
+          categoria: i.categoria || "Dinámica Vivencial",
+          proveedor: i.proveedor_nombre || i.proveedor_principal || "Proveedor Homologado",
+          cantidad: i.cantidad ?? Math.max(1, Math.ceil(aforoPersonas / 30)),
+          costoUnitario: i.costo_unitario,
+          incluido: true,
+          origen: "CATALOGO",
+        };
+      });
+
+      const fromIa: ItemGastoPresupuestado[] = (proposalDraft.materialesSugeridosIA ?? []).map((s) => {
+        const id = `IA_${s.nombre_insumo.toLowerCase().replace(/\s+/g, "_")}`;
+        const existing = existingMap.get(id);
+        if (existing) return existing;
+        return {
+          id,
+          nombre: s.nombre_insumo,
+          categoria: s.categoria || "Vivencial",
+          proveedor: "Sugerido IA (Gemini)",
+          cantidad: s.cantidad_sugerida ?? Math.max(1, Math.ceil(aforoPersonas / 15)),
+          costoUnitario: s.costo_unitario_estimado ?? 0,
+          incluido: true,
+          origen: "IA",
+          justificacion: s.justificacion,
+        };
+      });
+
+      const manualItems = prev.filter((item) => item.origen === "MANUAL");
+      const combined = [...fromResolved];
+      for (const ia of fromIa) {
+        if (!combined.some((c) => c.nombre.toLowerCase().trim() === ia.nombre.toLowerCase().trim())) {
+          combined.push(ia);
+        }
+      }
+      for (const m of manualItems) {
+        if (!combined.some((c) => c.id === m.id)) {
+          combined.push(m);
+        }
+      }
+
+      return combined.length > 0 ? combined : prev;
+    });
+  }, [resolvedInsumos, proposalDraft.materialesSugeridosIA, aforoPersonas]);
+
+  const handleSugerirMaterialesConIA = async () => {
+    setIsSugerirIaLoading(true);
+    try {
+      const sugeridos = await sugerirInsumosConGemini({
+        tematica: tematicaSst,
+        aforo: aforoPersonas,
+        espacio,
+        duracionHoras,
+        linea: tipoActividad,
+      });
+
+      const nuevosItems: ItemGastoPresupuestado[] = sugeridos.map((s, idx) => ({
+        id: `IA_${Date.now()}_${idx}`,
+        nombre: s.nombre_insumo,
+        categoria: s.categoria || "Vivencial",
+        proveedor: "Sugerido IA (Gemini)",
+        cantidad: s.cantidad_sugerida || Math.max(1, Math.ceil(aforoPersonas / 15)),
+        costoUnitario: s.costo_unitario_estimado || 0,
+        incluido: true,
+        origen: "IA",
+        justificacion: s.justificacion,
+      }));
+
+      setItemsGastos((prev) => {
+        const existingNames = new Set(prev.map((p) => p.nombre.toLowerCase().trim()));
+        const uniqueNuevos = nuevosItems.filter((n) => !existingNames.has(n.nombre.toLowerCase().trim()));
+        return [...prev, ...uniqueNuevos];
+      });
+
+      onUpdateProposal({
+        materialesSugeridosIA: sugeridos,
+      });
+      setGuardadoPresupuestoFeedback("Gemini generó y añadió los materiales recomendados.");
+      setTimeout(() => setGuardadoPresupuestoFeedback(null), 4000);
+    } catch (err) {
+      console.error("Error al sugerir materiales con IA:", err);
+    } finally {
+      setIsSugerirIaLoading(false);
+    }
+  };
+
+  const handleToggleIncluirItem = (id: string) => {
+    setItemsGastos((prev) =>
+      prev.map((i) => (i.id === id ? { ...i, incluido: !i.incluido } : i))
+    );
+  };
+
+  const handleUpdateCantidadItem = (id: string, cantidad: number) => {
+    const val = Math.max(1, isNaN(cantidad) ? 1 : cantidad);
+    setItemsGastos((prev) =>
+      prev.map((i) => (i.id === id ? { ...i, cantidad: val } : i))
+    );
+  };
+
+  const handleUpdateCostoUnitarioItem = (id: string, costo: number) => {
+    const val = Math.max(0, isNaN(costo) ? 0 : costo);
+    setItemsGastos((prev) =>
+      prev.map((i) => (i.id === id ? { ...i, costoUnitario: val } : i))
+    );
+  };
+
+  const handleEliminarItem = (id: string) => {
+    setItemsGastos((prev) => prev.filter((i) => i.id !== id));
+  };
+
+  const handleAgregarGastoManual = () => {
+    if (!nuevoGastoNombre.trim()) return;
+    const nuevo: ItemGastoPresupuestado = {
+      id: `MANUAL_${Date.now()}`,
+      nombre: nuevoGastoNombre.trim(),
+      categoria: nuevoGastoCategoria || "Material",
+      proveedor: nuevoGastoProveedor.trim() || "Proveedor Directo",
+      cantidad: Math.max(1, nuevoGastoCantidad),
+      costoUnitario: Math.max(0, nuevoGastoCostoUnitario),
+      incluido: true,
+      origen: "MANUAL",
+    };
+    setItemsGastos((prev) => [...prev, nuevo]);
+    setNuevoGastoNombre("");
+    setNuevoGastoProveedor("");
+    setNuevoGastoCantidad(1);
+    setNuevoGastoCostoUnitario(0);
+    setMostrarFormNuevoGasto(false);
+  };
+
+  const handleAplicarModalidadLote = (mod: "DOMICILIO_NUEVO" | "STOCK_REUTILIZABLE" | "SEDE_CLIENTE") => {
+    setModalidadMateriales(mod);
+    setItemsGastos((prev) =>
+      prev.map((item) => {
+        let nuevoCosto = item.costoUnitario;
+        const original = resolvedInsumos.find((r) => r.sku === item.sku)?.costo_unitario ?? item.costoUnitario;
+        if (mod === "DOMICILIO_NUEVO") nuevoCosto = original;
+        else if (mod === "STOCK_REUTILIZABLE") nuevoCosto = Math.round(original * 0.4);
+        else if (mod === "SEDE_CLIENTE") nuevoCosto = 0;
+        return { ...item, costoUnitario: nuevoCosto };
+      })
+    );
+  };
 
   // Bloqueo manual vs Asistente IA para parámetros clave (Horas, Aforo, Espacio)
   const [paramLocked, setParamLocked] = useState<{
@@ -473,8 +787,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                <div>
-                  <label htmlFor="quote-company-name" style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-secondary)", display: "block", marginBottom: 4 }}>
+                <div className="email-field">
+                  <label htmlFor="quote-company-name" className="field-label">
                     Razón Social de la Empresa Usuaria
                   </label>
                   <input
@@ -489,9 +803,9 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   />
                 </div>
 
-                <div className="grid-responsive-two" style={{ gap: 12 }}>
-                  <div>
-                    <label htmlFor="quote-company-nit" style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-secondary)", display: "block", marginBottom: 4 }}>
+                <div className="grid-responsive-two" style={{ gap: 12, alignItems: "start" }}>
+                  <div className="email-field">
+                    <label htmlFor="quote-company-nit" className="field-label">
                       NIT de la Empresa
                     </label>
                     <input
@@ -506,55 +820,199 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       onChange={(e) => setEmpresaNit(e.target.value)}
                       placeholder="Ej. 900.123.456-7"
                     />
-                    <small id="quote-nit-hint" className={nitError(empresaNit) ? "field-constraint-error" : "field-constraint-hint"} style={{ display: "block", marginTop: 4 }}>
+                    <small id="quote-nit-hint" className={nitError(empresaNit) ? "field-constraint-error" : "field-constraint-hint"}>
                       {nitError(empresaNit) || "Incluye dígito de verificación."}
                     </small>
                   </div>
 
-                  <div>
-                    <EmailField id="quote-company-email" label="Correo de contacto / despacho" value={contactoEmail} onChange={setContactoEmail} />
-                  </div>
+                  <EmailField id="quote-company-email" label="Correo de contacto / despacho" value={contactoEmail} onChange={setContactoEmail} />
                 </div>
 
                 {canal === "ARL_SURA" && (
                   <div style={{ paddingTop: 4 }}>
-                    <EmailField id="quote-manager-email" label="Correo del gestor ARL SURA (Opcional)" value={gestorSuraEmail} onChange={setGestorSuraEmail} placeholder="gestor@sura.com.co" />
+                    <EmailField
+                      id="quote-manager-email"
+                      label={`Correo del gestor ${nombreArl || "ARL"} (Opcional)`}
+                      value={gestorSuraEmail}
+                      onChange={setGestorSuraEmail}
+                      placeholder={getArlEmailPlaceholder(nombreArl || "ARL SURA")}
+                    />
                   </div>
                 )}
               </div>
             </div>
 
-            {/* 2. CANAL COMERCIAL */}
-            <div className="field-group">
-              <div className="field-label">
-                <span>2. Canal comercial</span>
-                <span className="mono-code">
-                  {canal === "ARL_SURA" ? "IVA 0% · DUAL" : "IVA 19% · UNIFICADO"}
+            {/* 2. PARÁMETROS TÉCNICOS Y PEDAGÓGICOS DEL SERVICIO */}
+            <div
+              className="field-group"
+              style={{
+                background: "var(--bg-surface-elevated)",
+                padding: "16px",
+                borderRadius: "var(--radius-card)",
+                border: "1px solid var(--border-hairline)",
+                marginTop: 14,
+              }}
+            >
+              <div
+                className="field-label"
+                style={{
+                  marginBottom: 14,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                }}
+              >
+                <span style={{ fontWeight: 800, fontSize: 13, color: "var(--ink-primary)" }}>
+                  2. Parámetros de la Intervención SST
+                </span>
+                <span className="mono-code text-muted" style={{ fontSize: 10.5 }}>
+                  ALCANCE &amp; LOGÍSTICA BASE
                 </span>
               </div>
-              <div className="segmented-canal">
-                <button
-                  type="button"
-                  className="canal-card-btn"
-                  data-selected={canal === "ARL_SURA"}
-                  data-canal="ARL_SURA"
-                  onClick={() => setCanal("ARL_SURA")}
-                >
-                  <strong>CONVENIO ARL SURA</strong>
-                  <span>Salida Dual (1A Cero Precios / 1B 0% IVA)</span>
-                </button>
-                <button
-                  type="button"
-                  className="canal-card-btn"
-                  data-selected={canal === "PARTICULAR"}
-                  data-canal="PARTICULAR"
-                  onClick={() => setCanal("PARTICULAR")}
-                >
-                  <strong>CLIENTE PARTICULAR</strong>
-                  <span>Propuesta Integral Directa (IVA 19%)</span>
-                </button>
+
+              {/* 2. CANAL COMERCIAL */}
+              <div className="field-group" style={{ marginTop: 0 }}>
+                <div className="field-label">
+                  <span>Canal comercial</span>
+                  <span className="mono-code">
+                    {canal === "ARL_SURA" ? `IVA 0% · ${nombreArl || "ARL"}` : "IVA 19% · UNIFICADO"}
+                  </span>
+                </div>
+                <div className="segmented-canal">
+                  <button
+                    type="button"
+                    className="canal-card-btn"
+                    data-selected={canal === "ARL_SURA"}
+                    data-canal="ARL_SURA"
+                    onClick={() => setCanal("ARL_SURA")}
+                  >
+                    <strong>CONVENIO ARL</strong>
+                    <span>Salida Dual (1A Cero Precios / 1B 0% IVA)</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="canal-card-btn"
+                    data-selected={canal === "PARTICULAR"}
+                    data-canal="PARTICULAR"
+                    onClick={() => setCanal("PARTICULAR")}
+                  >
+                    <strong>CLIENTE PARTICULAR</strong>
+                    <span>Propuesta Integral Directa (IVA 19%)</span>
+                  </button>
+                </div>
+
+                {canal === "ARL_SURA" && (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      padding: "12px",
+                      background: "var(--bg-surface)",
+                      borderRadius: "var(--radius-card)",
+                      border: "1px solid var(--border-hairline)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        marginBottom: 10,
+                      }}
+                    >
+                      <label
+                        className="field-label"
+                        style={{ margin: 0, fontSize: 11.5, fontWeight: 700, color: "var(--ink-primary)" }}
+                      >
+                        ARL o Aseguradora Asignada:
+                      </label>
+                      <span className="mono-code" style={{ fontSize: 11, color: "var(--sura-blue)", fontWeight: 700 }}>
+                        {nombreArl || "Sin seleccionar"}
+                      </span>
+                    </div>
+
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: isCustomArl ? 10 : 0 }}>
+                      {ARL_OPTIONS_COLOMBIA.map((arl) => {
+                        const isSelected = !isCustomArl && nombreArl === arl;
+                        return (
+                          <button
+                            key={arl}
+                            type="button"
+                            onClick={() => {
+                              setIsCustomArl(false);
+                              setNombreArl(arl);
+                            }}
+                            className="choice-chip"
+                            data-selected={isSelected}
+                            style={{
+                              fontSize: 11,
+                              padding: "5px 12px",
+                              borderRadius: 16,
+                              cursor: "pointer",
+                              border: isSelected
+                                ? "1.5px solid var(--sura-blue)"
+                                : "1px solid var(--border-subtle)",
+                              background: isSelected
+                                ? "var(--sura-blue)"
+                                : "var(--bg-surface-elevated)",
+                              color: isSelected ? "#ffffff" : "var(--ink-secondary)",
+                              fontWeight: isSelected ? 700 : 500,
+                              transition: "all 0.15s ease",
+                            }}
+                          >
+                            {arl}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsCustomArl(true);
+                          if (ARL_OPTIONS_COLOMBIA.includes(nombreArl as any)) {
+                            setNombreArl("");
+                          }
+                        }}
+                        className="choice-chip"
+                        data-selected={isCustomArl}
+                        style={{
+                          fontSize: 11,
+                          padding: "5px 12px",
+                          borderRadius: 16,
+                          cursor: "pointer",
+                          border: isCustomArl
+                            ? "1.5px solid var(--sura-blue)"
+                            : "1px dashed var(--border-subtle)",
+                          background: isCustomArl
+                            ? "rgba(0, 51, 160, 0.08)"
+                            : "var(--bg-surface-elevated)",
+                          color: isCustomArl ? "var(--sura-blue)" : "var(--ink-secondary)",
+                          fontWeight: isCustomArl ? 700 : 500,
+                        }}
+                      >
+                        + Otra ARL / Escribir cual...
+                      </button>
+                    </div>
+
+                    {isCustomArl && (
+                      <div style={{ marginTop: 8 }}>
+                        <input
+                          id="quote-custom-arl"
+                          type="text"
+                          className="input-clean"
+                          placeholder="Escribe el nombre de la ARL o aseguradora..."
+                          value={nombreArl}
+                          maxLength={80}
+                          onChange={(e) => setNombreArl(e.target.value)}
+                          style={{ fontSize: 12, padding: "8px 12px", width: "100%" }}
+                          autoFocus
+                        />
+                        <span style={{ fontSize: 10.5, color: "var(--ink-muted)", marginTop: 4, display: "block" }}>
+                          Se guardará en la propuesta oficial, en el balance financiero y en la agenda operativa.
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-            </div>
 
             {/* 3. LÍNEA DE SERVICIO (LISTA DESPLEGABLE LIMPIA, SIN TARJETAS DUPLICADAS) */}
             <div className="field-group">
@@ -593,7 +1051,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   onClick={() => setIsCustomTematica(!isCustomTematica)}
                   title="Alternar entre lista desplegable y escritura libre"
                 >
-                  {isCustomTematica ? "📋 Elegir del catálogo" : "✍️ Escribir temática personalizada"}
+                  {isCustomTematica ? "Elegir del catálogo" : "Escribir temática personalizada"}
                 </button>
               </div>
 
@@ -629,7 +1087,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     title="Volver a la lista desplegable"
                     style={{ fontSize: 12, padding: "0 12px", whiteSpace: "nowrap", height: 40 }}
                   >
-                    📋 Ver lista
+                    Ver lista
                   </button>
                 </div>
               ) : (
@@ -651,7 +1109,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   {tematicasChips.map((tema) => (
                     <option key={tema} value={tema}>{tema}</option>
                   ))}
-                  <option value="__CUSTOM__">✍️ Escribir otra temática personalizada...</option>
+                  <option value="__CUSTOM__">Escribir otra temática personalizada...</option>
                 </select>
               )}
             </div>
@@ -661,7 +1119,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <div className="field-header-row">
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <span className="field-label-text">5. Aforo de Colaboradores</span>
-                  {paramLocked.aforo ? (
+                  {paramLocked.aforo && (
                     <button
                       type="button"
                       className="status-pill"
@@ -670,18 +1128,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       onClick={() => setParamLocked((prev) => ({ ...prev, aforo: false }))}
                       title="Fijado manualmente por ti en el menú. Haz clic para que la IA lo adapte automáticamente si escribes en las instrucciones"
                     >
-                      <span>🔒 Fijado en menú</span>
-                      <span style={{ opacity: 0.7 }}>· Dejar a IA</span>
+                      <span>Fijado en menú · Dejar a IA</span>
                     </button>
-                  ) : (
-                    <span
-                      className="status-pill"
-                      data-tone="warning"
-                      style={{ fontSize: 10.5, display: "inline-flex", alignItems: "center", gap: 4 }}
-                      title="Modo IA activo: si escribes el aforo en las instrucciones o temática, la IA lo adaptará automáticamente"
-                    >
-                      <span>✨ Sugerido por IA</span>
-                    </span>
                   )}
                 </div>
                 <div className="number-input-badge" title="Escribe directamente cualquier número o usa el slider">
@@ -765,7 +1213,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <div className="field-header-row">
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <span className="field-label-text">6. Duración de la Intervención</span>
-                  {paramLocked.duracion ? (
+                  {paramLocked.duracion && (
                     <button
                       type="button"
                       className="status-pill"
@@ -774,18 +1222,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       onClick={() => setParamLocked((prev) => ({ ...prev, duracion: false }))}
                       title="Fijado manualmente por ti en el menú. Haz clic para que la IA lo adapte automáticamente si escribes en las instrucciones"
                     >
-                      <span>🔒 Fijado en menú</span>
-                      <span style={{ opacity: 0.7 }}>· Dejar a IA</span>
+                      <span>Fijado en menú · Dejar a IA</span>
                     </button>
-                  ) : (
-                    <span
-                      className="status-pill"
-                      data-tone="warning"
-                      style={{ fontSize: 10.5, display: "inline-flex", alignItems: "center", gap: 4 }}
-                      title="Modo IA activo: si escribes horas o duración en las instrucciones o temática, la IA lo adaptará automáticamente"
-                    >
-                      <span>✨ Sugerido por IA</span>
-                    </span>
                   )}
                 </div>
                 <div className="number-input-badge" title="Escribe directamente cualquier duración (ej. 1.5, 2, 4.5, 8)">
@@ -875,7 +1313,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <div className="field-label">
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <span>7. Tipo de Espacio Locativo</span>
-                  {paramLocked.espacio ? (
+                  {paramLocked.espacio && (
                     <button
                       type="button"
                       className="status-pill"
@@ -884,13 +1322,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       onClick={() => setParamLocked((prev) => ({ ...prev, espacio: false }))}
                       title="Fijado manualmente en menú. Haz clic para dejar a la IA"
                     >
-                      <span>🔒 Fijado en menú</span>
-                      <span style={{ opacity: 0.7 }}>· Dejar a IA</span>
+                      <span>Fijado en menú · Dejar a IA</span>
                     </button>
-                  ) : (
-                    <span className="status-pill" data-tone="warning" style={{ fontSize: 10.5 }}>
-                      ✨ Sugerido por IA
-                    </span>
                   )}
                 </div>
               </div>
@@ -966,138 +1399,323 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               </div>
               )}
             </div>
+          </div>
 
-            <div className="field-group">
-              <div className="field-label">
-                <span>9. Asignación de Facilitador (Filtro PILA)</span>
-                <span
-                  className={`status-pill ${!selectedFacilitador.verificado_por_operaciones ? "pulse-danger" : ""}`}
-                  data-tone={selectedFacilitador.verificado_por_operaciones ? "safe" : "danger"}
-                >
-                  {selectedFacilitador.verificado_por_operaciones ? (
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                      <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}><polyline points="20 6 9 17 4 12"/></svg>
-                      <span>PILA VERIFICADA</span>
-                    </span>
-                  ) : (
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                      <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                      <span>BLOQUEADO SIN PILA</span>
-                    </span>
-                  )}
+            {/* 3. RECURSOS DE CAMPO Y DESPACHO LOGÍSTICO (CUADRO APARTE PARA MÁXIMA LEGIBILIDAD) */}
+            <div
+              className="field-group"
+              style={{
+                background: "var(--bg-surface-elevated)",
+                padding: "16px",
+                borderRadius: "var(--radius-card)",
+                border: "1px solid var(--border-hairline)",
+                marginTop: 14,
+              }}
+            >
+              <div
+                className="field-label"
+                style={{
+                  marginBottom: 12,
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                }}
+              >
+                <span style={{ fontWeight: 800, fontSize: 13, color: "var(--ink-primary)" }}>
+                  3. Recursos de Campo y Despacho Logístico
+                </span>
+                <span className="mono-code text-muted" style={{ fontSize: 10.5 }}>
+                  FACILITADOR &amp; INSUMOS
                 </span>
               </div>
-              <select
-                className="input-clean"
-                value={selectedFacilitadorId}
-                onChange={(e) => setSelectedFacilitadorId(e.target.value)}
-              >
-                <option value="">Selecciona un facilitador registrado</option>
-                {facilitadores.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.verificado_por_operaciones ? "[APTO PILA] " : "[BLOQUEADO PILA] "}
-                    {f.nombre_completo}
-                  </option>
-                ))}
-              </select>
 
-              {/* TARJETA DINÁMICA DE ESTADO PILA */}
-              <div style={{ marginTop: 8, padding: "10px 12px", background: selectedFacilitador.verificado_por_operaciones ? "rgba(16,185,129,0.06)" : "#fef2f2", border: `1px solid ${selectedFacilitador.verificado_por_operaciones ? "rgba(16,185,129,0.3)" : "#f87171"}`, borderRadius: 6 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <strong style={{ fontSize: 12.5, color: selectedFacilitador.verificado_por_operaciones ? "var(--ink-primary)" : "#b91c1c" }}>
-                    {selectedFacilitador.nombre_completo}
-                  </strong>
-                  <span className="mono-code" style={{ fontSize: 10.5, fontWeight: 700, color: selectedFacilitador.verificado_por_operaciones ? "#065f46" : "#b91c1c" }}>
-                    {selectedFacilitador.numero_planilla_pila || "Sin planilla registrada"}
+              {/* 9. ASIGNACIÓN DE FACILITADOR (FILTRO PILA) */}
+              <div className="field-group" style={{ marginTop: 0, marginBottom: 12 }}>
+                <div className="field-label">
+                  <span>Asignación de Facilitador (Filtro PILA)</span>
+                  <span
+                    className={`status-pill ${selectedFacilitador.id && !selectedFacilitador.verificado_por_operaciones ? "pulse-danger" : ""}`}
+                    data-tone={!selectedFacilitador.id ? "neutral" : selectedFacilitador.verificado_por_operaciones ? "safe" : "danger"}
+                  >
+                    {!selectedFacilitador.id ? (
+                      <span>SIN ASIGNAR</span>
+                    ) : selectedFacilitador.verificado_por_operaciones ? (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>PILA VERIFICADA</span>
+                      </span>
+                    ) : (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        <span>BLOQUEADO SIN PILA</span>
+                      </span>
+                    )}
                   </span>
                 </div>
-                <div style={{ fontSize: 11.5, color: selectedFacilitador.verificado_por_operaciones ? "var(--ink-secondary)" : "#7f1d1d", marginTop: 3 }}>
-                  {selectedFacilitador.eps_afiliada || "EPS sin registrar"} · {selectedFacilitador.arl_afiliada || "ARL sin registrar"} · {selectedFacilitador.verificado_por_operaciones ? `Verificación registrada para ${selectedFacilitador.pila_periodo}` : "Sin aporte verificado"}
-                </div>
-              </div>
-            </div>
-
-            {/* INSUMOS A DOMICILIO INTERACTIVO & HOMOLOGADO (DISEÑO LIMPIO SIN DESBORDES) */}
-            <div className="card-info" style={{ marginBottom: 12, padding: "12px 14px", borderRadius: "var(--radius-subtle)", border: "1px solid var(--border-hairline)", background: "var(--bg-surface)" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 13, cursor: "pointer", margin: 0 }}>
-                  <input
-                    type="checkbox"
-                    checked={requiereInsumos}
-                    onChange={(e) => setRequiereInsumos(e.target.checked)}
-                    style={{ width: 16, height: 16, accentColor: "var(--sura-blue)", cursor: "pointer" }}
-                  />
-                  <span>Kit de Insumos a Domicilio</span>
-                </label>
-                <span
-                  className="status-pill"
-                  data-tone={requiereInsumos ? "safe" : "neutral"}
-                  style={{ fontSize: 11, fontWeight: 700, cursor: "pointer" }}
-                  onClick={() => setRequiereInsumos(!requiereInsumos)}
-                  title="Haz clic para alternar inclusión de kit"
+                <select
+                  className="input-clean"
+                  value={selectedFacilitadorId}
+                  onChange={(e) => setSelectedFacilitadorId(e.target.value)}
                 >
-                  {requiereInsumos ? (
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                      <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}><polyline points="20 6 9 17 4 12"/></svg>
-                      <span>HOMOLOGADO SURA</span>
-                    </span>
-                  ) : (
-                    <span>SIN DESPACHO</span>
-                  )}
-                </span>
-              </div>
+                  <option value="">Selecciona un facilitador registrado</option>
+                  {facilitadores.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.verificado_por_operaciones ? "[APTO PILA] " : "[BLOQUEADO PILA] "}
+                      {f.nombre_completo}
+                    </option>
+                  ))}
+                </select>
 
-              <div style={{ fontSize: 13, fontWeight: 700, marginTop: 4 }}>
-                Kit Metodológico de {tematicaSst} ({requiereInsumos ? "Alto Impacto" : "No Requerido"})
-              </div>
-              <div style={{ fontSize: 12, color: "var(--ink-secondary)", marginTop: 2 }}>
-                {requiereInsumos
-                  ? (resolvedInsumos.length > 0
-                      ? resolvedInsumos.map((i) => `${i.cantidad}x ${i.nombre_insumo}`).join(", ") + " despachados con anticipación a sede."
-                      : "Pelotas antiestrés SST, cuerdas de rescate y cintas perimetrales despachadas con anticipación a sede.")
-                  : "La empresa usuaria o el facilitador proveerán insumos básicos en sede."}
-              </div>
-
-              {/* ACCIONES Y COSTO DEL KIT (DISEÑO LIMPIO Y ACOTADO) */}
-              {(canSeeFinancials || requiereInsumos) && (
-              <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border-subtle)", display: "flex", flexDirection: "column", gap: 8 }}>
-                {canSeeFinancials && (
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <label style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-secondary)", margin: 0 }}>
-                    Costo Kit Homologado:
-                  </label>
-                  <div style={{ position: "relative", width: 120, flexShrink: 0 }}>
-                    <span style={{ position: "absolute", left: 8, top: "50%", transform: "translateY(-50%)", fontWeight: 700, color: "var(--ink-secondary)", fontSize: 12 }}>$</span>
-                    <input
-                      type="text"
-                      className="input-clean"
-                      style={{ paddingLeft: 20, paddingRight: 8, height: 30, fontSize: 12.5, fontWeight: 700, textAlign: "right", width: "100%", boxSizing: "border-box", borderRadius: 6, border: "1px solid var(--border-subtle)", background: "var(--surface-primary)" }}
-                      value={requiereInsumos ? financialBreakdown.subtotalInsumos.toLocaleString("es-CO") : "0"}
-                      readOnly
-                    />
+                {/* TARJETA DINÁMICA DE ESTADO PILA */}
+                {selectedFacilitador.id ? (
+                  <div style={{ marginTop: 8, padding: "10px 12px", background: selectedFacilitador.verificado_por_operaciones ? "rgba(16,185,129,0.06)" : "#fef2f2", border: `1px solid ${selectedFacilitador.verificado_por_operaciones ? "rgba(16,185,129,0.3)" : "#f87171"}`, borderRadius: 6 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <strong style={{ fontSize: 12.5, color: selectedFacilitador.verificado_por_operaciones ? "var(--ink-primary)" : "#b91c1c" }}>
+                        {selectedFacilitador.nombre_completo}
+                      </strong>
+                      <span className="mono-code" style={{ fontSize: 10.5, fontWeight: 700, color: selectedFacilitador.verificado_por_operaciones ? "#065f46" : "#b91c1c" }}>
+                        {selectedFacilitador.numero_planilla_pila || "Sin planilla registrada"}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: selectedFacilitador.verificado_por_operaciones ? "var(--ink-secondary)" : "#7f1d1d", marginTop: 3 }}>
+                      {selectedFacilitador.eps_afiliada || "EPS sin registrar"} · {selectedFacilitador.arl_afiliada || "ARL sin registrar"} · {selectedFacilitador.verificado_por_operaciones ? `Verificación registrada para ${selectedFacilitador.pila_periodo}` : "Sin aporte verificado"}
+                    </div>
                   </div>
+                ) : (
+                  <div style={{ marginTop: 8, padding: "8px 12px", background: "var(--bg-surface-subtle)", border: "1px dashed var(--border-hairline)", borderRadius: 6, fontSize: 11.5, color: "var(--ink-muted)" }}>
+                    Selecciona un facilitador registrado para validar automáticamente su habilitación PILA ante la ARL y calcular su liquidación de honorarios.
+                  </div>
+                )}
+              </div>
+
+              {/* INSUMOS A DOMICILIO INTERACTIVO & HOMOLOGADO (DISEÑO LIMPIO SIN DESBORDES) */}
+              <div className="card-info" style={{ marginBottom: 0, padding: "12px 14px", borderRadius: "var(--radius-subtle)", border: "1px solid var(--border-hairline)", background: "var(--bg-surface)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 13, cursor: "pointer", margin: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={requiereInsumos}
+                      onChange={(e) => setRequiereInsumos(e.target.checked)}
+                      style={{ width: 16, height: 16, accentColor: "var(--sura-blue)", cursor: "pointer" }}
+                    />
+                    <span>Kit de Insumos a Domicilio</span>
+                  </label>
+                  <span
+                    className="status-pill"
+                    data-tone={requiereInsumos ? "safe" : "neutral"}
+                    style={{ fontSize: 11, fontWeight: 700, cursor: "pointer" }}
+                    onClick={() => setRequiereInsumos(!requiereInsumos)}
+                    title="Haz clic para alternar inclusión de kit"
+                  >
+                    {requiereInsumos ? (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}><polyline points="20 6 9 17 4 12"/></svg>
+                        <span>KIT HOMOLOGADO</span>
+                      </span>
+                    ) : (
+                      <span>SIN DESPACHO</span>
+                    )}
+                  </span>
+                </div>
+
+                <div style={{ fontSize: 13, fontWeight: 700, marginTop: 4 }}>
+                  Kit Metodológico de {tematicaSst} ({requiereInsumos ? "Alto Impacto" : "No Requerido"})
+                </div>
+                <div style={{ fontSize: 12, color: "var(--ink-secondary)", marginTop: 2 }}>
+                  {requiereInsumos
+                    ? (resolvedInsumos.length > 0
+                        ? resolvedInsumos.map((i) => `${i.cantidad}x ${i.nombre_insumo}`).join(", ") + " despachados con anticipación a sede."
+                        : "Pelotas antiestrés SST, cuerdas de rescate y cintas perimetrales despachadas con anticipación a sede.")
+                    : "La empresa usuaria o el facilitador proveerán insumos básicos en sede."}
+                </div>
+
+                {/* ACCIONES Y COSTO DEL KIT (DISEÑO LIMPIO Y ACOTADO) */}
+                {(canSeeFinancials || requiereInsumos) && (
+                <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border-subtle)", display: "flex", flexDirection: "column", gap: 8 }}>
+                  {canSeeFinancials && (
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <label style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-secondary)", margin: 0 }}>
+                      Costo Kit Homologado:
+                    </label>
+                    <div style={{ position: "relative", width: 120, flexShrink: 0 }}>
+                      <span style={{ position: "absolute", left: 8, top: "50%", transform: "translateY(-50%)", fontWeight: 700, color: "var(--ink-secondary)", fontSize: 12 }}>$</span>
+                      <input
+                        type="text"
+                        className="input-clean"
+                        style={{ paddingLeft: 20, paddingRight: 8, height: 30, fontSize: 12.5, fontWeight: 700, textAlign: "right", width: "100%", boxSizing: "border-box", borderRadius: 6, border: "1px solid var(--border-subtle)", background: "var(--surface-primary)" }}
+                        value={requiereInsumos ? financialBreakdown.subtotalInsumos.toLocaleString("es-CO") : "0"}
+                        readOnly
+                      />
+                    </div>
+                  </div>
+                  )}
+                  {requiereInsumos && (
+                    <div style={{ display: "flex", gap: 6, flexDirection: "column" }}>
+                      <button
+                        type="button"
+                        className="btn-micro"
+                        style={{ width: "100%", height: 32, fontSize: 11, border: "1px solid rgba(0, 51, 160, 0.3)", borderRadius: 6, background: "linear-gradient(135deg, rgba(0, 51, 160, 0.04), rgba(16, 185, 129, 0.08))", color: "var(--sura-blue)", fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+                        onClick={async () => {
+                          await handleSugerirMaterialesConIA();
+                          setPreviewTab("PRESUPUESTO_GASTOS");
+                          setMobileCol(3);
+                          requestAnimationFrame(() => {
+                            documentPanelRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+                          });
+                        }}
+                        disabled={isSugerirIaLoading}
+                        title="Pedir a Gemini que sugiera los materiales según temática y aforo"
+                      >
+                        <span>{isSugerirIaLoading ? "Analizando con Gemini..." : "Sugerir Materiales con IA"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn-micro"
+                        style={{ width: "100%", height: 32, fontSize: 11.5, border: "1px solid var(--border-subtle)", borderRadius: 6, background: "var(--surface-primary)", color: "var(--sura-blue)", fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+                        onClick={() => {
+                          setPreviewTab("PRESUPUESTO_GASTOS");
+                          setMobileCol(3);
+                          requestAnimationFrame(() => {
+                            documentPanelRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+                          });
+                        }}
+                        title="Ver costeo de materiales, opciones y pagos al facilitador"
+                      >
+                        <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.3}><circle cx={11} cy={11} r={8}/><line x1={21} y1={21} x2={16.65} y2={16.65}/></svg>
+                        <span>Ficha de Costeo, Opciones &amp; Presupuesto ↗</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
                 )}
-                {requiereInsumos && (
-                  <button
-                    type="button"
-                    className="btn-micro"
-                    style={{ width: "100%", height: 32, fontSize: 11.5, border: "1px solid var(--border-subtle)", borderRadius: 6, background: "var(--surface-primary)", color: "var(--sura-blue)", fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
-                    onClick={() => {
-                      setPreviewTab("PRESUPUESTO_GASTOS");
-                      setMobileCol(3);
-                      requestAnimationFrame(() => {
-                        documentPanelRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
-                      });
-                    }}
-                    title="Ver costeo de materiales, opciones y pagos al facilitador"
+              </div>
+
+              {/* EQUIPAMIENTO TECNOLÓGICO & CUSTODIA MÓVIL (SOLPROSIG TECH / FLUTTER) */}
+              <div className="card-info" style={{ marginTop: 10, marginBottom: 0, padding: "12px 14px", borderRadius: "var(--radius-subtle)", border: "1px solid var(--border-hairline)", background: "var(--bg-surface)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 13, cursor: "pointer", margin: 0 }}>
+                    <input
+                      type="checkbox"
+                      checked={effectiveRequiereTech}
+                      onChange={(e) => handleSetRequiereTech(e.target.checked)}
+                      style={{ width: 16, height: 16, accentColor: "var(--sura-blue)", cursor: "pointer" }}
+                    />
+                    <span>Equipamiento Tecnológico Solprosig</span>
+                  </label>
+                  <span
+                    className="status-pill"
+                    data-tone={effectiveRequiereTech ? (techDisponibilidad.disponibles >= effectiveCantidadTech ? "safe" : "warning") : "neutral"}
+                    style={{ fontSize: 11, fontWeight: 700, cursor: "pointer" }}
+                    onClick={() => handleSetRequiereTech(!effectiveRequiereTech)}
+                    title="Alternar inclusión de equipos tecnológicos"
                   >
-                    <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.3}><circle cx={11} cy={11} r={8}/><line x1={21} y1={21} x2={16.65} y2={16.65}/></svg>
-                    <span>Ficha de Costeo, Opciones &amp; Presupuesto ↗</span>
-                  </button>
+                    {effectiveRequiereTech ? (
+                      techDisponibilidad.disponibles >= effectiveCantidadTech ? (
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                          <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}><polyline points="20 6 9 17 4 12"/></svg>
+                          <span>{techDisponibilidad.disponibles}/{techDisponibilidad.total} EN BODEGA</span>
+                        </span>
+                      ) : (
+                        <span>STOCK LIMITADO ({techDisponibilidad.disponibles}/{techDisponibilidad.total})</span>
+                      )
+                    ) : (
+                      <span>NO REQUERIDO</span>
+                    )}
+                  </span>
+                </div>
+
+                <div style={{ fontSize: 13, fontWeight: 700, marginTop: 4 }}>
+                  {effectiveRequiereTech
+                    ? (effectiveTipoTech === "REALIDAD_VIRTUAL"
+                        ? `Gafas Meta Quest 3 VR (${effectiveCantidadTech} uds reservables)`
+                        : effectiveTipoTech === "TABLET_EVALUACION"
+                        ? `Tablets Samsung Galaxy Tab S9 (${effectiveCantidadTech} uds reservables)`
+                        : effectiveTipoTech === "EQUIPO_MEDICION_ONAC"
+                        ? `Metrología Calibrada ONAC (${effectiveCantidadTech} uds)`
+                        : `Equipos Tecnológicos (${effectiveCantidadTech} uds)`)
+                    : `Equipamiento Tech para ${tematicaSst} (Opcional)`}
+                </div>
+
+                <div style={{ fontSize: 12, color: "var(--ink-secondary)", marginTop: 2 }}>
+                  {effectiveRequiereTech
+                    ? `Custodia digital en App Móvil Flutter: ${selectedFacilitador?.nombre_completo || "El facilitador"} validará la entrega mediante escaneo QR y check-in de batería.`
+                    : (sugiereTechAutomatica
+                        ? `Sugerencia: Esta temática vivencial cuenta con simuladores inmersivos de realidad virtual o tablets en bodega central.`
+                        : "Actividad estándar en aula sin requerimiento de visores ni sensores biométricos.")}
+                </div>
+
+                {/* SELECTORES Y DETALLE TÉCNICO CUANDO ESTÁ ACTIVO */}
+                {effectiveRequiereTech && (
+                  <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--border-subtle)", display: "flex", flexDirection: "column", gap: 8 }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 90px", gap: 8, alignItems: "center" }}>
+                      <div>
+                        <label style={{ fontSize: 11, fontWeight: 700, color: "var(--ink-secondary)", display: "block", marginBottom: 3 }}>
+                          Tipo de Dispositivo Tech:
+                        </label>
+                        <select
+                          className="input-clean"
+                          value={effectiveTipoTech}
+                          onChange={(e) => handleSetTipoTech(e.target.value as TipoTecnologia)}
+                          style={{ width: "100%", height: 32, fontSize: 12, borderRadius: 6, border: "1px solid var(--border-subtle)", background: "var(--surface-primary)", fontWeight: 600 }}
+                        >
+                          <option value="REALIDAD_VIRTUAL">Visores Meta Quest 3 (VR Alturas / Vial / Fuego)</option>
+                          <option value="TABLET_EVALUACION">Tablets Samsung Tab S9 (Encuestas &amp; Clima)</option>
+                          <option value="EQUIPO_MEDICION_ONAC">Metrología Calibrada ONAC (Sonómetro / Luxómetro)</option>
+                          <option value="SIMULADOR_BIOMECANICO">Simulador Biomecánico &amp; Dinamómetro</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label style={{ fontSize: 11, fontWeight: 700, color: "var(--ink-secondary)", display: "block", marginBottom: 3 }}>
+                          Cantidad:
+                        </label>
+                        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                          <input
+                            type="number"
+                            min={1}
+                            max={techDisponibilidad.total || 4}
+                            value={effectiveCantidadTech}
+                            onChange={(e) => handleSetCantidadTech(Math.max(1, Math.min(techDisponibilidad.total || 10, parseInt(e.target.value, 10) || 1)))}
+                            className="input-clean"
+                            style={{ width: "100%", height: 32, fontSize: 12.5, fontWeight: 700, textAlign: "center", borderRadius: 6, border: "1px solid var(--border-subtle)", background: "var(--surface-primary)" }}
+                          />
+                          <span style={{ fontSize: 11, color: "var(--ink-muted)", fontWeight: 600 }}>uds</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--bg-surface-subtle)", padding: "6px 10px", borderRadius: 6, fontSize: 11 }}>
+                      <span style={{ color: "var(--ink-secondary)" }}>
+                        Disponibilidad en Bodega El Nuevo Bosque: <strong>{isCheckingTech ? "Consultando..." : `${techDisponibilidad.disponibles} de ${techDisponibilidad.total}`}</strong>
+                      </span>
+                      {onNavigateToInventarioTech && (
+                        <button
+                          type="button"
+                          className="btn-micro"
+                          onClick={onNavigateToInventarioTech}
+                          style={{ fontSize: 10.5, color: "var(--sura-blue)", background: "none", border: "none", cursor: "pointer", textDecoration: "underline", padding: 0 }}
+                        >
+                          Ver panel de custodia &gt;
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {!effectiveRequiereTech && sugiereTechAutomatica && (
+                  <div style={{ marginTop: 8 }}>
+                    <button
+                      type="button"
+                      className="btn-micro"
+                      style={{ width: "100%", height: 28, fontSize: 11, border: "1px dashed var(--sura-blue)", borderRadius: 6, background: "rgba(0, 51, 160, 0.04)", color: "var(--sura-blue)", fontWeight: 700, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+                      onClick={() => handleSetRequiereTech(true)}
+                    >
+                      <span>+ Activar Módulo Meta Quest 3 / Tablets para {tematicaSst}</span>
+                    </button>
+                  </div>
                 )}
               </div>
-              )}
             </div>
 
             <button
@@ -1228,7 +1846,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   {isRunningPipeline && <span className="status-dot-pulse" style={{ background: "var(--area-color)", width: 8, height: 8 }}></span>}
                   <strong>Copiloto Gemini</strong>
                 </div>
-                <span className="quote-review-label">Revisión humana</span>
               </div>
 
               <div className="quote-prompt-field">
@@ -1304,46 +1921,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             </div>
 
             <ProposalSummary draft={proposalDraft} />
-
-            {/* CHECKLIST DE CALIDAD & REGLAS SURA */}
-            <div className="card-info" style={{ marginBottom: 16, padding: "12px 14px", borderRadius: "var(--radius-subtle)", border: "1px solid var(--border-hairline)", background: "var(--bg-surface)" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                <span style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: 13 }}>
-                  <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="#059669" strokeWidth={2.3}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                  <span>Revisión de Cumplimiento Comercial</span>
-                </span>
-                <span className="status-pill" data-tone="safe" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                  <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}><polyline points="20 6 9 17 4 12"/></svg>
-                  <span>Revisión pendiente</span>
-                </span>
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12, padding: "7px 10px", background: "var(--surface-secondary)", borderRadius: 6 }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="#059669" strokeWidth={2.2}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                    <span><strong>Sin Precios para la Empresa:</strong> Salida 1A 100% metodológica.</span>
-                  </span>
-                  <span className="status-pill" data-tone="safe" style={{ fontSize: 10 }}>Comprobar documento</span>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12, padding: "7px 10px", background: "var(--surface-secondary)", borderRadius: 6 }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="#059669" strokeWidth={2.2}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                    <span><strong>Seguridad Social Facilitador:</strong> {selectedFacilitador.verificado_por_operaciones ? "PILA al día" : "Bloqueado"}</span>
-                  </span>
-                  <span className="status-pill" data-tone={selectedFacilitador.verificado_por_operaciones ? "safe" : "danger"} style={{ fontSize: 10 }}>
-                    {selectedFacilitador.verificado_por_operaciones ? "AL DÍA" : "BLOQUEADO"}
-                  </span>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12, padding: "7px 10px", background: "var(--surface-secondary)", borderRadius: 6 }}>
-                  <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                    <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="#059669" strokeWidth={2.2}><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-                    <span><strong>Insumos:</strong> Revisa las cantidades y disponibilidad antes de confirmar.</span>
-                  </span>
-                  <span className="status-pill" data-tone="safe" style={{ fontSize: 10 }}>Por verificar</span>
-                </div>
-              </div>
-            </div>
             </>
             )}
 
@@ -1449,25 +2026,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
           </div>
 
           <div className="panel-body">
-            <div className="pipeline-summary-bar">
-              <div className="pipeline-summary-status">
-                <span className="pipeline-status-badge">
-                  <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
-                  Co-Creación Google Gemini
-                </span>
-                <span className="pipeline-meta-pill">Human-in-the-Loop</span>
-                <span className="pipeline-meta-pill">Regla Fiscal SURA 0%</span>
-                <span className="pipeline-meta-pill">Revisión de salida 1A</span>
-              </div>
-              <button
-                type="button"
-                className="btn-toggle-telemetry"
-                onClick={() => setPreviewTab("TRAZA_MULTI_AGENTE")}
-                title="Ver trazabilidad de co-creación y sello criptográfico SHA-256"
-              >
-                <span>Ver Auditoría &amp; SHA-256 ▾</span>
-              </button>
-            </div>
             <div className="doc-variant-tabs" role="tablist" aria-label="Variantes Documentales">
               <button
                 type="button"
@@ -1484,10 +2042,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   onClick={() => setPreviewTab("SALIDA_1B_FINANCIERA")}
                 >
                   <span className="doc-variant-tab-title">
-                    {canal === "ARL_SURA" ? "Salida 1B · Gestor ARL SURA" : "Propuesta Particular"}
+                    {canal === "ARL_SURA" ? `Salida 1B · Gestor ${nombreArl || "ARL"}` : "Propuesta Particular"}
                   </span>
                   <span className="doc-variant-tab-desc">
-                    {canal === "ARL_SURA" ? "Liquidación Convenio (0% IVA)" : "Comercial Directa (19% IVA)"}
+                    {canal === "ARL_SURA" ? `Liquidación Convenio ${nombreArl || "ARL"} (0% IVA)` : "Comercial Directa (19% IVA)"}
                   </span>
                 </button>
               )}
@@ -1500,7 +2058,16 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     borderLeft: previewTab === "PRESUPUESTO_GASTOS" ? "3px solid var(--sura-blue)" : undefined,
                   }}
                 >
-                  <span className="doc-variant-tab-title">📊 Presupuesto &amp; Gastos</span>
+                  <span className="doc-variant-tab-title" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <span>Presupuesto &amp; Gastos</span>
+                    <span
+                      className="status-pill"
+                      data-tone={isCotizacionAprobada ? "safe" : "neutral"}
+                      style={{ fontSize: 9.5, padding: "1px 6px" }}
+                    >
+                      {isCotizacionAprobada ? "Aprobada" : "Fase Aprobación"}
+                    </span>
+                  </span>
                   <span className="doc-variant-tab-desc">Materiales, Pagos a Facilitador y Margen</span>
                 </button>
               )}
@@ -1530,25 +2097,78 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             )}
 
             {previewTab === "PRESUPUESTO_GASTOS" && canSeeFinancials && (() => {
-              const costoMaterialesEfectivo =
-                modalidadMateriales === "DOMICILIO_NUEVO"
-                  ? financialBreakdown.subtotalInsumos
-                  : modalidadMateriales === "STOCK_REUTILIZABLE"
-                  ? Math.round(financialBreakdown.subtotalInsumos * 0.4)
-                  : 0;
+              // Si la cotización aún no ha sido aprobada y el usuario no ha solicitado ver la proyección previa, mostramos el gate informativo
+              if (!isCotizacionAprobada && !mostrarGastosBorrador) {
+                return (
+                  <div className="document-sheet-preview" style={{ padding: "36px 24px", background: "#fff", borderRadius: 8, boxShadow: "0 2px 10px rgba(0,0,0,0.06)", textAlign: "center" }}>
+                    <div style={{ maxWidth: 560, margin: "0 auto" }}>
+                      <div style={{ display: "inline-flex", padding: "4px 14px", borderRadius: 20, background: "rgba(0, 51, 160, 0.08)", color: "var(--sura-blue)", fontWeight: 700, fontSize: 11.5, marginBottom: 14 }}>
+                        Control de Costos Directos y Operación · Fase Post-Aprobación
+                      </div>
+                      <h3 style={{ margin: "0 0 10px 0", fontSize: 18, color: "var(--ink-primary)" }}>
+                        Los gastos operativos se gestionan al aprobar la cotización
+                      </h3>
+                      <p style={{ fontSize: 12.5, color: "var(--ink-secondary)", lineHeight: 1.55, margin: "0 0 22px 0" }}>
+                        Una vez la empresa cliente o el gestor aprueban la propuesta comercial (<strong>{consecutivoActual}</strong>), se habilita el balance detallado para seleccionar qué materiales comprar, definir honorarios de campo y liquidar las retenciones de ley.
+                      </p>
 
-              const totalGastosDirectos =
-                costoMaterialesEfectivo +
-                financialBreakdown.subtotalHonorarios +
-                financialBreakdown.costoTransporte;
+                      <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+                        {handleApproveAndSaveToBacklog && (
+                          <button
+                            type="button"
+                            className="action-btn-primary"
+                            onClick={handleApproveAndSaveToBacklog}
+                            style={{ fontSize: 12.5, padding: "8px 18px", cursor: "pointer", fontWeight: 700 }}
+                          >
+                            ✓ Aprobar Cotización y Enviar a Agenda
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="action-btn-outline"
+                          onClick={() => setMostrarGastosBorrador(true)}
+                          style={{ fontSize: 12, padding: "8px 14px", cursor: "pointer" }}
+                        >
+                          Ver Proyección de Gastos
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
 
-              const margenNetoEfectivo =
-                financialBreakdown.baseGravable - totalGastosDirectos;
+              // 1. Materiales seleccionados ("qué se gasta y cuánto se gasta")
+              const itemsActivos = itemsGastos.filter((i) => i.incluido);
+              const totalGastoMateriales = itemsActivos.reduce(
+                (acc, i) => acc + i.cantidad * i.costoUnitario,
+                0
+              );
 
-              const porcentajeMargenEfectivo =
-                financialBreakdown.baseGravable > 0
-                  ? Math.round((margenNetoEfectivo / financialBreakdown.baseGravable) * 100)
-                  : 0;
+              // 2. Facilitador ("cuentas que ponemos nosotros")
+              const tarifaHoraEfectiva = customTarifaHora ?? financialBreakdown.tarifaHora;
+              const factorAforo = financialBreakdown.factorAforo;
+              const subtotalHonorariosBrutos = incluirHonorariosFacilitador
+                ? Math.round(duracionHoras * tarifaHoraEfectiva * factorAforo)
+                : 0;
+
+              const viaticosEfectivos = incluirViaticosFacilitador
+                ? (customViaticosFacilitador ?? matchedZonaTransporte.viaticos_alimentacion)
+                : 0;
+
+              const totalBrutoFacilitador = subtotalHonorariosBrutos + viaticosEfectivos;
+              const baseRetenciones = subtotalHonorariosBrutos;
+              const reteFuenteFacilitador = Math.round(baseRetenciones * (tarifaReteFuentePresupuesto / 100));
+              const reteIcaFacilitador = Math.round(baseRetenciones * (tarifaReteIcaPresupuesto / 1000));
+              const totalRetencionesFacilitador = reteFuenteFacilitador + reteIcaFacilitador;
+              const netoGiroFacilitador = Math.max(0, totalBrutoFacilitador - totalRetencionesFacilitador);
+
+              // 3. P&L y Balance Operativo General (Materiales + Facilitador)
+              const totalGastosDirectos = totalGastoMateriales + totalBrutoFacilitador;
+              const facturacionVentaCliente = financialBreakdown.baseGravable;
+              const margenNetoSolprosig = facturacionVentaCliente - totalGastosDirectos;
+              const porcentajeMargenSolprosig = facturacionVentaCliente > 0
+                ? Math.round((margenNetoSolprosig / facturacionVentaCliente) * 100)
+                : 0;
 
               return (
                 <div className="document-sheet-preview" style={{ padding: "20px 24px", background: "#fff", borderRadius: 8, boxShadow: "0 2px 10px rgba(0,0,0,0.06)" }}>
@@ -1556,7 +2176,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "2px solid var(--sura-blue)", paddingBottom: 12, marginBottom: 16 }}>
                     <div>
                       <span className="mono-code" style={{ color: "var(--sura-blue)", fontWeight: 800, fontSize: 12 }}>
-                        FICHA DE COSTEO OPERATIVO &amp; EJECUCIÓN PRESUPUESTAL · {consecutivoActual}
+                        BALANCE FINANCIERO Y GESTIÓN DE COSTOS DIRECTOS · {consecutivoActual}
                       </span>
                       <h3 style={{ margin: "4px 0", fontSize: 17, color: "var(--ink-primary)" }}>
                         {empresaNombre || "Empresa Cliente"} · {tematicaSst}
@@ -1566,17 +2186,25 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       </p>
                     </div>
                     <div style={{ textAlign: "right" }}>
-                      <span className="status-pill" data-tone="safe" style={{ fontSize: 11, fontWeight: 700 }}>
-                        {proposalStatus.toUpperCase()}
+                      <span className="status-pill" data-tone={isCotizacionAprobada ? "safe" : "neutral"} style={{ fontSize: 11, fontWeight: 700 }}>
+                        {isCotizacionAprobada ? "COTIZACIÓN APROBADA" : proposalStatus.toUpperCase()}
                       </span>
                       <div style={{ fontSize: 11, color: "var(--ink-muted)", marginTop: 4 }}>
-                        Canal: {canal === "ARL_SURA" ? "Convenio ARL SURA (0% IVA)" : "Comercial Particular (19% IVA)"}
+                        Canal: {canal === "ARL_SURA" ? `Convenio ${nombreArl || "ARL"} (0% IVA)` : "Comercial Particular (19% IVA)"}
                       </div>
                     </div>
                   </div>
 
+                  {/* Feedback temporal de guardado */}
+                  {guardadoPresupuestoFeedback && (
+                    <div style={{ padding: "8px 12px", background: "#ecfdf5", border: "1px solid #a7f3d0", borderRadius: 6, color: "#065f46", fontSize: 12, marginBottom: 14, display: "flex", alignItems: "center", gap: 6 }}>
+                      <span style={{ fontWeight: 800 }}>✓</span>
+                      <span>{guardadoPresupuestoFeedback}</span>
+                    </div>
+                  )}
+
                   {/* Resumen Ejecutivo KPI de Costeo vs Venta */}
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10, marginBottom: 18 }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 10, marginBottom: 18 }}>
                     <div style={{ padding: "10px 12px", background: "rgba(0, 51, 160, 0.05)", borderRadius: 8, border: "1px solid rgba(0, 51, 160, 0.2)" }}>
                       <span style={{ fontSize: 10.5, color: "var(--sura-blue)", fontWeight: 700, textTransform: "uppercase" }}>
                         Precio Cotizado Cliente
@@ -1585,19 +2213,19 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                         {formatCOPCurrency(financialBreakdown.totalPropuesta)}
                       </div>
                       <small style={{ fontSize: 10, color: "var(--ink-muted)" }}>
-                        Base: {formatCOPCurrency(financialBreakdown.baseGravable)}
+                        Base: {formatCOPCurrency(facturacionVentaCliente)}
                       </small>
                     </div>
 
                     <div style={{ padding: "10px 12px", background: "#f8fafc", borderRadius: 8, border: "1px solid var(--border-hairline)" }}>
                       <span style={{ fontSize: 10.5, color: "#d97706", fontWeight: 700, textTransform: "uppercase" }}>
-                        Gasto en Materiales
+                        Gasto Materiales ({itemsActivos.length})
                       </span>
                       <div style={{ fontSize: 16, fontWeight: 800, color: "#b45309", marginTop: 2 }}>
-                        {formatCOPCurrency(costoMaterialesEfectivo)}
+                        {formatCOPCurrency(totalGastoMateriales)}
                       </div>
                       <small style={{ fontSize: 10, color: "var(--ink-muted)" }}>
-                        {resolvedInsumos.length} ítems según aforo
+                        {itemsGastos.length - itemsActivos.length} ítems omitidos
                       </small>
                     </div>
 
@@ -1606,134 +2234,361 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                         Gasto Pagos Facilitador
                       </span>
                       <div style={{ fontSize: 16, fontWeight: 800, color: "#0369a1", marginTop: 2 }}>
-                        {formatCOPCurrency(financialBreakdown.subtotalHonorarios)}
+                        {formatCOPCurrency(totalBrutoFacilitador)}
                       </div>
                       <small style={{ fontSize: 10, color: "var(--ink-muted)" }}>
-                        {selectedFacilitador.nombre_completo.split(" ")[0]} ({duracionHoras}h)
+                        Giro Neto: {formatCOPCurrency(netoGiroFacilitador)}
                       </small>
                     </div>
 
-                    <div style={{ padding: "10px 12px", background: "#f8fafc", borderRadius: 8, border: "1px solid var(--border-hairline)" }}>
-                      <span style={{ fontSize: 10.5, color: "#64748b", fontWeight: 700, textTransform: "uppercase" }}>
-                        Gasto Transporte / Logística
+                    <div
+                      style={{
+                        padding: "10px 12px",
+                        background: porcentajeMargenSolprosig >= 25 ? "rgba(16, 185, 129, 0.08)" : porcentajeMargenSolprosig >= 15 ? "rgba(245, 158, 11, 0.08)" : "rgba(239, 68, 68, 0.08)",
+                        borderRadius: 8,
+                        border: `1px solid ${porcentajeMargenSolprosig >= 25 ? "rgba(16, 185, 129, 0.3)" : porcentajeMargenSolprosig >= 15 ? "rgba(245, 158, 11, 0.3)" : "rgba(239, 68, 68, 0.3)"}`,
+                      }}
+                    >
+                      <span style={{ fontSize: 10.5, color: porcentajeMargenSolprosig >= 25 ? "#047857" : porcentajeMargenSolprosig >= 15 ? "#b45309" : "#b91c1c", fontWeight: 700, textTransform: "uppercase" }}>
+                        Margen Ganancia Solprosig
                       </span>
-                      <div style={{ fontSize: 16, fontWeight: 800, color: "#334155", marginTop: 2 }}>
-                        {formatCOPCurrency(financialBreakdown.costoTransporte)}
+                      <div style={{ fontSize: 16, fontWeight: 800, color: porcentajeMargenSolprosig >= 25 ? "#059669" : porcentajeMargenSolprosig >= 15 ? "#d97706" : "#dc2626", marginTop: 2 }}>
+                        {formatCOPCurrency(margenNetoSolprosig)}
                       </div>
-                      <small style={{ fontSize: 10, color: "var(--ink-muted)" }}>
-                        {matchedZonaTransporte.nombre_zona}
-                      </small>
-                    </div>
-
-                    <div style={{ padding: "10px 12px", background: "rgba(16, 185, 129, 0.08)", borderRadius: 8, border: "1px solid rgba(16, 185, 129, 0.25)" }}>
-                      <span style={{ fontSize: 10.5, color: "#047857", fontWeight: 700, textTransform: "uppercase" }}>
-                        Margen de Ganancia Real
-                      </span>
-                      <div style={{ fontSize: 16, fontWeight: 800, color: "#059669", marginTop: 2 }}>
-                        {formatCOPCurrency(margenNetoEfectivo)}
-                      </div>
-                      <small style={{ fontSize: 10, color: "#047857", fontWeight: 700 }}>
-                        {porcentajeMargenEfectivo}% de rentabilidad neta
+                      <small style={{ fontSize: 10, fontWeight: 700, color: porcentajeMargenSolprosig >= 25 ? "#047857" : porcentajeMargenSolprosig >= 15 ? "#b45309" : "#b91c1c" }}>
+                        {porcentajeMargenSolprosig}% de Utilidad Real
                       </small>
                     </div>
                   </div>
 
-                  {/* SECCIÓN 1: MATERIALES E INSUMOS (OPCIONES Y DETALLE) */}
+                  {/* SECCIÓN 1: MATERIALES E INSUMOS (LA IA PROPONE, NOSOTROS SELECCIONAMOS QUÉ Y CUÁNTO SE GASTA) */}
                   <div style={{ marginBottom: 20 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
-                      <h4 style={{ margin: 0, fontSize: 13.5, color: "var(--ink-primary)", display: "flex", alignItems: "center", gap: 6 }}>
-                        <span>📦 1. Opciones y Costeo de Materiales</span>
-                        <span className="mono-code" style={{ fontSize: 11, color: "var(--ink-secondary)" }}>
-                          ({resolvedInsumos.length} materiales presupuestados)
-                        </span>
-                      </h4>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
+                      <div>
+                        <h4 style={{ margin: 0, fontSize: 14, color: "var(--ink-primary)", display: "flex", alignItems: "center", gap: 6 }}>
+                          <span>📦 1. Materiales e Insumos</span>
+                          <span className="mono-code" style={{ fontSize: 11, color: "var(--sura-blue)", fontWeight: 700 }}>
+                            (La IA propone · Nosotros seleccionamos qué y cuánto se gasta)
+                          </span>
+                        </h4>
+                        <small style={{ color: "var(--ink-secondary)", fontSize: 11 }}>
+                          Marca/desmarca cada ítem para incluirlo u omitirlo. Modifica la cantidad y el costo unitario directamente.
+                        </small>
+                      </div>
 
-                      {/* Selector de Opciones de Materiales */}
-                      <div style={{ display: "flex", gap: 6 }}>
-                        {[
-                          { id: "DOMICILIO_NUEVO", label: "Kit Domicilio Nuevo (100%)", desc: "Despacho proveedor" },
-                          { id: "STOCK_REUTILIZABLE", label: "Kit Reutilizable Stock (40%)", desc: "Bodega Solprosig" },
-                          { id: "SEDE_CLIENTE", label: "Suministro en Sede ($0)", desc: "Aporta el cliente" },
-                        ].map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => setModalidadMateriales(opt.id as any)}
-                            style={{
-                              fontSize: 10.5,
-                              padding: "4px 8px",
-                              borderRadius: 6,
-                              cursor: "pointer",
-                              border: modalidadMateriales === opt.id ? "1.5px solid var(--sura-blue)" : "1px solid var(--border-hairline)",
-                              background: modalidadMateriales === opt.id ? "rgba(0, 51, 160, 0.08)" : "#fff",
-                              color: modalidadMateriales === opt.id ? "var(--sura-blue)" : "var(--ink-secondary)",
-                              fontWeight: modalidadMateriales === opt.id ? 700 : 500,
-                            }}
-                            title={opt.desc}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        {/* Botón para pedir sugerencias de IA */}
+                        <button
+                          type="button"
+                          className="action-btn-outline"
+                          onClick={handleSugerirMaterialesConIA}
+                          disabled={isSugerirIaLoading}
+                          style={{
+                            fontSize: 11,
+                            padding: "5px 10px",
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 6,
+                            background: "linear-gradient(135deg, rgba(0, 51, 160, 0.05), rgba(16, 185, 129, 0.08))",
+                            borderColor: "var(--sura-blue)",
+                            color: "var(--sura-blue)",
+                            fontWeight: 700,
+                          }}
+                          title="Pide a Google Gemini que analice la temática y el aforo para sugerir materiales pedagógicos"
+                        >
+                          {isSugerirIaLoading ? "⏳ Analizando con Gemini..." : "✨ Sugerir Materiales con IA"}
+                        </button>
+
+                        {/* Botón para agregar gasto manual */}
+                        <button
+                          type="button"
+                          className="action-btn-outline"
+                          onClick={() => setMostrarFormNuevoGasto(!mostrarFormNuevoGasto)}
+                          style={{ fontSize: 11, padding: "5px 10px", cursor: "pointer", fontWeight: 600 }}
+                        >
+                          {mostrarFormNuevoGasto ? "✕ Cancelar" : "+ Agregar Gasto Manual"}
+                        </button>
                       </div>
                     </div>
 
-                    {resolvedInsumos.length === 0 ? (
-                      <p className="text-muted" style={{ fontSize: 12, padding: "8px 0" }}>
-                        No se han seleccionado materiales para esta dinámica o la opción de kit está desactivada.
-                      </p>
+                    {/* Presets Rápidos de Modalidad de Materiales */}
+                    <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 10, flexWrap: "wrap", background: "var(--bg-surface-subtle)", padding: "6px 10px", borderRadius: 6 }}>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: "var(--ink-secondary)" }}>Ajuste Rápido:</span>
+                      {[
+                        { id: "DOMICILIO_NUEVO", label: "Kit Nuevo 100%", desc: "Costo completo de adquisición" },
+                        { id: "STOCK_REUTILIZABLE", label: "Stock Reutilizable 40%", desc: "Factor 40% reposición y limpieza" },
+                        { id: "SEDE_CLIENTE", label: "Suministro en Sede ($0)", desc: "El cliente suministra los materiales" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleAplicarModalidadLote(opt.id as any)}
+                          style={{
+                            fontSize: 10.5,
+                            padding: "3px 8px",
+                            borderRadius: 4,
+                            cursor: "pointer",
+                            border: modalidadMateriales === opt.id ? "1.5px solid var(--sura-blue)" : "1px solid var(--border-hairline)",
+                            background: modalidadMateriales === opt.id ? "rgba(0, 51, 160, 0.1)" : "#fff",
+                            color: modalidadMateriales === opt.id ? "var(--sura-blue)" : "var(--ink-secondary)",
+                            fontWeight: modalidadMateriales === opt.id ? 700 : 500,
+                          }}
+                          title={opt.desc}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Formulario Inline para Agregar Gasto Manual */}
+                    {mostrarFormNuevoGasto && (
+                      <div
+                        style={{
+                          marginBottom: 12,
+                          padding: 12,
+                          background: "#f0fdf4",
+                          border: "1px solid #86efac",
+                          borderRadius: 6,
+                          display: "grid",
+                          gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))",
+                          gap: 8,
+                          alignItems: "flex-end",
+                        }}
+                      >
+                        <div>
+                          <label style={{ fontSize: 10.5, fontWeight: 700, display: "block", marginBottom: 2 }}>
+                            Nombre del Material / Gasto:
+                          </label>
+                          <input
+                            type="text"
+                            className="input-clean"
+                            placeholder="Ej: Refrigerios, Alquiler equipo"
+                            style={{ width: "100%", height: 30, fontSize: 11.5, padding: "0 6px", background: "#fff", border: "1px solid #cbd5e1", borderRadius: 4 }}
+                            value={nuevoGastoNombre}
+                            onChange={(e) => setNuevoGastoNombre(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 10.5, fontWeight: 700, display: "block", marginBottom: 2 }}>
+                            Categoría:
+                          </label>
+                          <select
+                            style={{ width: "100%", height: 30, fontSize: 11.5, padding: "0 6px", background: "#fff", border: "1px solid #cbd5e1", borderRadius: 4 }}
+                            value={nuevoGastoCategoria}
+                            onChange={(e) => setNuevoGastoCategoria(e.target.value)}
+                          >
+                            <option value="Material">Material Didáctico</option>
+                            <option value="Seguridad">Seguridad SST</option>
+                            <option value="Equipo">Alquiler de Equipo</option>
+                            <option value="Alimentación">Alimentación / Refrigerio</option>
+                            <option value="Logística">Logística / Papelería</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 10.5, fontWeight: 700, display: "block", marginBottom: 2 }}>
+                            Cantidad:
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            style={{ width: "100%", height: 30, fontSize: 11.5, padding: "0 6px", background: "#fff", border: "1px solid #cbd5e1", borderRadius: 4 }}
+                            value={nuevoGastoCantidad}
+                            onChange={(e) => setNuevoGastoCantidad(parseInt(e.target.value, 10) || 1)}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 10.5, fontWeight: 700, display: "block", marginBottom: 2 }}>
+                            Costo Unitario ($ COP):
+                          </label>
+                          <input
+                            type="number"
+                            step="500"
+                            style={{ width: "100%", height: 30, fontSize: 11.5, padding: "0 6px", background: "#fff", border: "1px solid #cbd5e1", borderRadius: 4 }}
+                            value={nuevoGastoCostoUnitario}
+                            onChange={(e) => setNuevoGastoCostoUnitario(parseInt(e.target.value, 10) || 0)}
+                          />
+                        </div>
+                        <div>
+                          <button
+                            type="button"
+                            className="action-btn-primary"
+                            style={{ height: 30, width: "100%", fontSize: 11, cursor: "pointer" }}
+                            onClick={handleAgregarGastoManual}
+                          >
+                            + Guardar Ítem
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Tabla Interactiva de Selección y Edición de Gastos */}
+                    {itemsGastos.length === 0 ? (
+                      <div style={{ padding: 14, background: "var(--bg-surface-subtle)", borderRadius: 6, textAlign: "center", fontSize: 12 }}>
+                        <p style={{ margin: "0 0 8px 0", color: "var(--ink-secondary)" }}>
+                          No hay materiales cargados para esta actividad.
+                        </p>
+                        <button
+                          type="button"
+                          className="action-btn-primary"
+                          style={{ fontSize: 11, padding: "6px 12px" }}
+                          onClick={handleSugerirMaterialesConIA}
+                        >
+                          Generar Materiales con IA ahora
+                        </button>
+                      </div>
                     ) : (
                       <div className="table-touch-container" style={{ border: "1px solid var(--border-hairline)", borderRadius: 6, overflow: "hidden" }}>
                         <table className="financial-breakdown-table" style={{ fontSize: 11.5 }}>
                           <thead>
                             <tr style={{ background: "var(--bg-surface-subtle)" }}>
+                              <th style={{ width: 40, textAlign: "center" }}>¿Gastar?</th>
                               <th>Material / Insumo</th>
-                              <th>SKU</th>
-                              <th>Proveedor</th>
-                              <th>Cantidad</th>
-                              <th>Costo Unitario</th>
-                              <th>Subtotal</th>
+                              <th>Origen</th>
+                              <th style={{ width: 100 }}>Cantidad</th>
+                              <th style={{ width: 130 }}>Costo Unitario ($)</th>
+                              <th style={{ width: 120, textAlign: "right" }}>Subtotal ($)</th>
+                              <th style={{ width: 60, textAlign: "center" }}>Acción</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {resolvedInsumos.map((i) => {
-                              const cant = i.cantidad ?? 1;
-                              const costoUnitarioAjustado =
-                                modalidadMateriales === "DOMICILIO_NUEVO"
-                                  ? i.costo_unitario
-                                  : modalidadMateriales === "STOCK_REUTILIZABLE"
-                                  ? Math.round(i.costo_unitario * 0.4)
-                                  : 0;
-                              const subtotalAjustado = costoUnitarioAjustado * cant;
-
+                            {itemsGastos.map((item) => {
+                              const subtotalItem = item.incluido ? item.cantidad * item.costoUnitario : 0;
                               return (
-                                <tr key={i.sku}>
-                                  <td>
-                                    <strong>{i.nombre_insumo}</strong>
-                                    <small style={{ display: "block", color: "var(--ink-muted)", fontSize: 10 }}>
-                                      {i.categoria || "Dinámica Vivencial"}
-                                    </small>
-                                  </td>
-                                  <td className="mono-code">{i.sku}</td>
-                                  <td>{i.proveedor_nombre || "Proveedor Homologado"}</td>
+                                <tr
+                                  key={item.id}
+                                  style={{
+                                    opacity: item.incluido ? 1 : 0.45,
+                                    background: item.incluido ? undefined : "rgba(0,0,0,0.02)",
+                                  }}
+                                >
+                                  {/* Checkbox: Qué se gasta */}
                                   <td style={{ textAlign: "center" }}>
-                                    <strong style={{ color: "var(--sura-blue)" }}>{cant}</strong> und.
+                                    <input
+                                      type="checkbox"
+                                      checked={item.incluido}
+                                      onChange={() => handleToggleIncluirItem(item.id)}
+                                      title={item.incluido ? "Gasto incluido en presupuesto" : "Gasto omitido ($0)"}
+                                      style={{ cursor: "pointer", width: 16, height: 16 }}
+                                    />
                                   </td>
-                                  <td style={{ textAlign: "right" }}>
-                                    {formatCOPCurrency(costoUnitarioAjustado)}
+
+                                  {/* Nombre y detalles */}
+                                  <td>
+                                    <strong>{item.nombre}</strong>
+                                    <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 2 }}>
+                                      <small style={{ color: "var(--ink-muted)", fontSize: 10 }}>
+                                        {item.categoria} · {item.proveedor || "Proveedor"}
+                                      </small>
+                                      {!item.incluido && (
+                                        <span className="status-pill" data-tone="neutral" style={{ fontSize: 9 }}>
+                                          Omitido ($0)
+                                        </span>
+                                      )}
+                                    </div>
+                                    {item.justificacion && (
+                                      <small style={{ display: "block", color: "var(--ink-secondary)", fontSize: 9.5, fontStyle: "italic", marginTop: 2 }}>
+                                        Nota: {item.justificacion}
+                                      </small>
+                                    )}
                                   </td>
-                                  <td style={{ textAlign: "right", fontWeight: 700 }}>
-                                    {formatCOPCurrency(subtotalAjustado)}
+
+                                  {/* Badge de Origen */}
+                                  <td>
+                                    {item.origen === "IA" ? (
+                                      <span className="status-pill" data-tone="safe" style={{ fontSize: 9.5 }}>
+                                        IA Gemini
+                                      </span>
+                                    ) : item.origen === "CATALOGO" ? (
+                                      <span className="status-pill" data-tone="neutral" style={{ fontSize: 9.5 }}>
+                                        Catálogo
+                                      </span>
+                                    ) : (
+                                      <span className="status-pill" data-tone="warning" style={{ fontSize: 9.5 }}>
+                                        Manual
+                                      </span>
+                                    )}
+                                  </td>
+
+                                  {/* Cantidad editable */}
+                                  <td>
+                                    <input
+                                      type="number"
+                                      min="1"
+                                      disabled={!item.incluido}
+                                      value={item.cantidad}
+                                      onChange={(e) => handleUpdateCantidadItem(item.id, parseInt(e.target.value, 10))}
+                                      style={{
+                                        width: "100%",
+                                        height: 26,
+                                        fontSize: 11.5,
+                                        fontWeight: 700,
+                                        textAlign: "center",
+                                        borderRadius: 4,
+                                        border: "1px solid var(--border-hairline)",
+                                        background: item.incluido ? "#fff" : "transparent",
+                                      }}
+                                    />
+                                  </td>
+
+                                  {/* Costo Unitario editable */}
+                                  <td>
+                                    <input
+                                      type="number"
+                                      step="500"
+                                      min="0"
+                                      disabled={!item.incluido}
+                                      value={item.costoUnitario}
+                                      onChange={(e) => handleUpdateCostoUnitarioItem(item.id, parseInt(e.target.value, 10))}
+                                      style={{
+                                        width: "100%",
+                                        height: 26,
+                                        fontSize: 11.5,
+                                        fontWeight: 700,
+                                        textAlign: "right",
+                                        borderRadius: 4,
+                                        border: "1px solid var(--border-hairline)",
+                                        background: item.incluido ? "#fff" : "transparent",
+                                      }}
+                                    />
+                                  </td>
+
+                                  {/* Subtotal calculado */}
+                                  <td style={{ textAlign: "right", fontWeight: 700, color: item.incluido ? "var(--ink-primary)" : "var(--ink-muted)" }}>
+                                    {formatCOPCurrency(subtotalItem)}
+                                  </td>
+
+                                  {/* Eliminar ítem */}
+                                  <td style={{ textAlign: "center" }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleEliminarItem(item.id)}
+                                      style={{
+                                        border: "1px solid var(--border-hairline)",
+                                        background: "#fff",
+                                        borderRadius: 4,
+                                        cursor: "pointer",
+                                        padding: "2px 6px",
+                                        fontSize: 10.5,
+                                        color: "#dc2626",
+                                        fontWeight: 600,
+                                      }}
+                                      title="Eliminar ítem del presupuesto"
+                                    >
+                                      Quitar
+                                    </button>
                                   </td>
                                 </tr>
                               );
                             })}
-                            <tr style={{ background: "rgba(0, 51, 160, 0.03)", fontWeight: 700 }}>
+                            <tr style={{ background: "rgba(0, 51, 160, 0.04)", fontWeight: 700 }}>
                               <td colSpan={5} style={{ textAlign: "right" }}>
-                                Total Gasto en Materiales ({modalidadMateriales.replace("_", " ")}):
+                                Total Gasto Materiales Seleccionados ({itemsActivos.length} activos):
                               </td>
-                              <td style={{ textAlign: "right", color: "#b45309" }}>
-                                {formatCOPCurrency(costoMaterialesEfectivo)}
+                              <td style={{ textAlign: "right", color: "#b45309", fontSize: 13 }}>
+                                {formatCOPCurrency(totalGastoMateriales)}
                               </td>
+                              <td></td>
                             </tr>
                           </tbody>
                         </table>
@@ -1741,136 +2596,380 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     )}
                   </div>
 
-                  {/* SECCIÓN 2: GASTOS DE PAGOS AL FACILITADOR (HONORARIOS) */}
+                  {/* SECCIÓN 2: GASTOS DE PAGOS AL FACILITADOR (HONORARIOS & RETENCIONES) */}
                   <div style={{ marginBottom: 20 }}>
-                    <h4 style={{ margin: "0 0 8px 0", fontSize: 13.5, color: "var(--ink-primary)" }}>
-                      👨‍🏫 2. Gastos en Pagos al Facilitador (Honorarios &amp; Viáticos)
-                    </h4>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
+                      <h4 style={{ margin: 0, fontSize: 14, color: "var(--ink-primary)", display: "flex", alignItems: "center", gap: 6 }}>
+                        <span>2. Gastos en Pagos al Facilitador &amp; Deducciones Tributarias</span>
+                        <span className="mono-code" style={{ fontSize: 11, color: "var(--sura-blue)", fontWeight: 700 }}>
+                          (Nosotros fijamos las cuentas)
+                        </span>
+                      </h4>
+                    </div>
+
                     <div
                       style={{
-                        padding: 12,
+                        padding: 14,
                         background: "var(--bg-surface-subtle)",
                         borderRadius: 8,
                         border: "1px solid var(--border-hairline)",
                         display: "grid",
-                        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                        gap: 12,
+                        gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+                        gap: 14,
                       }}
                     >
-                      <div>
-                        <strong style={{ fontSize: 12, display: "block" }}>Facilitador Titular Asignado:</strong>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: "var(--sura-blue)", marginTop: 2 }}>
-                          {selectedFacilitador.nombre_completo}
+                      {/* Sub-bloque 1: Facilitador y Honorarios */}
+                      <div
+                        style={{
+                          background: "#ffffff",
+                          padding: 12,
+                          borderRadius: 8,
+                          border: "1px solid var(--border-hairline)",
+                          display: "flex",
+                          flexDirection: "column",
+                          justifyContent: "space-between",
+                        }}
+                      >
+                        <div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+                            <input
+                              type="checkbox"
+                              checked={incluirHonorariosFacilitador}
+                              onChange={() => setIncluirHonorariosFacilitador(!incluirHonorariosFacilitador)}
+                              id="chk-honorarios"
+                              style={{ cursor: "pointer", width: 16, height: 16 }}
+                            />
+                            <label htmlFor="chk-honorarios" style={{ fontSize: 12, fontWeight: 700, cursor: "pointer", margin: 0 }}>
+                              Reconocer Honorarios de Campo
+                            </label>
+                          </div>
+
+                          <div style={{ fontSize: 13, fontWeight: 700, color: "var(--sura-blue)" }}>
+                            {selectedFacilitador.nombre_completo}
+                          </div>
+                          <small style={{ color: "var(--ink-secondary)", fontSize: 11, display: "block" }}>
+                            CC {selectedFacilitador.documento_identidad} · {selectedFacilitador.especialidad}
+                          </small>
+
+                          <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 6 }}>
+                            <span style={{ fontSize: 11 }}>Tarifa/Hora pactada:</span>
+                            <input
+                              type="number"
+                              step="1000"
+                              disabled={!incluirHonorariosFacilitador}
+                              value={tarifaHoraEfectiva}
+                              onChange={(e) => setCustomTarifaHora(parseInt(e.target.value, 10) || 0)}
+                              style={{ width: 100, height: 28, fontSize: 11.5, fontWeight: 700, padding: "0 6px", borderRadius: 4, border: "1px solid var(--border-hairline)" }}
+                            />
+                            <span style={{ fontSize: 11 }}>x {duracionHoras}h</span>
+                          </div>
                         </div>
-                        <small style={{ color: "var(--ink-secondary)", fontSize: 11, display: "block" }}>
-                          CC {selectedFacilitador.documento_identidad} · {selectedFacilitador.especialidad}
-                        </small>
-                        <small style={{ color: "var(--ink-muted)", fontSize: 10.5 }}>
-                          EPS {selectedFacilitador.eps_afiliada} · ARL {selectedFacilitador.arl_afiliada} · PILA {selectedFacilitador.numero_planilla_pila} ({selectedFacilitador.pila_periodo})
-                        </small>
+
+                        <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px dashed var(--border-hairline)", fontSize: 12.5, fontWeight: 700, color: "#0369a1" }}>
+                          Subtotal Honorarios: {formatCOPCurrency(subtotalHonorariosBrutos)}
+                        </div>
                       </div>
 
-                      <div>
-                        <strong style={{ fontSize: 12, display: "block" }}>Cálculo de Honorarios de Campo:</strong>
-                        <div style={{ fontSize: 12, marginTop: 4 }}>
-                          • Horas de servicio: <strong>{duracionHoras}h</strong><br />
-                          • Tarifa hora contratada: <strong>{formatCOPCurrency(financialBreakdown.tarifaHora)} / h</strong><br />
-                          • Factor aforo (&gt;35 pers): <strong>{financialBreakdown.factorAforo > 1 ? `${financialBreakdown.factorAforo} facilitadores requeridos` : "1 facilitador"}</strong>
+                      {/* Sub-bloque 2: Viáticos de Movilidad */}
+                      <div
+                        style={{
+                          background: "#ffffff",
+                          padding: 12,
+                          borderRadius: 8,
+                          border: "1px solid var(--border-hairline)",
+                          display: "flex",
+                          flexDirection: "column",
+                          justifyContent: "space-between",
+                        }}
+                      >
+                        <div>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
+                            <input
+                              type="checkbox"
+                              checked={incluirViaticosFacilitador}
+                              onChange={() => setIncluirViaticosFacilitador(!incluirViaticosFacilitador)}
+                              id="chk-viaticos"
+                              style={{ cursor: "pointer", width: 16, height: 16 }}
+                            />
+                            <label htmlFor="chk-viaticos" style={{ fontSize: 12, fontWeight: 700, cursor: "pointer", margin: 0 }}>
+                              Reconocer Viáticos y Alimentación
+                            </label>
+                          </div>
+
+                          <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8 }}>
+                            <span style={{ fontSize: 11 }}>Monto Viáticos ($):</span>
+                            <input
+                              type="number"
+                              step="1000"
+                              disabled={!incluirViaticosFacilitador}
+                              value={viaticosEfectivos}
+                              onChange={(e) => setCustomViaticosFacilitador(parseInt(e.target.value, 10) || 0)}
+                              style={{ width: 110, height: 28, fontSize: 11.5, fontWeight: 700, padding: "0 6px", borderRadius: 4, border: "1px solid var(--border-hairline)" }}
+                            />
+                          </div>
+                          <small style={{ color: "var(--ink-muted)", fontSize: 10.5, display: "block", marginTop: 4 }}>
+                            Zona: {matchedZonaTransporte.nombre_zona}
+                          </small>
                         </div>
-                        <div style={{ marginTop: 6, fontSize: 13, fontWeight: 700, color: "#0369a1" }}>
-                          Subtotal Honorarios: {formatCOPCurrency(financialBreakdown.subtotalHonorarios)}
+
+                        <div style={{ marginTop: 10, paddingTop: 8, borderTop: "1px dashed var(--border-hairline)", fontSize: 12.5, fontWeight: 700, color: "var(--ink-primary)" }}>
+                          Total Bruto Facilitador: {formatCOPCurrency(totalBrutoFacilitador)}
                         </div>
                       </div>
 
-                      <div>
-                        <strong style={{ fontSize: 12, display: "block" }}>Viáticos y Proyección de Cobro:</strong>
-                        <div style={{ fontSize: 12, marginTop: 4 }}>
-                          • Viáticos de alimentación: <strong>{formatCOPCurrency(matchedZonaTransporte.viaticos_alimentacion)}</strong><br />
-                          • Liquidación en Cuenta de Cobro:
+                      {/* Sub-bloque 3: Retenciones de Ley (ReteFuente & ReteICA) - Opciones Visibles */}
+                      <div
+                        style={{
+                          gridColumn: "1 / -1",
+                          padding: "14px 16px",
+                          background: "#fffbeb",
+                          borderRadius: 8,
+                          border: "1.5px solid #fde68a",
+                          boxShadow: "0 1px 3px rgba(217, 119, 6, 0.08)",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
+                          <div>
+                            <strong style={{ fontSize: 13, color: "#92400e", display: "flex", alignItems: "center", gap: 6 }}>
+                              <span>Retenciones de Ley (DIAN y Alcaldía)</span>
+                              <span style={{ fontSize: 11, fontWeight: 600, color: "#b45309", background: "#fef3c7", padding: "2px 8px", borderRadius: 12, border: "1px solid #fde68a" }}>
+                                Opciones visibles para selección rápida
+                              </span>
+                            </strong>
+                            <small style={{ color: "#78350f", fontSize: 11, display: "block", marginTop: 2 }}>
+                              Aplica sobre la base de honorarios brutos ({formatCOPCurrency(subtotalHonorariosBrutos)})
+                            </small>
+                          </div>
+                          <div style={{ textAlign: "right" }}>
+                            <span style={{ fontSize: 11, color: "#92400e" }}>Total Retenciones: </span>
+                            <strong style={{ fontSize: 12.5, color: "#b91c1c" }}>
+                              - {formatCOPCurrency(reteFuenteFacilitador + reteIcaFacilitador)}
+                            </strong>
+                          </div>
                         </div>
-                        <div style={{ marginTop: 6, fontSize: 14, fontWeight: 800, color: "#059669" }}>
-                          Total a Pagar: {formatCOPCurrency(financialBreakdown.subtotalHonorarios + matchedZonaTransporte.viaticos_alimentacion)}
+
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: 14 }}>
+                          {/* Columna ReteFuente */}
+                          <div style={{ background: "#ffffff", padding: "12px", borderRadius: 8, border: "1px solid #fcd34d" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                              <div>
+                                <span style={{ fontSize: 12, fontWeight: 700, color: "#92400e" }}>
+                                  ReteFuente (DIAN)
+                                </span>
+                                <span style={{ fontSize: 10.5, color: "#78350f", marginLeft: 6 }}>
+                                  ({tarifaReteFuentePresupuesto}%)
+                                </span>
+                              </div>
+                              <span style={{ fontSize: 12, fontWeight: 800, color: "#b91c1c" }}>
+                                - {formatCOPCurrency(reteFuenteFacilitador)}
+                              </span>
+                            </div>
+
+                            {/* Opciones Visibles ReteFuente */}
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6 }}>
+                              {[
+                                { pct: 0, label: "0% Exento", desc: "Art. 383 E.T." },
+                                { pct: 4, label: "4% Servicios", desc: "Servicios grales" },
+                                { pct: 10, label: "10% Declarante", desc: "Declarante renta" },
+                                { pct: 11, label: "11% No Declarante", desc: "No declarante" },
+                              ].map((rf) => {
+                                const isSelected = tarifaReteFuentePresupuesto === rf.pct;
+                                return (
+                                  <button
+                                    key={rf.pct}
+                                    type="button"
+                                    onClick={() => setTarifaReteFuentePresupuesto(rf.pct)}
+                                    style={{
+                                      padding: "8px 10px",
+                                      borderRadius: 6,
+                                      border: isSelected ? "2px solid #d97706" : "1px solid #e5e7eb",
+                                      background: isSelected ? "#fef3c7" : "#fafafa",
+                                      cursor: "pointer",
+                                      textAlign: "left",
+                                      transition: "all 0.15s ease",
+                                      boxShadow: isSelected ? "0 1px 4px rgba(217, 119, 6, 0.25)" : "none",
+                                    }}
+                                  >
+                                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                      <span style={{ fontSize: 11.5, fontWeight: isSelected ? 800 : 600, color: isSelected ? "#92400e" : "#1f2937" }}>
+                                        {rf.label}
+                                      </span>
+                                      {isSelected && <span style={{ fontSize: 11, color: "#d97706", fontWeight: 800 }}>✓</span>}
+                                    </div>
+                                    <div style={{ fontSize: 10, color: isSelected ? "#b45309" : "#6b7280", marginTop: 2 }}>
+                                      {rf.desc}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {/* Columna ReteICA */}
+                          <div style={{ background: "#ffffff", padding: "12px", borderRadius: 8, border: "1px solid #fcd34d" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                              <div>
+                                <span style={{ fontSize: 12, fontWeight: 700, color: "#92400e" }}>
+                                  ReteICA (Alcaldía)
+                                </span>
+                                <span style={{ fontSize: 10.5, color: "#78350f", marginLeft: 6 }}>
+                                  ({tarifaReteIcaPresupuesto}‰)
+                                </span>
+                              </div>
+                              <span style={{ fontSize: 12, fontWeight: 800, color: "#b91c1c" }}>
+                                - {formatCOPCurrency(reteIcaFacilitador)}
+                              </span>
+                            </div>
+
+                            {/* Opciones Visibles ReteICA */}
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 6 }}>
+                              {[
+                                { mil: 0, label: "0‰ Exento", desc: "No aplica" },
+                                { mil: 7, label: "7‰ General", desc: "Servicios grales" },
+                                { mil: 9.66, label: "9.66‰ Cartagena", desc: "SST Cartagena" },
+                                { mil: 10, label: "10‰ Otras Cds.", desc: "Otras ciudades" },
+                              ].map((ri) => {
+                                const isSelected = tarifaReteIcaPresupuesto === ri.mil;
+                                return (
+                                  <button
+                                    key={ri.mil}
+                                    type="button"
+                                    onClick={() => setTarifaReteIcaPresupuesto(ri.mil)}
+                                    style={{
+                                      padding: "8px 10px",
+                                      borderRadius: 6,
+                                      border: isSelected ? "2px solid #d97706" : "1px solid #e5e7eb",
+                                      background: isSelected ? "#fef3c7" : "#fafafa",
+                                      cursor: "pointer",
+                                      textAlign: "left",
+                                      transition: "all 0.15s ease",
+                                      boxShadow: isSelected ? "0 1px 4px rgba(217, 119, 6, 0.25)" : "none",
+                                    }}
+                                  >
+                                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                      <span style={{ fontSize: 11.5, fontWeight: isSelected ? 800 : 600, color: isSelected ? "#92400e" : "#1f2937" }}>
+                                        {ri.label}
+                                      </span>
+                                      {isSelected && <span style={{ fontSize: 11, color: "#d97706", fontWeight: 800 }}>✓</span>}
+                                    </div>
+                                    <div style={{ fontSize: 10, color: isSelected ? "#b45309" : "#6b7280", marginTop: 2 }}>
+                                      {ri.desc}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
                         </div>
-                        <small style={{ color: "var(--ink-muted)", fontSize: 10 }}>
-                          El facilitador radicará este valor desde la app móvil.
-                        </small>
+
+                        {/* Fila Resumen Giro Neto */}
+                        <div
+                          style={{
+                            marginTop: 12,
+                            paddingTop: 10,
+                            borderTop: "1px dashed #d97706",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            flexWrap: "wrap",
+                            gap: 8,
+                          }}
+                        >
+                          <div style={{ fontSize: 12, color: "#78350f" }}>
+                            Bruto Facilitador: <strong>{formatCOPCurrency(totalBrutoFacilitador)}</strong> (Honorarios {formatCOPCurrency(subtotalHonorariosBrutos)} + Viáticos {formatCOPCurrency(viaticosEfectivos)})
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 13.5,
+                              fontWeight: 800,
+                              color: "#059669",
+                              background: "#ecfdf5",
+                              padding: "5px 12px",
+                              borderRadius: 6,
+                              border: "1.5px solid #a7f3d0",
+                            }}
+                          >
+                            Giro Neto Facilitador: {formatCOPCurrency(netoGiroFacilitador)}
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>
 
-                  {/* SECCIÓN 3: TRANSPORTE Y LOGÍSTICA */}
-                  <div style={{ marginBottom: 20 }}>
-                    <h4 style={{ margin: "0 0 8px 0", fontSize: 13.5, color: "var(--ink-primary)" }}>
-                      🚚 3. Gastos de Transporte y Logística
-                    </h4>
-                    <div
-                      style={{
-                        padding: 12,
-                        background: "#fff",
-                        borderRadius: 8,
-                        border: "1px solid var(--border-hairline)",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        flexWrap: "wrap",
-                        gap: 10,
-                      }}
-                    >
-                      <div>
-                        <strong>{matchedZonaTransporte.nombre_zona}</strong> ({municipioZona})
-                        <small style={{ display: "block", color: "var(--ink-secondary)", fontSize: 11 }}>
-                          Proveedor de Transporte: <strong>{matchedZonaTransporte.proveedor_transporte_nombre}</strong>
-                        </small>
-                        <small style={{ color: "var(--ink-muted)", fontSize: 10.5 }}>
-                          Tarifa fija base: {formatCOPCurrency(matchedZonaTransporte.tarifa_base_transporte)} + Peajes: {formatCOPCurrency(matchedZonaTransporte.peajes_estimados)}
-                        </small>
-                      </div>
-                      <div style={{ textAlign: "right" }}>
-                        <strong style={{ fontSize: 14, color: "var(--ink-primary)" }}>
-                          {formatCOPCurrency(financialBreakdown.costoTransporte)}
-                        </strong>
-                        <small style={{ display: "block", color: "var(--ink-muted)", fontSize: 10 }}>
-                          Costo total pactado
-                        </small>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* SECCIÓN 4: ESTADO DE RESULTADOS OPERATIVO (P&L) */}
+                  {/* SECCIÓN 3: ESTADO DE RESULTADOS OPERATIVO (P&L) */}
                   <div
                     style={{
-                      padding: 14,
-                      background: "rgba(16, 185, 129, 0.05)",
+                      padding: 16,
+                      background: porcentajeMargenSolprosig >= 25 ? "rgba(16, 185, 129, 0.06)" : "rgba(245, 158, 11, 0.06)",
                       borderRadius: 8,
-                      border: "1px solid rgba(16, 185, 129, 0.2)",
+                      border: `1.5px solid ${porcentajeMargenSolprosig >= 25 ? "rgba(16, 185, 129, 0.25)" : "rgba(245, 158, 11, 0.25)"}`,
                     }}
                   >
-                    <h4 style={{ margin: "0 0 8px 0", fontSize: 13.5, color: "#065f46" }}>
-                      📈 4. Estado de Resultados de la Operación (P&amp;L del Servicio)
-                    </h4>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10, fontSize: 12 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10, flexWrap: "wrap", gap: 8 }}>
+                      <h4 style={{ margin: 0, fontSize: 14, color: porcentajeMargenSolprosig >= 25 ? "#065f46" : "#92400e" }}>
+                        3. Estado de Resultados del Servicio (P&amp;L Operativo Solprosig)
+                      </h4>
+                      <button
+                        type="button"
+                        className="action-btn-primary"
+                        style={{ fontSize: 11.5, padding: "6px 14px", cursor: "pointer" }}
+                        onClick={() => {
+                          onUpdateProposal({
+                            presupuestoGastos: {
+                              itemsGastos,
+                              totalGastoMateriales,
+                              totalBrutoFacilitador,
+                              gastoTransporteEfectivo: 0,
+                              totalGastosDirectos,
+                              margenNetoSolprosig,
+                              porcentajeMargenSolprosig,
+                              tarifaReteFuente: tarifaReteFuentePresupuesto,
+                              tarifaReteIca: tarifaReteIcaPresupuesto,
+                              netoGiroFacilitador,
+                            },
+                          });
+                          setGuardadoPresupuestoFeedback("Presupuesto, gastos y retenciones aplicados exitosamente a la cotización.");
+                          setTimeout(() => setGuardadoPresupuestoFeedback(null), 4000);
+                        }}
+                      >
+                        Guardar y Aplicar Balance al Servicio
+                      </button>
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12, fontSize: 12 }}>
                       <div>
                         <span style={{ color: "var(--ink-secondary)" }}>Facturación Base Cliente:</span>
-                        <div style={{ fontWeight: 700, fontSize: 13 }}>
-                          {formatCOPCurrency(financialBreakdown.baseGravable)}
+                        <div style={{ fontWeight: 800, fontSize: 15, color: "var(--ink-primary)" }}>
+                          {formatCOPCurrency(facturacionVentaCliente)}
                         </div>
+                        <small style={{ fontSize: 10, color: "var(--ink-muted)" }}>
+                          Precio antes de IVA ({canal === "ARL_SURA" ? `0% IVA Convenio ${nombreArl || "ARL"}` : "+19% IVA"})
+                        </small>
                       </div>
+
                       <div>
-                        <span style={{ color: "#b91c1c" }}>(-) Costos Directos Totales:</span>
-                        <div style={{ fontWeight: 700, fontSize: 13, color: "#b91c1c" }}>
+                        <span style={{ color: "#b91c1c" }}>(-) Costos Directos Seleccionados:</span>
+                        <div style={{ fontWeight: 800, fontSize: 15, color: "#b91c1c" }}>
                           - {formatCOPCurrency(totalGastosDirectos)}
                         </div>
                         <small style={{ fontSize: 10, color: "var(--ink-muted)" }}>
-                          (Materiales + Facilitador + Transporte)
+                          Materiales ({formatCOPCurrency(totalGastoMateriales)}) + Facilitador ({formatCOPCurrency(totalBrutoFacilitador)})
                         </small>
                       </div>
+
                       <div>
-                        <span style={{ color: "#047857", fontWeight: 700 }}>(=) Margen Operativo Neto:</span>
-                        <div style={{ fontWeight: 800, fontSize: 16, color: "#059669" }}>
-                          {formatCOPCurrency(margenNetoEfectivo)}
+                        <span style={{ color: porcentajeMargenSolprosig >= 25 ? "#047857" : "#b45309", fontWeight: 700 }}>
+                          (=) Margen Operativo Neto Solprosig:
+                        </span>
+                        <div style={{ fontWeight: 900, fontSize: 18, color: porcentajeMargenSolprosig >= 25 ? "#059669" : "#d97706" }}>
+                          {formatCOPCurrency(margenNetoSolprosig)}
                         </div>
-                        <span className="status-pill" data-tone="safe" style={{ fontSize: 10 }}>
-                          {porcentajeMargenEfectivo}% de Utilidad
+                        <span
+                          className="status-pill"
+                          data-tone={porcentajeMargenSolprosig >= 25 ? "safe" : porcentajeMargenSolprosig >= 15 ? "neutral" : "danger"}
+                          style={{ fontSize: 10.5, fontWeight: 700 }}
+                        >
+                          {porcentajeMargenSolprosig}% de Rentabilidad Operativa
                         </span>
                       </div>
                     </div>

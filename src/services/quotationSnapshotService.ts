@@ -21,7 +21,9 @@ export function composeQuotationSnapshot(stored: CotizacionGuardadaRecord, draft
   const canRecalculate = Boolean(input.dinamica.id && input.zonaTransporte.id && financial.tarifaHora > 0 && Number.isFinite(financial.totalPropuesta));
   return {
     ...updated, activity_location: input.activityLocation, empresa_nombre: input.empresaNombre, empresa_nit: input.empresaNit,
-    contacto_email: input.contactoEmail, gestor_sura_email: input.gestorSuraEmail, canal: input.canal, tematica: topic,
+    contacto_email: input.contactoEmail, gestor_sura_email: input.gestorSuraEmail,
+    nombre_arl: input.nombreArl || stored.nombre_arl || (input.canal === "ARL_SURA" ? "ARL SURA" : undefined),
+    canal: input.canal, tematica: topic,
     espacio: input.espacio as TipoEspacio, aforo: input.aforo, duracion_horas: input.duracionHoras, municipio_destino: input.municipioDestino,
     facilitador_id: input.facilitador.id, facilitador_nombre: input.facilitador.nombre_completo,
     propuesta_tecnica_payload: { ...technical, ubicacion_actividad: input.activityLocation, dinamica_origen_id: input.dinamica.id,

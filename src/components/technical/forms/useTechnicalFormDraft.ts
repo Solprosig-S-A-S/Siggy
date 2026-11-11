@@ -1,0 +1,177 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { captureAccountGuard } from "../../../lib/accountStorage";
+import {
+  listTechnicalFormDrafts,
+  saveTechnicalFormDraft,
+  deleteTechnicalFormDraft,
+} from "../../../services/technicalFormDraftService";
+import type { TechnicalFormDraft } from "../../../services/technicalFormDraftService";
+export function useTechnicalFormDraft(
+  key: string,
+  value: Omit<TechnicalFormDraft, "savedAt" | "schemaVersion">,
+  restore: (draft: TechnicalFormDraft) => void,
+) {
+  const guard = useMemo(() => captureAccountGuard(), [key]),
+    initial = useRef(
+      JSON.stringify({
+        item: value.item,
+        repeatUntil: value.repeatUntil,
+        weekdays: value.weekdays,
+      }),
+    );
+  const [choices, setChoices] = useState<
+      Array<{ key: string; value: TechnicalFormDraft }>
+    >([]),
+    [candidate, setCandidate] = useState<TechnicalFormDraft | null>(null),
+    [candidateKey, setCandidateKey] = useState(""),
+    [ready, setReady] = useState(false),
+    [message, setMessage] = useState("Recuperando borrador del formulario…");
+  const draftId = useRef(crypto.randomUUID()),
+    restoredKey = useRef("");
+  const writeKey = key + ":draft:" + draftId.current;
+  const latest = useRef(value),
+    alive = useRef(true),
+    submitting = useRef(false),
+    saved = useRef(false),
+    blocked = useRef(true);
+  latest.current = value;
+  const dirty = () =>
+    JSON.stringify({
+      item: latest.current.item,
+      repeatUntil: latest.current.repeatUntil,
+      weekdays: latest.current.weekdays,
+    }) !== initial.current;
+  const persist = async () => {
+    if (blocked.current || submitting.current || saved.current || !dirty())
+      return;
+    try {
+      await saveTechnicalFormDraft(
+        writeKey,
+        {
+          schemaVersion: 1,
+          draftId: draftId.current,
+          savedAt: new Date().toISOString(),
+          ...latest.current,
+        },
+        guard,
+      );
+      if (alive.current)
+        setMessage("Borrador del formulario conservado en este navegador.");
+    } catch (error) {
+      if (alive.current)
+        setMessage(
+          error instanceof Error
+            ? error.message
+            : "No se pudo conservar el borrador del formulario.",
+        );
+    }
+  };
+  useEffect(() => {
+    alive.current = true;
+    void listTechnicalFormDrafts(key, guard)
+      .then((rows) => {
+        if (!alive.current) return;
+        setChoices(rows);
+        setCandidate(rows[0]?.value || null);
+        setCandidateKey(rows[0]?.key || "");
+        blocked.current = rows.length > 0;
+        setReady(true);
+        setMessage(
+          rows.length
+            ? "Hay borradores anteriores disponibles para recuperar."
+            : "Los cambios sin guardar se conservarán en este navegador.",
+        );
+      })
+      .catch((error) => {
+        if (alive.current) {
+          setReady(true);
+          setMessage(
+            error instanceof Error
+              ? error.message
+              : "No se pudo consultar el borrador.",
+          );
+        }
+      });
+    return () => {
+      alive.current = false;
+      void persist();
+    };
+  }, [key, guard]);
+  const serialized = JSON.stringify(value);
+  useEffect(() => {
+    if (!ready || candidate) return;
+    const timer = setTimeout(() => void persist(), 350);
+    const flush = () => void persist();
+    window.addEventListener("pagehide", flush);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, [serialized, ready, candidate]);
+  return {
+    candidate,
+    choices,
+    candidateKey,
+    choose: (key: string) => {
+      const choice = choices.find((row) => row.key === key);
+      if (choice) {
+        setCandidate(choice.value);
+        setCandidateKey(key);
+      }
+    },
+    ready,
+    message,
+    sourceChanged: Boolean(
+      candidate && candidate.sourceFingerprint !== value.sourceFingerprint,
+    ),
+    restore: () => {
+      if (candidate) {
+        restore(candidate);
+        restoredKey.current = candidateKey;
+        setCandidate(null);
+        blocked.current = false;
+      }
+    },
+    discard: async () => {
+      try {
+        await deleteTechnicalFormDraft(candidateKey, guard);
+        const remaining = choices.filter((row) => row.key !== candidateKey);
+        setChoices(remaining);
+        setCandidate(remaining[0]?.value || null);
+        setCandidateKey(remaining[0]?.key || "");
+        blocked.current = remaining.length > 0;
+        setMessage(
+          remaining.length
+            ? "Quedan otros borradores disponibles."
+            : "Borrador anterior descartado. Puedes continuar desde el registro actual.",
+        );
+      } catch (error) {
+        setMessage(
+          error instanceof Error
+            ? error.message
+            : "No se pudo descartar el borrador.",
+        );
+      }
+    },
+    beginSubmit: () => {
+      submitting.current = true;
+    },
+    failed: () => {
+      submitting.current = false;
+      void persist();
+    },
+    saved: async () => {
+      saved.current = true;
+      try {
+        await deleteTechnicalFormDraft(writeKey, guard);
+        if (restoredKey.current)
+          await deleteTechnicalFormDraft(restoredKey.current, guard);
+      } catch {
+        if (alive.current)
+          setMessage(
+            "El registro se guardó; no se pudo limpiar su borrador local.",
+          );
+      }
+    },
+  };
+}

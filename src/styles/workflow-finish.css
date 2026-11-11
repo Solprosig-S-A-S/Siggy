@@ -60,8 +60,10 @@
   .enterprise-shell.module-workspace :is(h3,h4) { break-after:avoid; }
 }
 .module-workspace .email-field { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.module-workspace .email-field > .field-label { margin:0; font-size:12px; font-weight:700; line-height:1.35; color:var(--ink-secondary); }
 .module-workspace .email-field + .email-field { margin-top:10px; }
-.module-workspace .field-constraint-hint,.module-workspace .field-constraint-error { display:block; font-size:11px; line-height:1.6; margin-top:5px; }
+.module-workspace .grid-responsive-two > .email-field + .email-field, .module-workspace .grid-two-columns > .email-field + .email-field { margin-top:0; }
+.module-workspace .field-constraint-hint,.module-workspace .field-constraint-error { display:block; font-size:11px; line-height:1.45; margin-top:0; }
 .module-workspace .field-constraint-hint { color:var(--ink-muted); }
 .module-workspace .field-constraint-error { color:var(--state-danger-ink); }
 .module-workspace :is(input,textarea)[aria-invalid="true"] { border-color:var(--state-danger); }

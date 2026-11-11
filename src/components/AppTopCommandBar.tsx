@@ -20,6 +20,7 @@ interface AppTopCommandBarProps {
   onOpenAuthModal: () => void;
   onOpenCloudModal: () => void;
   onOpenMobileSheet?: () => void;
+  extraActions?: React.ReactNode;
 }
 
 const ROLE_SHORT_LABELS: Record<RolSistema, string> = {
@@ -43,6 +44,7 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
   onOpenAuthModal,
   onOpenCloudModal,
   onOpenMobileSheet,
+  extraActions,
 }) => {
   const navigationRef = useRef<HTMLElement>(null);
 
@@ -136,18 +138,16 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
               onClick={() => setActiveModule("OPERACIONES_PILA_AUDITORIA")}
             >
               <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 6 }}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-              <span title="Operaciones & Auditoría">Operaciones</span>
-              <span
-                className="nav-badge"
-                data-tone={facilitadoresBloqueadosCount > 0 ? "danger" : "safe"}
-                title={
-                  facilitadoresBloqueadosCount > 0
-                    ? `${facilitadoresBloqueadosCount} facilitador(es) bloqueado(s) sin PILA`
-                    : "Todos los facilitadores con PILA verificada"
-                }
-              >
-                {facilitadoresBloqueadosCount > 0 ? `${facilitadoresBloqueadosCount} BLOQ` : "Sin bloqueos registrados"}
-              </span>
+              <span title="Operaciones y Auditoría">Operaciones</span>
+              {facilitadoresBloqueadosCount > 0 && (
+                <span
+                  className="nav-badge"
+                  data-tone="danger"
+                  title={`${facilitadoresBloqueadosCount} facilitador(es) bloqueado(s) sin PILA`}
+                >
+                  {facilitadoresBloqueadosCount}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -189,11 +189,8 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
       </nav>
 
       <div className="role-switcher-bar">
+        {extraActions}
         {currentRole === "gerencia_general" && <button type="button" className="action-btn-outline" onClick={() => setActiveModule("USUARIOS_ACCESOS")}>Usuarios</button>}
-        <div className="telemetry-pill" title="Configuracion de Gemini" style={{ borderColor: "rgba(16, 185, 129, 0.35)", background: "rgba(16, 185, 129, 0.08)", color: "#065f46", display: "inline-flex", alignItems: "center", gap: 6, padding: "4px 10px", borderRadius: 14, fontSize: 12 }}>
-          
-          <span style={{ fontWeight: 700 }}>Gemini</span>
-        </div>
         <button
           type="button"
           className="action-btn-outline"
@@ -216,9 +213,8 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
           title="Autenticación y Permisos JWT"
           style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
         >
-          Mi cuenta
+          <span>Mi cuenta ({ROLE_SHORT_LABELS[currentRole]})</span>
         </button>
-        <span className="role-selector-pill" aria-label="Perfil asignado">{ROLE_SHORT_LABELS[currentRole]}</span>
         <button
           type="button"
           className="theme-btn"

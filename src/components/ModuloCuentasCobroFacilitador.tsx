@@ -2,8 +2,8 @@ import { appStorage as localStorage } from "../lib/accountStorage";
 // ========================================================================================
 // MÓDULO DE GESTIÓN Y LIQUIDACIÓN DE CUENTAS DE COBRO DE FACILITADORES (SIGGY CLOUD)
 // ========================================================================================
-// Conexión integral con la app móvil en Flutter:
-// - Los facilitadores suben sus cuentas de cobro y soportes desde Flutter.
+// Conexión integral con la app móvil de facilitadores:
+// - Los facilitadores radican sus cuentas de cobro y soportes desde la app móvil.
 // - Desde SIGGY Cloud (esta web): Operaciones aprueba, rechaza o devuelve las cuentas
 //   con los archivos y observaciones que indican qué pasa y cómo pasa.
 // - Exportación directa de la agenda y solicitudes a Excel (.xlsx / .csv).
@@ -35,7 +35,7 @@ interface ModuloCuentasCobroFacilitadorProps {
   calendarEvents?: LudicaCalendarEvent[];
   onUploadActaForActivity?: (
     consecutivo: string,
-    file: File
+    file: File,
   ) => Promise<string | null>;
 }
 
@@ -55,7 +55,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
     useState<CuentaCobroFacilitador | null>(null);
   const [filterEstado, setFilterEstado] = useState<string>("TODOS");
   const [selectedPeriodo, setSelectedPeriodo] = useState<string>(
-    bogotaDate().slice(0, 7)
+    bogotaDate().slice(0, 7),
   );
 
   // Estados para modal de devolución / rechazo con archivo
@@ -69,9 +69,10 @@ export const ModuloCuentasCobroFacilitador: React.FC<
 
   // Estados para creación de cuenta de cobro en modo facilitador
   const [isCreatingDraft, setIsCreatingDraft] = useState<boolean>(false);
-  const [draftBanco, setDraftBanco] = useState<string>("Bancolombia");
+  const [draftBanco, setDraftBanco] = useState<string>("");
   const [draftTipoCuenta, setDraftTipoCuenta] = useState<string>("Ahorros");
   const [draftNumeroCuenta, setDraftNumeroCuenta] = useState<string>("");
+  const [draftTarifa, setDraftTarifa] = useState("");
   const [draftViaticos, setDraftViaticos] = useState<number>(0);
   const [draftObservaciones, setDraftObservaciones] = useState<string>("");
 
@@ -95,6 +96,10 @@ export const ModuloCuentasCobroFacilitador: React.FC<
     rotation: number;
   } | null>(null);
 
+  // Estados para Balance Tributario y Retenciones de Ley (ReteFuente & ReteICA)
+  const [tarifaReteFuente, setTarifaReteFuente] = useState<number>(10); // 0%, 4%, 10%, 11%
+  const [tarifaReteIca, setTarifaReteIca] = useState<number>(9.66); // 0‰, 7‰, 9.66‰, 10‰
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && previewSupport) {
@@ -109,11 +114,14 @@ export const ModuloCuentasCobroFacilitador: React.FC<
     setIsProcessingPurga(true);
     setPurgaResult(null);
     try {
-      const res = await CuentasCobroService.purgarSoportesAntiguos(diasRetencion, simulacion);
+      const res = await CuentasCobroService.purgarSoportesAntiguos(
+        diasRetencion,
+        simulacion,
+      );
       setPurgaResult(res);
       if (!simulacion) {
         setFeedbackMsg(
-          `🧹 Purga completada: ${res.cuentas_afectadas} cuentas optimizadas (~${res.espacio_liberado_estimado_mb} MB de almacenamiento liberados).`
+          `Purga completada: ${res.cuentas_afectadas} cuentas optimizadas (~${res.espacio_liberado_estimado_mb} MB de almacenamiento liberados).`,
         );
         await refreshData();
       }
@@ -133,14 +141,14 @@ export const ModuloCuentasCobroFacilitador: React.FC<
       const data = await CuentasCobroService.getCuentasCobro(
         mode === "FACILITADOR" && currentFacilitadorId
           ? currentFacilitadorId
-          : undefined
+          : undefined,
       );
       setCuentas(data);
 
       const notifs = await CuentasCobroService.getNotificaciones(
         mode === "FACILITADOR" && currentFacilitadorId
           ? currentFacilitadorId
-          : undefined
+          : undefined,
       );
       setNotificaciones(notifs);
 
@@ -184,10 +192,10 @@ export const ModuloCuentasCobroFacilitador: React.FC<
         "APROBADA",
         undefined,
         undefined,
-        "Coordinación de Operaciones"
+        "Coordinación de Operaciones",
       );
       setFeedbackMsg(
-        `✓ Cuenta de cobro ${cuenta.numero_consecutivo} APROBADA con éxito. Notificación enviada a la app del facilitador.`
+        `Cuenta de cobro ${cuenta.numero_consecutivo} APROBADA con éxito. Notificación enviada al facilitador.`,
       );
       await refreshData();
     } catch {
@@ -206,11 +214,12 @@ export const ModuloCuentasCobroFacilitador: React.FC<
       // Subir archivo explicativo a Supabase Storage si se adjuntó
       if (archivoDevolucion) {
         try {
-          const uploadRes = await SupabaseEnterpriseRepository.uploadFileToSupabaseBucket(
-            "auditoria-operaciones",
-            `devoluciones/${selectedCuenta.numero_consecutivo}_${archivoDevolucion.name}`,
-            archivoDevolucion
-          );
+          const uploadRes =
+            await SupabaseEnterpriseRepository.uploadFileToSupabaseBucket(
+              "auditoria-operaciones",
+              `devoluciones/${selectedCuenta.numero_consecutivo}_${archivoDevolucion.name}`,
+              archivoDevolucion,
+            );
           archivoObservacionUrl = uploadRes.url;
         } catch {
           // Si falla, se continúa con la observación de texto
@@ -225,13 +234,13 @@ export const ModuloCuentasCobroFacilitador: React.FC<
         nuevoEstado,
         motivoInput.trim(),
         archivoObservacionUrl,
-        "Mesa de Control y Operaciones SIGGY"
+        "Mesa de Control y Operaciones SIGGY",
       );
 
       setFeedbackMsg(
         actionPromptType === "DEVOLVER"
           ? `Cuenta ${selectedCuenta.numero_consecutivo} DEVUELTA al facilitador con el archivo y observaciones explicativas.`
-          : `Cuenta ${selectedCuenta.numero_consecutivo} RECHAZADA. Justificación guardada.`
+          : `Cuenta ${selectedCuenta.numero_consecutivo} RECHAZADA. Justificación guardada.`,
       );
       setActionPromptType(null);
       setMotivoInput("");
@@ -245,19 +254,34 @@ export const ModuloCuentasCobroFacilitador: React.FC<
   };
 
   // Generar borrador desde la agenda en modo facilitador
-  const handleIniciarBorradorDesdeAgenda = () => {
+  const handleIniciarBorradorDesdeAgenda = async () => {
     if (!facilitadorActual) return;
-    const borrador = CuentasCobroService.generarDesdeEventosCalendario(
-      facilitadorActual.id,
-      facilitadorActual.nombre_completo,
-      facilitadorActual.documento_identidad,
-      selectedPeriodo,
-      calendarEvents,
-      TARIFA_HORA_FACILITADOR_DEFECTO,
-      draftViaticos
-    );
-    setSelectedCuenta(borrador);
-    setIsCreatingDraft(true);
+    setIsProcessingAction(true);
+    try {
+      const borrador = await CuentasCobroService.generarDesdeEventosCalendario(
+        facilitadorActual.id,
+        facilitadorActual.nombre_completo,
+        facilitadorActual.documento_identidad,
+        selectedPeriodo,
+        calendarEvents,
+        draftTarifa.trim()
+          ? Number(draftTarifa)
+          : facilitadorActual.tarifa_hora > 0
+            ? facilitadorActual.tarifa_hora
+            : null,
+        draftViaticos,
+      );
+      setSelectedCuenta(borrador);
+      setIsCreatingDraft(true);
+    } catch (error) {
+      setFeedbackMsg(
+        error instanceof Error
+          ? error.message
+          : "No se pudo preparar la cuenta.",
+      );
+    } finally {
+      setIsProcessingAction(false);
+    }
   };
 
   const handleRadicarCuentaCobro = async (e: React.FormEvent) => {
@@ -272,7 +296,8 @@ export const ModuloCuentasCobroFacilitador: React.FC<
         tipo_cuenta: draftTipoCuenta,
         numero_cuenta: draftNumeroCuenta,
         total_viaticos: draftViaticos,
-        total_liquidado: selectedCuenta.total_honorarios + Number(draftViaticos),
+        total_liquidado:
+          selectedCuenta.total_honorarios + Number(draftViaticos),
         observaciones_facilitador: draftObservaciones,
         estado: "RADICADA",
         fecha_radicacion: new Date().toISOString(),
@@ -280,7 +305,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
 
       await CuentasCobroService.saveCuentaCobro(cuentaFinal);
       setFeedbackMsg(
-        `¡Cuenta de cobro ${cuentaFinal.numero_consecutivo} radicada con éxito! Queda disponible para revisión en SIGGY Cloud.`
+        `¡Cuenta de cobro ${cuentaFinal.numero_consecutivo} radicada con éxito! Queda disponible para revisión en SIGGY Cloud.`,
       );
       setIsCreatingDraft(false);
       setSelectedCuenta(null);
@@ -298,8 +323,14 @@ export const ModuloCuentasCobroFacilitador: React.FC<
   });
 
   // Métricas financieras para Dashboard de Liquidación (Mejora #5)
-  const totalMontoRadicado = cuentas.reduce((acc, c) => acc + (c.total_liquidado || 0), 0);
-  const totalHorasRadicadas = cuentas.reduce((acc, c) => acc + (c.total_horas || 0), 0);
+  const totalMontoRadicado = cuentas.reduce(
+    (acc, c) => acc + (c.total_liquidado || 0),
+    0,
+  );
+  const totalHorasRadicadas = cuentas.reduce(
+    (acc, c) => acc + (c.total_horas || 0),
+    0,
+  );
   const totalMontoAprobado = cuentas
     .filter((c) => c.estado === "APROBADA" || c.estado === "PAGADA")
     .reduce((acc, c) => acc + (c.total_liquidado || 0), 0);
@@ -309,7 +340,10 @@ export const ModuloCuentasCobroFacilitador: React.FC<
   const totalMontoDevuelto = cuentas
     .filter((c) => c.estado === "DEVUELTA" || c.estado === "REQUIERE_DETALLES")
     .reduce((acc, c) => acc + (c.total_liquidado || 0), 0);
-  const porcentajeAprobado = totalMontoRadicado > 0 ? Math.round((totalMontoAprobado / totalMontoRadicado) * 100) : 0;
+  const porcentajeAprobado =
+    totalMontoRadicado > 0
+      ? Math.round((totalMontoAprobado / totalMontoRadicado) * 100)
+      : 0;
 
   // Semáforo de Vencimiento y Conformidad de Seguridad Social PILA (Mejora #3)
   const getPilaStatus = (cuenta: CuentaCobroFacilitador) => {
@@ -318,8 +352,9 @@ export const ModuloCuentasCobroFacilitador: React.FC<
         status: "FALTA_PILA" as const,
         tone: "critical" as const,
         label: "Sin Planilla PILA",
-        badge: "🔴 Sin PILA",
-        title: "No se ha registrado número ni soporte de planilla PILA obligatoria.",
+        badge: "Sin PILA",
+        title:
+          "No se ha registrado número ni soporte de planilla PILA obligatoria.",
       };
     }
 
@@ -332,7 +367,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
         status: "DESFASADA" as const,
         tone: "warning" as const,
         label: "PILA Desfasada",
-        badge: "🟡 Desfasada",
+        badge: "Desfasada",
         title: `Planilla PILA (${pilaPeriodo}) es anterior al periodo cobrado (${periodoCuenta}).`,
       };
     }
@@ -342,7 +377,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
         status: "VIGENTE" as const,
         tone: "safe" as const,
         label: "PILA Vigente",
-        badge: "🟢 Vigente",
+        badge: "Vigente",
         title: `Planilla PILA verificada con archivo adjunto (N° ${cuenta.soporte_pila_numero || "Registrado"}).`,
       };
     }
@@ -351,7 +386,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
       status: "POR_VERIFICAR" as const,
       tone: "warning" as const,
       label: "N° sin Archivo PDF",
-      badge: "🟡 N° sin PDF",
+      badge: "N° sin PDF",
       title: `Registró N° ${cuenta.soporte_pila_numero}, pero no ha adjuntado el archivo soporte.`,
     };
   };
@@ -388,8 +423,8 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   notif.tipo === "APROBADA"
                     ? "var(--state-safe)"
                     : notif.tipo === "REQUIERE_DETALLES"
-                    ? "var(--state-warning)"
-                    : "var(--state-danger)"
+                      ? "var(--state-warning)"
+                      : "var(--state-danger)"
                 }`,
                 padding: "10px 14px",
                 display: "flex",
@@ -402,11 +437,19 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 <strong style={{ fontSize: 13, color: "var(--ink-primary)" }}>
                   {notif.titulo}
                 </strong>
-                <p style={{ fontSize: 12, margin: "2px 0 0 0", color: "var(--ink-secondary)" }}>
+                <p
+                  style={{
+                    fontSize: 12,
+                    margin: "2px 0 0 0",
+                    color: "var(--ink-secondary)",
+                  }}
+                >
                   {notif.mensaje}
                 </p>
                 <small className="text-muted" style={{ fontSize: 10.5 }}>
-                  {new Date(notif.fecha).toLocaleString("es-CO", { timeZone: "America/Bogota" })}
+                  {new Date(notif.fecha).toLocaleString("es-CO", {
+                    timeZone: "America/Bogota",
+                  })}
                 </small>
               </div>
               {!notif.leida && (
@@ -416,7 +459,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   style={{ fontSize: 11, padding: "2px 8px" }}
                   onClick={() => CuentasCobroService.marcarLeida(notif.id)}
                 >
-                  Entendido ✓
+                  Entendido
                 </button>
               )}
             </div>
@@ -443,21 +486,36 @@ export const ModuloCuentasCobroFacilitador: React.FC<
       )}
 
       {/* CONTENEDOR PRINCIPAL */}
-      <div className="work-panel" style={{ border: "1px solid var(--border-hairline)" }}>
+      <div className="work-panel">
         <div className="panel-header" style={{ flexWrap: "wrap", gap: 10 }}>
           <div>
-            <span className="panel-step-badge" style={{ background: "var(--sura-blue)", color: "#fff" }}>
-              {mode === "OPERACIONES" ? "SIGGY CLOUD · MESA DE CONTROL" : "PORTAL FACILITADOR"}
+            <span className="panel-step-badge">
+              {mode === "OPERACIONES"
+                ? "SIGGY CLOUD · MESA DE CONTROL"
+                : "PORTAL FACILITADOR"}
             </span>
             <h2 style={{ fontSize: 17, marginTop: 4 }}>
               {mode === "OPERACIONES"
-                ? "Gestión de Cuentas de Cobro (Enviadas desde Flutter)"
+                ? "Gestión y Liquidación de Cuentas de Cobro"
                 : "Administración de Cuentas de Cobro y Actividades"}
             </h2>
           </div>
 
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <label style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-secondary)" }}>
+          <div
+            style={{
+              display: "flex",
+              gap: 8,
+              alignItems: "center",
+              flexWrap: "wrap",
+            }}
+          >
+            <label
+              style={{
+                fontSize: 12,
+                fontWeight: 700,
+                color: "var(--ink-secondary)",
+              }}
+            >
               Periodo:
             </label>
             <input
@@ -472,13 +530,23 @@ export const ModuloCuentasCobroFacilitador: React.FC<
             <button
               type="button"
               className="action-btn-outline"
-              style={{ fontSize: 12, padding: "5px 12px", display: "inline-flex", alignItems: "center", gap: 6 }}
+              style={{
+                fontSize: 12,
+                padding: "5px 12px",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+              }}
               onClick={() =>
-                CuentasCobroService.exportarAgendaAExcel(calendarEvents, facilitadores, selectedPeriodo)
+                CuentasCobroService.exportarAgendaAExcel(
+                  calendarEvents,
+                  facilitadores,
+                  selectedPeriodo,
+                )
               }
               title="Exportar todas las actividades y datos de este periodo a archivo Excel (.csv)"
             >
-              📊 Exportar a Excel
+              Exportar a Excel
             </button>
 
             {mode === "OPERACIONES" && (
@@ -500,16 +568,38 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 }}
                 title="Configurar política de retención contable y purgar soportes antiguos (> 90 días)"
               >
-                🧹 Retención &amp; Purga
+                Retención y Purga
               </button>
             )}
 
+            {mode === "FACILITADOR" && (
+              <label>
+                Tarifa declarada por hora · visitas completadas
+                <input
+                  type="number"
+                  min={0}
+                  step="any"
+                  value={draftTarifa}
+                  placeholder={
+                    facilitadorActual?.tarifa_hora > 0
+                      ? String(facilitadorActual.tarifa_hora)
+                      : "Definir tarifa"
+                  }
+                  onChange={(event) => setDraftTarifa(event.target.value)}
+                />
+                <small>
+                  Las visitas técnicas conservan la tarifa pactada en su
+                  proyecto.
+                </small>
+              </label>
+            )}
             {mode === "FACILITADOR" && (
               <button
                 type="button"
                 className="action-btn-primary"
                 style={{ fontSize: 12, padding: "6px 12px" }}
-                onClick={handleIniciarBorradorDesdeAgenda}
+                disabled={isProcessingAction}
+                onClick={() => void handleIniciarBorradorDesdeAgenda()}
               >
                 + Generar Cuenta desde mi Agenda
               </button>
@@ -521,9 +611,23 @@ export const ModuloCuentasCobroFacilitador: React.FC<
           {/* MODO FACILITADOR: CUADRO DE A DÓNDE VAN, QUÉ HACEN Y TIEMPOS */}
           {mode === "FACILITADOR" && (
             <div style={{ marginBottom: 20 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                <h3 style={{ fontSize: 14, margin: 0, color: "var(--ink-primary)" }}>
-                  Actividades en tu Agenda ({selectedPeriodo}): Dónde fuiste, qué hiciste y tiempos
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 10,
+                }}
+              >
+                <h3
+                  style={{
+                    fontSize: 14,
+                    margin: 0,
+                    color: "var(--ink-primary)",
+                  }}
+                >
+                  Actividades en tu Agenda ({selectedPeriodo}): Dónde fuiste,
+                  qué hiciste y tiempos
                 </h3>
                 <span className="mono-code text-muted" style={{ fontSize: 11 }}>
                   {eventosPeriodo.length} actividades programadas
@@ -532,7 +636,8 @@ export const ModuloCuentasCobroFacilitador: React.FC<
 
               {eventosPeriodo.length === 0 ? (
                 <p className="text-muted" style={{ padding: "12px 0" }}>
-                  No tienes actividades agendadas en el periodo {selectedPeriodo}.
+                  No tienes actividades agendadas en el periodo{" "}
+                  {selectedPeriodo}.
                 </p>
               ) : (
                 <div className="table-touch-container">
@@ -553,28 +658,53 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                         const end = new Date(ev.end_time);
                         const diffHours = Math.max(
                           1,
-                          Math.round(((end.getTime() - start.getTime()) / (1000 * 60 * 60)) * 10) / 10
+                          Math.round(
+                            ((end.getTime() - start.getTime()) /
+                              (1000 * 60 * 60)) *
+                              10,
+                          ) / 10,
                         );
                         return (
                           <tr key={ev.id}>
                             <td>
-                              <strong className="mono-code" style={{ fontSize: 11.5 }}>
+                              <strong
+                                className="mono-code"
+                                style={{ fontSize: 11.5 }}
+                              >
                                 {ev.start_time.slice(0, 10)}
                               </strong>
-                              <small style={{ display: "block", color: "var(--ink-muted)", fontSize: 10.5 }}>
-                                {bogotaTime(ev.start_time)} – {bogotaTime(ev.end_time)}
+                              <small
+                                style={{
+                                  display: "block",
+                                  color: "var(--ink-muted)",
+                                  fontSize: 10.5,
+                                }}
+                              >
+                                {bogotaTime(ev.start_time)} –{" "}
+                                {bogotaTime(ev.end_time)}
                               </small>
                             </td>
                             <td>
-                              <strong>{ev.company_name_snapshot || "Empresa Cliente"}</strong>
-                              <small style={{ display: "block", color: "var(--ink-secondary)", fontSize: 11 }}>
+                              <strong>
+                                {ev.company_name_snapshot || "Empresa Cliente"}
+                              </strong>
+                              <small
+                                style={{
+                                  display: "block",
+                                  color: "var(--ink-secondary)",
+                                  fontSize: 11,
+                                }}
+                              >
                                 {ev.location_address || "Cartagena"}
                               </small>
                             </td>
                             <td>
                               <div>{ev.title}</div>
                               {ev.consecutivo_siggy && (
-                                <span className="mono-code text-muted" style={{ fontSize: 10 }}>
+                                <span
+                                  className="mono-code text-muted"
+                                  style={{ fontSize: 10 }}
+                                >
                                   {ev.consecutivo_siggy}
                                 </span>
                               )}
@@ -583,13 +713,28 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                               <strong>{diffHours}h</strong>
                             </td>
                             <td>
-                              <span style={{ color: "var(--sura-blue)", fontWeight: 700 }}>
-                                {formatCOPCurrency(diffHours * TARIFA_HORA_FACILITADOR_DEFECTO)}
+                              <span
+                                style={{
+                                  color: "var(--sura-blue)",
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {facilitadorActual?.tarifa_hora > 0
+                                  ? formatCOPCurrency(
+                                      diffHours * facilitadorActual.tarifa_hora,
+                                    )
+                                  : "Tarifa por definir"}
                               </span>
                             </td>
                             <td>
-                              <span className="status-pill" data-tone="safe" style={{ fontSize: 10 }}>
-                                {ev.status === "completed" ? "Ejecutado" : "Programado"}
+                              <span
+                                className="status-pill"
+                                data-tone="safe"
+                                style={{ fontSize: 10 }}
+                              >
+                                {ev.status === "completed"
+                                  ? "Ejecutado"
+                                  : "Programado"}
                               </span>
                             </td>
                           </tr>
@@ -604,102 +749,95 @@ export const ModuloCuentasCobroFacilitador: React.FC<
 
           {/* DASHBOARD EJECUTIVO DE LIQUIDACIÓN Y CONTROL DE PRESUPUESTO (Mejora #5) */}
           {mode === "OPERACIONES" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 18 }}>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 12 }}>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 12,
+                marginBottom: 18,
+              }}
+            >
+              <div className="kpi-grid-four">
                 {/* KPI 1: Presupuesto Total Radicado */}
-                <div
-                  className="surface-card"
-                  style={{
-                    padding: "14px 16px",
-                    borderLeft: "4px solid var(--sura-blue)",
-                    background: "#fff",
-                    boxShadow: "0 2px 8px rgba(0, 0, 0, 0.04)",
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700, textTransform: "uppercase" }}>
-                      Total Radicado ({cuentas.length})
-                    </span>
-                    <span style={{ fontSize: 16 }}>💰</span>
-                  </div>
-                  <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: "var(--sura-blue)" }}>
+                <div className="kpi-metric-box">
+                  <span className="kpi-eyebrow">
+                    Total Radicado ({cuentas.length})
+                  </span>
+                  <div className="kpi-value">
                     {formatCOPCurrency(totalMontoRadicado)}
                   </div>
-                  <small style={{ color: "var(--ink-muted)", fontSize: 11 }}>
+                  <span className="kpi-caption">
                     {totalHorasRadicadas.toFixed(1)} horas de campo consolidadas
-                  </small>
+                  </span>
                 </div>
 
                 {/* KPI 2: Por Revisar en Mesa de Control */}
-                <div
-                  className="surface-card"
-                  style={{
-                    padding: "14px 16px",
-                    borderLeft: "4px solid #0284c7",
-                    background: "#fff",
-                    boxShadow: "0 2px 8px rgba(0, 0, 0, 0.04)",
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700, textTransform: "uppercase" }}>
-                      Por Revisar ({cuentas.filter((c) => c.estado === "RADICADA" || c.estado === "EN_REVISION").length})
-                    </span>
-                    <span style={{ fontSize: 16 }}>⏳</span>
-                  </div>
-                  <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: "#0284c7" }}>
+                <div className="kpi-metric-box">
+                  <span className="kpi-eyebrow">
+                    Por Revisar (
+                    {
+                      cuentas.filter(
+                        (c) =>
+                          c.estado === "RADICADA" || c.estado === "EN_REVISION",
+                      ).length
+                    }
+                    )
+                  </span>
+                  <div
+                    className="kpi-value"
+                    style={{ color: "var(--area-ink)" }}
+                  >
                     {formatCOPCurrency(totalMontoEnRevision)}
                   </div>
-                  <small style={{ color: "var(--ink-muted)", fontSize: 11 }}>
+                  <span className="kpi-caption">
                     En espera de validación de soportes
-                  </small>
+                  </span>
                 </div>
 
                 {/* KPI 3: Devueltas con Observaciones */}
-                <div
-                  className="surface-card"
-                  style={{
-                    padding: "14px 16px",
-                    borderLeft: "4px solid var(--state-warning)",
-                    background: "#fff",
-                    boxShadow: "0 2px 8px rgba(0, 0, 0, 0.04)",
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700, textTransform: "uppercase" }}>
-                      Devueltas / Ajuste ({cuentas.filter((c) => c.estado === "DEVUELTA" || c.estado === "REQUIERE_DETALLES").length})
-                    </span>
-                    <span style={{ fontSize: 16 }}>⚠️</span>
-                  </div>
-                  <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: "#d97706" }}>
+                <div className="kpi-metric-box">
+                  <span className="kpi-eyebrow">
+                    Devueltas / Ajuste (
+                    {
+                      cuentas.filter(
+                        (c) =>
+                          c.estado === "DEVUELTA" ||
+                          c.estado === "REQUIERE_DETALLES",
+                      ).length
+                    }
+                    )
+                  </span>
+                  <div
+                    className="kpi-value"
+                    style={{ color: "var(--state-warning)" }}
+                  >
                     {formatCOPCurrency(totalMontoDevuelto)}
                   </div>
-                  <small style={{ color: "var(--ink-muted)", fontSize: 11 }}>
+                  <span className="kpi-caption">
                     Pendiente reenvío de facilitador
-                  </small>
+                  </span>
                 </div>
 
                 {/* KPI 4: Aprobadas Listas para Desembolso */}
-                <div
-                  className="surface-card"
-                  style={{
-                    padding: "14px 16px",
-                    borderLeft: "4px solid var(--state-safe)",
-                    background: "#fff",
-                    boxShadow: "0 2px 8px rgba(0, 0, 0, 0.04)",
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span style={{ fontSize: 11, color: "var(--ink-secondary)", fontWeight: 700, textTransform: "uppercase" }}>
-                      Aprobadas ({cuentas.filter((c) => c.estado === "APROBADA" || c.estado === "PAGADA").length})
-                    </span>
-                    <span style={{ fontSize: 16 }}>✅</span>
-                  </div>
-                  <div style={{ fontSize: 20, fontWeight: 800, marginTop: 4, color: "#059669" }}>
+                <div className="kpi-metric-box">
+                  <span className="kpi-eyebrow">
+                    Aprobadas (
+                    {
+                      cuentas.filter(
+                        (c) => c.estado === "APROBADA" || c.estado === "PAGADA",
+                      ).length
+                    }
+                    )
+                  </span>
+                  <div
+                    className="kpi-value"
+                    style={{ color: "var(--state-safe)" }}
+                  >
                     {formatCOPCurrency(totalMontoAprobado)}
                   </div>
-                  <small style={{ color: "var(--ink-muted)", fontSize: 11 }}>
+                  <span className="kpi-caption">
                     {porcentajeAprobado}% del presupuesto liquidado
-                  </small>
+                  </span>
                 </div>
               </div>
 
@@ -713,12 +851,28 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     padding: "10px 14px",
                   }}
                 >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                    <span style={{ fontSize: 11.5, fontWeight: 700, color: "var(--ink-primary)" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: 6,
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        color: "var(--ink-primary)",
+                      }}
+                    >
                       Distribución del Presupuesto de Honorarios
                     </span>
-                    <span style={{ fontSize: 11, color: "var(--ink-secondary)" }}>
-                      Avance de liquidación: <strong>{porcentajeAprobado}%</strong>
+                    <span
+                      style={{ fontSize: 11, color: "var(--ink-secondary)" }}
+                    >
+                      Avance de liquidación:{" "}
+                      <strong>{porcentajeAprobado}%</strong>
                     </span>
                   </div>
                   <div
@@ -761,13 +915,20 @@ export const ModuloCuentasCobroFacilitador: React.FC<
           )}
 
           {/* FILTROS DE ESTADO */}
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+          <div
+            style={{
+              display: "flex",
+              gap: 6,
+              flexWrap: "wrap",
+              marginBottom: 14,
+            }}
+          >
             {[
               { id: "TODOS", label: "Todas" },
-              { id: "RADICADA", label: "⏳ Radicadas / En Revisión" },
-              { id: "DEVUELTA", label: "⚠️ Devueltas con Observaciones" },
-              { id: "APROBADA", label: "✅ Aprobadas" },
-              { id: "RECHAZADA", label: "❌ Rechazadas" },
+              { id: "RADICADA", label: "Radicadas / En Revisión" },
+              { id: "DEVUELTA", label: "Devueltas con Observaciones" },
+              { id: "APROBADA", label: "Aprobadas" },
+              { id: "RECHAZADA", label: "Rechazadas" },
             ].map((f) => (
               <button
                 key={f.id}
@@ -801,7 +962,10 @@ export const ModuloCuentasCobroFacilitador: React.FC<
               <tbody>
                 {filteredCuentas.length === 0 ? (
                   <tr>
-                    <td colSpan={mode === "OPERACIONES" ? 10 : 9} style={{ textAlign: "center", padding: "18px 0" }}>
+                    <td
+                      colSpan={mode === "OPERACIONES" ? 10 : 9}
+                      style={{ textAlign: "center", padding: "18px 0" }}
+                    >
                       No hay cuentas de cobro registradas con este filtro.
                     </td>
                   </tr>
@@ -810,19 +974,34 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     <tr
                       key={c.id}
                       style={{
-                        background: selectedCuenta?.id === c.id ? "rgba(0, 51, 160, 0.05)" : undefined,
+                        background:
+                          selectedCuenta?.id === c.id
+                            ? "rgba(0, 51, 160, 0.05)"
+                            : undefined,
                       }}
                     >
                       <td className="mono-code">
                         <strong>{c.numero_consecutivo}</strong>
-                        <small style={{ display: "block", color: "var(--ink-muted)", fontSize: 10.5 }}>
+                        <small
+                          style={{
+                            display: "block",
+                            color: "var(--ink-muted)",
+                            fontSize: 10.5,
+                          }}
+                        >
                           {c.fecha_radicacion.slice(0, 10)}
                         </small>
                       </td>
                       {mode === "OPERACIONES" && (
                         <td>
                           <strong>{c.facilitador_nombre}</strong>
-                          <small style={{ display: "block", color: "var(--ink-secondary)", fontSize: 11 }}>
+                          <small
+                            style={{
+                              display: "block",
+                              color: "var(--ink-secondary)",
+                              fontSize: 11,
+                            }}
+                          >
                             CC {c.facilitador_documento}
                           </small>
                         </td>
@@ -840,10 +1019,14 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                           <span
                             className="status-pill"
                             data-tone="warning"
-                            style={{ fontSize: 9.5, cursor: "help", padding: "2px 6px" }}
+                            style={{
+                              fontSize: 9.5,
+                              cursor: "help",
+                              padding: "2px 6px",
+                            }}
                             title="Soportes físicos purgados (> 90 días) para optimizar almacenamiento. La cuenta y sus valores permanecen inalterables en PostgreSQL."
                           >
-                            🧹 Purgado (&gt;90d)
+                            Purgado (&gt;90d)
                           </span>
                         ) : c.soporte_cuenta_cobro_url ? (
                           <a
@@ -858,7 +1041,12 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                             PDF Adjunto ↗
                           </a>
                         ) : (
-                          <span className="text-muted" style={{ fontSize: 10.5 }}>Digital</span>
+                          <span
+                            className="text-muted"
+                            style={{ fontSize: 10.5 }}
+                          >
+                            Digital
+                          </span>
                         )}
                       </td>
                       <td>
@@ -868,7 +1056,11 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                             <span
                               className="status-pill"
                               data-tone={pilaInfo.tone}
-                              style={{ fontSize: 10, cursor: "help", whiteSpace: "nowrap" }}
+                              style={{
+                                fontSize: 10,
+                                cursor: "help",
+                                whiteSpace: "nowrap",
+                              }}
                               title={pilaInfo.title}
                             >
                               {pilaInfo.badge}
@@ -877,7 +1069,11 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                         })()}
                       </td>
                       <td>
-                        <span className="status-pill" data-tone={getBadgeColor(c.estado)} style={{ fontSize: 10.5 }}>
+                        <span
+                          className="status-pill"
+                          data-tone={getBadgeColor(c.estado)}
+                          style={{ fontSize: 10.5 }}
+                        >
                           {c.estado.replace("_", " ")}
                         </span>
                       </td>
@@ -913,21 +1109,54 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 background: "var(--bg-surface-elevated)",
               }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "flex-start",
+                  flexWrap: "wrap",
+                  gap: 10,
+                }}
+              >
                 <div>
-                  <span className="mono-code" style={{ color: "var(--sura-blue)", fontWeight: 800, fontSize: 12 }}>
-                    DETALLE DE CUENTA DE COBRO · {selectedCuenta.numero_consecutivo}
+                  <span
+                    className="mono-code"
+                    style={{
+                      color: "var(--sura-blue)",
+                      fontWeight: 800,
+                      fontSize: 12,
+                    }}
+                  >
+                    DETALLE DE CUENTA DE COBRO ·{" "}
+                    {selectedCuenta.numero_consecutivo}
                   </span>
-                  <h3 style={{ margin: "4px 0", fontSize: 16, color: "var(--ink-primary)" }}>
-                    Facilitador: {selectedCuenta.facilitador_nombre} (CC {selectedCuenta.facilitador_documento})
+                  <h3
+                    style={{
+                      margin: "4px 0",
+                      fontSize: 16,
+                      color: "var(--ink-primary)",
+                    }}
+                  >
+                    Facilitador: {selectedCuenta.facilitador_nombre} (CC{" "}
+                    {selectedCuenta.facilitador_documento})
                   </h3>
-                  <p style={{ margin: 0, fontSize: 12, color: "var(--ink-secondary)" }}>
-                    Periodo: <strong>{selectedCuenta.periodo_mes_anio}</strong> · Radicada el {selectedCuenta.fecha_radicacion.slice(0, 10)}
+                  <p
+                    style={{
+                      margin: 0,
+                      fontSize: 12,
+                      color: "var(--ink-secondary)",
+                    }}
+                  >
+                    Periodo: <strong>{selectedCuenta.periodo_mes_anio}</strong>{" "}
+                    · Radicada el {selectedCuenta.fecha_radicacion.slice(0, 10)}
                   </p>
                 </div>
 
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <span className="status-pill" data-tone={getBadgeColor(selectedCuenta.estado)}>
+                  <span
+                    className="status-pill"
+                    data-tone={getBadgeColor(selectedCuenta.estado)}
+                  >
                     {selectedCuenta.estado.replace("_", " ")}
                   </span>
                   <button
@@ -936,7 +1165,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     style={{ fontSize: 11, padding: "2px 6px" }}
                     onClick={() => setSelectedCuenta(null)}
                   >
-                    Cerrar ✕
+                    Cerrar
                   </button>
                 </div>
               </div>
@@ -959,42 +1188,59 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                         pila.status === "VIGENTE"
                           ? "rgba(16, 185, 129, 0.08)"
                           : pila.status === "FALTA_PILA"
-                          ? "rgba(239, 68, 68, 0.08)"
-                          : "rgba(245, 158, 11, 0.08)",
+                            ? "rgba(239, 68, 68, 0.08)"
+                            : "rgba(245, 158, 11, 0.08)",
                       border: `1px solid ${
                         pila.status === "VIGENTE"
                           ? "rgba(16, 185, 129, 0.25)"
                           : pila.status === "FALTA_PILA"
-                          ? "rgba(239, 68, 68, 0.25)"
-                          : "rgba(245, 158, 11, 0.25)"
+                            ? "rgba(239, 68, 68, 0.25)"
+                            : "rgba(245, 158, 11, 0.25)"
                       }`,
                     }}
                   >
-                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                      <span style={{ fontSize: 20 }}>
-                        {pila.status === "VIGENTE" ? "🛡️" : pila.status === "FALTA_PILA" ? "🚨" : "⚠️"}
-                      </span>
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 10 }}
+                    >
                       <div>
-                        <strong style={{ fontSize: 12.5, display: "block", color: "var(--ink-primary)" }}>
+                        <strong
+                          style={{
+                            fontSize: 12.5,
+                            display: "block",
+                            color: "var(--ink-primary)",
+                          }}
+                        >
                           Auditoría de Seguridad Social: {pila.label}
                         </strong>
-                        <small style={{ color: "var(--ink-secondary)", fontSize: 11 }}>
-                          {pila.title} · Periodo de radicación: <strong>{selectedCuenta.periodo_mes_anio}</strong>
+                        <small
+                          style={{
+                            color: "var(--ink-secondary)",
+                            fontSize: 11,
+                          }}
+                        >
+                          {pila.title} · Periodo de radicación:{" "}
+                          <strong>{selectedCuenta.periodo_mes_anio}</strong>
                         </small>
                       </div>
                     </div>
                     <span
                       className="status-pill"
                       data-tone={pila.tone}
-                      style={{ fontSize: 11, fontWeight: 700, padding: "3px 10px" }}
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 700,
+                        padding: "3px 10px",
+                      }}
                     >
-                      {pila.status === "VIGENTE" ? "SEGURIDAD SOCIAL AL DÍA ✓" : "REVISAR ANTES DE APROBAR ⚠️"}
+                      {pila.status === "VIGENTE"
+                        ? "SEGURIDAD SOCIAL AL DÍA"
+                        : "REVISAR ANTES DE APROBAR"}
                     </span>
                   </div>
                 );
               })()}
 
-              {/* GALERÍA Y SOPORTES DIGITALES COMPRIMIDOS SUBIDOS DESDE FLUTTER */}
+              {/* GALERÍA Y SOPORTES DIGITALES COMPRIMIDOS RADICADOS EN CAMPO */}
               <div
                 style={{
                   marginTop: 14,
@@ -1004,65 +1250,113 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   borderRadius: 8,
                 }}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                  <h4 style={{ margin: 0, fontSize: 13, color: "var(--ink-primary)" }}>
-                    📁 Soportes y Documentos Adjuntos ({selectedCuenta.archivos_adjuntos?.length || (selectedCuenta.soporte_cuenta_cobro_url ? 1 : 0)})
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginBottom: 10,
+                  }}
+                >
+                  <h4
+                    style={{
+                      margin: 0,
+                      fontSize: 13,
+                      color: "var(--ink-primary)",
+                    }}
+                  >
+                    Soportes y Documentos Adjuntos (
+                    {selectedCuenta.archivos_adjuntos?.length ||
+                      (selectedCuenta.soporte_cuenta_cobro_url ? 1 : 0)}
+                    )
                   </h4>
                   {selectedCuenta.archivos_purgados ? (
-                    <span className="status-pill" data-tone="warning" style={{ fontSize: 10 }}>
-                      🧹 Soportes físicos purgados (&gt; 90 días)
+                    <span
+                      className="status-pill"
+                      data-tone="warning"
+                      style={{ fontSize: 10 }}
+                    >
+                      Soportes físicos purgados (&gt; 90 días)
                     </span>
                   ) : (
-                    <span className="mono-code text-muted" style={{ fontSize: 10.5 }}>
-                      ⚡ Almacenamiento optimizado (&lt; 5% peso)
+                    <span
+                      className="mono-code text-muted"
+                      style={{ fontSize: 10.5 }}
+                    >
+                      Almacenamiento optimizado (&lt; 5% peso)
                     </span>
                   )}
                 </div>
 
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10 }}>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+                    gap: 10,
+                  }}
+                >
                   {/* Documento Cuenta de Cobro Oficial */}
                   {selectedCuenta.soporte_cuenta_cobro_url && (
                     <div
                       style={{
                         padding: "10px 12px",
-                        background: "#fff",
-                        border: "1px solid rgba(0, 51, 160, 0.2)",
+                        background: "var(--bg-surface-elevated)",
+                        border: "1px solid var(--area-edge)",
                         borderRadius: 6,
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
                       }}
                     >
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <span style={{ fontSize: 20 }}>📄</span>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                        }}
+                      >
                         <div>
-                          <strong style={{ fontSize: 11.5, display: "block" }}>Cuenta de Cobro Oficial</strong>
-                          <small style={{ color: "var(--ink-muted)", fontSize: 10 }}>PDF Vectorial Certificado</small>
+                          <strong style={{ fontSize: 11.5, display: "block" }}>
+                            Cuenta de Cobro Oficial
+                          </strong>
+                          <small
+                            style={{ color: "var(--ink-muted)", fontSize: 10 }}
+                          >
+                            PDF Vectorial Certificado
+                          </small>
                         </div>
                       </div>
                       <div style={{ display: "flex", gap: 6 }}>
                         <button
                           type="button"
                           className="action-btn-outline"
-                          style={{ fontSize: 10.5, padding: "4px 8px", cursor: "pointer" }}
+                          style={{
+                            fontSize: 10.5,
+                            padding: "4px 8px",
+                            cursor: "pointer",
+                          }}
                           onClick={() =>
                             setPreviewSupport({
                               url: selectedCuenta.soporte_cuenta_cobro_url!,
-                              nombre: `Cuenta de Cobro - ${selectedCuenta.numero_consecutivo || selectedCuenta.consecutivo}.pdf`,
+                              nombre: `Cuenta de Cobro - ${selectedCuenta.numero_consecutivo || selectedCuenta.id}.pdf`,
                               tipo: "CUENTA_COBRO",
                               zoom: 1,
                               rotation: 0,
                             })
                           }
                         >
-                          👁️ Vista Rápida
+                          Vista Rápida
                         </button>
                         <a
                           href={selectedCuenta.soporte_cuenta_cobro_url}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="action-btn-primary"
-                          style={{ fontSize: 10.5, padding: "4px 8px", textDecoration: "none" }}
+                          style={{
+                            fontSize: 10.5,
+                            padding: "4px 8px",
+                            textDecoration: "none",
+                          }}
                         >
                           Abrir PDF ↗
                         </a>
@@ -1071,24 +1365,36 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   )}
 
                   {/* Comprobante PILA */}
-                  {(selectedCuenta.soporte_pila_url || selectedCuenta.soporte_pila_numero) && (
+                  {(selectedCuenta.soporte_pila_url ||
+                    selectedCuenta.soporte_pila_numero) && (
                     <div
                       style={{
                         padding: "10px 12px",
-                        background: "#fff",
-                        border: "1px solid rgba(16, 185, 129, 0.2)",
+                        background: "var(--bg-surface-elevated)",
+                        border: "1px solid rgba(16, 185, 129, 0.25)",
                         borderRadius: 6,
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "space-between",
                       }}
                     >
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <span style={{ fontSize: 20 }}>🛡️</span>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 8,
+                        }}
+                      >
                         <div>
-                          <strong style={{ fontSize: 11.5, display: "block" }}>Planilla PILA del Mes</strong>
-                          <small style={{ color: "var(--ink-muted)", fontSize: 10 }}>
-                            {selectedCuenta.soporte_pila_numero ? `N° ${selectedCuenta.soporte_pila_numero}` : "Soporte registrado"}
+                          <strong style={{ fontSize: 11.5, display: "block" }}>
+                            Planilla PILA del Mes
+                          </strong>
+                          <small
+                            style={{ color: "var(--ink-muted)", fontSize: 10 }}
+                          >
+                            {selectedCuenta.soporte_pila_numero
+                              ? `N° ${selectedCuenta.soporte_pila_numero}`
+                              : "Soporte registrado"}
                           </small>
                         </div>
                       </div>
@@ -1097,43 +1403,58 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                           <button
                             type="button"
                             className="action-btn-outline"
-                            style={{ fontSize: 10.5, padding: "4px 8px", cursor: "pointer" }}
+                            style={{
+                              fontSize: 10.5,
+                              padding: "4px 8px",
+                              cursor: "pointer",
+                            }}
                             onClick={() =>
                               setPreviewSupport({
                                 url: selectedCuenta.soporte_pila_url!,
-                                nombre: `Soporte PILA - ${selectedCuenta.soporte_pila_numero || selectedCuenta.numero_consecutivo || selectedCuenta.consecutivo}`,
+                                nombre: `Soporte PILA - ${selectedCuenta.soporte_pila_numero || selectedCuenta.numero_consecutivo || selectedCuenta.id}`,
                                 tipo: "PILA",
                                 zoom: 1,
                                 rotation: 0,
                               })
                             }
                           >
-                            👁️ Vista Rápida
+                            Vista Rápida
                           </button>
                           <a
                             href={selectedCuenta.soporte_pila_url}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="action-btn-outline"
-                            style={{ fontSize: 10.5, padding: "4px 8px", textDecoration: "none" }}
+                            style={{
+                              fontSize: 10.5,
+                              padding: "4px 8px",
+                              textDecoration: "none",
+                            }}
                           >
                             Ver PILA ↗
                           </a>
                         </div>
                       ) : (
-                        <span className="status-pill" data-tone="safe" style={{ fontSize: 10 }}>Verificada</span>
+                        <span
+                          className="status-pill"
+                          data-tone="safe"
+                          style={{ fontSize: 10 }}
+                        >
+                          Verificada
+                        </span>
                       )}
                     </div>
                   )}
 
                   {/* Otros archivos adjuntos (Fotos de asistencias / actas) */}
-                  {selectedCuenta.archivos_adjuntos && selectedCuenta.archivos_adjuntos.length > 0 &&
+                  {selectedCuenta.archivos_adjuntos &&
+                    selectedCuenta.archivos_adjuntos.length > 0 &&
                     selectedCuenta.archivos_adjuntos.map((arch, idx) => (
                       <div
                         key={idx}
                         style={{
                           padding: "10px 12px",
-                          background: "#fff",
+                          background: "var(--bg-surface-elevated)",
                           border: "1px solid var(--border-hairline)",
                           borderRadius: 6,
                           display: "flex",
@@ -1141,25 +1462,51 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                           justifyContent: "space-between",
                         }}
                       >
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, overflow: "hidden" }}>
-                          <span style={{ fontSize: 18 }}>
-                            {arch.tipo === "PILA" ? "🛡️" : arch.nombre.endsWith(".pdf") ? "📑" : "📸"}
-                          </span>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                            overflow: "hidden",
+                          }}
+                        >
                           <div style={{ overflow: "hidden" }}>
-                            <strong style={{ fontSize: 11.5, display: "block", textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap" }}>
+                            <strong
+                              style={{
+                                fontSize: 11.5,
+                                display: "block",
+                                textOverflow: "ellipsis",
+                                overflow: "hidden",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
                               {arch.nombre}
                             </strong>
-                            <small style={{ color: "var(--ink-muted)", fontSize: 10 }}>
-                              {arch.tamano_kb ? `${arch.tamano_kb} KB` : "Comprimido"} · {arch.tipo}
+                            <small
+                              style={{
+                                color: "var(--ink-muted)",
+                                fontSize: 10,
+                              }}
+                            >
+                              {arch.tamano_kb
+                                ? `${arch.tamano_kb} KB`
+                                : "Comprimido"}{" "}
+                              · {arch.tipo}
                             </small>
                           </div>
                         </div>
                         {arch.url && (
-                          <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                          <div
+                            style={{ display: "flex", gap: 6, flexShrink: 0 }}
+                          >
                             <button
                               type="button"
                               className="action-btn-outline"
-                              style={{ fontSize: 10.5, padding: "4px 8px", cursor: "pointer" }}
+                              style={{
+                                fontSize: 10.5,
+                                padding: "4px 8px",
+                                cursor: "pointer",
+                              }}
                               onClick={() =>
                                 setPreviewSupport({
                                   url: arch.url,
@@ -1170,14 +1517,18 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                                 })
                               }
                             >
-                              👁️ Vista Rápida
+                              Vista Rápida
                             </button>
                             <a
                               href={arch.url}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="action-btn-outline"
-                              style={{ fontSize: 10.5, padding: "4px 8px", textDecoration: "none" }}
+                              style={{
+                                fontSize: 10.5,
+                                padding: "4px 8px",
+                                textDecoration: "none",
+                              }}
                             >
                               Ver ↗
                             </a>
@@ -1195,48 +1546,80 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     margin: "12px 0",
                     padding: "12px 14px",
                     borderRadius: 6,
-                    background: selectedCuenta.estado === "DEVUELTA" || selectedCuenta.estado === "REQUIERE_DETALLES" ? "#fffbeb" : "#fef2f2",
+                    background:
+                      selectedCuenta.estado === "DEVUELTA" ||
+                      selectedCuenta.estado === "REQUIERE_DETALLES"
+                        ? "#fffbeb"
+                        : "#fef2f2",
                     border: `1px solid ${selectedCuenta.estado === "DEVUELTA" || selectedCuenta.estado === "REQUIERE_DETALLES" ? "#fcd34d" : "#fca5a5"}`,
-                    color: selectedCuenta.estado === "DEVUELTA" || selectedCuenta.estado === "REQUIERE_DETALLES" ? "#92400e" : "#991b1b",
+                    color:
+                      selectedCuenta.estado === "DEVUELTA" ||
+                      selectedCuenta.estado === "REQUIERE_DETALLES"
+                        ? "#92400e"
+                        : "#991b1b",
                     fontSize: 12.5,
                   }}
                 >
-                  <strong>Motivo de Devolución / Observaciones de Mesa de Control:</strong>
-                  <p style={{ margin: "4px 0 0 0", lineHeight: 1.4 }}>{selectedCuenta.motivo_observacion}</p>
-                  
+                  <strong>
+                    Motivo de Devolución / Observaciones de Mesa de Control:
+                  </strong>
+                  <p style={{ margin: "4px 0 0 0", lineHeight: 1.4 }}>
+                    {selectedCuenta.motivo_observacion}
+                  </p>
+
                   {selectedCuenta.soporte_observacion_url && (
-                    <div style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center" }}>
+                    <div
+                      style={{
+                        marginTop: 8,
+                        display: "flex",
+                        gap: 8,
+                        alignItems: "center",
+                      }}
+                    >
                       <button
                         type="button"
                         className="action-btn-outline"
-                        style={{ fontSize: 11, padding: "3px 8px", background: "#fff", cursor: "pointer" }}
+                        style={{
+                          fontSize: 11,
+                          padding: "3px 8px",
+                          background: "#fff",
+                          cursor: "pointer",
+                        }}
                         onClick={() =>
                           setPreviewSupport({
                             url: selectedCuenta.soporte_observacion_url!,
-                            nombre: `Soporte_Devolucion_${selectedCuenta.numero_consecutivo || selectedCuenta.consecutivo}`,
+                            nombre: `Soporte_Devolucion_${selectedCuenta.numero_consecutivo || selectedCuenta.id}`,
                             tipo: "DEVOLUCION_OBSERVACION",
                             zoom: 1,
                             rotation: 0,
                           })
                         }
                       >
-                        👁️ Vista Rápida
+                        Vista Rápida
                       </button>
                       <a
                         href={selectedCuenta.soporte_observacion_url}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="action-btn-outline"
-                        style={{ fontSize: 11, padding: "3px 8px", background: "#fff", textDecoration: "none" }}
+                        style={{
+                          fontSize: 11,
+                          padding: "3px 8px",
+                          background: "#fff",
+                          textDecoration: "none",
+                        }}
                       >
-                        📎 Ver archivo soporte en nueva pestaña ↗
+                        Ver archivo soporte en nueva pestaña ↗
                       </a>
                     </div>
                   )}
 
                   {selectedCuenta.revisado_por && (
-                    <small style={{ display: "block", marginTop: 6, opacity: 0.85 }}>
-                      Emitido por: {selectedCuenta.revisado_por} ({selectedCuenta.fecha_revision?.slice(0, 10)})
+                    <small
+                      style={{ display: "block", marginTop: 6, opacity: 0.85 }}
+                    >
+                      Emitido por: {selectedCuenta.revisado_por} (
+                      {selectedCuenta.fecha_revision?.slice(0, 10)})
                     </small>
                   )}
                 </div>
@@ -1262,29 +1645,54 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     {selectedCuenta.items.map((item) => (
                       <tr key={item.id}>
                         <td>
-                          <span className="mono-code" style={{ fontSize: 11 }}>{item.fecha}</span>
-                          <small style={{ display: "block", color: "var(--ink-muted)", fontSize: 10 }}>
+                          <span className="mono-code" style={{ fontSize: 11 }}>
+                            {item.fecha}
+                          </span>
+                          <small
+                            style={{
+                              display: "block",
+                              color: "var(--ink-muted)",
+                              fontSize: 10,
+                            }}
+                          >
                             {item.hora_inicio} - {item.hora_fin}
                           </small>
                         </td>
                         <td>
                           <strong>{item.empresa}</strong>
-                          <small style={{ display: "block", color: "var(--ink-secondary)", fontSize: 10.5 }}>
+                          <small
+                            style={{
+                              display: "block",
+                              color: "var(--ink-secondary)",
+                              fontSize: 10.5,
+                            }}
+                          >
                             {item.ubicacion}
                           </small>
                         </td>
                         <td>
                           <div>{item.actividad_titulo}</div>
                           {item.consecutivo_siggy && (
-                            <span className="mono-code text-muted" style={{ fontSize: 10 }}>
+                            <span
+                              className="mono-code text-muted"
+                              style={{ fontSize: 10 }}
+                            >
                               {item.consecutivo_siggy}
                             </span>
                           )}
                         </td>
-                        <td><strong>{item.horas}h</strong></td>
+                        <td>
+                          <strong>{item.horas}h</strong>
+                        </td>
                         <td>{formatCOPCurrency(item.subtotal)}</td>
                         <td>
-                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              gap: 6,
+                              flexWrap: "wrap",
+                            }}
+                          >
                             {item.acta_asistencia_url ? (
                               <a
                                 href={item.acta_asistencia_url}
@@ -1296,7 +1704,14 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                                 Ver Acta ↗
                               </a>
                             ) : (
-                              <span style={{ fontSize: 10, color: "var(--ink-muted)" }}>Acta adjunta</span>
+                              <span
+                                style={{
+                                  fontSize: 10,
+                                  color: "var(--ink-muted)",
+                                }}
+                              >
+                                Acta adjunta
+                              </span>
                             )}
                             {item.foto_evidencia_url && (
                               <a
@@ -1317,55 +1732,438 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 </table>
               </div>
 
-              {/* RESUMEN FINANCIERO Y DATOS DE TRANSFERENCIA */}
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                  gap: 12,
-                  marginTop: 14,
-                  padding: "12px 14px",
-                  background: "rgba(0,0,0,0.02)",
-                  borderRadius: 6,
-                  border: "1px solid var(--border-hairline)",
-                  fontSize: 12,
-                }}
-              >
-                <div>
-                  <strong style={{ display: "block", marginBottom: 4 }}>Datos de Transferencia Bancaria</strong>
-                  <div>Banco: <strong>{selectedCuenta.banco_nombre}</strong></div>
-                  <div>Tipo: <strong>{selectedCuenta.tipo_cuenta}</strong></div>
-                  <div>Cuenta: <span className="mono-code">{selectedCuenta.numero_cuenta}</span></div>
-                  <div>Titular: {selectedCuenta.titular_cuenta || selectedCuenta.facilitador_nombre}</div>
-                </div>
+              {/* BALANCE FINANCIERO, RETENCIONES TRIBUTARIAS Y DATOS DE TRANSFERENCIA */}
+              {(() => {
+                const baseRetefuente = selectedCuenta.total_honorarios;
+                const valorRetefuente = Math.round(
+                  baseRetefuente * (tarifaReteFuente / 100),
+                );
+                const valorReteIca = Math.round(
+                  baseRetefuente * (tarifaReteIca / 1000),
+                );
+                const totalRetenciones = valorRetefuente + valorReteIca;
+                const netoTransferencia = Math.max(
+                  0,
+                  selectedCuenta.total_liquidado - totalRetenciones,
+                );
 
-                <div>
-                  <strong style={{ display: "block", marginBottom: 4 }}>Liquidación Final</strong>
-                  <div>Subtotal Honorarios ({selectedCuenta.total_horas}h): {formatCOPCurrency(selectedCuenta.total_honorarios)}</div>
-                  <div>Viáticos y Transporte: {formatCOPCurrency(selectedCuenta.total_viaticos)}</div>
-                  <div style={{ marginTop: 4, fontSize: 13.5 }}>
-                    Total a Pagar: <strong style={{ color: "var(--sura-blue)" }}>{formatCOPCurrency(selectedCuenta.total_liquidado)}</strong>
+                return (
+                  <div
+                    style={{
+                      marginTop: 16,
+                      background: "var(--bg-surface)",
+                      border: "1px solid var(--border-hairline)",
+                      borderRadius: 10,
+                      overflow: "hidden",
+                      boxShadow: "var(--shadow-panel)",
+                    }}
+                  >
+                    <div
+                      style={{
+                        padding: "10px 16px",
+                        background: "var(--bg-surface-subtle)",
+                        borderBottom: "1px solid var(--border-hairline)",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        flexWrap: "wrap",
+                        gap: 8,
+                      }}
+                    >
+                      <strong
+                        style={{
+                          fontSize: 13,
+                          color: "var(--ink-primary)",
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 6,
+                        }}
+                      >
+                        <span>
+                          Balance de Liquidación, Retenciones de Ley y Giro Neto
+                        </span>
+                      </strong>
+                      <span
+                        className="status-pill"
+                        data-tone="neutral"
+                        style={{ fontSize: 10.5 }}
+                      >
+                        Estatuto Tributario Colombia · Retenciones
+                        Independientes
+                      </span>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "grid",
+                        gridTemplateColumns:
+                          "repeat(auto-fit, minmax(240px, 1fr))",
+                        gap: 14,
+                        padding: "14px 16px",
+                        fontSize: 12,
+                      }}
+                    >
+                      {/* Columna 1: Total Bruto Radicado */}
+                      <div
+                        style={{
+                          padding: "10px 12px",
+                          background: "rgba(0,0,0,0.02)",
+                          borderRadius: 8,
+                          border: "1px solid var(--border-hairline)",
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 700,
+                            color: "var(--ink-secondary)",
+                            textTransform: "uppercase",
+                          }}
+                        >
+                          1. Liquidación Bruta ({selectedCuenta.total_horas}h)
+                        </span>
+                        <div
+                          style={{
+                            marginTop: 8,
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 4,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                            }}
+                          >
+                            <span>Honorarios de Campo:</span>
+                            <strong>
+                              {formatCOPCurrency(
+                                selectedCuenta.total_honorarios,
+                              )}
+                            </strong>
+                          </div>
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                            }}
+                          >
+                            <span>Viáticos y Movilidad:</span>
+                            <strong>
+                              {formatCOPCurrency(selectedCuenta.total_viaticos)}
+                            </strong>
+                          </div>
+                          <div
+                            style={{
+                              marginTop: 6,
+                              paddingTop: 6,
+                              borderTop: "1px dashed var(--border-hairline)",
+                              display: "flex",
+                              justifyContent: "space-between",
+                              fontSize: 13,
+                              fontWeight: 800,
+                              color: "var(--sura-blue)",
+                            }}
+                          >
+                            <span>Total Bruto:</span>
+                            <span>
+                              {formatCOPCurrency(
+                                selectedCuenta.total_liquidado,
+                              )}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Columna 2: Deducciones Tributarias (ReteFuente & ReteICA) */}
+                      <div
+                        style={{
+                          padding: "10px 12px",
+                          background: "#fffbeb",
+                          borderRadius: 8,
+                          border: "1px solid #fde68a",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 700,
+                              color: "#92400e",
+                              textTransform: "uppercase",
+                            }}
+                          >
+                            2. Retenciones Practicadas
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 10,
+                              color: "#b45309",
+                              fontWeight: 600,
+                            }}
+                          >
+                            DIAN &amp; Alcaldía
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            marginTop: 8,
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 6,
+                          }}
+                        >
+                          {/* Selector Tarifa ReteFuente */}
+                          <div>
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                marginBottom: 2,
+                              }}
+                            >
+                              <span style={{ fontSize: 11 }}>
+                                ReteFuente (Base{" "}
+                                {formatCOPCurrency(baseRetefuente)}):
+                              </span>
+                              <strong style={{ color: "#b91c1c" }}>
+                                - {formatCOPCurrency(valorRetefuente)}
+                              </strong>
+                            </div>
+                            <div style={{ display: "flex", gap: 4 }}>
+                              {[
+                                { pct: 0, label: "0% Exento" },
+                                { pct: 4, label: "4% Serv" },
+                                { pct: 10, label: "10% Decl" },
+                                { pct: 11, label: "11% NoDecl" },
+                              ].map((rf) => (
+                                <button
+                                  key={rf.pct}
+                                  type="button"
+                                  onClick={() => setTarifaReteFuente(rf.pct)}
+                                  style={{
+                                    fontSize: 9.5,
+                                    padding: "2px 5px",
+                                    borderRadius: 4,
+                                    cursor: "pointer",
+                                    border:
+                                      tarifaReteFuente === rf.pct
+                                        ? "1px solid #b45309"
+                                        : "1px solid #e5e7eb",
+                                    background:
+                                      tarifaReteFuente === rf.pct
+                                        ? "#fef3c7"
+                                        : "#fff",
+                                    fontWeight:
+                                      tarifaReteFuente === rf.pct ? 700 : 500,
+                                    color:
+                                      tarifaReteFuente === rf.pct
+                                        ? "#92400e"
+                                        : "#4b5563",
+                                  }}
+                                >
+                                  {rf.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* Selector Tarifa ReteICA */}
+                          <div>
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                marginBottom: 2,
+                              }}
+                            >
+                              <span style={{ fontSize: 11 }}>
+                                ReteICA (Municipal):
+                              </span>
+                              <strong style={{ color: "#b91c1c" }}>
+                                - {formatCOPCurrency(valorReteIca)}
+                              </strong>
+                            </div>
+                            <div style={{ display: "flex", gap: 4 }}>
+                              {[
+                                { mil: 0, label: "0‰" },
+                                { mil: 7, label: "7‰" },
+                                { mil: 9.66, label: "9.66‰ Ctg" },
+                                { mil: 10, label: "10‰" },
+                              ].map((ri) => (
+                                <button
+                                  key={ri.mil}
+                                  type="button"
+                                  onClick={() => setTarifaReteIca(ri.mil)}
+                                  style={{
+                                    fontSize: 9.5,
+                                    padding: "2px 5px",
+                                    borderRadius: 4,
+                                    cursor: "pointer",
+                                    border:
+                                      tarifaReteIca === ri.mil
+                                        ? "1px solid #b45309"
+                                        : "1px solid #e5e7eb",
+                                    background:
+                                      tarifaReteIca === ri.mil
+                                        ? "#fef3c7"
+                                        : "#fff",
+                                    fontWeight:
+                                      tarifaReteIca === ri.mil ? 700 : 500,
+                                    color:
+                                      tarifaReteIca === ri.mil
+                                        ? "#92400e"
+                                        : "#4b5563",
+                                  }}
+                                >
+                                  {ri.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div
+                            style={{
+                              marginTop: 4,
+                              paddingTop: 4,
+                              borderTop: "1px dashed #fcd34d",
+                              display: "flex",
+                              justifyContent: "space-between",
+                              fontSize: 12,
+                              fontWeight: 700,
+                              color: "#b45309",
+                            }}
+                          >
+                            <span>Total Retenciones:</span>
+                            <span>- {formatCOPCurrency(totalRetenciones)}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Columna 3: Neto a Transferir y Datos Bancarios */}
+                      <div
+                        style={{
+                          padding: "10px 12px",
+                          background: "rgba(16, 185, 129, 0.06)",
+                          borderRadius: 8,
+                          border: "1px solid rgba(16, 185, 129, 0.25)",
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: 11,
+                            fontWeight: 700,
+                            color: "#047857",
+                            textTransform: "uppercase",
+                          }}
+                        >
+                          3. Giro Neto a Transferir (Tesorería)
+                        </span>
+
+                        <div style={{ marginTop: 6 }}>
+                          <div
+                            style={{
+                              fontSize: 18,
+                              fontWeight: 900,
+                              color: "#059669",
+                            }}
+                          >
+                            {formatCOPCurrency(netoTransferencia)}
+                          </div>
+                          <small
+                            style={{
+                              color: "var(--ink-secondary)",
+                              fontSize: 10.5,
+                              display: "block",
+                            }}
+                          >
+                            Monto exacto a debitar en tesorería.
+                          </small>
+                        </div>
+
+                        <div
+                          style={{
+                            marginTop: 8,
+                            paddingTop: 6,
+                            borderTop: "1px dashed rgba(16, 185, 129, 0.3)",
+                            fontSize: 11,
+                          }}
+                        >
+                          <div>
+                            Banco:{" "}
+                            <strong>{selectedCuenta.banco_nombre}</strong> (
+                            {selectedCuenta.tipo_cuenta})
+                          </div>
+                          <div>
+                            N° Cuenta:{" "}
+                            <strong className="mono-code">
+                              {selectedCuenta.numero_cuenta}
+                            </strong>
+                          </div>
+                          <div
+                            style={{
+                              textOverflow: "ellipsis",
+                              overflow: "hidden",
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            Titular:{" "}
+                            {selectedCuenta.titular_cuenta ||
+                              selectedCuenta.facilitador_nombre}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
+                );
+              })()}
 
               {/* ACCIONES DE OPERACIONES: APROBAR, DEVOLVER CON ARCHIVO, RECHAZAR */}
-              {mode === "OPERACIONES" && (
-                <div style={{ marginTop: 16, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              {mode === "OPERACIONES" && selectedCuenta.estado !== "PAGADA" && (
+                <div
+                  style={{
+                    marginTop: 16,
+                    display: "flex",
+                    gap: 10,
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                  }}
+                >
                   <button
                     type="button"
                     className="action-btn-primary"
-                    style={{ background: "#059669", fontSize: 12, padding: "6px 14px" }}
-                    disabled={isProcessingAction || selectedCuenta.estado === "APROBADA"}
+                    style={{
+                      background: "#059669",
+                      fontSize: 12,
+                      padding: "6px 14px",
+                    }}
+                    disabled={
+                      isProcessingAction || selectedCuenta.estado === "APROBADA"
+                    }
                     onClick={() => handleAprobar(selectedCuenta)}
                   >
-                    ✓ Aprobar Cuenta de Cobro
+                    Aprobar Cuenta de Cobro
                   </button>
 
                   <button
                     type="button"
                     className="action-btn-outline"
-                    style={{ color: "#d97706", borderColor: "#f59e0b", fontSize: 12, padding: "6px 14px" }}
+                    style={{
+                      color: "#d97706",
+                      borderColor: "#f59e0b",
+                      fontSize: 12,
+                      padding: "6px 14px",
+                    }}
                     disabled={isProcessingAction}
                     onClick={() => {
                       setActionPromptType("DEVOLVER");
@@ -1373,13 +2171,18 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                       setArchivoDevolucion(null);
                     }}
                   >
-                    ⚠️ Devolver con Observaciones y Archivos
+                    Devolver con Observaciones y Archivos
                   </button>
 
                   <button
                     type="button"
                     className="action-btn-outline"
-                    style={{ color: "#dc2626", borderColor: "#f87171", fontSize: 12, padding: "6px 14px" }}
+                    style={{
+                      color: "#dc2626",
+                      borderColor: "#f87171",
+                      fontSize: 12,
+                      padding: "6px 14px",
+                    }}
                     disabled={isProcessingAction}
                     onClick={() => {
                       setActionPromptType("RECHAZO");
@@ -1387,7 +2190,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                       setArchivoDevolucion(null);
                     }}
                   >
-                    ✕ Rechazar Cuenta de Cobro
+                    Rechazar Cuenta de Cobro
                   </button>
                 </div>
               )}
@@ -1406,9 +2209,23 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 border: "2px solid var(--sura-blue-light)",
               }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                <h3 style={{ margin: 0, fontSize: 15, color: "var(--ink-primary)" }}>
-                  Radicación de Cuenta de Cobro · {selectedCuenta.numero_consecutivo} ({selectedPeriodo})
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 12,
+                }}
+              >
+                <h3
+                  style={{
+                    margin: 0,
+                    fontSize: 15,
+                    color: "var(--ink-primary)",
+                  }}
+                >
+                  Radicación de Cuenta de Cobro ·{" "}
+                  {selectedCuenta.numero_consecutivo} ({selectedPeriodo})
                 </h3>
                 <button
                   type="button"
@@ -1420,11 +2237,24 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 </button>
               </div>
 
-              <p style={{ fontSize: 12, color: "var(--ink-secondary)", marginBottom: 14 }}>
-                Se han compilado automáticamente <strong>{selectedCuenta.items.length} actividades</strong> de tu agenda con un total de <strong>{selectedCuenta.total_horas} horas</strong>. Verifica tus datos de desembolso antes de radicar.
+              <p
+                style={{
+                  fontSize: 12,
+                  color: "var(--ink-secondary)",
+                  marginBottom: 14,
+                }}
+              >
+                Se han compilado automáticamente{" "}
+                <strong>{selectedCuenta.items.length} actividades</strong> de tu
+                agenda con un total de{" "}
+                <strong>{selectedCuenta.total_horas} horas</strong>. Verifica
+                tus datos de desembolso antes de radicar.
               </p>
 
-              <div className="grid-responsive-two" style={{ gap: 12, marginBottom: 12 }}>
+              <div
+                className="grid-responsive-two"
+                style={{ gap: 12, marginBottom: 12 }}
+              >
                 <div className="field-group">
                   <label className="field-label">Entidad Bancaria</label>
                   <input
@@ -1450,7 +2280,10 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 </div>
               </div>
 
-              <div className="grid-responsive-two" style={{ gap: 12, marginBottom: 12 }}>
+              <div
+                className="grid-responsive-two"
+                style={{ gap: 12, marginBottom: 12 }}
+              >
                 <div className="field-group">
                   <label className="field-label">Número de Cuenta</label>
                   <input
@@ -1463,7 +2296,9 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   />
                 </div>
                 <div className="field-group">
-                  <label className="field-label">Viáticos y Transporte Aprobados (COP)</label>
+                  <label className="field-label">
+                    Viáticos y Transporte Aprobados (COP)
+                  </label>
                   <input
                     type="number"
                     className="input-clean"
@@ -1475,7 +2310,9 @@ export const ModuloCuentasCobroFacilitador: React.FC<
               </div>
 
               <div className="field-group" style={{ marginBottom: 14 }}>
-                <label className="field-label">Observaciones adicionales para Operaciones</label>
+                <label className="field-label">
+                  Observaciones adicionales para Operaciones
+                </label>
                 <textarea
                   rows={2}
                   className="input-clean"
@@ -1497,9 +2334,19 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 }}
               >
                 <div>
-                  <span style={{ fontSize: 11, color: "var(--ink-secondary)" }}>Total a Radicar:</span>
-                  <div style={{ fontSize: 16, fontWeight: 800, color: "var(--sura-blue)" }}>
-                    {formatCOPCurrency(selectedCuenta.total_honorarios + Number(draftViaticos))}
+                  <span style={{ fontSize: 11, color: "var(--ink-secondary)" }}>
+                    Total a Radicar:
+                  </span>
+                  <div
+                    style={{
+                      fontSize: 16,
+                      fontWeight: 800,
+                      color: "var(--sura-blue)",
+                    }}
+                  >
+                    {formatCOPCurrency(
+                      selectedCuenta.total_honorarios + Number(draftViaticos),
+                    )}
                   </div>
                 </div>
 
@@ -1509,7 +2356,9 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   disabled={isProcessingAction || !draftNumeroCuenta.trim()}
                   style={{ fontSize: 12, padding: "8px 16px" }}
                 >
-                  {isProcessingAction ? "Radicando..." : "Radicar Cuenta de Cobro a Operaciones"}
+                  {isProcessingAction
+                    ? "Radicando..."
+                    : "Radicar Cuenta de Cobro a Operaciones"}
                 </button>
               </div>
             </form>
@@ -1522,18 +2371,33 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 marginTop: 16,
                 padding: 16,
                 borderRadius: 8,
-                background: actionPromptType === "DEVOLVER" ? "#fffbeb" : "#fef2f2",
+                background:
+                  actionPromptType === "DEVOLVER" ? "#fffbeb" : "#fef2f2",
                 border: `1px solid ${actionPromptType === "DEVOLVER" ? "#fcd34d" : "#fca5a5"}`,
               }}
             >
-              <h4 style={{ margin: "0 0 6px 0", fontSize: 14, color: actionPromptType === "DEVOLVER" ? "#92400e" : "#991b1b" }}>
+              <h4
+                style={{
+                  margin: "0 0 6px 0",
+                  fontSize: 14,
+                  color:
+                    actionPromptType === "DEVOLVER" ? "#92400e" : "#991b1b",
+                }}
+              >
                 {actionPromptType === "DEVOLVER"
                   ? "Devolución de Cuenta de Cobro: Indica qué es lo que pasa y cómo pasa"
                   : "Justificación formal de rechazo de la cuenta de cobro"}
               </h4>
 
               <div className="field-group" style={{ marginBottom: 10 }}>
-                <label className="field-label" style={{ fontSize: 11.5, color: actionPromptType === "DEVOLVER" ? "#92400e" : "#991b1b" }}>
+                <label
+                  className="field-label"
+                  style={{
+                    fontSize: 11.5,
+                    color:
+                      actionPromptType === "DEVOLVER" ? "#92400e" : "#991b1b",
+                  }}
+                >
                   Explicación detallada de las inconsistencias u observaciones:
                 </label>
                 <textarea
@@ -1554,19 +2418,32 @@ export const ModuloCuentasCobroFacilitador: React.FC<
               {/* SUBIDA DE ARCHIVO DE SOPORTE DE DEVOLUCIÓN */}
               {actionPromptType === "DEVOLVER" && (
                 <div className="field-group" style={{ marginBottom: 12 }}>
-                  <label className="field-label" style={{ fontSize: 11.5, color: "#92400e" }}>
-                    Adjuntar archivo soporte de la observación (PDF / Imagen / Reporte marcado):
+                  <label
+                    className="field-label"
+                    style={{ fontSize: 11.5, color: "#92400e" }}
+                  >
+                    Adjuntar archivo soporte de la observación (PDF / Imagen /
+                    Reporte marcado):
                   </label>
                   <input
                     type="file"
                     accept=".pdf,image/*,.xlsx,.docx"
                     className="input-clean"
                     style={{ background: "#fff", padding: "6px 10px" }}
-                    onChange={(e) => setArchivoDevolucion(e.target.files?.[0] ?? null)}
+                    onChange={(e) =>
+                      setArchivoDevolucion(e.target.files?.[0] ?? null)
+                    }
                   />
                   {archivoDevolucion && (
-                    <small style={{ display: "block", marginTop: 4, color: "#065f46" }}>
-                      ✓ Archivo seleccionado: {archivoDevolucion.name} ({(archivoDevolucion.size / 1024).toFixed(1)} KB)
+                    <small
+                      style={{
+                        display: "block",
+                        marginTop: 4,
+                        color: "#065f46",
+                      }}
+                    >
+                      Archivo seleccionado: {archivoDevolucion.name} (
+                      {(archivoDevolucion.size / 1024).toFixed(1)} KB)
                     </small>
                   )}
                 </div>
@@ -1577,7 +2454,8 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   type="button"
                   className="action-btn-primary"
                   style={{
-                    background: actionPromptType === "DEVOLVER" ? "#d97706" : "#dc2626",
+                    background:
+                      actionPromptType === "DEVOLVER" ? "#d97706" : "#dc2626",
                     fontSize: 12,
                     padding: "6px 14px",
                   }}
@@ -1587,8 +2465,8 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   {isProcessingAction
                     ? "Enviando..."
                     : actionPromptType === "DEVOLVER"
-                    ? "Confirmar Devolución con Archivo al Facilitador"
-                    : "Confirmar Rechazo"}
+                      ? "Confirmar Devolución con Archivo al Facilitador"
+                      : "Confirmar Rechazo"}
                 </button>
                 <button
                   type="button"
@@ -1632,29 +2510,56 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   border: "1px solid var(--border-hairline)",
                 }}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    marginBottom: 16,
+                  }}
+                >
                   <div>
-                    <span className="status-pill" data-tone="warning" style={{ fontSize: 11, marginBottom: 6 }}>
-                      ⚡ GESTIÓN DE ESPACIO CLOUD
+                    <span
+                      className="status-pill"
+                      data-tone="warning"
+                      style={{ fontSize: 11, marginBottom: 6 }}
+                    >
+                      GESTIÓN DE ESPACIO CLOUD
                     </span>
-                    <h3 style={{ margin: 0, fontSize: 17, color: "var(--ink-primary)" }}>
+                    <h3
+                      style={{
+                        margin: 0,
+                        fontSize: 17,
+                        color: "var(--ink-primary)",
+                      }}
+                    >
                       Política de Retención y Purga de Soportes
                     </h3>
                   </div>
                   <button
                     type="button"
                     className="action-btn-outline"
-                    style={{ fontSize: 14, padding: "2px 8px" }}
+                    style={{ fontSize: 12, padding: "2px 8px" }}
                     onClick={() => setIsPurgaModalOpen(false)}
                   >
-                    ✕
+                    Cerrar
                   </button>
                 </div>
 
-                <p style={{ fontSize: 12.5, color: "var(--ink-muted)", lineHeight: 1.5, marginBottom: 16 }}>
-                  Los facilitadores suben fotos y escaneos de asistencia que pueden pesar entre 8 y 20 MB cada uno.
-                  Para evitar exceder la cuota de Supabase Storage, esta directiva purga los archivos binarios pesados
-                  de cuentas que ya fueron <strong>PAGADAS</strong> o <strong>APROBADAS</strong> tras cumplirse el periodo de retención.
+                <p
+                  style={{
+                    fontSize: 12.5,
+                    color: "var(--ink-muted)",
+                    lineHeight: 1.5,
+                    marginBottom: 16,
+                  }}
+                >
+                  Los facilitadores suben fotos y escaneos de asistencia que
+                  pueden pesar entre 8 y 20 MB cada uno. Para evitar exceder la
+                  cuota de Supabase Storage, esta directiva purga los archivos
+                  binarios pesados de cuentas que ya fueron{" "}
+                  <strong>PAGADAS</strong> o <strong>APROBADAS</strong> tras
+                  cumplirse el periodo de retención.
                 </p>
 
                 <div
@@ -1668,12 +2573,23 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     color: "#065f46",
                   }}
                 >
-                  🔒 <strong>Garantía de Auditoría:</strong> El registro contable, fechas, nombres, horas trabajadas,
-                  totales liquidados y firmas del facilitador quedan <strong>permanentemente blindados</strong> en la base de datos PostgreSQL.
+                  <strong>Garantía de Auditoría:</strong> El registro contable,
+                  fechas, nombres, horas trabajadas, totales liquidados y firmas
+                  del facilitador quedan{" "}
+                  <strong>permanentemente blindados</strong> en la base de datos
+                  PostgreSQL.
                 </div>
 
                 <div style={{ marginBottom: 16 }}>
-                  <label style={{ fontSize: 12, fontWeight: 700, display: "block", marginBottom: 8, color: "var(--ink-secondary)" }}>
+                  <label
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      display: "block",
+                      marginBottom: 8,
+                      color: "var(--ink-secondary)",
+                    }}
+                  >
                     Periodo de Retención de Soportes:
                   </label>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -1703,24 +2619,54 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   <div
                     style={{
                       padding: 14,
-                      background: purgaResult.simulacion ? "rgba(0, 51, 160, 0.06)" : "rgba(16, 185, 129, 0.1)",
+                      background: purgaResult.simulacion
+                        ? "rgba(0, 51, 160, 0.06)"
+                        : "rgba(16, 185, 129, 0.1)",
                       border: `1px solid ${purgaResult.simulacion ? "var(--sura-blue)" : "var(--state-safe)"}`,
                       borderRadius: 10,
                       marginBottom: 16,
                     }}
                   >
-                    <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}>
-                      {purgaResult.simulacion ? "📊 Resultado de la Simulación (Dry-Run):" : "✅ Purga Ejecutada con Éxito:"}
+                    <div
+                      style={{ fontWeight: 700, fontSize: 13, marginBottom: 4 }}
+                    >
+                      {purgaResult.simulacion
+                        ? "Resultado de la Simulación (Dry-Run):"
+                        : "Purga Ejecutada con Éxito:"}
                     </div>
-                    <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12, color: "var(--ink-primary)" }}>
-                      <li>Cuentas identificadas: <strong>{purgaResult.cuentas_afectadas}</strong></li>
-                      <li>Espacio liberable estimado: <strong>~{purgaResult.espacio_liberado_estimado_mb} MB</strong></li>
-                      <li>Criterio: Cuentas Pagadas/Aprobadas con más de {diasRetencion} días.</li>
+                    <ul
+                      style={{
+                        margin: 0,
+                        paddingLeft: 18,
+                        fontSize: 12,
+                        color: "var(--ink-primary)",
+                      }}
+                    >
+                      <li>
+                        Cuentas identificadas:{" "}
+                        <strong>{purgaResult.cuentas_afectadas}</strong>
+                      </li>
+                      <li>
+                        Espacio liberable estimado:{" "}
+                        <strong>
+                          ~{purgaResult.espacio_liberado_estimado_mb} MB
+                        </strong>
+                      </li>
+                      <li>
+                        Criterio: Cuentas Pagadas/Aprobadas con más de{" "}
+                        {diasRetencion} días.
+                      </li>
                     </ul>
                   </div>
                 )}
 
-                <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    gap: 10,
+                    justifyContent: "flex-end",
+                  }}
+                >
                   <button
                     type="button"
                     className="action-btn-outline"
@@ -1728,7 +2674,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     disabled={isProcessingPurga}
                     onClick={() => handleEjecutarPurga(true)}
                   >
-                    {isProcessingPurga ? "Analizando..." : "🔍 Simular Purga"}
+                    {isProcessingPurga ? "Analizando..." : "Simular Purga"}
                   </button>
                   <button
                     type="button"
@@ -1743,7 +2689,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     disabled={isProcessingPurga}
                     onClick={() => handleEjecutarPurga(false)}
                   >
-                    {isProcessingPurga ? "Purgando..." : "🧹 Ejecutar Purga Ahora"}
+                    {isProcessingPurga ? "Purgando..." : "Ejecutar Purga Ahora"}
                   </button>
                 </div>
               </div>
@@ -1796,10 +2742,14 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     borderBottom: "1px solid rgba(255, 255, 255, 0.1)",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                    <span style={{ fontSize: 22 }}>
-                      {previewSupport.url.toLowerCase().includes(".pdf") || previewSupport.tipo === "CUENTA_COBRO" ? "📄" : "📸"}
-                    </span>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 10,
+                      minWidth: 0,
+                    }}
+                  >
                     <div style={{ minWidth: 0 }}>
                       <div
                         style={{
@@ -1828,8 +2778,13 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   </div>
 
                   {/* Controles de imagen (zoom, rotación) y apertura externa */}
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    {!(previewSupport.url.toLowerCase().includes(".pdf") || previewSupport.tipo === "CUENTA_COBRO") && (
+                  <div
+                    style={{ display: "flex", alignItems: "center", gap: 10 }}
+                  >
+                    {!(
+                      previewSupport.url.toLowerCase().includes(".pdf") ||
+                      previewSupport.tipo === "CUENTA_COBRO"
+                    ) && (
                       <div
                         style={{
                           display: "flex",
@@ -1845,7 +2800,15 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                           title="Alejar (-)"
                           onClick={() =>
                             setPreviewSupport((prev) =>
-                              prev ? { ...prev, zoom: Math.max(0.4, Number((prev.zoom - 0.2).toFixed(1))) } : null
+                              prev
+                                ? {
+                                    ...prev,
+                                    zoom: Math.max(
+                                      0.4,
+                                      Number((prev.zoom - 0.2).toFixed(1)),
+                                    ),
+                                  }
+                                : null,
                             )
                           }
                           style={{
@@ -1858,9 +2821,16 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                             padding: "2px 6px",
                           }}
                         >
-                          🔍 -
+                          -
                         </button>
-                        <span style={{ fontSize: 11, color: "#cbd5e1", minWidth: "38px", textAlign: "center" }}>
+                        <span
+                          style={{
+                            fontSize: 11,
+                            color: "#cbd5e1",
+                            minWidth: "38px",
+                            textAlign: "center",
+                          }}
+                        >
                           {Math.round(previewSupport.zoom * 100)}%
                         </span>
                         <button
@@ -1868,7 +2838,15 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                           title="Acercar (+)"
                           onClick={() =>
                             setPreviewSupport((prev) =>
-                              prev ? { ...prev, zoom: Math.min(3, Number((prev.zoom + 0.2).toFixed(1))) } : null
+                              prev
+                                ? {
+                                    ...prev,
+                                    zoom: Math.min(
+                                      3,
+                                      Number((prev.zoom + 0.2).toFixed(1)),
+                                    ),
+                                  }
+                                : null,
                             )
                           }
                           style={{
@@ -1881,14 +2859,19 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                             padding: "2px 6px",
                           }}
                         >
-                          🔍 +
+                          +
                         </button>
                         <button
                           type="button"
                           title="Rotar 90°"
                           onClick={() =>
                             setPreviewSupport((prev) =>
-                              prev ? { ...prev, rotation: (prev.rotation + 90) % 360 } : null
+                              prev
+                                ? {
+                                    ...prev,
+                                    rotation: (prev.rotation + 90) % 360,
+                                  }
+                                : null,
                             )
                           }
                           style={{
@@ -1901,14 +2884,14 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                             padding: "2px 6px",
                           }}
                         >
-                          ↻ 90°
+                          Rotar 90°
                         </button>
                         <button
                           type="button"
                           title="Restablecer"
                           onClick={() =>
                             setPreviewSupport((prev) =>
-                              prev ? { ...prev, zoom: 1, rotation: 0 } : null
+                              prev ? { ...prev, zoom: 1, rotation: 0 } : null,
                             )
                           }
                           style={{
@@ -1962,7 +2945,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                         lineHeight: 1,
                       }}
                     >
-                      ✕
+                      Cerrar
                     </button>
                   </div>
                 </div>
@@ -1980,7 +2963,8 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     padding: 10,
                   }}
                 >
-                  {previewSupport.url.toLowerCase().includes(".pdf") || previewSupport.tipo === "CUENTA_COBRO" ? (
+                  {previewSupport.url.toLowerCase().includes(".pdf") ||
+                  previewSupport.tipo === "CUENTA_COBRO" ? (
                     <iframe
                       src={previewSupport.url}
                       title={previewSupport.nombre}

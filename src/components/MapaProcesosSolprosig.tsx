@@ -207,7 +207,7 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
           targetModule: "TECNICA_CONSULTORIA_SST",
         },
         {
-          label: "Lotes Masivos SURA",
+          label: "Lotes Masivos ARL",
           action: () => onNavigateToModule("BATCH_MASIVO_SURA"),
           targetModule: "BATCH_MASIVO_SURA",
         },

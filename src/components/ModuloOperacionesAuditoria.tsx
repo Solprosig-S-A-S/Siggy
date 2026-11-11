@@ -3,7 +3,7 @@
 // ========================================================================================
 
 import React, { useState, useRef } from "react";
-import { FacilitadorConPila } from "../types/enterprise";
+import { FacilitadorConPila, TipoLineaMisional } from "../types/enterprise";
 import {
   BandejaCorreoOperacionesRecord,
   PaqueteAuditoriaSuraRecord,
@@ -23,6 +23,7 @@ interface ModuloOperacionesAuditoriaProps {
   calendarEvents?: LudicaCalendarEvent[];
   onRadicarPaqueteSura: () => void;
   onTogglePilaVerification: (id: string) => void;
+  onSaveFacilitador?: (facilitador: FacilitadorConPila) => void;
 }
 
 export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProps> = ({
@@ -33,7 +34,52 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
   calendarEvents = [],
   onRadicarPaqueteSura,
   onTogglePilaVerification,
+  onSaveFacilitador,
 }) => {
+  const [showRegisterModal, setShowRegisterModal] = useState<boolean>(false);
+  const [formNombre, setFormNombre] = useState<string>("");
+  const [formDoc, setFormDoc] = useState<string>("");
+  const [formLinea, setFormLinea] = useState<TipoLineaMisional>("LUDICA_VIVENCIAL");
+  const [formEspecialidad, setFormEspecialidad] = useState<string>("");
+  const [formLicencia, setFormLicencia] = useState<string>("");
+  const [formTelefono, setFormTelefono] = useState<string>("");
+  const [formEmail, setFormEmail] = useState<string>("");
+  const [formTarifa, setFormTarifa] = useState<string>("");
+  const [formEps, setFormEps] = useState<string>("");
+  const [formArl, setFormArl] = useState<string>("");
+  const [formPlanilla, setFormPlanilla] = useState<string>("");
+
+  const handleCrearFacilitador = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formNombre.trim() || !formDoc.trim()) return;
+    const nuevo: FacilitadorConPila = {
+      id: "fac-" + Date.now().toString(36),
+      nombre_completo: formNombre.trim(),
+      documento_identidad: formDoc.trim(),
+      linea_operativa: formLinea,
+      especialidad: formEspecialidad.trim() || "Facilitador SST",
+      licencia_sst_numero: formLicencia.trim() || "En verificación",
+      telefono: formTelefono.trim(),
+      email: formEmail.trim(),
+      tarifa_hora: Number(formTarifa) || 0,
+      pila_periodo: new Date().toISOString().slice(0, 7),
+      numero_planilla_pila: formPlanilla.trim(),
+      arl_afiliada: formArl.trim(),
+      eps_afiliada: formEps.trim(),
+      soporte_pago_url: "",
+      verificado_por_operaciones: Boolean(formPlanilla.trim()),
+      bloqueado_para_servicio: !Boolean(formPlanilla.trim()),
+    };
+    onSaveFacilitador?.(nuevo);
+    setShowRegisterModal(false);
+    setFormNombre("");
+    setFormDoc("");
+    setFormEspecialidad("");
+    setFormLicencia("");
+    setFormTelefono("");
+    setFormEmail("");
+    setFormPlanilla("");
+  };
   const [activeSubTab, setActiveSubTab] = useState<"CUENTAS_COBRO" | "PILA_OCR" | "BANDEJA_SURA">("CUENTAS_COBRO");
   const [operacionesFilterState, setOperacionesFilterState] = useState<"TODOS" | "HABILITADOS" | "BLOQUEADOS">("TODOS");
   const [operacionesSearchQuery, setOperacionesSearchQuery] = useState<string>("");
@@ -107,35 +153,31 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
   return (
     <main className="module-container">
       {/* SELECTOR DE SUB-PESTAÑAS DE OPERACIONES */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 18, borderBottom: "1px solid var(--border-subtle)", paddingBottom: 10, flexWrap: "wrap" }}>
+      <nav className="module-subnav" aria-label="Secciones de Operaciones y Auditoría">
         <button
           type="button"
-          className={`canal-card-btn ${activeSubTab === "CUENTAS_COBRO" ? "active" : ""}`}
-          data-selected={activeSubTab === "CUENTAS_COBRO"}
+          className={`module-subnav-btn ${activeSubTab === "CUENTAS_COBRO" ? "active" : ""}`}
           onClick={() => setActiveSubTab("CUENTAS_COBRO")}
-          style={{ padding: "8px 14px", fontWeight: 700, fontSize: 12.5 }}
         >
-          💰 Cuentas de Cobro &amp; Liquidación Facilitadores
+          <span>Cuentas de Cobro y Liquidación Facilitadores</span>
         </button>
         <button
           type="button"
-          className={`canal-card-btn ${activeSubTab === "PILA_OCR" ? "active" : ""}`}
-          data-selected={activeSubTab === "PILA_OCR"}
+          className={`module-subnav-btn ${activeSubTab === "PILA_OCR" ? "active" : ""}`}
           onClick={() => setActiveSubTab("PILA_OCR")}
-          style={{ padding: "8px 14px", fontWeight: 700, fontSize: 12.5 }}
         >
-          🛡️ Auditoría PILA &amp; Facilitadores
+          <span>Auditoría PILA y Facilitadores</span>
+          <span className="module-subnav-badge">{facilitadores.length}</span>
         </button>
         <button
           type="button"
-          className={`canal-card-btn ${activeSubTab === "BANDEJA_SURA" ? "active" : ""}`}
-          data-selected={activeSubTab === "BANDEJA_SURA"}
+          className={`module-subnav-btn ${activeSubTab === "BANDEJA_SURA" ? "active" : ""}`}
           onClick={() => setActiveSubTab("BANDEJA_SURA")}
-          style={{ padding: "8px 14px", fontWeight: 700, fontSize: 12.5 }}
         >
-          📨 Bandeja Despachos &amp; Paquetes SURA
+          <span>Bandeja Despachos y Paquetes SURA</span>
+          <span className="module-subnav-badge">{paquetesRadicadosSura.length}</span>
         </button>
-      </div>
+      </nav>
 
       {/* SUB-PESTAÑA 1: GESTIÓN Y LIQUIDACIÓN DE CUENTAS DE COBRO */}
       {activeSubTab === "CUENTAS_COBRO" && (
@@ -150,10 +192,10 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
       {activeSubTab === "PILA_OCR" && (
         <>
           {/* 1. AUDITORÍA AUTOMATIZADA CON IA (SUBIDA DE ARCHIVOS REALES: PDF, FOTOS, PLANILLAS) */}
-          <div className="work-panel" style={{ marginBottom: 18, border: "1px solid var(--sura-blue-light)" }}>
-        <div className="panel-header" style={{ background: "var(--bg-surface-subtle)" }}>
+          <div className="work-panel" style={{ marginBottom: 18 }}>
+        <div className="panel-header">
           <div>
-            <span className="panel-step-badge" style={{ background: "var(--sura-blue)", color: "#fff" }}>
+            <span className="panel-step-badge">
               REVISIÓN DOCUMENTAL · GEMINI
             </span>
             <h2 style={{ fontSize: 17, marginTop: 4 }}>
@@ -216,6 +258,22 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
               <div style={{ marginTop: "10px", padding: "8px 10px", background: "var(--bg-surface-subtle)", borderRadius: "6px", fontSize: "12px" }}>
                 <strong>Dictamen Técnico:</strong> {analyzedResult.observacionesAuditoria}
               </div>
+              <div style={{ marginTop: "12px", display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+                <button
+                  type="button"
+                  className="action-btn-primary"
+                  onClick={() => {
+                    if (analyzedResult.nombreCotizante) setFormNombre(analyzedResult.nombreCotizante);
+                    if (analyzedResult.documentoIdentidad) setFormDoc(analyzedResult.documentoIdentidad);
+                    if (analyzedResult.numeroPlanilla) setFormPlanilla(analyzedResult.numeroPlanilla);
+                    if (analyzedResult.epsReportada) setFormEps(analyzedResult.epsReportada);
+                    if (analyzedResult.arlReportada) setFormArl(analyzedResult.arlReportada);
+                    setShowRegisterModal(true);
+                  }}
+                >
+                  + Cargar datos extraídos en Registro de Facilitador
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -232,13 +290,22 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
               Habilitación de facilitadores
             </h2>
           </div>
-          <button
-            type="button"
-            className="action-btn-primary"
-            onClick={onRadicarPaqueteSura}
-          >
-            Registrar auditoría · {consecutivoActual}
-          </button>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <button
+              type="button"
+              className="action-btn-outline"
+              onClick={() => setShowRegisterModal(true)}
+            >
+              + Registrar Facilitador
+            </button>
+            <button
+              type="button"
+              className="action-btn-primary"
+              onClick={onRadicarPaqueteSura}
+            >
+              Registrar auditoría · {consecutivoActual}
+            </button>
+          </div>
         </div>
 
         <div className="panel-body">
@@ -284,7 +351,24 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                 </tr>
               </thead>
               <tbody>
-                {filteredFacilitadores.map((f) => (
+                {filteredFacilitadores.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: "center", padding: "28px 14px" }}>
+                      <p style={{ margin: "0 0 10px 0", color: "var(--ink-secondary)", fontSize: 13 }}>
+                        No hay facilitadores registrados en este filtro.
+                      </p>
+                      <button
+                        type="button"
+                        className="action-btn-primary"
+                        style={{ fontSize: 12, padding: "6px 14px" }}
+                        onClick={() => setShowRegisterModal(true)}
+                      >
+                        + Registrar Nuevo Facilitador
+                      </button>
+                    </td>
+                  </tr>
+                ) : (
+                  filteredFacilitadores.map((f) => (
                   <tr key={f.id}>
                     <td>
                       <strong>{f.nombre_completo}</strong>
@@ -325,16 +409,171 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                       </button>
                     </td>
                   </tr>
-                ))}
+                )))}
               </tbody>
             </table>
-          </div>
-          <div className="table-scroll-hint">
-            <span>↔ Desliza horizontalmente para auditar y gestionar facilitadores</span>
           </div>
         </div>
       </div>
       </>
+      )}
+
+      {/* MODAL REGISTRAR FACILITADOR */}
+      {showRegisterModal && (
+        <div className="modal-backdrop-clean" onClick={() => setShowRegisterModal(false)}>
+          <div
+            className="modal-surface-clean"
+            style={{ maxWidth: 560 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="panel-header">
+              <div>
+                <span className="panel-step-badge">DIRECTORIO DE CONSULTORES SST</span>
+                <h3 style={{ margin: "4px 0 0 0", fontSize: 16 }}>Registrar Nuevo Facilitador SST</h3>
+              </div>
+              <button type="button" className="action-btn-outline" onClick={() => setShowRegisterModal(false)}>Cerrar</button>
+            </div>
+            <form className="panel-body" onSubmit={handleCrearFacilitador} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div className="grid-two-columns">
+                <div className="field-group">
+                  <label className="field-label">Nombre Completo *</label>
+                  <input
+                    required
+                    type="text"
+                    className="input-clean"
+                    value={formNombre}
+                    onChange={(e) => setFormNombre(e.target.value)}
+                    placeholder="Ej. Ing. Laura Gómez"
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Cédula / Documento *</label>
+                  <input
+                    required
+                    type="text"
+                    className="input-clean"
+                    value={formDoc}
+                    onChange={(e) => setFormDoc(e.target.value)}
+                    placeholder="Ej. 1.047.882.331"
+                  />
+                </div>
+              </div>
+
+              <div className="grid-two-columns">
+                <div className="field-group">
+                  <label className="field-label">Línea Operativa</label>
+                  <select
+                    className="input-clean"
+                    value={formLinea}
+                    onChange={(e) => setFormLinea(e.target.value as TipoLineaMisional)}
+                  >
+                    <option value="LUDICA_VIVENCIAL">Línea A · Lúdica y Vivencial</option>
+                    <option value="TECNICA_HIGIENE">Línea B · Técnica e Higiene</option>
+                  </select>
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Especialidad</label>
+                  <input
+                    type="text"
+                    className="input-clean"
+                    value={formEspecialidad}
+                    onChange={(e) => setFormEspecialidad(e.target.value)}
+                    placeholder="Ej. Higiene Industrial / Ergonomía"
+                  />
+                </div>
+              </div>
+
+              <div className="grid-two-columns">
+                <div className="field-group">
+                  <label className="field-label">Licencia SST</label>
+                  <input
+                    type="text"
+                    className="input-clean"
+                    value={formLicencia}
+                    onChange={(e) => setFormLicencia(e.target.value)}
+                    placeholder="Ej. SST-BOL-2025-1049"
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Tarifa / Hora (COP)</label>
+                  <input
+                    type="number"
+                    className="input-clean"
+                    value={formTarifa}
+                    onChange={(e) => setFormTarifa(e.target.value)}
+                    placeholder="65000"
+                  />
+                </div>
+              </div>
+
+              <div className="grid-two-columns">
+                <div className="field-group">
+                  <label className="field-label">Teléfono Móvil</label>
+                  <input
+                    type="tel"
+                    className="input-clean"
+                    value={formTelefono}
+                    onChange={(e) => setFormTelefono(e.target.value)}
+                    placeholder="+57 300 000 0000"
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Correo Electrónico</label>
+                  <input
+                    type="email"
+                    className="input-clean"
+                    value={formEmail}
+                    onChange={(e) => setFormEmail(e.target.value)}
+                    placeholder="correo@ejemplo.com"
+                  />
+                </div>
+              </div>
+
+              <div className="grid-two-columns">
+                <div className="field-group">
+                  <label className="field-label">EPS Afiliada</label>
+                  <input
+                    type="text"
+                    className="input-clean"
+                    value={formEps}
+                    onChange={(e) => setFormEps(e.target.value)}
+                    placeholder="EPS Sura / Sanitas"
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label">ARL Afiliada</label>
+                  <input
+                    type="text"
+                    className="input-clean"
+                    value={formArl}
+                    onChange={(e) => setFormArl(e.target.value)}
+                    placeholder="ARL SURA"
+                  />
+                </div>
+              </div>
+
+              <div className="field-group">
+                <label className="field-label">Planilla PILA Inicial (Opcional, habilita servicio si se ingresa)</label>
+                <input
+                  type="text"
+                  className="input-clean"
+                  value={formPlanilla}
+                  onChange={(e) => setFormPlanilla(e.target.value)}
+                  placeholder="Ej. 98401928"
+                />
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
+                <button type="button" className="action-btn-outline" onClick={() => setShowRegisterModal(false)}>
+                  Cancelar
+                </button>
+                <button type="submit" className="action-btn-primary">
+                  Guardar y Habilitar Facilitador
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* SUB-PESTAÑA 3: BANDEJA DE DESPACHOS Y PAQUETES RADICADOS SURA */}
@@ -366,30 +605,35 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                 </tr>
               </thead>
               <tbody>
-                {filteredBandeja.map((m) => (
-                  <tr key={m.id}>
-                    <td className="mono-code">
-                      <strong>{m.consecutivo_cotizacion}</strong>
-                      <div>{m.canal}</div>
+                {filteredBandeja.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: "center", padding: "24px 14px", color: "var(--ink-secondary)" }}>
+                      No hay despachos ni aprobaciones registradas en la bandeja de operaciones.
                     </td>
-                    <td>{m.empresa_usuaria}</td>
-                    <td className="mono-code">{m.destinatario_1a_empresa}</td>
-                    <td className="mono-code">
-                      {m.destinatario_1b_gestor_sura ?? "N/A (Directo 19%)"}
-                    </td>
-                    <td>
-                      <span className="status-pill" data-tone="safe">
-                        {m.aprobacion_email_id}
-                      </span>
-                    </td>
-                    <td className="mono-code">{m.fecha_despacho}</td>
                   </tr>
-                ))}
+                ) : (
+                  filteredBandeja.map((m) => (
+                    <tr key={m.id}>
+                      <td className="mono-code">
+                        <strong>{m.consecutivo_cotizacion}</strong>
+                        <div>{m.canal}</div>
+                      </td>
+                      <td>{m.empresa_usuaria}</td>
+                      <td className="mono-code">{m.destinatario_1a_empresa}</td>
+                      <td className="mono-code">
+                        {m.destinatario_1b_gestor_sura ?? "N/A (Directo 19%)"}
+                      </td>
+                      <td>
+                        <span className="status-pill" data-tone="safe">
+                          {m.aprobacion_email_id}
+                        </span>
+                      </td>
+                      <td className="mono-code">{m.fecha_despacho}</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
-          </div>
-          <div className="table-scroll-hint">
-            <span>↔ Desliza horizontalmente para consultar envíos y aprobaciones</span>
           </div>
         </div>
       </div>
@@ -420,28 +664,33 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                 </tr>
               </thead>
               <tbody>
-                {filteredPaquetes.map((p) => (
-                  <tr key={p.id || p.consecutivo}>
-                    <td className="mono-code">
-                      <strong>{p.radicado}</strong>
+                {filteredPaquetes.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: "center", padding: "24px 14px", color: "var(--ink-secondary)" }}>
+                      No hay paquetes de auditoría radicados todavía.
                     </td>
-                    <td className="mono-code">{p.consecutivo}</td>
-                    <td>{p.empresa}</td>
-                    <td>{p.facilitador}</td>
-                    <td className="mono-code">{p.planillaPila}</td>
-                    <td>
-                      <span className="status-pill" data-tone="safe">
-                        {p.estado}
-                      </span>
-                    </td>
-                    <td className="mono-code">{p.fechaRadicacion || p.fecha}</td>
                   </tr>
-                ))}
+                ) : (
+                  filteredPaquetes.map((p) => (
+                    <tr key={p.id || p.consecutivo}>
+                      <td className="mono-code">
+                        <strong>{p.radicado}</strong>
+                      </td>
+                      <td className="mono-code">{p.consecutivo}</td>
+                      <td>{p.empresa}</td>
+                      <td>{p.facilitador}</td>
+                      <td className="mono-code">{p.planillaPila}</td>
+                      <td>
+                        <span className="status-pill" data-tone="safe">
+                          {p.estado}
+                        </span>
+                      </td>
+                      <td className="mono-code">{p.fechaRadicacion || p.fecha}</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
-          </div>
-          <div className="table-scroll-hint">
-            <span>↔ Desliza horizontalmente para consultar paquetes de auditoría</span>
           </div>
         </div>
       </div>

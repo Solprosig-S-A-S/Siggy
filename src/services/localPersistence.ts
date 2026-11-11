@@ -37,6 +37,21 @@ export async function writeLocalRecord(key: string, value: unknown): Promise<voi
   });
 }
 
+// Atomic compare-and-replace also protects writes made from different tabs.
+export async function writeLocalRecordIfRevision(key:string,value:{revision:number},expectedRevision:number):Promise<void>{
+  return replaceLocalRecordIfRevision(key,key,value,expectedRevision);
+}
+export async function replaceLocalRecordIfRevision(key:string,targetKey:string,value:{revision:number},expectedRevision:number):Promise<void>{
+  const guard=captureAccountGuard(),scope=getAccountStorageScope();key=`${scope}|${key}`;targetKey=`${scope}|${targetKey}`;const db=await openLocalDatabase();
+  try{guard();}catch(error){db.close();throw error;}
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction(STORE,"readwrite"),store=tx.objectStore(STORE),request=store.get(key);let conflict=false;
+    request.onsuccess=()=>{if((request.result?.revision||0)!==expectedRevision){conflict=true;tx.abort();return;}if(targetKey===key){value.revision=Math.max(value.revision,(request.result?.revision||0)+1);store.put(value,key);return;}const target=store.get(targetKey);target.onsuccess=()=>{if(target.result?.pending?.length){conflict=true;tx.abort();return;}value.revision=Math.max(value.revision,(target.result?.revision||0)+1,(request.result?.revision||0)+1);store.put(value,targetKey);store.delete(key);};};
+    tx.oncomplete=()=>{db.close();resolve();};
+    tx.onabort=tx.onerror=()=>{db.close();reject(new Error(conflict?"El registro cambió en otra ventana. Recarga antes de guardar; tus datos se conservan.":"No se pudo confirmar el guardado local. Comprueba el espacio disponible."));};
+  });
+}
+
 export async function deleteLocalRecord(key: string): Promise<void> {
   key = `${getAccountStorageScope()}|${key}`;
   const db = await openLocalDatabase();

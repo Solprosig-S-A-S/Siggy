@@ -1,0 +1,68 @@
+{
+  "event": {
+    "id": "00000000-0000-4000-8000-000000000603",
+    "title": "Web to Flutter",
+    "status": "pending",
+    "arl_name": "",
+    "category": "ludica_arl",
+    "end_time": "2030-11-15T14:30:00+00:00",
+    "latitude": 10.4,
+    "client_id": "00000000-0000-4000-8000-000000000605",
+    "longitude": -75.5,
+    "series_id": "shared-fixture-series",
+    "co_workers": [],
+    "created_by": "00000000-0000-4000-8000-000000000601",
+    "start_time": "2030-11-15T13:00:00+00:00",
+    "updated_at": "2026-11-11T12:00:00.123456+00:00",
+    "updated_by": "Web actor",
+    "description": "Keep methodology",
+    "is_recurring": true,
+    "change_reason": "Create",
+    "cotizacion_id": null,
+    "location_name": "Isolated company",
+    "facilitador_id": "00000000-0000-4000-8000-000000000602",
+    "location_notes": "Keep access instructions",
+    "recurrence_rule": "FREQ=WEEKLY",
+    "location_address": "Isolated point",
+    "activity_location": {
+      "label": "Isolated point",
+      "source": "map",
+      "latitude": 10.4,
+      "longitude": -75.5,
+      "municipality": "Cartagena"
+    },
+    "consecutivo_siggy": null,
+    "assigned_worker_id": "00000000-0000-4000-8000-000000000601",
+    "is_locked_by_admin": false,
+    "cancellation_reason": null,
+    "assigned_worker_name": "Canonical consultant",
+    "company_name_snapshot": "Isolated company",
+    "technical_activity_id": null,
+    "technical_workspace_id": null,
+    "technical_assignment_id": null
+  },
+  "request": {
+    "id": "00000000-0000-4000-8000-000000000604",
+    "quote_code": "ISOLATED-BRIDGE",
+    "state": "pending",
+    "payload": {
+      "id": "backlog-ISOLATED-BRIDGE",
+      "consecutivo_siggy": "ISOLATED-BRIDGE",
+      "title": "Shared pending request",
+      "category": "ludica_arl",
+      "company": "Isolated company",
+      "address": "Isolated point",
+      "activity_location": {
+        "latitude": 10.4,
+        "longitude": -75.5,
+        "label": "Isolated point",
+        "municipality": "Cartagena",
+        "source": "map"
+      },
+      "durationMinutes": 90,
+      "arl": "",
+      "facilitatorId": "00000000-0000-4000-8000-000000000602",
+      "facilitatorName": "Canonical consultant"
+    }
+  }
+}

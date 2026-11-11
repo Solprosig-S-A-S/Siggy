@@ -1,7 +1,8 @@
 /* Calendar styles stay inside Line A; the process map is unchanged. */
-.ludica-workspace-tabs { display:flex; gap:24px; margin-bottom:22px; border-bottom:1px solid var(--border-strong); }
-.ludica-workspace-tabs button { padding:12px 2px; border-bottom:3px solid transparent; color:var(--ink-muted); font-size:13px; font-weight:700; }
-.ludica-workspace-tabs button[aria-pressed="true"] { border-bottom-color:var(--area-color); color:var(--area-ink); }
+.ludica-workspace-tabs { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; width:fit-content; max-width:100%; padding:5px; margin-bottom:22px; background:var(--bg-surface-subtle); border:1px solid var(--border-strong); border-radius:10px; }
+.ludica-workspace-tabs button { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:36px; min-height:36px; padding:0 16px; border-radius:7px; border:1px solid transparent; background:transparent; color:var(--ink-secondary); font-size:13px; font-weight:600; transition:all 0.16s ease; }
+.ludica-workspace-tabs button:hover { color:var(--ink-primary); background:color-mix(in srgb, var(--bg-surface) 60%, transparent); }
+.ludica-workspace-tabs button[aria-pressed="true"] { background:var(--bg-surface); color:var(--area-ink, var(--sura-blue)); border-color:var(--area-edge, var(--border-strong)); box-shadow:0 1px 3px rgb(15 23 42 / 0.08), inset 0 -2px 0 var(--area-color, var(--sura-blue)); font-weight:700; }
 .ludica-calendar { min-width:0; border:1px solid var(--border-strong); border-radius:12px; background:var(--bg-surface); overflow:hidden; box-shadow:0 3px 12px rgb(15 23 42 / .025); }
 .ludica-calendar-heading { display:flex; justify-content:space-between; align-items:center; gap:24px; padding:26px 28px; border-bottom:1px solid var(--border-hairline); }
 .ludica-calendar-eyebrow { font-size:10px; font-weight:800; letter-spacing:.12em; color:var(--area-ink); }

@@ -35,15 +35,12 @@ import {
   CanalCliente,
   CotizacionGuardadaRecord,
   DinamicaRagItem,
-  FACILITADORES_PILA_SEED,
   FacilitadorConPila,
-  INSUMOS_CATALOGO_SEED,
   InsumoHomologado,
   OrdenLogisticaRecord,
   PaqueteAuditoriaSuraRecord,
   TipoEspacio,
   TipoLineaMisional,
-  ZONAS_TRANSPORTE_SEED,
   ZonaTransporte,
 } from "../types/enterprise";
 import { generateRealOrDeterministicEmbedding768 } from "./geminiMultiAgentEngine";
@@ -192,10 +189,13 @@ export const SupabaseEnterpriseRepository = {
   }> {
     const assertAccount = captureAccountGuard();
     const localState = {
-      bancoRag: readLocal<DinamicaRagItem[]>(STORAGE_KEYS.BANCO_RAG, []),
+      bancoRag: (() => {
+        const stored = readLocal<DinamicaRagItem[]>(STORAGE_KEYS.BANCO_RAG, []);
+        return stored && stored.length > 0 ? stored : BANCO_RAG_SEED;
+      })(),
       facilitadores: readLocal<FacilitadorConPila[]>(STORAGE_KEYS.FACILITADORES, []),
-      zonasTransporte: readLocal<ZonaTransporte[]>(STORAGE_KEYS.ZONAS, []),
-      catalogoInsumos: readLocal<InsumoHomologado[]>(STORAGE_KEYS.INSUMOS, []),
+      zonasTransporte: readLocal<ZonaTransporte[]>(STORAGE_KEYS.ZONAS, []).filter(row => !isDemoRecord(row)),
+      catalogoInsumos: readLocal<InsumoHomologado[]>(STORAGE_KEYS.INSUMOS, []).filter(row => !isDemoRecord(row)),
       cotizaciones: readLocal<CotizacionGuardadaRecord[]>(STORAGE_KEYS.COTIZACIONES, []),
       ordenesLogistica: readLocal<OrdenLogisticaRecord[]>(STORAGE_KEYS.ORDENES_LOGISTICA, []),
       bandejaOperaciones: readLocal<BandejaCorreoOperacionesRecord[]>(STORAGE_KEYS.BANDEJA_OPERACIONES, []),
@@ -611,6 +611,32 @@ export const SupabaseEnterpriseRepository = {
     if (!data) throw new Error("La orden cambió desde otro equipo o aún no está sincronizada. Actualiza antes de continuar.");
     const updated = ordenesActuales.map(row => row.id === ordenId ? { ...row, estado_logistica: data.estado_logistica } : row);
     writeLocal(STORAGE_KEYS.ORDENES_LOGISTICA, updated);
+    return updated;
+  },
+
+  async createTransportZone(zone: ZonaTransporte, zones: ZonaTransporte[]): Promise<ZonaTransporte[]> {
+    const assertAccount = captureAccountGuard();
+    const updated = [zone, ...zones.filter(row => row.id !== zone.id && row.codigo_zona !== zone.codigo_zona)];
+    writeLocal(STORAGE_KEYS.ZONAS, updated);
+    if (isLiveSupabaseConfigured()) {
+      const client = getSupabaseClient();
+      if (client) {
+        const { error } = await client.from("zonas_transporte").upsert({
+          codigo_zona: zone.codigo_zona,
+          nombre_zona: zone.nombre_zona,
+          municipios_incluidos: zone.municipios_incluidos,
+          tarifa_base_transporte: zone.tarifa_base_transporte,
+          peajes_estimados: zone.peajes_estimados,
+          viaticos_alimentacion: zone.viaticos_alimentacion,
+          tiempo_desplazamiento_min: zone.tiempo_desplazamiento_min,
+          proveedor_transporte_nombre: zone.proveedor_transporte_nombre,
+          proveedor_telefono: zone.proveedor_telefono,
+          activo: true,
+        });
+        assertAccount();
+        if (error) throw new Error(`Zona guardada en este navegador, pero pendiente en Supabase: ${error.message}`);
+      }
+    }
     return updated;
   },
 

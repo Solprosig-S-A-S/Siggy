@@ -6,6 +6,19 @@ export const proposalResponseSchema = {
     titulo_intervencion: { type: "string" }, objetivo_general: { type: "string" },
     objetivos_especificos: { type: "array", items: { type: "string" } },
     metodologia_vivencial: { type: "string" }, impacto_esperado: { type: "string" },
+    materiales_sugeridos: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          nombre_insumo: { type: "string" },
+          categoria: { type: "string" },
+          cantidad_sugerida: { type: "number" },
+          justificacion: { type: "string" },
+        },
+        required: ["nombre_insumo"],
+      },
+    },
     fases_cronograma: {
       type: "array", minItems: 2, maxItems: 32,
       items: {

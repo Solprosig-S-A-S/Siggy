@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import type * as Leaflet from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "../styles/location-picker.css";
-import { hasCoordinates, MapLocation, openStreetMapUrl } from "../../supabase/functions/_shared/location.ts";
+import { hasCoordinates, MapLocation } from "../../supabase/functions/_shared/location.ts";
 import { describePoint, searchPlaces } from "../services/placeSearchService";
 
 interface Props { value: MapLocation | null; onChange: (place: MapLocation | null) => void; disabled?: boolean; }
@@ -23,15 +23,28 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false }: 
   const [error, setError] = useState("");
   const [mapError, setMapError] = useState("");
   const [ready, setReady] = useState(false);
-  const [coordinates, setCoordinates] = useState("");
   const [activeResult, setActiveResult] = useState(-1);
   const choosePoint = (latitude: number, longitude: number, source: MapLocation["source"] = "map") => {
     if (current.current.disabled) return;
     request.current?.abort(); revision.current++; setBusy(false); setError(""); setResults([]); setQuery(""); setActiveResult(-1);
-    const place: MapLocation = { latitude: Number(latitude.toFixed(7)), longitude: Number(longitude.toFixed(7)), label: "", municipality: "", source };
+    const place: MapLocation = { latitude: Number(latitude.toFixed(7)), longitude: Number(longitude.toFixed(7)), label: "", municipality: "Cartagena", source };
     if (hasCoordinates(place)) {
       if (map.current) map.current.setView([place.latitude, place.longitude], Math.max(map.current.getZoom(), 16), { animate: false });
       current.current.onChange(place);
+      const controller = new AbortController();
+      request.current = controller;
+      void describePoint(place, controller.signal).then(places => {
+        if (places && places.length > 0 && !controller.signal.aborted) {
+          const resolved = places[0];
+          current.current.onChange({
+            ...place,
+            label: resolved.label || place.label,
+            municipality: resolved.municipality || "Cartagena"
+          });
+        }
+      }).catch(() => {
+        // Fallback retain
+      });
     }
   };
   useEffect(() => {
@@ -57,9 +70,8 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false }: 
   useEffect(() => {
     const L = library.current, instance = map.current;
     if (!L || !instance || !ready) return;
-    if (!value || !hasCoordinates(value)) { marker.current?.remove(); marker.current = null; setCoordinates(""); return; }
+    if (!value || !hasCoordinates(value)) { marker.current?.remove(); marker.current = null; return; }
     const point: Leaflet.LatLngExpression = [value.latitude, value.longitude];
-    setCoordinates(`${value.latitude}, ${value.longitude}`);
     if (!marker.current) {
       const pin = L.divIcon({ className: "siggy-location-pin", html: '<span aria-hidden="true"></span>', iconSize: [30, 38], iconAnchor: [15, 37] });
       marker.current = L.marker(point, { icon: pin, draggable: !disabled, title: "Ubicación de la actividad", keyboard: true }).addTo(instance);
@@ -101,11 +113,6 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false }: 
   useEffect(() => {
     if (activeResult >= 0) document.getElementById(`${id}-option-${activeResult}`)?.scrollIntoView({ block: "nearest" });
   }, [activeResult]);
-  const applyCoordinates = () => {
-    const parts = coordinates.trim().split(/[,;\s]+/).filter(Boolean).map(Number);
-    if (parts.length !== 2 || !hasCoordinates({ latitude: parts[0], longitude: parts[1] })) { setError("Indica latitud entre −90 y 90 y longitud entre −180 y 180, separadas por coma."); return; }
-    choosePoint(parts[0], parts[1]);
-  };
   return <section className="coordinate-picker" aria-label="Seleccionar ubicación real en el mapa">
     <div className="coordinate-picker-heading"><strong>Ubicación de la actividad</strong><span>Selecciona el punto exacto</span></div>
     <div className="coordinate-place-search"><label htmlFor={`${id}-search`}>Buscar una dirección o lugar</label><div><input id={`${id}-search`} type="search" role="combobox" aria-autocomplete="list" aria-expanded={results.length > 0} aria-controls={`${id}-results`} aria-activedescendant={activeResult >= 0 ? `${id}-option-${activeResult}` : undefined} autoComplete="off" maxLength={200} value={query} disabled={disabled} placeholder="Escribe un lugar, dirección o municipio…" onChange={event => setQuery(event.target.value)} onKeyDown={event => {
@@ -118,13 +125,30 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false }: 
     <div ref={container} className="coordinate-map" aria-label="Mapa interactivo OpenStreetMap. Haz clic para colocar el marcador." />
     {(mapError || error) && <p className="coordinate-error" role="alert">{error || mapError}</p>}
     <p className="coordinate-help">Haz clic en el mapa o arrastra el marcador hasta el acceso del lugar. El punto seleccionado se conservará en el calendario.</p>
-    <div className="coordinate-actions"><button className="action-btn-outline" type="button" disabled={disabled || busy} onClick={() => {
-      if (!navigator.geolocation) { setError("El navegador no permite consultar la ubicación actual."); return; }
-      const version = ++revision.current; request.current?.abort(); setBusy(true); setError("");
-      navigator.geolocation.getCurrentPosition(position => { if (version === revision.current) choosePoint(position.coords.latitude, position.coords.longitude, "device"); }, () => { if (version === revision.current) { setBusy(false); setError("No se pudo obtener la ubicación del dispositivo. Selecciona el punto en el mapa."); } }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
-    }}>Usar mi ubicación</button>{value && <><button className="action-btn-outline" type="button" disabled={disabled || busy} onClick={() => { void search(true); }}>Consultar dirección del punto</button><a href={openStreetMapUrl(value)} target="_blank" rel="noopener noreferrer">Abrir en OpenStreetMap ↗</a></>}</div>
-    <label className="coordinate-input" htmlFor={`${id}-coordinates`}>Coordenadas · latitud, longitud<div><input id={`${id}-coordinates`} inputMode="decimal" value={coordinates} disabled={disabled} placeholder="Pega las coordenadas de un punto" onChange={event => setCoordinates(event.target.value)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); applyCoordinates(); } }} /><button className="action-btn-outline" type="button" disabled={disabled} onClick={applyCoordinates}>Ver punto</button></div></label>
-    {value ? <div className="coordinate-selection"><p><strong>Punto seleccionado:</strong> {value.latitude.toFixed(7)}, {value.longitude.toFixed(7)}</p><label htmlFor={`${id}-label`}>Nombre del lugar o dirección de acceso<input id={`${id}-label`} disabled={disabled || busy} maxLength={255} value={value.label} placeholder="Confirma el nombre o la entrada del lugar" onChange={event => onChange({ ...value, label: event.target.value })} /></label><label htmlFor={`${id}-municipality`}>Municipio para coordinar el transporte<input id={`${id}-municipality`} disabled={disabled || busy} maxLength={100} value={value.municipality} placeholder="Municipio de la actividad" onChange={event => onChange({ ...value, municipality: event.target.value })} /></label><button className="coordinate-clear" type="button" disabled={disabled} onClick={() => { revision.current++; request.current?.abort(); setBusy(false); onChange(null); }}>Quitar ubicación</button></div> : <p className="coordinate-empty">Todavía no hay un lugar seleccionado.</p>}
-    <small className="coordinate-attribution">Mapa © OpenStreetMap · Búsqueda Photon. La dirección consultada es una referencia cercana; las coordenadas conservan el punto que elegiste.</small>
+    <div className="coordinate-actions">
+      <button className="action-btn-outline" type="button" disabled={disabled || busy} onClick={() => {
+        if (!navigator.geolocation) { setError("El navegador no permite consultar la ubicación actual."); return; }
+        const version = ++revision.current; request.current?.abort(); setBusy(true); setError("");
+        navigator.geolocation.getCurrentPosition(position => { if (version === revision.current) choosePoint(position.coords.latitude, position.coords.longitude, "device"); }, () => { if (version === revision.current) { setBusy(false); setError("No se pudo obtener la ubicación del dispositivo. Selecciona el punto en el mapa."); } }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+      }}>
+        Usar mi ubicación
+      </button>
+      {value && (
+        <button
+          className="action-btn-outline"
+          type="button"
+          style={{ color: "#b91c1c", borderColor: "#fca5a5" }}
+          disabled={disabled || busy}
+          onClick={() => {
+            revision.current++;
+            request.current?.abort();
+            setBusy(false);
+            onChange(null);
+          }}
+        >
+          Quitar ubicación
+        </button>
+      )}
+    </div>
   </section>;
 }

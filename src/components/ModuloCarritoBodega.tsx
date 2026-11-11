@@ -1,0 +1,988 @@
+// ========================================================================================
+// COMPONENTE: CARRITO DE BODEGA, REQUISICIONES Y PEDIDOS DE ELEMENTOS SST
+// ========================================================================================
+// Permite armar pedidos de dotación con códigos únicos (SKU/QR), controlar stock en bodega,
+// despachar a facilitadores y recibir devoluciones con inventario en tiempo real.
+// ========================================================================================
+
+import React, { useState, useEffect } from "react";
+import {
+  InsumoBodegaItem,
+  ItemCarritoPedido,
+  PedidoBodegaRecord,
+  PedidosBodegaService,
+} from "../services/pedidosBodegaService";
+
+interface ModuloCarritoBodegaProps {
+  eventId?: string;
+  consecutivoSiggy?: string;
+  empresaNombre?: string;
+  actividadTitulo?: string;
+  facilitadorNombre?: string;
+  onPedidoCreado?: (pedido: PedidoBodegaRecord) => void;
+  onClose?: () => void;
+}
+
+export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
+  eventId,
+  consecutivoSiggy,
+  empresaNombre = "Cliente Solprosig S.A.S.",
+  actividadTitulo = "Jornada Lúdica de Prevención y Seguridad SST",
+  facilitadorNombre = "Facilitador en Campo",
+  onPedidoCreado,
+  onClose,
+}) => {
+  const [catalogo, setCatalogo] = useState<InsumoBodegaItem[]>([]);
+  const [pedidos, setPedidos] = useState<PedidoBodegaRecord[]>([]);
+  const [carrito, setCarrito] = useState<ItemCarritoPedido[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [categoriaFiltro, setCategoriaFiltro] = useState("TODAS");
+  const [activeTab, setActiveTab] = useState<"CATALOGO" | "PEDIDOS_ACTIVOS">("CATALOGO");
+  const [isLoading, setIsLoading] = useState(false);
+  const [pedidoExitoso, setPedidoExitoso] = useState<PedidoBodegaRecord | null>(null);
+  const [observacionesPedido, setObservacionesPedido] = useState("");
+
+  // Modal de Devolución
+  const [pedidoDevolucion, setPedidoDevolucion] = useState<PedidoBodegaRecord | null>(null);
+  const [devolucionInputs, setDevolucionInputs] = useState<
+    Record<string, { cantidad: number; condicion: string; notas: string }>
+  >({});
+
+  // Modal de Registro de Nuevo Elemento SKU en Bodega
+  const [showModalNuevoSku, setShowModalNuevoSku] = useState(false);
+  const [nuevoSku, setNuevoSku] = useState("");
+  const [nuevoNombre, setNuevoNombre] = useState("");
+  const [nuevaCategoria, setNuevaCategoria] = useState("MATERIAL_LUDICO");
+  const [nuevaUnidad, setNuevaUnidad] = useState("UNIDAD");
+  const [nuevoStock, setNuevoStock] = useState(1);
+  const [nuevoCosto, setNuevoCosto] = useState(0);
+  const [nuevaUbicacion, setNuevaUbicacion] = useState("Bodega Principal");
+  const [nuevoRetornable, setNuevoRetornable] = useState(true);
+
+  const handleGuardarNuevoInsumo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nuevoSku.trim() || !nuevoNombre.trim()) return;
+    const skuNorm = nuevoSku.trim().toUpperCase();
+    await PedidosBodegaService.saveInsumo({
+      id: `sku-${Date.now().toString(36)}`,
+      sku: skuNorm,
+      nombre_insumo: nuevoNombre.trim(),
+      categoria: nuevaCategoria,
+      unidad_medida: nuevaUnidad,
+      costo_unitario: Number(nuevoCosto) || 0,
+      stock_actual: Math.max(0, Number(nuevoStock) || 0),
+      stock_seguridad: 1,
+      ubicacion_bodega: nuevaUbicacion.trim() || "Bodega Principal",
+      es_retornable: nuevoRetornable,
+      codigo_barras_qr: `QR-${skuNorm}`,
+    });
+    setNuevoSku("");
+    setNuevoNombre("");
+    setNuevoStock(1);
+    setNuevoCosto(0);
+    setShowModalNuevoSku(false);
+    await cargarDatos();
+  };
+
+  const cargarDatos = async () => {
+    setIsLoading(true);
+    try {
+      const [cats, peds] = await Promise.all([
+        PedidosBodegaService.getCatalogoInsumos(),
+        PedidosBodegaService.getPedidosBodega(eventId),
+      ]);
+      setCatalogo(cats);
+      setPedidos(peds);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    cargarDatos();
+    const handleActualizacion = () => cargarDatos();
+    window.addEventListener("siggy_catalogo_insumos_updated", handleActualizacion);
+    window.addEventListener("siggy_pedidos_bodega_updated", handleActualizacion);
+    return () => {
+      window.removeEventListener("siggy_catalogo_insumos_updated", handleActualizacion);
+      window.removeEventListener("siggy_pedidos_bodega_updated", handleActualizacion);
+    };
+  }, [eventId]);
+
+  const agregarAlCarrito = (item: InsumoBodegaItem) => {
+    setCarrito((prev) => {
+      const idx = prev.findIndex((c) => c.sku === item.sku);
+      if (idx >= 0) {
+        const clon = [...prev];
+        clon[idx] = {
+          ...clon[idx],
+          cantidad_solicitada: clon[idx].cantidad_solicitada + 1,
+        };
+        return clon;
+      }
+      return [
+        ...prev,
+        {
+          sku: item.sku,
+          nombre_insumo: item.nombre_insumo,
+          categoria: item.categoria,
+          cantidad_solicitada: 1,
+          unidad_medida: item.unidad_medida,
+          es_retornable: item.es_retornable,
+          ubicacion_bodega: item.ubicacion_bodega,
+          codigo_barras_qr: item.codigo_barras_qr,
+        },
+      ];
+    });
+  };
+
+  const modificarCantidad = (sku: string, delta: number) => {
+    setCarrito((prev) =>
+      prev
+        .map((it) => {
+          if (it.sku === sku) {
+            const nueva = it.cantidad_solicitada + delta;
+            return nueva > 0 ? { ...it, cantidad_solicitada: nueva } : null;
+          }
+          return it;
+        })
+        .filter(Boolean) as ItemCarritoPedido[]
+    );
+  };
+
+  const handleConfirmarPedido = async () => {
+    if (carrito.length === 0) return;
+    setIsLoading(true);
+    try {
+      const creado = await PedidosBodegaService.crearPedidoBodega({
+        event_id: eventId || null,
+        consecutivo_siggy: consecutivoSiggy || null,
+        facilitador_nombre: facilitadorNombre,
+        empresa_cliente: empresaNombre,
+        actividad_titulo: actividadTitulo,
+        fecha_actividad: new Date().toISOString(),
+        estado_pedido: "SOLICITADO",
+        items_pedido: carrito,
+        responsable_bodega: "Samuel Henríquez (Operaciones)",
+        observaciones: observacionesPedido,
+      });
+
+      setPedidoExitoso(creado);
+      setCarrito([]);
+      setObservacionesPedido("");
+      if (onPedidoCreado) onPedidoCreado(creado);
+      cargarDatos();
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleDespachar = async (pedidoId: string) => {
+    if (!confirm("¿Confirmar salida y despacho de los elementos desde bodega hacia el facilitador?")) return;
+    await PedidosBodegaService.despacharPedido(pedidoId);
+    cargarDatos();
+  };
+
+  const abrirModalDevolucion = (pedido: PedidoBodegaRecord) => {
+    const inputs: Record<string, { cantidad: number; condicion: string; notas: string }> = {};
+    pedido.items_pedido.forEach((it) => {
+      inputs[it.sku] = {
+        cantidad: it.cantidad_solicitada,
+        condicion: "perfect",
+        notas: "",
+      };
+    });
+    setDevolucionInputs(inputs);
+    setPedidoDevolucion(pedido);
+  };
+
+  const handleConfirmarDevolucion = async () => {
+    if (!pedidoDevolucion) return;
+    const lista = Object.entries(devolucionInputs).map(([sku, val]) => ({
+      sku,
+      cantidadDevuelta: val.cantidad,
+      condicion: val.condicion,
+      notas: val.notas,
+    }));
+
+    await PedidosBodegaService.recibirDevolucion(pedidoDevolucion.id, lista);
+    setPedidoDevolucion(null);
+    cargarDatos();
+  };
+
+  const itemsFiltrados = catalogo.filter((it) => {
+    const matchCat = categoriaFiltro === "TODAS" || it.categoria === categoriaFiltro;
+    const query = searchQuery.toLowerCase().trim();
+    const matchQuery =
+      !query ||
+      it.sku.toLowerCase().includes(query) ||
+      it.nombre_insumo.toLowerCase().includes(query) ||
+      (it.codigo_barras_qr && it.codigo_barras_qr.toLowerCase().includes(query));
+    return matchCat && matchQuery;
+  });
+
+  const categorias = [
+    ["TODAS", "Todas"],
+    ["TECNOLOGIA", "Tecnología"],
+    ["MATERIAL_LUDICO", "Material Lúdico"],
+    ["AUDIOVISUAL", "Audiovisual"],
+    ["MEDICION_HIGIENE", "Medición Higiene"],
+    ["BRIGADA_EMERGENCIA", "Brigada Emergencia"],
+    ["SEGURIDAD_VIAL", "Seguridad Vial"],
+    ["DOTACION_EPP", "Dotación EPP"],
+    ["CONSUMIBLE", "Consumibles"],
+  ] as const;
+
+  const totalUnidadesCarrito = carrito.reduce((sum, it) => sum + it.cantidad_solicitada, 0);
+  const pedidosEnCampo = pedidos.filter((p) => p.estado_pedido === "DESPACHADO_BODEGA").length;
+  const pedidosPendientes = pedidos.filter((p) => p.estado_pedido === "SOLICITADO").length;
+
+  return (
+    <section className="work-panel">
+      {/* Cabecera Estandarizada del Panel */}
+      <div className="panel-header">
+        <div>
+          <span className="panel-step-badge">
+            TRAZABILIDAD POR CÓDIGO SKU / QR · BODEGA EL NUEVO BOSQUE
+          </span>
+          <h2 style={{ fontSize: 17, marginTop: 4 }}>
+            Bodega &amp; Requisición de Dotación SST
+          </h2>
+          <p className="text-muted" style={{ margin: "4px 0 0 0", fontSize: 12.5 }}>
+            Cada elemento cuenta con código SKU y QR único. Los facilitadores y coordinadores arman el pedido para despachar y auditar el inventario de salida y retorno.
+          </p>
+        </div>
+
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className={activeTab === "CATALOGO" ? "action-btn-primary" : "action-btn-outline"}
+            onClick={() => setActiveTab("CATALOGO")}
+            style={{ fontSize: 12, padding: "6px 14px" }}
+          >
+            Catálogo &amp; Armar Carrito ({catalogo.length})
+          </button>
+          <button
+            type="button"
+            className={activeTab === "PEDIDOS_ACTIVOS" ? "action-btn-primary" : "action-btn-outline"}
+            onClick={() => setActiveTab("PEDIDOS_ACTIVOS")}
+            style={{ fontSize: 12, padding: "6px 14px" }}
+          >
+            Historial de Pedidos ({pedidos.length})
+          </button>
+          <button
+            type="button"
+            className="action-btn-outline"
+            onClick={() => setShowModalNuevoSku(true)}
+            style={{ fontSize: 12, padding: "6px 14px" }}
+          >
+            + Registrar Elemento (SKU)
+          </button>
+          {onClose && (
+            <button
+              type="button"
+              className="action-btn-outline"
+              onClick={onClose}
+              style={{ fontSize: 12, padding: "6px 12px" }}
+            >
+              Cerrar
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="panel-body">
+        {/* KPIs de Control de Bodega */}
+        <div className="kpi-grid-four">
+          <div className="kpi-metric-box">
+            <span className="kpi-eyebrow">Catálogo Codificado</span>
+            <div className="kpi-value">{catalogo.length} SKUs</div>
+            <span className="kpi-caption">Elementos con código único en bodega</span>
+          </div>
+          <div className="kpi-metric-box">
+            <span className="kpi-eyebrow">Carrito Actual</span>
+            <div className="kpi-value">{totalUnidadesCarrito} uds</div>
+            <span className="kpi-caption">{carrito.length} referencias seleccionadas</span>
+          </div>
+          <div className="kpi-metric-box">
+            <span className="kpi-eyebrow">Por Despachar</span>
+            <div className="kpi-value" style={{ color: pedidosPendientes > 0 ? "var(--state-warning)" : undefined }}>
+              {pedidosPendientes}
+            </div>
+            <span className="kpi-caption">Solicitudes listas para alistamiento</span>
+          </div>
+          <div className="kpi-metric-box">
+            <span className="kpi-eyebrow">En Campo Activos</span>
+            <div className="kpi-value" style={{ color: pedidosEnCampo > 0 ? "var(--state-safe)" : undefined }}>
+              {pedidosEnCampo}
+            </div>
+            <span className="kpi-caption">Pedidos en custodia de facilitadores</span>
+          </div>
+        </div>
+
+        {/* Alerta de Pedido Exitoso */}
+        {pedidoExitoso && (
+          <div
+            className="surface-card"
+            style={{
+              background: "var(--state-safe-bg)",
+              border: "1px solid var(--state-safe)",
+              borderRadius: 10,
+              padding: "14px 18px",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 12,
+            }}
+          >
+            <div>
+              <strong style={{ color: "var(--state-safe-ink)", fontSize: 14, display: "block" }}>
+                Pedido de Bodega Generado con Éxito · {pedidoExitoso.numero_pedido}
+              </strong>
+              <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--ink-secondary)" }}>
+                Se reservaron <strong>{pedidoExitoso.total_items_planeados} elementos</strong> para{" "}
+                <strong>{pedidoExitoso.facilitador_nombre}</strong>. Sincronizado con el checklist móvil Flutter y Supabase.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="action-btn-primary"
+              onClick={() => setPedidoExitoso(null)}
+              style={{ fontSize: 12, padding: "6px 14px" }}
+            >
+              Entendido
+            </button>
+          </div>
+        )}
+
+        {/* VISTA 1: CATÁLOGO Y CARRITO DE PEDIDO */}
+        {activeTab === "CATALOGO" && (
+          <div className="bodega-layout">
+            {/* Lado Izquierdo: Catálogo de Elementos */}
+            <div>
+              <div className="filter-search-bar" style={{ marginBottom: 14 }}>
+                <div className="chip-cloud">
+                  {categorias.map(([catId, catLabel]) => (
+                    <button
+                      key={catId}
+                      type="button"
+                      className="interactive-chip"
+                      data-active={categoriaFiltro === catId}
+                      onClick={() => setCategoriaFiltro(catId)}
+                    >
+                      {catLabel}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  className="input-clean"
+                  style={{ maxWidth: 340 }}
+                  placeholder="Buscar por código SKU (ej. ACT-VR-QUEST3), nombre o QR..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
+
+              {itemsFiltrados.length === 0 ? (
+                <div
+                  className="surface-card"
+                  style={{ padding: "36px 20px", textAlign: "center", color: "var(--ink-muted)" }}
+                >
+                  No se encontraron elementos en bodega con este filtro o código SKU.
+                </div>
+              ) : (
+                <div className="bodega-catalog-grid">
+                  {itemsFiltrados.map((it) => (
+                    <article key={it.sku} className="bodega-item-card">
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                          <span className="mono-code" style={{ fontSize: 11, fontWeight: 800, color: "var(--area-ink)", background: "var(--area-tint)", padding: "2px 8px", borderRadius: 6, border: "1px solid var(--area-edge)" }}>
+                            {it.sku}
+                          </span>
+                          <span
+                            className="status-pill"
+                            data-tone={it.es_retornable ? "safe" : "warning"}
+                            style={{ fontSize: 10, padding: "2px 8px" }}
+                          >
+                            {it.es_retornable ? "Retornable" : "Consumible"}
+                          </span>
+                        </div>
+
+                        <h4 style={{ margin: "0 0 6px 0", fontSize: 13.5, fontWeight: 700, color: "var(--ink-primary)", lineHeight: 1.35 }}>
+                          {it.nombre_insumo}
+                        </h4>
+
+                        {it.descripcion && (
+                          <p style={{ margin: "0 0 8px 0", fontSize: 12, color: "var(--ink-secondary)", lineHeight: 1.45 }}>
+                            {it.descripcion}
+                          </p>
+                        )}
+
+                        <div style={{ fontSize: 11, color: "var(--ink-muted)" }}>
+                          Ubicación: <strong style={{ color: "var(--ink-secondary)" }}>{it.ubicacion_bodega}</strong>
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderTop: "1px solid var(--border-hairline)", paddingTop: 10 }}>
+                        <div>
+                          <small style={{ color: "var(--ink-muted)", fontSize: 10, display: "block" }}>Stock Bodega</small>
+                          <strong style={{ color: it.stock_actual > 0 ? "var(--state-safe-ink)" : "var(--state-danger-ink)", fontSize: 13 }}>
+                            {it.stock_actual} {it.unidad_medida}s
+                          </strong>
+                        </div>
+
+                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                          <button
+                            type="button"
+                            className="action-btn-outline"
+                            onClick={() => {
+                              setNuevoSku(it.sku);
+                              setNuevoNombre(it.nombre_insumo);
+                              setNuevaCategoria(it.categoria);
+                              setNuevaUnidad(it.unidad_medida);
+                              setNuevoStock(it.stock_actual);
+                              setNuevoCosto(it.costo_unitario);
+                              setNuevaUbicacion(it.ubicacion_bodega);
+                              setNuevoRetornable(it.es_retornable);
+                              setShowModalNuevoSku(true);
+                            }}
+                            style={{ fontSize: 11.5, padding: "5px 10px" }}
+                          >
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            className={it.stock_actual > 0 ? "action-btn-primary" : "action-btn-outline"}
+                            onClick={() => agregarAlCarrito(it)}
+                            disabled={it.stock_actual <= 0}
+                            style={{ fontSize: 11.5, padding: "5px 12px" }}
+                          >
+                            + Agregar al Pedido
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Lado Derecho: Carrito de Pedido para la Actividad */}
+            <aside className="bodega-cart-panel" aria-label="Carrito de pedido de bodega">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid var(--border-hairline)", paddingBottom: 10 }}>
+                <div>
+                  <span className="mono-code" style={{ fontSize: 10.5, color: "var(--area-ink)", fontWeight: 800 }}>
+                    REQUISICIÓN DE SALIDA
+                  </span>
+                  <h3 style={{ margin: "2px 0 0 0", fontSize: 15, color: "var(--ink-primary)", fontWeight: 800 }}>
+                    Carrito de Pedido ({carrito.length})
+                  </h3>
+                </div>
+                {carrito.length > 0 && (
+                  <button
+                    type="button"
+                    className="action-btn-outline"
+                    onClick={() => setCarrito([])}
+                    style={{ fontSize: 11, padding: "3px 8px" }}
+                  >
+                    Vaciar
+                  </button>
+                )}
+              </div>
+
+              {/* Metadatos del Destino */}
+              <div
+                style={{
+                  background: "var(--bg-surface)",
+                  border: "1px solid var(--border-hairline)",
+                  padding: "10px 12px",
+                  borderRadius: 8,
+                  fontSize: 12,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                <div>
+                  <span style={{ color: "var(--ink-muted)" }}>Actividad:</span>{" "}
+                  <strong style={{ color: "var(--ink-primary)" }}>{actividadTitulo}</strong>
+                </div>
+                <div>
+                  <span style={{ color: "var(--ink-muted)" }}>Cliente:</span>{" "}
+                  <span style={{ color: "var(--ink-secondary)" }}>{empresaNombre}</span>
+                </div>
+                <div>
+                  <span style={{ color: "var(--ink-muted)" }}>Facilitador:</span>{" "}
+                  <strong style={{ color: "var(--area-ink)" }}>{facilitadorNombre}</strong>
+                </div>
+              </div>
+
+              {/* Lista de Ítems en Carrito */}
+              <div style={{ maxHeight: 280, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
+                {carrito.length === 0 ? (
+                  <div
+                    style={{
+                      textAlign: "center",
+                      padding: "28px 12px",
+                      color: "var(--ink-muted)",
+                      fontSize: 12,
+                      border: "1px dashed var(--border-strong)",
+                      borderRadius: 8,
+                      background: "var(--bg-surface)",
+                    }}
+                  >
+                    El carrito está vacío. Selecciona elementos del catálogo por su código SKU para armar la dotación de campo.
+                  </div>
+                ) : (
+                  carrito.map((it) => (
+                    <div key={it.sku} className="bodega-cart-line">
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <span className="mono-code" style={{ color: "var(--area-ink)", fontSize: 10.5, fontWeight: 700, display: "block" }}>
+                          {it.sku}
+                        </span>
+                        <strong
+                          style={{
+                            fontSize: 12,
+                            color: "var(--ink-primary)",
+                            display: "block",
+                            whiteSpace: "nowrap",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                          }}
+                        >
+                          {it.nombre_insumo}
+                        </strong>
+                        <small style={{ color: "var(--ink-muted)", fontSize: 10.5 }}>
+                          {it.es_retornable ? "Retornable a bodega" : "Consumible"}
+                        </small>
+                      </div>
+
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="bodega-qty-btn"
+                          onClick={() => modificarCantidad(it.sku, -1)}
+                          aria-label={`Disminuir cantidad de ${it.nombre_insumo}`}
+                        >
+                          -
+                        </button>
+                        <span className="mono-code" style={{ fontSize: 12.5, fontWeight: 800, minWidth: 20, textAlign: "center" }}>
+                          {it.cantidad_solicitada}
+                        </span>
+                        <button
+                          type="button"
+                          className="bodega-qty-btn"
+                          onClick={() => modificarCantidad(it.sku, 1)}
+                          aria-label={`Aumentar cantidad de ${it.nombre_insumo}`}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Observaciones */}
+              <div className="field-group" style={{ margin: 0 }}>
+                <label className="field-label" style={{ fontSize: 11.5 }}>
+                  Observaciones de Alistamiento / Bodega
+                </label>
+                <textarea
+                  className="input-clean"
+                  placeholder="Instrucciones para bodega (ej. empacar en maleta rígida #2, verificar cargadores)..."
+                  value={observacionesPedido}
+                  onChange={(e) => setObservacionesPedido(e.target.value)}
+                  rows={2}
+                  style={{ minHeight: 68, fontSize: 12 }}
+                />
+              </div>
+
+              <button
+                type="button"
+                className="action-btn-primary"
+                onClick={handleConfirmarPedido}
+                disabled={carrito.length === 0 || isLoading}
+                style={{ width: "100%", padding: "10px 16px", fontSize: 13, fontWeight: 700 }}
+              >
+                {isLoading
+                  ? "Procesando..."
+                  : `Confirmar Pedido (${totalUnidadesCarrito} elementos)`}
+              </button>
+            </aside>
+          </div>
+        )}
+
+        {/* VISTA 2: HISTORIAL DE PEDIDOS Y ESTADOS DE BODEGA */}
+        {activeTab === "PEDIDOS_ACTIVOS" && (
+          <div>
+            {pedidos.length === 0 ? (
+              <div
+                className="surface-card"
+                style={{ textAlign: "center", padding: "48px 20px", color: "var(--ink-muted)" }}
+              >
+                No hay pedidos registrados aún. Arma un carrito desde la pestaña Catálogo para generar el primer pedido.
+              </div>
+            ) : (
+              <div className="table-touch-container">
+                <table className="financial-breakdown-table">
+                  <thead>
+                    <tr>
+                      <th>N° Pedido / Fecha</th>
+                      <th>Actividad &amp; Cliente</th>
+                      <th>Facilitador Responsable</th>
+                      <th>Elementos Codificados (SKU)</th>
+                      <th>Estado</th>
+                      <th>Acción en Bodega</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pedidos.map((p) => {
+                      const tone =
+                        p.estado_pedido === "DEVUELTO_COMPLETO"
+                          ? "safe"
+                          : p.estado_pedido === "DESPACHADO_BODEGA"
+                          ? "warning"
+                          : p.estado_pedido === "SOLICITADO"
+                          ? "neutral"
+                          : "danger";
+
+                      return (
+                        <tr key={p.id}>
+                          <td className="mono-code">
+                            <strong>{p.numero_pedido}</strong>
+                            <div className="text-muted" style={{ fontSize: 10.5 }}>
+                              {new Date(p.creado_en || "").toLocaleDateString("es-CO")}
+                            </div>
+                          </td>
+                          <td>
+                            <strong>{p.actividad_titulo}</strong>
+                            <div className="text-muted" style={{ fontSize: 11 }}>
+                              {p.empresa_cliente}
+                            </div>
+                          </td>
+                          <td>
+                            <strong>{p.facilitador_nombre}</strong>
+                          </td>
+                          <td>
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                              {p.items_pedido.map((it) => (
+                                <span
+                                  key={it.sku}
+                                  className="mono-code"
+                                  style={{
+                                    background: "var(--bg-surface-subtle)",
+                                    border: "1px solid var(--border-hairline)",
+                                    borderRadius: 5,
+                                    padding: "2px 6px",
+                                    fontSize: 11,
+                                    color: "var(--ink-primary)",
+                                  }}
+                                >
+                                  <strong>{it.sku}</strong> ({it.cantidad_solicitada}x)
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td>
+                            <span className="status-pill" data-tone={tone}>
+                              {p.estado_pedido.replace(/_/g, " ")}
+                            </span>
+                          </td>
+                          <td>
+                            {p.estado_pedido === "SOLICITADO" && (
+                              <button
+                                type="button"
+                                className="action-btn-primary"
+                                onClick={() => handleDespachar(p.id)}
+                                style={{ fontSize: 11.5, padding: "5px 12px" }}
+                              >
+                                Despachar en Bodega ↗
+                              </button>
+                            )}
+                            {p.estado_pedido === "DESPACHADO_BODEGA" && (
+                              <button
+                                type="button"
+                                className="action-btn-outline"
+                                onClick={() => abrirModalDevolucion(p)}
+                                style={{ fontSize: 11.5, padding: "5px 12px" }}
+                              >
+                                Recibir Devolución ↵
+                              </button>
+                            )}
+                            {p.estado_pedido !== "SOLICITADO" && p.estado_pedido !== "DESPACHADO_BODEGA" && (
+                              <span className="mono-code text-muted" style={{ fontSize: 11 }}>
+                                Auditado
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* MODAL DE REGISTRO DE NUEVO ELEMENTO SKU EN BODEGA */}
+      {showModalNuevoSku && (
+        <div className="modal-backdrop-clean" onClick={() => setShowModalNuevoSku(false)}>
+          <div className="modal-surface-clean" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
+              <div>
+                <span className="mono-code" style={{ fontSize: 11, color: "var(--area-ink)", fontWeight: 800 }}>
+                  INVENTARIO DE BODEGA
+                </span>
+                <h3 style={{ margin: "4px 0 0 0", fontSize: 17, color: "var(--ink-primary)" }}>
+                  Registrar Elemento con Código SKU
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="action-btn-outline"
+                onClick={() => setShowModalNuevoSku(false)}
+              >
+                Cerrar
+              </button>
+            </div>
+
+            <form onSubmit={handleGuardarNuevoInsumo} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div className="grid-two-columns" style={{ gap: 10 }}>
+                <div className="field-group" style={{ margin: 0 }}>
+                  <label className="field-label">Código SKU</label>
+                  <input
+                    type="text"
+                    className="input-clean mono-code"
+                    placeholder="Ej. BOD-001"
+                    value={nuevoSku}
+                    onChange={(e) => setNuevoSku(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="field-group" style={{ margin: 0 }}>
+                  <label className="field-label">Categoría</label>
+                  <select
+                    className="input-clean"
+                    value={nuevaCategoria}
+                    onChange={(e) => setNuevaCategoria(e.target.value)}
+                  >
+                    {categorias.filter(([id]) => id !== "TODAS").map(([id, label]) => (
+                      <option key={id} value={id}>{label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="field-group" style={{ margin: 0 }}>
+                <label className="field-label">Nombre del elemento</label>
+                <input
+                  type="text"
+                  className="input-clean"
+                  placeholder="Nombre real del insumo, equipo o material..."
+                  value={nuevoNombre}
+                  onChange={(e) => setNuevoNombre(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="grid-two-columns" style={{ gap: 10 }}>
+                <div className="field-group" style={{ margin: 0 }}>
+                  <label className="field-label">Stock disponible</label>
+                  <input
+                    type="number"
+                    className="input-clean"
+                    min={0}
+                    value={nuevoStock}
+                    onChange={(e) => setNuevoStock(Number(e.target.value) || 0)}
+                    required
+                  />
+                </div>
+                <div className="field-group" style={{ margin: 0 }}>
+                  <label className="field-label">Unidad</label>
+                  <select
+                    className="input-clean"
+                    value={nuevaUnidad}
+                    onChange={(e) => setNuevaUnidad(e.target.value)}
+                  >
+                    <option value="UNIDAD">Unidad</option>
+                    <option value="KIT">Kit</option>
+                    <option value="PAQUETE">Paquete</option>
+                    <option value="CAJA">Caja</option>
+                    <option value="SET">Set</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid-two-columns" style={{ gap: 10 }}>
+                <div className="field-group" style={{ margin: 0 }}>
+                  <label className="field-label">Ubicación en bodega</label>
+                  <input
+                    type="text"
+                    className="input-clean"
+                    value={nuevaUbicacion}
+                    onChange={(e) => setNuevaUbicacion(e.target.value)}
+                  />
+                </div>
+                <div className="field-group" style={{ margin: 0 }}>
+                  <label className="field-label">Tipo de elemento</label>
+                  <select
+                    className="input-clean"
+                    value={nuevoRetornable ? "RETORNABLE" : "CONSUMIBLE"}
+                    onChange={(e) => setNuevoRetornable(e.target.value === "RETORNABLE")}
+                  >
+                    <option value="RETORNABLE">Retornable a bodega</option>
+                    <option value="CONSUMIBLE">Consumible</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 6 }}>
+                <button
+                  type="button"
+                  className="action-btn-outline"
+                  onClick={() => setShowModalNuevoSku(false)}
+                >
+                  Cancelar
+                </button>
+                <button type="submit" className="action-btn-primary">
+                  Guardar en Bodega
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE DEVOLUCIÓN DE BODEGA */}
+      {pedidoDevolucion && (
+        <div className="modal-backdrop-clean" onClick={() => setPedidoDevolucion(null)}>
+          <div className="modal-surface-clean" style={{ maxWidth: 620 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 14 }}>
+              <div>
+                <span className="mono-code" style={{ fontSize: 11, color: "var(--area-ink)", fontWeight: 800 }}>
+                  AUDITORÍA DE RETORNO A BODEGA
+                </span>
+                <h3 style={{ margin: "4px 0 0 0", fontSize: 17, color: "var(--ink-primary)" }}>
+                  Recepción de Elementos ({pedidoDevolucion.numero_pedido})
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="action-btn-outline"
+                onClick={() => setPedidoDevolucion(null)}
+                style={{ fontSize: 12, padding: "4px 10px" }}
+              >
+                Cerrar
+              </button>
+            </div>
+
+            <p style={{ margin: "0 0 16px 0", fontSize: 12.5, color: "var(--ink-secondary)" }}>
+              Verifica las cantidades devueltas por <strong>{pedidoDevolucion.facilitador_nombre}</strong> y registra el estado físico de cada código SKU.
+            </p>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 18 }}>
+              {pedidoDevolucion.items_pedido.map((it) => {
+                const actual = devolucionInputs[it.sku] || {
+                  cantidad: it.cantidad_solicitada,
+                  condicion: "perfect",
+                  notas: "",
+                };
+                return (
+                  <div
+                    key={it.sku}
+                    style={{
+                      background: "var(--bg-surface-elevated)",
+                      border: "1px solid var(--border-hairline)",
+                      padding: "10px 12px",
+                      borderRadius: 8,
+                      display: "grid",
+                      gridTemplateColumns: "1fr 100px 140px",
+                      gap: 10,
+                      alignItems: "center",
+                    }}
+                  >
+                    <div>
+                      <span className="mono-code" style={{ fontSize: 10.5, color: "var(--area-ink)", fontWeight: 700 }}>
+                        {it.sku}
+                      </span>
+                      <strong style={{ fontSize: 12.5, display: "block", color: "var(--ink-primary)" }}>
+                        {it.nombre_insumo}
+                      </strong>
+                      <small style={{ color: "var(--ink-muted)", fontSize: 11 }}>
+                        Despachados: {it.cantidad_solicitada} uds
+                      </small>
+                    </div>
+
+                    <div>
+                      <label style={{ color: "var(--ink-secondary)", fontSize: 10.5, fontWeight: 700, display: "block", marginBottom: 3 }}>
+                        Devueltos
+                      </label>
+                      <input
+                        type="number"
+                        className="input-clean"
+                        min={0}
+                        max={it.cantidad_solicitada}
+                        value={actual.cantidad}
+                        onChange={(e) =>
+                          setDevolucionInputs((prev) => ({
+                            ...prev,
+                            [it.sku]: { ...actual, cantidad: Number(e.target.value) || 0 },
+                          }))
+                        }
+                        style={{ padding: "5px 8px", fontSize: 12, height: 34 }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={{ color: "var(--ink-secondary)", fontSize: 10.5, fontWeight: 700, display: "block", marginBottom: 3 }}>
+                        Estado Físico
+                      </label>
+                      <select
+                        className="input-clean"
+                        value={actual.condicion}
+                        onChange={(e) =>
+                          setDevolucionInputs((prev) => ({
+                            ...prev,
+                            [it.sku]: { ...actual, condicion: e.target.value },
+                          }))
+                        }
+                        style={{ padding: "5px 8px", fontSize: 11.5, height: 34 }}
+                      >
+                        <option value="perfect">Perfecto</option>
+                        <option value="used">Usado Normal</option>
+                        <option value="damaged">Dañado</option>
+                        <option value="lost">Extraviado</option>
+                      </select>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+              <button
+                type="button"
+                className="action-btn-outline"
+                onClick={() => setPedidoDevolucion(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="action-btn-primary"
+                onClick={handleConfirmarDevolucion}
+              >
+                Registrar Devolución e Inventario
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};

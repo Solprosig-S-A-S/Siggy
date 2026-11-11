@@ -1,0 +1,1172 @@
+import { useTechnicalDialog } from "./useTechnicalDialog";
+import { useTechnicalCollection } from "./useTechnicalCollection";
+import { TechnicalPagination } from "./TechnicalPagination";
+import { TechnicalConflictReview } from "./TechnicalConflictReview";
+import { technicalLocalPage } from "../../../supabase/functions/_shared/technicalCollections.ts";
+import type {
+  TechnicalListQuery,
+  TechnicalPage,
+} from "../../services/technicalWorkflowService";
+import { technicalQuotationSource } from "../../../supabase/functions/_shared/technicalQuotationSource.ts";
+import { exportTechnicalCompliance } from "../../services/technicalExportService";
+import React, {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useCallback,
+} from "react";
+import type { AuthenticatedIdentity } from "../../services/authService";
+import type {
+  CotizacionGuardadaRecord,
+  FacilitadorConPila,
+} from "../../types/enterprise";
+import { captureAccountGuard } from "../../lib/accountStorage";
+import { isLiveSupabaseConfigured } from "../../lib/supabase";
+import {
+  canManageTechnical,
+  canManageTechnicalFinance,
+  commitTechnicalCommand,
+  exportTechnicalWorkspace,
+  loadTechnicalWorkspaces,
+  synchronizeTechnicalWorkspace,
+  technicalAlerts,
+  technicalDirectory,
+  technicalSummary,
+  loadTechnicalEntries,
+  loadTechnicalBackups,
+  getTechnicalWorkspace,
+  getTechnicalWorkspaceForQuote,
+} from "../../services/technicalWorkflowService";
+import type {
+  TechnicalActor,
+  TechnicalCommand,
+  TechnicalDirectoryPerson,
+  TechnicalEnvelope,
+  TechnicalQuotationEntry,
+} from "../../services/technicalWorkflowService";
+import {
+  emptyTechnicalItem,
+  TechnicalRecordForm,
+  TECHNICAL_LABELS,
+} from "./TechnicalRecordForm";
+import type {
+  TechnicalFormKind,
+  TechnicalSection,
+} from "./TechnicalRecordForm";
+import {
+  TechnicalEmpty,
+  TechnicalSections,
+  TechnicalStatus,
+  TECHNICAL_SECTIONS,
+} from "./TechnicalSections";
+import { TechnicalClientReviews } from "./TechnicalClientReviews";
+import "../../styles/technical-workflow.css";
+
+interface Props {
+  identity: AuthenticatedIdentity;
+  quotes?: CotizacionGuardadaRecord[];
+  facilitators?: FacilitadorConPila[];
+  onOpenCalendar?: (id: string) => void;
+  focusWorkspace?: {
+    id: string;
+    request: string;
+    tab?: "operation" | "observations";
+    quoteId?: string;
+    observationId?: string;
+    assignmentId?: string;
+  } | null;
+}
+const EMPTY_QUOTES: CotizacionGuardadaRecord[] = [],
+  EMPTY_FACILITATORS: FacilitadorConPila[] = [];
+export function TechnicalWorkspace({
+  identity,
+  quotes = EMPTY_QUOTES,
+  facilitators = EMPTY_FACILITATORS,
+  onOpenCalendar,
+  focusWorkspace,
+}: Props) {
+  const actor: TechnicalActor = useMemo(
+    () => ({
+      id: identity.id,
+      name: identity.displayName,
+      role: identity.role as TechnicalActor["role"],
+      facilitatorId: identity.facilitatorId,
+    }),
+    [identity.id, identity.displayName, identity.role, identity.facilitatorId],
+  );
+  const guard = useMemo(
+    () => captureAccountGuard(),
+    [identity.id, identity.role],
+  );
+  const [sectionQuery, setSectionQuery] = useState(""),
+    [sectionMonth, setSectionMonth] = useState("");
+  const [selected, setSelected] = useState(""),
+    [section, setSection] = useState<TechnicalSection>("overview"),
+    [people, setPeople] = useState<TechnicalDirectoryPerson[]>([]);
+  useEffect(() => {
+    if (focusWorkspace) {
+      setSelected(focusWorkspace.id);
+      setSection(focusWorkspace.assignmentId?"assignments":"overview");
+    }
+  }, [focusWorkspace?.request]);
+  const [busy, setBusy] = useState(false),
+    [notice, setNotice] = useState("");
+  const [localOnly, setLocalOnly] = useState(false),
+    [query, setQuery] = useState(""),
+    [statusFilter, setStatusFilter] = useState(""),
+    [kindFilter, setKindFilter] = useState("");
+  const internal = canManageTechnical(actor),
+    financial = canManageTechnicalFinance(actor);
+  const projects = useTechnicalCollection(
+    loadTechnicalWorkspaces,
+    (row: TechnicalEnvelope) => row.data.core.id,
+    localOnly,
+    { search: query, status: statusFilter, kind: kindFilter },
+    guard,
+  );
+  const {
+    rows: records,
+    setRows: setRecords,
+    warning,
+    error,
+    setError,
+    loading,
+  } = projects;
+  const [incomingOpen, setIncomingOpen] = useState(false),
+    [incomingQuery, setIncomingQuery] = useState("");
+  const entriesLoader = useCallback(
+    async (
+      local: boolean,
+      input: TechnicalListQuery,
+    ): Promise<TechnicalPage<TechnicalQuotationEntry>> => {
+      if (!internal)
+        return { records: [], nextCursor: null, warning: "", source: "local" };
+      if (local || !isLiveSupabaseConfigured())
+        return {
+          ...technicalLocalPage(
+            "entries",
+            quotes.filter(
+              (row) =>
+                ["APROBADO_LIDER", "DESPACHADO"].includes(row.estado) &&
+                row.requires_financial_review !== true,
+            ),
+            input,
+            () => "1970-01-01T00:00:00Z",
+            (row) => row.id,
+          ),
+          warning: "Bandeja disponible en este navegador.",
+          source: "local",
+        };
+      return loadTechnicalEntries(input);
+    },
+    [quotes, internal],
+  );
+  const incomingPage = useTechnicalCollection(
+    entriesLoader,
+    (row: TechnicalQuotationEntry) => row.id,
+    localOnly,
+    { search: incomingQuery },
+    guard,
+  );
+  const { rows: entries, setRows: setEntries } = incomingPage,
+    entryWarning = incomingPage.error || incomingPage.warning;
+  const refresh = async () => {
+    if (!selected) {
+      await Promise.all([projects.refresh(), incomingPage.refresh()]);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const updated =
+        localOnly || !isLiveSupabaseConfigured()
+          ? (await loadTechnicalWorkspaces(true, { id: selected, pageSize: 1 }))
+              .records[0]
+          : await getTechnicalWorkspace(selected);
+      guard();
+      if (!updated)
+        throw new Error(
+          "No se encontró la copia del proyecto en este navegador.",
+        );
+      if (mounted.current)
+        setRecords((previous) => [
+          updated,
+          ...previous.filter(
+            (row) => row.data.core.id !== updated.data.core.id,
+          ),
+        ]);
+    } catch (error) {
+      if (mounted.current)
+        setError(
+          error instanceof Error
+            ? error.message
+            : "No se pudo actualizar el proyecto.",
+        );
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+  const [form, setForm] = useState<{
+      kind: TechnicalFormKind;
+      initial: Record<string, unknown>;
+    } | null>(null),
+    [review, setReview] = useState<{
+      type: "execution" | "document" | "close" | "activity";
+      id: string;
+    } | null>(null);
+  const [reviewNotes, setReviewNotes] = useState(""),
+    [recognizedHours, setRecognizedHours] = useState(""),
+    [verifiedProgress, setVerifiedProgress] = useState(""),
+    [reviewError, setReviewError] = useState("");
+  const [backups, setBackups] = useState<TechnicalEnvelope[]>([]);
+  const [comparing, setComparing] = useState(false);
+  const handledQuoteFocus = useRef("");
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const record = records.find((row) => row.data.core.id === selected) || null,
+    data = record?.data || null;
+  useEffect(() => {
+    setSectionQuery("");
+    setSectionMonth("");
+  }, [selected, section]);
+  useEffect(() => {
+    if (!selected || record || loading || localOnly) return;
+    let stopped = false;
+    void getTechnicalWorkspace(selected)
+      .then((result) => {
+        guard();
+        if (!stopped)
+          setRecords((previous) => [
+            result,
+            ...previous.filter(
+              (row) => row.data.core.id !== result.data.core.id,
+            ),
+          ]);
+      })
+      .catch((error) => {
+        if (!stopped)
+          setError(
+            error instanceof Error
+              ? error.message
+              : "El proyecto no está disponible para tu cuenta.",
+          );
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [selected, loading, localOnly, guard]);
+  const fallback = useMemo<TechnicalDirectoryPerson[]>(
+    () => [
+      { id: actor.id, name: actor.name, role: actor.role, active: true },
+      ...facilitators
+        .filter((person) =>
+          ["TECNICA_HIGIENE", "MIXTA"].includes(person.linea_operativa),
+        )
+        .map((person) => ({
+          id: person.id,
+          name: person.nombre_completo,
+          role: "consultant",
+          active: true,
+          facilitatorId: person.id,
+          userId: person.user_id || undefined,
+        })),
+    ],
+    [actor, facilitators],
+  );
+  useEffect(() => {
+    setPeople(fallback);
+    if (!internal || !isLiveSupabaseConfigured()) return;
+    let cancelled = false;
+    void technicalDirectory()
+      .then((rows) => {
+        guard();
+        if (!cancelled) setPeople(rows);
+      })
+      .catch(() => {
+        /* Existing real directory remains available; server rechecks active status on assignment. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [internal, fallback, guard]);
+  const command = async (value: TechnicalCommand) => {
+    if (busy) throw new Error("Espera a que termine el guardado actual.");
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const saved = await commitTechnicalCommand(
+        record,
+        value,
+        actor,
+        localOnly,
+      );
+      guard();
+      if (mounted.current) {
+        setRecords((previous) => [
+          saved,
+          ...previous.filter((row) => row.data.core.id !== saved.data.core.id),
+        ]);
+        setSelected(saved.data.core.id);
+        setNotice(
+          saved.source === "cloud"
+            ? "Proyecto guardado y agenda relacionada confirmados en Supabase."
+            : "Guardado en este navegador; pendiente de compartir con otros dispositivos.",
+        );
+        window.dispatchEvent(new Event("siggy_technical_updated"));
+      }
+    } catch (error) {
+      if (mounted.current)
+        setError(
+          error instanceof Error ? error.message : "No se pudo guardar.",
+        );
+      throw error;
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+  useEffect(() => {
+    if (!selected) {
+      setBackups([]);
+      return;
+    }
+    let stopped = false;
+    void loadTechnicalBackups(selected)
+      .then((rows) => {
+        guard();
+        if (!stopped) setBackups(rows);
+      })
+      .catch(() => {});
+    return () => {
+      stopped = true;
+    };
+  }, [selected, record?.revision, guard]);
+  const openForm = (
+    kind: TechnicalFormKind,
+    item?: Record<string, unknown>,
+  ) => {
+    setForm({ kind, initial: item || emptyTechnicalItem(kind, data, actor) });
+    setError("");
+  };
+  const sync = async () => {
+    if (!record) return;
+    setBusy(true);
+    setError("");
+    try {
+      const saved = await synchronizeTechnicalWorkspace(record);
+      guard();
+      if (mounted.current) {
+        setRecords((previous) =>
+          previous.map((row) =>
+            row.data.core.id === saved.data.core.id ? saved : row,
+          ),
+        );
+        setNotice(
+          "Cambios confirmados en Supabase. La agenda comparte las mismas asignaciones.",
+        );
+        window.dispatchEvent(new Event("siggy_technical_updated"));
+      }
+    } catch (error) {
+      if (mounted.current)
+        setError(
+          error instanceof Error ? error.message : "No se pudo sincronizar.",
+        );
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+  const reviewDialog = useTechnicalDialog(() => {
+    if (!busy) setReview(null);
+  }, Boolean(review));
+  const openReview = (
+    type: "execution" | "document" | "close" | "activity",
+    id: string,
+  ) => {
+    setReview({ type, id });
+    setReviewNotes("");
+    setRecognizedHours("");
+    setVerifiedProgress("");
+    setReviewError("");
+  };
+  const receive = (quote: TechnicalQuotationEntry) => {
+    const source = technicalQuotationSource(
+      quote.propuesta_tecnica_payload,
+      quote.duracion_horas,
+      quote.activity_location,
+    );
+    setForm({
+      kind: "create",
+      initial: {
+        ...emptyTechnicalItem("create", null, actor),
+        origin: "quotation",
+        quoteId: quote.id,
+        quoteReference: quote.codigo_consecutivo,
+        company: quote.empresa_nombre,
+        companyNit: quote.empresa_nit,
+        contactEmail: quote.contacto_email,
+        title: source.title || quote.tematica,
+        scope: [source.objective, source.methodology]
+          .filter(Boolean)
+          .join("\n\n"),
+        arl: quote.nombre_arl || "",
+        sourceTechnical: source,
+      },
+    });
+  };
+  const sendReview = async (approved: boolean) => {
+    if (!review) return;
+    setReviewError("");
+    try {
+      if (review.type === "activity") {
+        if (
+          verifiedProgress === "" ||
+          !Number.isFinite(Number(verifiedProgress))
+        )
+          throw new Error("Indica el avance verificado entre 0 y 100.");
+        await command({
+          type: "review_activity",
+          id: review.id,
+          percentage: Number(verifiedProgress),
+          notes: reviewNotes,
+        });
+      } else if (review.type === "execution") {
+        if (
+          approved &&
+          (recognizedHours === "" || !Number.isFinite(Number(recognizedHours)))
+        )
+          throw new Error(
+            "Indica las horas reconocidas por el resultado entregado.",
+          );
+        await command({
+          type: "review_execution",
+          id: review.id,
+          approved,
+          recognizedHours: Number(recognizedHours) || 0,
+          notes: reviewNotes,
+        });
+      } else if (review.type === "document")
+        await command({
+          type: "review_document",
+          id: review.id,
+          approved,
+          notes: reviewNotes,
+        });
+      else await command({ type: "close", notes: reviewNotes });
+      setReview(null);
+    } catch (error) {
+      setReviewError(
+        error instanceof Error
+          ? error.message
+          : "No se pudo registrar la revisión.",
+      );
+    }
+  };
+  const allowedSections = TECHNICAL_SECTIONS.filter(
+    (item) =>
+      internal || !["orders", "budget", "finance", "history"].includes(item.id),
+  );
+  const filtered = records.filter(
+    (row) =>
+      (!statusFilter || row.data.state === statusFilter) &&
+      (!kindFilter || row.data.core.kind === kindFilter) &&
+      [
+        row.data.core.title,
+        row.data.core.company,
+        row.data.core.quoteReference,
+        row.data.core.arl,
+        ...row.data.orders.map((order) => order.reference),
+      ]
+        .join(" ")
+        .toLocaleLowerCase("es")
+        .includes(query.trim().toLocaleLowerCase("es")),
+  );
+  const incoming = entries.filter(
+    (quote) =>
+      quote.linea_operativa === "TECNICA_HIGIENE" &&
+      ["APROBADO_LIDER", "DESPACHADO"].includes(quote.estado) &&
+      quote.requires_financial_review !== true &&
+      !records.some((row) => row.data.core.quoteId === quote.id),
+  );
+  const incomingVisible = incoming.filter((quote) =>
+    `${quote.codigo_consecutivo} ${quote.empresa_nombre} ${quote.tematica}`
+      .toLocaleLowerCase("es")
+      .includes(incomingQuery.trim().toLocaleLowerCase("es")),
+  );
+  useEffect(() => {
+    if (
+      !focusWorkspace?.quoteId ||
+      handledQuoteFocus.current === focusWorkspace.request ||
+      loading
+    )
+      return;
+    setIncomingOpen(true);
+    const existing = records.find(
+      (row) => row.data.core.quoteId === focusWorkspace.quoteId,
+    );
+    if (existing) {
+      handledQuoteFocus.current = focusWorkspace.request;
+      setSelected(existing.data.core.id);
+      return;
+    }
+    const quote = entries.find((row) => row.id === focusWorkspace.quoteId);
+    if (quote) {
+      handledQuoteFocus.current = focusWorkspace.request;
+      setSelected("");
+      setIncomingQuery("");
+      setNotice(
+        `Entrada comercial seleccionada: ${quote.codigo_consecutivo}. Revisa el alcance y recibe la planificación.`,
+      );
+      requestAnimationFrame(() =>
+        document
+          .getElementById(`technical-quote-${quote.id}`)
+          ?.scrollIntoView({ block: "center" }),
+      );
+    }
+  }, [focusWorkspace?.request, entries, loading, records.length]);
+  useEffect(() => {
+    if (
+      !focusWorkspace?.quoteId ||
+      entries.some((row) => row.id === focusWorkspace.quoteId) ||
+      incomingPage.loading ||
+      localOnly ||
+      !isLiveSupabaseConfigured()
+    )
+      return;
+    let stopped = false;
+    void loadTechnicalEntries({ id: focusWorkspace.quoteId, pageSize: 1 })
+      .then(async (result) => {
+        guard();
+        if (stopped) return;
+        if (result.records.length)
+          setEntries((previous) => [...result.records, ...previous]);
+        else {
+          const record = await getTechnicalWorkspaceForQuote(
+            focusWorkspace.quoteId!,
+          );
+          guard();
+          if (!stopped) {
+            setRecords((previous) => [
+              record,
+              ...previous.filter(
+                (row) => row.data.core.id !== record.data.core.id,
+              ),
+            ]);
+            setSelected(record.data.core.id);
+          }
+        }
+      })
+      .catch((error) => {
+        if (!stopped)
+          setError(
+            error instanceof Error
+              ? error.message
+              : "No se pudo abrir la entrada.",
+          );
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [focusWorkspace?.request, incomingPage.loading, localOnly]);
+  const selectedSection = TECHNICAL_SECTIONS.find(
+    (item) => item.id === section,
+  )!;
+  const addKind: Partial<Record<TechnicalSection, TechnicalFormKind>> = {
+    orders: "order",
+    budget: "period",
+    plan: "activity",
+    assignments: "assignment",
+    execution: "execution",
+    documents: "document",
+    issues: "issue",
+    reports: "report",
+    finance: "finance",
+  };
+  const canAdd =
+    data &&
+    data.state !== "closed" &&
+    Boolean(addKind[section]) &&
+    (internal || ["execution", "documents", "issues"].includes(section)) &&
+    (section !== "finance" || financial);
+  return (
+    <section
+      className="technical-workspace"
+      aria-label="Operación técnica de proyectos"
+      data-accent={selectedSection.accent}
+    >
+      <div className="technical-workspace-heading">
+        <div>
+          <span className="technical-eyebrow">Línea B · Operación técnica</span>
+          <h2>{data ? data.core.title : "Proyectos y servicios"}</h2>
+          <p>
+            {data
+              ? `${data.core.company} · ${data.core.startDate} → ${data.core.endDate}`
+              : "Desde la entrada comercial o ARL hasta la ejecución, los entregables y el cierre."}
+          </p>
+        </div>
+        <div className="technical-actions">
+          {selected ? (
+            <button
+              type="button"
+              disabled={busy || Boolean(form)}
+              onClick={() => {
+                setSelected("");
+                setSection("overview");
+              }}
+            >
+              ← Todos los proyectos
+            </button>
+          ) : (
+            internal && (
+              <button
+                type="button"
+                className="action-btn-primary"
+                disabled={loading || busy}
+                onClick={() => openForm("create")}
+              >
+                + Crear proyecto o servicio
+              </button>
+            )
+          )}
+          <button
+            type="button"
+            disabled={loading || busy || Boolean(form)}
+            onClick={() => void refresh()}
+          >
+            {loading ? "Consultando…" : "Actualizar"}
+          </button>
+        </div>
+      </div>
+      <div className="technical-connection">
+        <span>
+          {record
+            ? record.source === "cloud"
+              ? "Guardado compartido en Supabase"
+              : `${record.pending.length} cambio(s) en este navegador`
+            : "Datos operativos registrados"}
+        </span>
+        <label className="technical-check">
+          <input
+            type="checkbox"
+            checked={localOnly}
+            disabled={busy || Boolean(form)}
+            onChange={(event) => setLocalOnly(event.target.checked)}
+          />
+          Trabajar en este navegador
+        </label>
+        {record && record.pending.length > 0 && (
+          <button
+            type="button"
+            disabled={busy || localOnly}
+            onClick={() => void sync()}
+          >
+            Sincronizar cambios
+          </button>
+        )}
+        {record && record.pending.length > 0 && (
+          <button
+            type="button"
+            disabled={busy || localOnly}
+            onClick={() => setComparing(true)}
+          >
+            Comparar y recuperar cambios
+          </button>
+        )}
+        {record && (
+          <>
+            <button
+              type="button"
+              onClick={() => exportTechnicalWorkspace(record)}
+            >
+              Exportar expediente JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => exportTechnicalCompliance(record.data)}
+            >
+              Exportar cumplimiento CSV
+            </button>
+          </>
+        )}
+      </div>
+      {comparing && record && (
+        <TechnicalConflictReview
+          record={record}
+          actor={actor}
+          onClose={() => setComparing(false)}
+          onPrepared={(saved) => {
+            setRecords((previous) => [
+              saved,
+              ...previous.filter(
+                (row) =>
+                  row.data.core.id !== record.data.core.id &&
+                  row.data.core.id !== saved.data.core.id,
+              ),
+            ]);
+            setSelected(saved.data.core.id);
+            setBackups((previous) => [...previous, record]);
+            setComparing(false);
+            setNotice(
+              saved.pending.length
+                ? "Se conservaron los cambios seleccionados sobre la versión actual. Revisa el proyecto y sincroniza cuando esté listo. Los demás cambios permanecen en la copia local."
+                : "Se conservó la copia local y se recuperó la versión compartida.",
+            );
+          }}
+        />
+      )}
+      {warning && (
+        <div className="technical-notice" role="status">
+          {warning}
+        </div>
+      )}
+      {notice && (
+        <div className="technical-feedback" role="status">
+          {notice}
+        </div>
+      )}
+      {error && (
+        <div className="technical-error" role="alert">
+          {error}
+        </div>
+      )}
+      {!data ? (
+        <>
+          {internal && (
+            <details
+              className="technical-surface technical-incoming"
+              open={incomingOpen}
+              onToggle={(event) => setIncomingOpen(event.currentTarget.open)}
+            >
+              <summary>Entradas comerciales por recibir</summary>
+              <header>
+                <div>
+                  <h3>Entradas comerciales por recibir</h3>
+                  <p className="technical-muted">
+                    Cotizaciones técnicas aprobadas que todavía no están
+                    recibidas en un proyecto compartido.
+                  </p>
+                </div>
+                <span className="technical-status">
+                  {incoming.length} mostrada(s)
+                </span>
+              </header>
+              {entryWarning && (
+                <p className="technical-notice">{entryWarning}</p>
+              )}
+              <label>
+                Filtrar entradas comerciales
+                <input
+                  type="search"
+                  maxLength={160}
+                  value={incomingQuery}
+                  onChange={(event) => setIncomingQuery(event.target.value)}
+                  placeholder="Referencia, empresa o servicio"
+                />
+              </label>
+              {incomingPage.loading && (
+                <p role="status">Consultando entradas…</p>
+              )}
+              <div className="technical-incoming-list">
+                {incomingVisible.map((quote) => (
+                  <article
+                    key={quote.id}
+                    id={`technical-quote-${quote.id}`}
+                    data-focused={quote.id === focusWorkspace?.quoteId}
+                  >
+                    <div>
+                      <strong>
+                        {quote.codigo_consecutivo} · {quote.empresa_nombre}
+                      </strong>
+                      <p>{quote.tematica}</p>
+                    </div>
+                    <button type="button" onClick={() => receive(quote)}>
+                      Recibir y planificar →
+                    </button>
+                  </article>
+                ))}
+              </div>
+              <TechnicalPagination
+                count={incomingVisible.length}
+                hasMore={Boolean(incomingPage.nextCursor)}
+                busy={incomingPage.loading || incomingPage.loadingMore}
+                onMore={() => void incomingPage.loadMore()}
+              />
+            </details>
+          )}
+          <div className="technical-board-toolbar">
+            <label>
+              Buscar empresa, proyecto u orden
+              <input
+                type="search"
+                maxLength={160}
+                placeholder="Buscar en registros reales"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+            <label>
+              Estado
+              <select
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
+              >
+                <option value="">Todos</option>
+                {["planning", "active", "closed"].map((value) => (
+                  <option key={value} value={value}>
+                    {TECHNICAL_LABELS[value]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Tratamiento
+              <select
+                value={kindFilter}
+                onChange={(event) => setKindFilter(event.target.value)}
+              >
+                <option value="">Todos</option>
+                <option value="project">Proyectos</option>
+                <option value="single">Servicios puntuales</option>
+              </select>
+            </label>
+          </div>
+          {loading ? (
+            <p className="technical-muted" role="status">
+              Recuperando los proyectos de tu cuenta…
+            </p>
+          ) : filtered.length ? (
+            <div className="technical-project-grid">
+              {filtered.map((item) => {
+                const project = item.data,
+                  totals = technicalSummary(project),
+                  alerts = technicalAlerts(project).length;
+                return (
+                  <button
+                    key={project.core.id}
+                    type="button"
+                    className="technical-project-card"
+                    onClick={() => {
+                      setSelected(project.core.id);
+                      setSection("overview");
+                      setNotice("");
+                      setError("");
+                    }}
+                  >
+                    <header>
+                      <small>
+                        {TECHNICAL_LABELS[project.core.kind]} ·{" "}
+                        {project.core.arl ||
+                          TECHNICAL_LABELS[project.core.origin]}
+                      </small>
+                      <TechnicalStatus value={project.state} />
+                    </header>
+                    <h3>{project.core.title}</h3>
+                    <p>{project.core.company}</p>
+                    <span>
+                      {project.core.startDate} → {project.core.endDate}
+                    </span>
+                    <footer>
+                      <span>{totals.plannedHours} h planificadas</span>
+                      <span>
+                        {alerts
+                          ? `${alerts} pendiente(s) de atención`
+                          : "Abrir expediente →"}
+                      </span>
+                    </footer>
+                    {item.pending.length > 0 && (
+                      <small>Cambios locales pendientes</small>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <TechnicalEmpty>
+              {records.length
+                ? "No hay proyectos con esos filtros."
+                : internal
+                  ? "Todavía no hay proyectos o servicios técnicos registrados. Crea el primero con sus datos reales o desde una cotización aprobada."
+                  : "No tienes proyectos técnicos asignados. Las asignaciones compartidas aparecerán aquí."}
+            </TechnicalEmpty>
+          )}
+          <TechnicalPagination
+            count={filtered.length}
+            hasMore={Boolean(projects.nextCursor)}
+            busy={loading || projects.loadingMore}
+            onMore={() => void projects.loadMore()}
+          />
+        </>
+      ) : (
+        <>
+          <div className="technical-project-context">
+            <TechnicalStatus value={data.state} />
+            <span>{TECHNICAL_LABELS[data.core.kind]}</span>
+            <span>
+              Director:{" "}
+              {people.find((person) => person.id === data.core.directorId)
+                ?.name ||
+                (data.core.directorId === actor.id
+                  ? actor.name
+                  : data.core.directorId
+                    ? "Cuenta designada"
+                    : "Pendiente de asignar")}
+            </span>
+            <span>{data.orders.length} orden(es) vinculadas</span>
+          </div>
+          <div className="technical-project-layout">
+            <nav
+              className="technical-project-nav"
+              aria-label="Secciones del proyecto"
+            >
+              {allowedSections.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={section === item.id ? "page" : undefined}
+                  data-accent={item.accent}
+                  onClick={() => {
+                    setSection(item.id);
+                    setError("");
+                  }}
+                >
+                  <strong>{item.title}</strong>
+                  <small>{item.description}</small>
+                </button>
+              ))}
+            </nav>
+            <div className="technical-project-content">
+              <div className="technical-section-heading">
+                <div>
+                  <h3>{selectedSection.title}</h3>
+                  <p>{selectedSection.description}</p>
+                </div>
+                {canAdd && (
+                  <button
+                    type="button"
+                    className="action-btn-primary"
+                    disabled={busy}
+                    onClick={() => openForm(addKind[section]!)}
+                  >
+                    + Añadir registro
+                  </button>
+                )}
+              </div>
+              {section !== "overview" && (
+                <div className="technical-project-filters">
+                  <label>
+                    Buscar en esta sección
+                    <input
+                      type="search"
+                      maxLength={160}
+                      value={sectionQuery}
+                      onChange={(event) => setSectionQuery(event.target.value)}
+                      placeholder="Actividad, persona, referencia o contenido"
+                    />
+                  </label>
+                  <label>
+                    Mes
+                    <input
+                      type="month"
+                      value={sectionMonth}
+                      onChange={(event) => setSectionMonth(event.target.value)}
+                    />
+                  </label>
+                  {(sectionQuery || sectionMonth) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSectionQuery("");
+                        setSectionMonth("");
+                      }}
+                    >
+                      Limpiar filtros
+                    </button>
+                  )}
+                  <small>
+                    Los indicadores conservan los totales del proyecto; los
+                    filtros acotan los registros mostrados.
+                  </small>
+                </div>
+              )}
+              <TechnicalSections
+                filterText={sectionQuery}
+                filterMonth={sectionMonth}
+                data={data}
+                section={section}
+                actor={actor}
+                busy={busy}
+                onEdit={openForm}
+                onCommand={command}
+                onReview={openReview}
+                onSection={setSection}
+                onOpenCalendar={
+                  record?.source === "cloud" ? onOpenCalendar : undefined
+                }
+              />
+            </div>
+          </div>
+        </>
+      )}
+      {data &&
+        section === "documents" &&
+        internal &&
+        record?.source === "cloud" && (
+          <TechnicalClientReviews data={data} actor={actor} />
+        )}
+      {data && backups.length > 0 && (
+        <details className="technical-surface">
+          <summary>
+            Copias locales conservadas al recuperar el servidor (
+            {backups.length})
+          </summary>
+          <p className="technical-muted">
+            Se conservan para revisar o conciliar cambios; descargarlas no
+            reemplaza el proyecto compartido.
+          </p>
+          {backups.map((backup, index) => (
+            <button
+              key={index}
+              type="button"
+              onClick={() => exportTechnicalWorkspace(backup)}
+            >
+              Descargar copia {index + 1} · revisión {backup.revision}
+            </button>
+          ))}
+        </details>
+      )}
+      {form && (
+        <TechnicalRecordForm
+          key={`${form.kind}:${form.initial.id}`}
+          kind={form.kind}
+          initial={form.initial}
+          data={data}
+          actor={actor}
+          people={people}
+          quotes={entries}
+          onCancel={() => setForm(null)}
+          onSave={async (value) => {
+            await command(value);
+            setForm(null);
+          }}
+        />
+      )}
+      {review && (
+        <div className="technical-form-backdrop">
+          <div
+            ref={reviewDialog}
+            className="technical-form technical-review-form"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="technical-review-title"
+          >
+            <header>
+              <h3 id="technical-review-title">
+                {review.type === "close"
+                  ? "Liquidación y cierre"
+                  : "Revisión del director"}
+              </h3>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setReview(null)}
+                aria-label="Cerrar revisión"
+              >
+                ×
+              </button>
+            </header>
+            <div className="technical-review-body">
+              {review.type === "activity" && (
+                <label>
+                  Avance técnico verificado (%)
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="any"
+                    value={verifiedProgress}
+                    onChange={(event) =>
+                      setVerifiedProgress(event.target.value)
+                    }
+                  />
+                  <small>
+                    Resultado de la revisión del director, independiente de las
+                    horas reportadas.
+                  </small>
+                </label>
+              )}
+              {review.type === "execution" && (
+                <label>
+                  Horas reconocidas por el entregable
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={recognizedHours}
+                    onChange={(event) => setRecognizedHours(event.target.value)}
+                  />
+                  <small>
+                    Se registran expresamente; no se copian de las horas de
+                    reloj.
+                  </small>
+                </label>
+              )}
+              <label>
+                {review.type === "close"
+                  ? "Resultado de la liquidación, saldos y decisiones autorizadas"
+                  : "Resultado de la revisión / motivo de devolución"}
+                <textarea
+                  autoFocus
+                  rows={5}
+                  maxLength={10000}
+                  required
+                  value={reviewNotes}
+                  onChange={(event) => setReviewNotes(event.target.value)}
+                />
+              </label>
+              {reviewError && (
+                <p className="technical-error" role="alert">
+                  {reviewError}
+                </p>
+              )}
+              <div className="technical-actions">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setReview(null)}
+                >
+                  Cancelar
+                </button>
+                {review.type !== "close" && review.type !== "activity" && (
+                  <button
+                    type="button"
+                    disabled={busy || !reviewNotes.trim()}
+                    onClick={() => void sendReview(false)}
+                  >
+                    Devolver para corregir
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="action-btn-primary"
+                  disabled={busy || !reviewNotes.trim()}
+                  onClick={() => void sendReview(true)}
+                >
+                  {busy
+                    ? "Guardando…"
+                    : review.type === "close"
+                      ? "Confirmar cierre"
+                      : "Aceptar con revisión"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

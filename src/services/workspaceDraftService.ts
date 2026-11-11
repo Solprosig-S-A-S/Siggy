@@ -4,7 +4,7 @@ import { normalizeMapLocation } from "../../supabase/functions/_shared/location.
 import type { WorkspaceDraft } from "../types/workspace";
 const text = z.string(), finite = z.number().finite();
 const parameters = z.object({
-  canal: z.enum(["ARL_SURA", "PARTICULAR"]), empresaNombre: text, empresaNit: text, contactoEmail: text, gestorSuraEmail: text,
+  canal: z.enum(["ARL_SURA", "PARTICULAR"]), nombreArl: text.optional(), empresaNombre: text, empresaNit: text, contactoEmail: text, gestorSuraEmail: text,
   tipoActividad: z.enum(["LUDICA", "NO_LUDICA", "MIXTA"]), tematicaSst: text, aforoPersonas: finite, espacio: z.enum(["ABIERTO", "CERRADO", "MIXTO", "CANCHA", "AUDITORIO"]), municipioZona: text,
   activityLocation: z.unknown().transform(value => normalizeMapLocation(value)), costoTransporteCustom: finite.nullable(), duracionHoras: finite, requiereInsumos: z.boolean(),
   selectedFacilitadorId: text, consecutivoActual: text, generationOptions: z.object({ approach: z.enum(["operativo", "liderazgo", "gamificacion", "normativo", "personalizado"]).optional(), instructions: text.optional() }),

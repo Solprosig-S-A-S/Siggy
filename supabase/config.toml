@@ -63,3 +63,9 @@ verify_jwt = true
 
 [functions.request-access]
 verify_jwt = false
+
+[functions.technical-workflow]
+verify_jwt = true
+
+[functions.technical-client-review]
+verify_jwt = false

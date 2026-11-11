@@ -10,7 +10,7 @@ import { appStorage as localStorage } from "../lib/accountStorage";
 // - Elaboración y Valoración de Matrices de Identificación de Peligros (GTC 45).
 // ========================================================================================
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { formatCOPCurrency } from "../lib/supabase";
 import { DinamicaRagItem, RolSistema } from "../types/enterprise";
 import { generateRealOrDeterministicEmbedding768, sanitizeMonetaryLeakageFromText } from "../services/geminiMultiAgentEngine";
@@ -47,190 +47,22 @@ export interface EquipoOnacRegistro {
 // ========================================================================================
 // PORTAFOLIO TÉCNICO OFICIAL DE SOLPROSIG CARTAGENA (LÍNEA B)
 // ========================================================================================
-export const CATALOGO_TECNICO_PREDETERMINADO: ServicioTecnicoHigiene[] = [
-  {
-    codigo: "SRV-TEC-RUIDO",
-    titulo: "Medición de Ruido Ocupacional y Dosimetría con Certificación ONAC",
-    norma: "Resolución 1792 de 1990 / Resolución 2400 de 1979 / Guía GATISO-HNIR",
-    perfilProfesional: "Especialista en Higiene y Seguridad y Salud en el Trabajo (Licencia Vigente)",
-    horasMinimas: 4,
-    tarifaHoraSura: 195000,
-    tarifaHoraParticular: 245000,
-    requiereEquiposOnac: true,
-    certificadoOnacLab: "Laboratorio Acreditado ONAC ISO/IEC 17025",
-    entregables: [
-      "Informe técnico cuantitativo de niveles de presión sonora (sonometría y dosimetría) firmado con Licencia SST",
-      "Certificados de calibración vigente de sonómetro integrador y dosímetro (laboratorio ONAC)",
-      "Curvas de atenuación acústica y mapa isofónico de áreas críticas",
-      "Matriz de cálculo del Nivel Diario Equivalente (LAeq,d) y recomendaciones de EPP auditivo",
-    ],
-    tematica_sst: "Higiene Industrial y Mediciones Ambientales",
-    alcanceMetodologico:
-      "Evaluación higiénica de niveles de presión sonora continuo equivalente (LAeq) y dosis acumulada de ruido ocupacional en puestos críticos de planta. Incluye verificación acústica previa y posterior in situ con pistófono patrón trazable a laboratorios ONAC, cálculo de índices de exposición y recomendaciones de control en la fuente y medio.",
-  },
-  {
-    codigo: "SRV-TEC-LUX",
-    titulo: "Estudio de Iluminación y Confort Visual (Luxometría Ocupacional RETILAP)",
-    norma: "Resolución 2400 de 1979 / RETILAP (Res. 180540 de 2010)",
-    perfilProfesional: "Especialista en Seguridad y Salud en el Trabajo / Higiene Ocupacional",
-    horasMinimas: 3,
-    tarifaHoraSura: 180000,
-    tarifaHoraParticular: 225000,
-    requiereEquiposOnac: true,
-    certificadoOnacLab: "Luxómetro Digital con Trazabilidad ONAC",
-    entregables: [
-      "Informe técnico de iluminancia por cuadrícula de puntos en puestos de trabajo",
-      "Certificado de calibración metrológica del luxómetro",
-      "Tabla comparativa contra valores mínimos normativos RETILAP (Lux)",
-      "Plan de adecuación luminotécnica, mitigación de fatiga visual y deslumbramiento",
-    ],
-    tematica_sst: "Higiene Industrial y Mediciones Ambientales",
-    alcanceMetodologico:
-      "Medición cuantitativa de iluminancia promedio en puestos de trabajo administrativos y operativos en condiciones diurnas y nocturnas. Cálculo del factor de uniformidad (U0), evaluación de deslumbramiento y contraste según directrices del RETILAP y Res. 2400 de 1979.",
-  },
-  {
-    codigo: "SRV-TEC-PSICO",
-    titulo: "Aplicación y Custodia de la Batería de Riesgo Psicosocial (Res. 2764 de 2022)",
-    norma: "Resolución 2764 de 2022 / Resolución 2646 de 2008 Mintrabajo",
-    perfilProfesional: "Psicólogo con Posgrado en SST y Licencia Vigente (Custodia Exclusiva)",
-    horasMinimas: 8,
-    tarifaHoraSura: 220000,
-    tarifaHoraParticular: 275000,
-    requiereEquiposOnac: false,
-    certificadoOnacLab: "No aplica (Custodia de Historia Clínica Ocupacional)",
-    entregables: [
-      "Informe diagnóstico global y por dominios intralaborales (Forma A para jefes y Forma B para operativos)",
-      "Evaluación de factores extralaborales y escala de sintomatología de estrés",
-      "Documento formal de custodia de cuestionarios individuales bajo reserva médica",
-      "Plan de intervención psicosocial y cronograma de seguimiento ante la ARL",
-    ],
-    tematica_sst: "Riesgo Psicosocial y Clima Laboral Seguro",
-    alcanceMetodologico:
-      "Aplicación presencial de los instrumentos validados por el Ministerio del Trabajo y la Pontificia Universidad Javeriana bajo los lineamientos de la Resolución 2764 de 2022. Tabulación estadística estandarizada, perfil de riesgo por áreas y sesión de retroalimentación a la alta dirección garantizando la estricta reserva legal.",
-  },
-  {
-    codigo: "SRV-TEC-RES0312",
-    titulo: "Auditoría de Estándares Mínimos SG-SST (Resolución 0312 de 2019 / Dec. 1072)",
-    norma: "Resolución 0312 de 2019 / Decreto 1072 de 2015",
-    perfilProfesional: "Auditor Líder SG-SST con Licencia en SST Vigente",
-    horasMinimas: 6,
-    tarifaHoraSura: 200000,
-    tarifaHoraParticular: 250000,
-    requiereEquiposOnac: false,
-    certificadoOnacLab: "No aplica",
-    entregables: [
-      "Matriz de estándares mínimos calificada conforme al ciclo PHVA (7, 21 o 60 estándares)",
-      "Informe de auditoría con no conformidades y observaciones de mejora",
-      "Plan de mejoramiento inmediato estructurado con evidencias para reporte anual ante Mintrabajo y ARL",
-    ],
-    tematica_sst: "Consultoría Técnica SG-SST, Higiene y Batería Psicosocial",
-    alcanceMetodologico:
-      "Auditoría de cumplimiento legal de los estándares mínimos según el tamaño y clase de riesgo de la empresa. Revisión documental, verificación de campo en instalaciones y entrevistas clave para emitir la calificación porcentual oficial y definir las acciones correctivas exigidas por el Ministerio del Trabajo.",
-  },
-  {
-    codigo: "SRV-TEC-EMERG",
-    titulo: "Plan de Prevención, Preparación y Respuesta ante Emergencias y Evacuación",
-    norma: "Decreto 1072 de 2015 Art. 2.2.4.6.25 / Ley 1523 de 2012",
-    perfilProfesional: "Especialista en SST / Consultor en Gestión del Riesgo y Desastres",
-    horasMinimas: 8,
-    tarifaHoraSura: 190000,
-    tarifaHoraParticular: 240000,
-    requiereEquiposOnac: false,
-    certificadoOnacLab: "No aplica",
-    entregables: [
-      "Documento del Plan de Emergencias con análisis de vulnerabilidad por colores",
-      "Planos arquitectónicos de rutas de evacuación, señalización y puntos de encuentro",
-      "Procedimientos Operativos Normalizados (PON) ante incendios, sismos, derrames y emergencias médicas",
-      "Estructura del Sistema Comando de Incidentes (SCI) y roles de brigada",
-    ],
-    tematica_sst: "Trabajo en Equipo y Prevención de Accidentes",
-    alcanceMetodologico:
-      "Levantamiento de amenazas naturales, tecnológicas y sociales en las sedes de la empresa. Valoración del nivel de riesgo, definición de cadenas de llamadas, conformación de la brigada de emergencias y diseño del plan anual de simulacros.",
-  },
-  {
-    codigo: "SRV-TEC-GTC45",
-    titulo: "Matriz de Identificación de Peligros, Evaluación y Valoración de Riesgos (GTC 45)",
-    norma: "Guía Técnica Colombiana GTC 45 / Decreto 1072 de 2015",
-    perfilProfesional: "Especialista en SST con Licencia Vigente",
-    horasMinimas: 6,
-    tarifaHoraSura: 185000,
-    tarifaHoraParticular: 230000,
-    requiereEquiposOnac: false,
-    certificadoOnacLab: "No aplica",
-    entregables: [
-      "Matriz IPEVR en formato digital clasificada por procesos, zonas y cargos",
-      "Calificación cuantitativa de probabilidad, deficiencia, exposición y consecuencia",
-      "Jerarquía de controles aplicados (Eliminación, Sustitución, Ingeniería, Administrativos y EPP)",
-      "Informe técnico de priorización de intervenciones preventivas",
-    ],
-    tematica_sst: "Ergonomía, Higiene Postural y Seguridad Vial",
-    alcanceMetodologico:
-      "Inspección técnica de procesos rutinarios y no rutinarios en todas las áreas de la organización. Identificación de factores de riesgo físicos, químicos, biológicos, biomecánicos y de seguridad, aplicando la metodología GTC 45 versión vigente.",
-  },
-];
-
-export const CATALOGO_TECNICO_HIGIENE: ServicioTecnicoHigiene[] = CATALOGO_TECNICO_PREDETERMINADO;
+const CATALOGO_TECNICO_PREDETERMINADO: ServicioTecnicoHigiene[] = [];
+const DEMO_SERVICE_CODES = new Set([
+  "SRV-TEC-RUIDO",
+  "SRV-TEC-LUX",
+  "SRV-TEC-PSICO",
+  "SRV-TEC-RES0312",
+  "SRV-TEC-EMERG",
+  "SRV-TEC-GTC45",
+]);
 
 // ========================================================================================
 // EQUIPOS ONAC DE HIGIENE INDUSTRIAL (CARTAGENA)
 // ========================================================================================
-const EQUIPOS_ONAC_INICIALES: EquipoOnacRegistro[] = [
-  {
-    id: "EQ-ONAC-01",
-    nombre: "Sonómetro Integrador Tipo 2",
-    marcaModelo: "Casella CEL-620",
-    serial: "SN-849202",
-    certificadoOnac: "ONAC-CAL-2025-0841",
-    laboratorioAcreditado: "Metrología del Caribe S.A.S. (Acreditación ONAC 19-LAB-012)",
-    fechaCalibracion: "2025-02-15",
-    fechaVencimiento: "2026-02-15",
-    variableMedicion: "Ruido Ocupacional continuo dB(A) / dB(C)",
-  },
-  {
-    id: "EQ-ONAC-02",
-    nombre: "Dosímetro Personal de Ruido",
-    marcaModelo: "Quest Edge 5",
-    serial: "DS-11048",
-    certificadoOnac: "ONAC-CAL-2025-0912",
-    laboratorioAcreditado: "Laboratorio Metrológico de Colombia ISO 17025",
-    fechaCalibracion: "2025-03-10",
-    fechaVencimiento: "2026-03-10",
-    variableMedicion: "Dosis Acumulada de Ruido % y TWA",
-  },
-  {
-    id: "EQ-ONAC-03",
-    nombre: "Luxómetro Digital de Rango Amplio",
-    marcaModelo: "Extech HD450",
-    serial: "LX-55201",
-    certificadoOnac: "ONAC-OPT-2025-0144",
-    laboratorioAcreditado: "Metrología Óptica y Luminotécnica Nacional",
-    fechaCalibracion: "2025-01-20",
-    fechaVencimiento: "2026-01-20",
-    variableMedicion: "Iluminancia en Lux y Foot-Candles",
-  },
-  {
-    id: "EQ-ONAC-04",
-    nombre: "Calibrador Acústico Pistonófono 94/114 dB",
-    marcaModelo: "Cirrus CR:515",
-    serial: "CA-90214",
-    certificadoOnac: "ONAC-CAL-2025-0402",
-    laboratorioAcreditado: "Centro de Calibración Acústica del Caribe",
-    fechaCalibracion: "2025-04-18",
-    fechaVencimiento: "2026-04-18",
-    variableMedicion: "Tono patrón 1000 Hz a 94.0 dB / 114.0 dB",
-  },
-  {
-    id: "EQ-ONAC-05",
-    nombre: "Monitor de Estrés Térmico (TGBH)",
-    marcaModelo: "Questemp 34",
-    serial: "QT-33019",
-    certificadoOnac: "ONAC-TER-2024-0730",
-    laboratorioAcreditado: "Metrología Térmica Industrial S.A.S.",
-    fechaCalibracion: "2024-08-05",
-    fechaVencimiento: "2025-08-05",
-    variableMedicion: "Índice de Temperatura de Globo y Bulbo Húmedo (°C)",
-  },
-];
+const EQUIPOS_ONAC_INICIALES: EquipoOnacRegistro[] = [];
+const DEMO_ONAC_IDS = new Set(["EQ-ONAC-01", "EQ-ONAC-02", "EQ-ONAC-03", "EQ-ONAC-04", "EQ-ONAC-05"]);
+const DEMO_ONAC_SERIALS = new Set(["SN-849202", "DS-11048", "LX-55201", "CA-90214", "QT-33019"]);
 
 interface LineaTecnicaHigieneProps {
   currentRole?: RolSistema;
@@ -251,23 +83,33 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
   // Formulario de creación de servicio técnico
   const [titulo, setTitulo] = useState("");
   const [tematicaSst, setTematicaSst] = useState("Higiene Industrial y Mediciones Ambientales");
-  const [norma, setNorma] = useState("Decreto 1072 de 2015 / Res. 0312 de 2019");
-  const [perfilProfesional, setPerfilProfesional] = useState("Especialista en SST con Licencia Vigente");
+  const [norma, setNorma] = useState("");
+  const [perfilProfesional, setPerfilProfesional] = useState("");
   const [horasMinimas, setHorasMinimas] = useState(4);
-  const [tarifaHoraSura, setTarifaHoraSura] = useState(195000);
-  const [tarifaHoraParticular, setTarifaHoraParticular] = useState(235000);
+  const [tarifaHoraSura, setTarifaHoraSura] = useState(0);
+  const [tarifaHoraParticular, setTarifaHoraParticular] = useState(0);
   const [alcanceTecnico, setAlcanceTecnico] = useState("");
-  const [entregablesText, setEntregablesText] = useState("Informe técnico firmado, Plan de intervención SST");
+  const [entregablesText, setEntregablesText] = useState("");
   const [requiereEquiposOnac, setRequiereEquiposOnac] = useState(false);
   const [isSavingService, setIsSavingService] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
   // Filtro de categoría en el catálogo técnico
   const [filtroCategoria, setFiltroCategoria] = useState<string>("TODOS");
+  const [expandedServiceCodes, setExpandedServiceCodes] = useState<Set<string>>(new Set());
+
+  const toggleServiceExpanded = (codigo: string) => {
+    setExpandedServiceCodes((prev) => {
+      const next = new Set(prev);
+      if (next.has(codigo)) next.delete(codigo);
+      else next.add(codigo);
+      return next;
+    });
+  };
 
   // Combinación de servicios guardados en BD + predeterminados oficiales
   const serviciosGuardados: ServicioTecnicoHigiene[] = catalogoDinamicas
-    .filter((row) => row.linea === "TECNICA_HIGIENE")
+    .filter((row) => row.linea === "TECNICA_HIGIENE" && !DEMO_SERVICE_CODES.has(String(row.codigo_dinamica || "")))
     .map((row) => {
       const technical = row as DinamicaRagItem & {
         perfil_profesional_requerido?: string;
@@ -278,13 +120,13 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
         codigo: row.codigo_dinamica,
         titulo: row.titulo,
         norma: row.normativa_sst_referencia ?? "Por registrar",
-        perfilProfesional: technical.perfil_profesional_requerido ?? "Especialista en SST con Licencia Vigente",
+        perfilProfesional: technical.perfil_profesional_requerido ?? "Por registrar",
         horasMinimas: (row.duracion_sugerida_min ?? row.duracion_minutos ?? 0) / 60,
         tarifaHoraSura: row.tarifa_hora_sura,
         tarifaHoraParticular: row.tarifa_hora_particular,
         requiereEquiposOnac: Boolean(technical.requiere_equipos_calibrados),
         certificadoOnacLab: "",
-        entregables: technical.entregables_documentales ?? ["Informe técnico firmado con Licencia SST"],
+        entregables: technical.entregables_documentales ?? [],
         tematica_sst: row.tematica_sst,
         alcanceMetodologico: row.descripcion_metodologica ?? row.objetivo_pedagogico,
       };
@@ -325,7 +167,7 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
       if (!(horasMinimas > 0) || horasMinimas > 8)
         throw new Error("Las horas mínimas deben estar entre 1 y 8 horas por jornada.");
       if (!(tarifaHoraSura > 0) || !(tarifaHoraParticular > 0))
-        throw new Error("Indica tarifas por hora mayores que cero para SURA y Particular.");
+        throw new Error("Indica tarifas por hora mayores que cero para ARL Convenio y Particular.");
 
       const cleanAlcance = sanitizeMonetaryLeakageFromText(alcanceTecnico);
       const embRes = await generateRealOrDeterministicEmbedding768(
@@ -351,12 +193,12 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
         objetivo_pedagogico: cleanAlcance,
         fases_cronograma: [],
         insumos_skus: [],
-        requerimientos_empresa: entregables.length ? entregables : ["Informe técnico firmado con Licencia SST"],
+        requerimientos_empresa: entregables,
         fotos_referencia_urls: [],
         tarifa_hora_sura: tarifaHoraSura,
         tarifa_hora_particular: tarifaHoraParticular,
         perfil_profesional_requerido: perfilProfesional.trim(),
-        entregables_documentales: entregables.length ? entregables : ["Informe técnico firmado con Licencia SST"],
+        entregables_documentales: entregables,
         requiere_equipos_calibrados: requiereEquiposOnac,
         embedding: embRes.vector,
       };
@@ -391,10 +233,10 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
 
   const [estandarCumplidos, setEstandarCumplidos] = useState<number>(() => {
     const saved = localStorage.getItem("siggy_v45_tecnica_res0312_val");
-    if (saved !== null && Number.isFinite(Number(saved))) {
+    if (saved !== null && Number.isFinite(Number(saved)) && saved !== "45") {
       return Math.min(60, Math.max(0, Number(saved)));
     }
-    return 45;
+    return 0;
   });
 
   const handleTipoEmpresaChange = (nuevoTipo: TipoEmpresaRes0312) => {
@@ -458,13 +300,38 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
       const saved = localStorage.getItem("siggy_v45_tecnica_onac_equipos");
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) {
+          const clean = parsed.filter(
+            (eq: any) =>
+              !DEMO_ONAC_IDS.has(String(eq?.id || "")) &&
+              !DEMO_ONAC_SERIALS.has(String(eq?.serial || ""))
+          );
+          if (clean.length !== parsed.length) {
+            localStorage.setItem("siggy_v45_tecnica_onac_equipos", JSON.stringify(clean));
+          }
+          return clean;
+        }
       }
     } catch {
       // Ignorar parse error
     }
     return EQUIPOS_ONAC_INICIALES;
   });
+
+  useEffect(() => {
+    setEquiposOnac((prev) => {
+      const clean = prev.filter(
+        (eq) => !DEMO_ONAC_IDS.has(String(eq?.id || "")) && !DEMO_ONAC_SERIALS.has(String(eq?.serial || ""))
+      );
+      if (clean.length !== prev.length) {
+        try {
+          localStorage.setItem("siggy_v45_tecnica_onac_equipos", JSON.stringify(clean));
+        } catch {}
+        return clean;
+      }
+      return prev;
+    });
+  }, []);
 
   const [mostrarFormEquipo, setMostrarFormEquipo] = useState(false);
   const [nuevoEqNombre, setNuevoEqNombre] = useState("");
@@ -473,6 +340,7 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
   const [nuevoEqCertificado, setNuevoEqCertificado] = useState("");
   const [nuevoEqLab, setNuevoEqLab] = useState("");
   const [nuevoEqVencimiento, setNuevoEqVencimiento] = useState("");
+  const [nuevoEqCalibracion, setNuevoEqCalibracion] = useState("");
   const [nuevoEqVariable, setNuevoEqVariable] = useState("");
 
   const getEstadoCalibracion = (fechaVencimiento: string) => {
@@ -508,21 +376,25 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
     };
   };
 
+  const equiposVencidos = equiposOnac.filter(
+    (eq) => getEstadoCalibracion(eq.fechaVencimiento).estado === "VENCIDO"
+  ).length;
+
   const handleGuardarNuevoEquipo = (e: React.FormEvent) => {
     e.preventDefault();
     if (!nuevoEqNombre.trim() || !nuevoEqSerial.trim() || !nuevoEqCertificado.trim() || !nuevoEqVencimiento) {
       return;
     }
     const nuevo: EquipoOnacRegistro = {
-      id: `EQ-ONAC-${Date.now().toString().slice(-4)}`,
+      id: crypto.randomUUID(),
       nombre: nuevoEqNombre.trim(),
       marcaModelo: nuevoEqMarca.trim() || "No especificado",
       serial: nuevoEqSerial.trim(),
       certificadoOnac: nuevoEqCertificado.trim(),
-      laboratorioAcreditado: nuevoEqLab.trim() || "Laboratorio Acreditado ONAC",
-      fechaCalibracion: new Date().toISOString().slice(0, 10),
+      laboratorioAcreditado: nuevoEqLab.trim(),
+      fechaCalibracion: nuevoEqCalibracion,
       fechaVencimiento: nuevoEqVencimiento,
-      variableMedicion: nuevoEqVariable.trim() || "Medición física/química",
+      variableMedicion: nuevoEqVariable.trim(),
     };
 
     const updated = [nuevo, ...equiposOnac];
@@ -538,6 +410,7 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
     setNuevoEqCertificado("");
     setNuevoEqLab("");
     setNuevoEqVencimiento("");
+    setNuevoEqCalibracion("");
     setNuevoEqVariable("");
     setMostrarFormEquipo(false);
   };
@@ -554,40 +427,6 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
 
   return (
     <div className="module-container">
-      {/* BANNER EXPLICATIVO DE LA LÍNEA B */}
-      <div
-        className="field-group"
-        style={{
-          background: "linear-gradient(135deg, rgba(0, 51, 160, 0.06), rgba(0, 163, 224, 0.04))",
-          padding: "16px 20px",
-          borderRadius: "var(--radius-card)",
-          border: "1px solid rgba(0, 51, 160, 0.15)",
-          marginBottom: 16,
-        }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
-          <div>
-            <span className="mono-code" style={{ fontSize: 11, color: "var(--sura-blue)", fontWeight: 800 }}>
-              DIRECCIÓN TÉCNICA · CONSULTORÍA LEGAL &amp; HIGIENE INDUSTRIAL (CARTAGENA)
-            </span>
-            <h1 style={{ fontSize: 18, margin: "4px 0 6px 0", color: "var(--ink-primary)" }}>
-              Línea B: Servicios Técnicos Especializados y Normativos
-            </h1>
-            <p style={{ fontSize: 12.5, color: "var(--ink-secondary)", maxWidth: 860, margin: 0, lineHeight: 1.5 }}>
-              A diferencia de las dinámicas experienciales de la <strong>Línea A</strong>, la <strong>Línea B</strong> comprende intervenciones técnico-jurídicas obligatorias por el Ministerio del Trabajo: evaluaciones de estándares mínimos SG-SST (Dec. 1072 / Res. 0312), higiene industrial con equipos certificados ONAC, aplicación formal de la batería psicosocial (Res. 2764) y diseño de planes de emergencia para el sector portuario e industrial.
-            </p>
-          </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <span className="status-pill" data-tone="safe">
-              Licencia SST Vigente
-            </span>
-            <span className="status-pill" data-tone="safe">
-              Equipos Trazables ONAC
-            </span>
-          </div>
-        </div>
-      </div>
-
       <div className="grid-two-columns" style={{ gap: 20 }}>
         {/* COLUMNA 1: PORTAFOLIO TÉCNICO OFICIAL */}
         <section className="work-panel">
@@ -603,122 +442,142 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
 
           <div className="panel-body">
             {/* FILTROS DE CATEGORÍA */}
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 14 }}>
+            <div className="chip-cloud" style={{ marginBottom: 14 }}>
               {[
                 { id: "TODOS", label: "Todos" },
-                { id: "HIGIENE_ONAC", label: "🔬 Higiene & Ruido ONAC" },
-                { id: "PSICOSOCIAL", label: "🧠 Batería Psicosocial" },
-                { id: "AUDITORIA_SG", label: "📋 SG-SST & Res. 0312" },
-                { id: "EMERGENCIAS", label: "🚒 Emergencias & Brigadas" },
-              ].map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  className={`preset-pill ${filtroCategoria === f.id ? "active" : ""}`}
-                  onClick={() => setFiltroCategoria(f.id)}
-                  style={{ fontSize: 11 }}
-                >
-                  {f.label}
-                </button>
-              ))}
+                { id: "HIGIENE_ONAC", label: "Higiene y Ruido ONAC" },
+                { id: "PSICOSOCIAL", label: "Batería Psicosocial" },
+                { id: "AUDITORIA_SG", label: "SG-SST y Res. 0312" },
+                { id: "EMERGENCIAS", label: "Emergencias y Brigadas" },
+              ].map((f) => {
+                const isActive = filtroCategoria === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className={`interactive-chip ${isActive ? "active" : ""}`}
+                    data-active={isActive}
+                    onClick={() => setFiltroCategoria(f.id)}
+                  >
+                    {f.label}
+                  </button>
+                );
+              })}
             </div>
 
             {servicios.length === 0 && (
-              <p className="text-muted" style={{ padding: "16px 0", textAlign: "center" }}>
+              <p className="text-muted" style={{ padding: "20px 0", textAlign: "center", fontSize: 12.5 }}>
                 No se encontraron servicios técnicos en esta categoría.
               </p>
             )}
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-              {servicios.map((srv) => (
-                <div
-                  key={srv.codigo}
-                  className="timeline-card"
-                  style={{
-                    borderLeftColor: srv.requiereEquiposOnac ? "var(--sura-blue)" : "#0ea5e9",
-                    gap: 8,
-                    background: "var(--bg-surface-elevated)",
-                    borderRadius: "var(--radius-card)",
-                    padding: "14px 16px",
-                  }}
-                >
-                  <div className="flex-between" style={{ alignItems: "flex-start", gap: 10 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {servicios.map((srv) => {
+                const isExpanded = expandedServiceCodes.has(srv.codigo);
+                const numEntregables = srv.entregables?.length || 0;
+
+                return (
+                  <div
+                    key={srv.codigo}
+                    className="service-catalog-card"
+                  >
+                    {/* Título y Subtítulo limpio en un bloque continuo */}
                     <div>
-                      <span className="mono-code" style={{ fontWeight: 800, color: "var(--sura-blue)", fontSize: 11.5 }}>
-                        {srv.codigo} · Mínimo {srv.horasMinimas} {srv.horasMinimas === 1 ? "hora" : "horas"}
-                      </span>
-                      <h3 style={{ fontSize: 14, margin: "2px 0 0 0", color: "var(--ink-primary)" }}>
+                      <h3 style={{ fontSize: 14, fontWeight: 700, margin: 0, color: "var(--ink-primary)", lineHeight: 1.35 }}>
                         {srv.titulo}
                       </h3>
+                      <div style={{ fontSize: 11.5, color: "var(--ink-secondary)", marginTop: 4, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <span className="mono-code" style={{ fontWeight: 700, color: "var(--area-ink)" }}>{srv.codigo}</span>
+                        <span>·</span>
+                        <span>Mínimo {srv.horasMinimas} horas</span>
+                        <span>·</span>
+                        <span className="status-pill" data-tone={srv.requiereEquiposOnac ? "warning" : "neutral"} style={{ fontSize: 10 }}>
+                          {srv.requiereEquiposOnac ? "Medición ONAC" : "Consultoría Técnica"}
+                        </span>
+                      </div>
                     </div>
 
-                    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
-                      <span
-                        className="status-pill"
-                        data-tone={srv.requiereEquiposOnac ? "warning" : "safe"}
-                        style={{ fontSize: 10.5 }}
-                      >
-                        {srv.requiereEquiposOnac ? "🔬 Medición ONAC" : "📋 Consultoría Técnica"}
-                      </span>
+                    {/* Fila única de Tarifas y Botón de Acción */}
+                    <div className="service-catalog-footer">
+                      <div style={{ display: "flex", alignItems: "baseline", gap: 14, flexWrap: "wrap" }}>
+                        <div>
+                          <span style={{ fontSize: 10.5, color: "var(--ink-secondary)", fontWeight: 600, marginRight: 5 }}>ARL:</span>
+                          <strong style={{ fontSize: 13, color: "var(--ink-primary)", fontWeight: 700 }}>
+                            {srv.tarifaHoraSura ? `${formatCOPCurrency(srv.tarifaHoraSura)}/h` : "Por definir"}
+                          </strong>
+                        </div>
+                        <span style={{ color: "var(--border-subtle)", fontSize: 11 }}>|</span>
+                        <div>
+                          <span style={{ fontSize: 10.5, color: "var(--ink-secondary)", fontWeight: 600, marginRight: 5 }}>Particular (+IVA):</span>
+                          <strong style={{ fontSize: 13, color: "var(--area-ink)", fontWeight: 700 }}>
+                            {srv.tarifaHoraParticular ? `${formatCOPCurrency(srv.tarifaHoraParticular)}/h` : "Por definir"}
+                          </strong>
+                        </div>
+                      </div>
 
-                      {onSelectForCotizador && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <button
                           type="button"
-                          className="action-btn-primary"
-                          style={{ padding: "4px 10px", fontSize: 11, fontWeight: 700 }}
-                          onClick={() => onSelectForCotizador(srv)}
-                          title="Llevar automáticamente este servicio al Cotizador Tri-Panel"
+                          className="action-btn-outline"
+                          onClick={() => toggleServiceExpanded(srv.codigo)}
+                          style={{ padding: "4px 10px", fontSize: 11 }}
                         >
-                          Cotizar Servicio →
+                          {isExpanded ? "Ocultar" : `Detalles (${numEntregables})`}
                         </button>
-                      )}
+
+                        {onSelectForCotizador && (
+                          <button
+                            type="button"
+                            className="action-btn-primary"
+                            style={{ padding: "5px 12px", fontSize: 11.5 }}
+                            onClick={() => onSelectForCotizador(srv)}
+                            title="Cotizar este servicio técnico"
+                          >
+                            Cotizar
+                          </button>
+                        )}
+                      </div>
                     </div>
+
+                    {/* Acordeón de entregables */}
+                    {isExpanded && (
+                      <div
+                        style={{
+                          marginTop: 8,
+                          paddingTop: 8,
+                          borderTop: "1px dashed var(--border-subtle)",
+                          fontSize: 11.5,
+                          color: "var(--ink-secondary)",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 5,
+                        }}
+                      >
+                        <div>
+                          <strong style={{ color: "var(--ink-primary)" }}>Norma Legal: </strong>
+                          <span>{srv.norma}</span>
+                          <span style={{ margin: "0 6px" }}>·</span>
+                          <strong style={{ color: "var(--ink-primary)" }}>Perfil: </strong>
+                          <span>{srv.perfilProfesional}</span>
+                        </div>
+
+                        {numEntregables > 0 && (
+                          <div>
+                            <strong style={{ color: "var(--ink-primary)", display: "block", marginBottom: 2 }}>
+                              Entregables formalizados:
+                            </strong>
+                            <ul style={{ margin: 0, paddingLeft: 16, lineHeight: 1.45 }}>
+                              {srv.entregables.map((ent, idx) => (
+                                <li key={idx}>{ent}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-
-                  <p className="text-muted" style={{ fontSize: 11.5, margin: 0, lineHeight: 1.4 }}>
-                    <strong>Marco Normativo:</strong> {srv.norma} <br />
-                    <strong>Perfil Exigido:</strong> {srv.perfilProfesional}
-                  </p>
-
-                  <div
-                    style={{
-                      background: "rgba(0,0,0,0.02)",
-                      border: "1px solid var(--border-hairline)",
-                      borderRadius: 6,
-                      padding: "8px 10px",
-                      display: "flex",
-                      justifyContent: "space-between",
-                      fontSize: 11.5,
-                      flexWrap: "wrap",
-                      gap: 8,
-                    }}
-                  >
-                    <span>
-                      Tarifa SURA (0% IVA):{" "}
-                      <strong style={{ color: "var(--sura-blue)" }}>
-                        {srv.tarifaHoraSura ? `${formatCOPCurrency(srv.tarifaHoraSura)}/h` : "Por definir"}
-                      </strong>
-                    </span>
-                    <span>
-                      Tarifa Particular (+19% IVA):{" "}
-                      <strong>
-                        {srv.tarifaHoraParticular ? `${formatCOPCurrency(srv.tarifaHoraParticular)}/h` : "Por definir"}
-                      </strong>
-                    </span>
-                  </div>
-
-                  {srv.entregables && srv.entregables.length > 0 && (
-                    <div style={{ fontSize: 11, color: "var(--ink-muted)", marginTop: 2 }}>
-                      <strong>Entregables Formales:</strong>
-                      <ul style={{ margin: "4px 0 0 16px", padding: 0 }}>
-                        {srv.entregables.map((ent, idx) => (
-                          <li key={idx} style={{ marginBottom: 2 }}>{ent}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* FORMULARIO DE REGISTRO DE NUEVO SERVICIO TÉCNICO */}
@@ -810,7 +669,7 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
 
                 <div className="grid-two-columns" style={{ gap: 10 }}>
                   <div className="field-group">
-                    <label className="field-label" htmlFor="srv-tech-tsura">Tarifa Hora SURA (COP, 0% IVA)</label>
+                    <label className="field-label" htmlFor="srv-tech-tsura">Tarifa Hora ARL Convenio (COP, 0% IVA)</label>
                     <input
                       id="srv-tech-tsura"
                       type="number"
@@ -893,77 +752,77 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
         </section>
 
         {/* COLUMNA 2: SIMULADOR RES. 0312 + TABLA DE CONTROL ONAC */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {/* SIMULADOR TÉCNICO RESOLUCIÓN 0312 */}
           <section className="work-panel">
             <div className="panel-header">
               <div>
-                <span className="panel-step-badge">NORMA LEGAL · RES. 0312 DE 2019</span>
-                <h2 style={{ fontSize: 16, marginTop: 4 }}>Simulador de Estándares Mínimos SG-SST</h2>
+                <span className="panel-step-badge">
+                  NORMA LEGAL · RES. 0312 DE 2019
+                </span>
+                <h2 style={{ fontSize: 16, marginTop: 4 }}>
+                  Simulador de Estándares Mínimos SG-SST
+                </h2>
               </div>
-              <span className="status-pill" data-tone={valoracionRes0312.tone}>
+              <span
+                className="status-pill"
+                data-tone={
+                  puntajeRes0312 >= 86
+                    ? "safe"
+                    : puntajeRes0312 >= 61
+                    ? "warning"
+                    : "danger"
+                }
+              >
                 {valoracionRes0312.severidad}
               </span>
             </div>
 
             <div className="panel-body">
               {/* SELECTOR DE TAMAÑO DE EMPRESA SEGÚN NORMA */}
-              <div className="field-group">
-                <label className="field-label" style={{ marginBottom: 6, display: "block" }}>
-                  1. Clasificación Legal de la Empresa Cliente
+              <div className="field-group" style={{ marginBottom: 14 }}>
+                <label className="field-label">
+                  <span>1. Clasificación Legal de la Empresa Cliente</span>
                 </label>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
-                  <button
-                    type="button"
-                    className={`canal-card-btn ${tipoEmpresa === "MICRO_7" ? "active" : ""}`}
-                    data-selected={tipoEmpresa === "MICRO_7"}
-                    onClick={() => handleTipoEmpresaChange("MICRO_7")}
-                    style={{ padding: "8px 10px", textAlign: "left" }}
-                  >
-                    <strong style={{ fontSize: 12, display: "block" }}>Microempresa</strong>
-                    <span style={{ fontSize: 10.5, opacity: 0.85 }}>≤ 10 trab. (Riesgo I-III)</span>
-                    <span className="mono-code" style={{ fontSize: 10, display: "block", marginTop: 4, color: "var(--sura-blue)" }}>
-                      7 Estándares
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`canal-card-btn ${tipoEmpresa === "PEQUENA_21" ? "active" : ""}`}
-                    data-selected={tipoEmpresa === "PEQUENA_21"}
-                    onClick={() => handleTipoEmpresaChange("PEQUENA_21")}
-                    style={{ padding: "8px 10px", textAlign: "left" }}
-                  >
-                    <strong style={{ fontSize: 12, display: "block" }}>Pequeña Empresa</strong>
-                    <span style={{ fontSize: 10.5, opacity: 0.85 }}>11-50 trab. (Riesgo I-III)</span>
-                    <span className="mono-code" style={{ fontSize: 10, display: "block", marginTop: 4, color: "var(--sura-blue)" }}>
-                      21 Estándares
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`canal-card-btn ${tipoEmpresa === "GRANDE_60" ? "active" : ""}`}
-                    data-selected={tipoEmpresa === "GRANDE_60"}
-                    onClick={() => handleTipoEmpresaChange("GRANDE_60")}
-                    style={{ padding: "8px 10px", textAlign: "left" }}
-                  >
-                    <strong style={{ fontSize: 12, display: "block" }}>Mediana/Grande</strong>
-                    <span style={{ fontSize: 10.5, opacity: 0.85 }}>&gt; 50 trab. o Riesgo IV-V</span>
-                    <span className="mono-code" style={{ fontSize: 10, display: "block", marginTop: 4, color: "var(--sura-blue)" }}>
-                      60 Estándares
-                    </span>
-                  </button>
+                  {[
+                    { id: "MICRO_7" as const, titulo: "Microempresa", detalle: "Hasta 10 trab. (Riesgo I-III)", estandares: "7 Estándares" },
+                    { id: "PEQUENA_21" as const, titulo: "Pequeña", detalle: "11-50 trab. (Riesgo I-III)", estandares: "21 Estándares" },
+                    { id: "GRANDE_60" as const, titulo: "Mediana / Grande", detalle: "Más de 50 trab. o Riesgo IV-V", estandares: "60 Estándares" },
+                  ].map((emp) => {
+                    const isSelected = tipoEmpresa === emp.id;
+                    return (
+                      <button
+                        key={emp.id}
+                        type="button"
+                        className={`canal-card-btn ${isSelected ? "active" : ""}`}
+                        data-selected={isSelected}
+                        onClick={() => handleTipoEmpresaChange(emp.id)}
+                        style={{ padding: "10px 12px" }}
+                      >
+                        <strong style={{ fontSize: 12.5, color: isSelected ? "var(--area-ink)" : "var(--ink-primary)", display: "block" }}>
+                          {emp.titulo}
+                        </strong>
+                        <span style={{ fontSize: 10.5, color: "var(--ink-secondary)", display: "block", marginTop: 2 }}>{emp.detalle}</span>
+                        <span className="mono-code" style={{ fontSize: 10.5, fontWeight: 700, color: "var(--area-ink)", display: "block", marginTop: 4 }}>
+                          {emp.estandares}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* SLIDER DE ESTÁNDARES CUMPLIDOS */}
-              <div className="field-group" style={{ marginTop: 14 }}>
-                <div className="field-label" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span>Estándares Cumplidos Verificados:</span>
-                  <strong style={{ fontSize: 15, color: "var(--sura-blue)" }}>
-                    {estandarCumplidos} de {maxEstandares} ({puntajeRes0312}%)
-                  </strong>
+              {/* SLIDER ÚNICO DE ESTÁNDARES */}
+              <div className="field-group" style={{ marginBottom: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, color: "var(--ink-primary)" }}>
+                    2. Estándares Cumplidos Verificados
+                  </span>
+                  <div style={{ fontSize: 13, color: "var(--ink-primary)" }}>
+                    <strong>{estandarCumplidos} de {maxEstandares}</strong>
+                    <span className="mono-code" style={{ color: "var(--area-ink)", marginLeft: 6, fontWeight: 700 }}>({puntajeRes0312}%)</span>
+                  </div>
                 </div>
 
                 <input
@@ -974,75 +833,96 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
                   step={1}
                   value={estandarCumplidos}
                   onChange={(e) => handleSliderChange(Number(e.target.value))}
+                  style={{ width: "100%", cursor: "pointer", accentColor: "var(--area-color)" }}
                 />
 
-                <div className="quick-presets-row" style={{ marginTop: 8 }}>
-                  <span className="presets-label">Rápidos:</span>
+                {/* ATAJOS RÁPIDOS DISCRETOS */}
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 11, color: "var(--ink-secondary)" }}>Atajos:</span>
                   {(tipoEmpresa === "MICRO_7"
                     ? [0, 3, 5, 7]
                     : tipoEmpresa === "PEQUENA_21"
                     ? [0, 10, 15, 21]
                     : [0, 20, 40, 55, 60]
-                  ).map((val) => (
-                    <button
-                      key={val}
-                      type="button"
-                      className={`preset-pill ${estandarCumplidos === val ? "active" : ""}`}
-                      onClick={() => handleSliderChange(val)}
-                    >
-                      {val}
-                    </button>
-                  ))}
+                  ).map((val) => {
+                    const isValActive = estandarCumplidos === val;
+                    return (
+                      <button
+                        key={val}
+                        type="button"
+                        className={`preset-pill ${isValActive ? "active" : ""}`}
+                        onClick={() => handleSliderChange(val)}
+                      >
+                        {val}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               {/* DICTAMEN OFICIAL MINTRABAJO */}
               <div
-                className="doc-section"
                 style={{
-                  background: "var(--bg-surface-elevated)",
-                  borderRadius: "var(--radius-card)",
-                  padding: "14px 16px",
-                  border: "1px solid var(--border-hairline)",
-                  marginTop: 12,
+                  background: "var(--bg-surface-subtle)",
+                  border: "1px solid var(--border-subtle)",
+                  borderRadius: "var(--radius-subtle)",
+                  padding: "12px 14px",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
                 }}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <h4 style={{ margin: 0, fontSize: 13 }}>Dictamen Normativo Oficial (Art. 27 Res. 0312)</h4>
-                  <span className="status-pill" data-tone={valoracionRes0312.tone}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--ink-primary)" }}>
+                    Dictamen Oficial Art. 27 Res. 0312
+                  </span>
+                  <span
+                    className="status-pill"
+                    data-tone={
+                      puntajeRes0312 >= 86
+                        ? "safe"
+                        : puntajeRes0312 >= 61
+                        ? "warning"
+                        : "danger"
+                    }
+                  >
                     {valoracionRes0312.nivel}
                   </span>
                 </div>
 
-                <p style={{ fontSize: 12, color: "var(--ink-secondary)", margin: "8px 0 0 0", lineHeight: 1.5 }}>
+                <div style={{ fontSize: 12, color: "var(--ink-secondary)", lineHeight: 1.5 }}>
                   {valoracionRes0312.dictamen}
-                </p>
+                </div>
 
                 <div
                   style={{
                     display: "flex",
                     justifyContent: "space-between",
-                    fontSize: 11.5,
-                    marginTop: 10,
+                    alignItems: "center",
                     paddingTop: 8,
                     borderTop: "1px solid var(--border-hairline)",
-                    color: "var(--ink-muted)",
+                    flexWrap: "wrap",
+                    gap: 8,
+                    fontSize: 12,
                   }}
                 >
-                  <span>Plazo de reporte ARL: <strong>{valoracionRes0312.plazoArl}</strong></span>
-                  {onSelectForCotizador && (
+                  <span style={{ color: "var(--ink-secondary)" }}>
+                    Plazo legal ARL: <strong style={{ color: "var(--ink-primary)" }}>{valoracionRes0312.plazoArl}</strong>
+                  </span>
+
+                  {onSelectForCotizador && todosLosServicios.length > 0 && (
                     <button
                       type="button"
-                      className="auth-inline-link"
-                      style={{ fontSize: 11.5, fontWeight: 700 }}
+                      className="action-btn-primary"
+                      style={{ fontSize: 11.5, padding: "5px 12px" }}
                       onClick={() => {
                         const auditServ =
                           todosLosServicios.find((s) => s.codigo === "SRV-TEC-RES0312") ||
-                          CATALOGO_TECNICO_PREDETERMINADO[3];
-                        onSelectForCotizador(auditServ);
+                          todosLosServicios[0];
+                        if (auditServ) onSelectForCotizador(auditServ);
                       }}
                     >
-                      Cotizar Auditoría / Regularización SG-SST →
+                      Cotizar Auditoría / Regularización
                     </button>
                   )}
                 </div>
@@ -1054,17 +934,28 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
           <section className="work-panel">
             <div className="panel-header">
               <div>
-                <span className="panel-step-badge">HIGIENE AMBIENTAL · TRAZABILIDAD ONAC</span>
-                <h2 style={{ fontSize: 16, marginTop: 4 }}>Control de Equipos Calibrados</h2>
+                <span className="panel-step-badge">
+                  HIGIENE AMBIENTAL · TRAZABILIDAD ONAC
+                </span>
+                <h2 style={{ fontSize: 16, marginTop: 4 }}>
+                  Control de Equipos Calibrados
+                </h2>
               </div>
-              <button
-                type="button"
-                className="action-btn-outline"
-                style={{ fontSize: 11, padding: "3px 8px" }}
-                onClick={() => setMostrarFormEquipo(!mostrarFormEquipo)}
-              >
-                {mostrarFormEquipo ? "Cerrar" : "+ Añadir Equipo"}
-              </button>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                {equiposVencidos > 0 && (
+                  <span className="status-pill" data-tone="danger">
+                    {equiposVencidos} {equiposVencidos === 1 ? "vencido" : "vencidos"}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className={mostrarFormEquipo ? "action-btn-outline" : "action-btn-primary"}
+                  style={{ fontSize: 11.5, padding: "5px 12px" }}
+                  onClick={() => setMostrarFormEquipo(!mostrarFormEquipo)}
+                >
+                  {mostrarFormEquipo ? "Cerrar" : "+ Añadir Instrumento"}
+                </button>
+              </div>
             </div>
 
             <div className="panel-body">
@@ -1073,38 +964,42 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
                 <form
                   onSubmit={handleGuardarNuevoEquipo}
                   style={{
-                    background: "var(--bg-surface-elevated)",
-                    padding: 12,
-                    borderRadius: 8,
+                    background: "var(--bg-surface-subtle)",
+                    padding: 14,
+                    borderRadius: "var(--radius-subtle)",
                     border: "1px solid var(--border-subtle)",
-                    marginBottom: 12,
+                    marginBottom: 14,
                     display: "flex",
                     flexDirection: "column",
-                    gap: 8,
+                    gap: 10,
                   }}
                 >
-                  <strong style={{ fontSize: 12 }}>Registrar Instrumento de Medición ONAC</strong>
+                  <strong style={{ fontSize: 12.5, color: "var(--ink-primary)" }}>
+                    Registrar Instrumento de Medición ONAC
+                  </strong>
+
                   <div className="grid-two-columns" style={{ gap: 8 }}>
                     <input
                       type="text"
-                      className="input-text"
-                      placeholder="Nombre del equipo (ej. Luxómetro)"
+                      className="input-clean"
+                      placeholder="Nombre del Equipo (ej. Sonómetro)"
                       value={nuevoEqNombre}
                       onChange={(e) => setNuevoEqNombre(e.target.value)}
                       required
                     />
                     <input
                       type="text"
-                      className="input-text"
-                      placeholder="Marca y Modelo (ej. Extech HD450)"
+                      className="input-clean"
+                      placeholder="Marca y Modelo (ej. Casella CEL-620)"
                       value={nuevoEqMarca}
                       onChange={(e) => setNuevoEqMarca(e.target.value)}
                     />
                   </div>
+
                   <div className="grid-two-columns" style={{ gap: 8 }}>
                     <input
                       type="text"
-                      className="input-text"
+                      className="input-clean"
                       placeholder="Serial de Fábrica"
                       value={nuevoEqSerial}
                       onChange={(e) => setNuevoEqSerial(e.target.value)}
@@ -1112,100 +1007,111 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
                     />
                     <input
                       type="text"
-                      className="input-text"
+                      className="input-clean"
                       placeholder="N° Certificado ONAC"
                       value={nuevoEqCertificado}
                       onChange={(e) => setNuevoEqCertificado(e.target.value)}
                       required
                     />
                   </div>
+
                   <div className="grid-two-columns" style={{ gap: 8 }}>
                     <input
                       type="text"
-                      className="input-text"
-                      placeholder="Laboratorio Acreditado"
+                      className="input-clean"
+                      placeholder="Laboratorio Calibrador"
                       value={nuevoEqLab}
                       onChange={(e) => setNuevoEqLab(e.target.value)}
                     />
-                    <div>
-                      <label style={{ fontSize: 10.5, color: "var(--ink-secondary)", display: "block" }}>
-                        Fecha de Vencimiento de Calibración
-                      </label>
-                      <input
-                        type="date"
-                        className="input-text"
-                        value={nuevoEqVencimiento}
-                        onChange={(e) => setNuevoEqVencimiento(e.target.value)}
-                        required
-                      />
-                    </div>
+                    <input
+                      type="date"
+                      className="input-clean"
+                      value={nuevoEqVencimiento}
+                      onChange={(e) => setNuevoEqVencimiento(e.target.value)}
+                      required
+                    />
                   </div>
+
+                  <label className="field-label">Fecha real de calibración (si consta en el certificado)<input type="date" className="input-clean" value={nuevoEqCalibracion} max={nuevoEqVencimiento||undefined} onChange={event=>setNuevoEqCalibracion(event.target.value)}/></label>
                   <input
                     type="text"
-                    className="input-text"
-                    placeholder="Variable de Medición (ej. Nivel sonoro en dB)"
+                    className="input-clean"
+                    placeholder="Variable de Medición (ej. Ruido en dB)"
                     value={nuevoEqVariable}
                     onChange={(e) => setNuevoEqVariable(e.target.value)}
                   />
-                  <button type="submit" className="action-btn-primary" style={{ fontSize: 11, padding: "6px 12px" }}>
-                    Guardar Instrumento ONAC
-                  </button>
+
+                  <div style={{ display: "flex", justifyContent: "flex-end", gap: 6, marginTop: 4 }}>
+                    <button
+                      type="button"
+                      className="action-btn-outline"
+                      onClick={() => setMostrarFormEquipo(false)}
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      className="action-btn-primary"
+                    >
+                      Guardar
+                    </button>
+                  </div>
                 </form>
               )}
 
-              {/* TABLA CON SEMÁFORO DE VENCIMIENTO */}
-              <div className="table-touch-container" tabIndex={0} role="region" aria-label="Equipos de higiene industrial">
+              {/* TABLA UNIFICADA */}
+              <div className="table-touch-container">
                 <table className="financial-breakdown-table">
                   <thead>
                     <tr>
                       <th>Instrumento / Marca</th>
-                      <th>Serial / Certificado ONAC</th>
-                      <th>Estado de Calibración</th>
-                      <th>Acción</th>
+                      <th>Serial / Certificado</th>
+                      <th>Estado Calibración</th>
+                      <th style={{ textAlign: "center" }}>Acción</th>
                     </tr>
                   </thead>
                   <tbody>
                     {equiposOnac.length === 0 ? (
                       <tr>
-                        <td colSpan={4}>No hay equipos registrados.</td>
+                        <td colSpan={4} style={{ padding: "20px 12px", textAlign: "center", color: "var(--ink-muted)" }}>
+                          No hay equipos ONAC registrados.
+                        </td>
                       </tr>
                     ) : (
                       equiposOnac.map((eq) => {
                         const semaforo = getEstadoCalibracion(eq.fechaVencimiento);
+                        const isExpired = semaforo.estado === "VENCIDO";
+
                         return (
                           <tr key={eq.id}>
                             <td>
-                              <strong>{eq.nombre}</strong>
-                              <small style={{ display: "block", color: "var(--ink-muted)", fontSize: 10.5 }}>
-                                {eq.marcaModelo} · {eq.variableMedicion}
-                              </small>
+                              <strong style={{ color: "var(--ink-primary)", display: "block" }}>{eq.nombre}</strong>
+                              <span style={{ color: "var(--ink-secondary)", fontSize: 11 }}>{eq.marcaModelo} · {eq.variableMedicion}</span>
                             </td>
+
                             <td>
-                              <span className="mono-code" style={{ fontSize: 11 }}>{eq.serial}</span>
-                              <small style={{ display: "block", color: "var(--ink-secondary)", fontSize: 10.5 }}>
-                                Cert: {eq.certificadoOnac}
-                              </small>
-                              <small style={{ display: "block", color: "var(--ink-muted)", fontSize: 10 }}>
-                                {eq.laboratorioAcreditado}
-                              </small>
+                              <span className="mono-code" style={{ fontWeight: 600 }}>{eq.serial}</span>
+                              <span style={{ display: "block", color: "var(--ink-secondary)", fontSize: 11 }}>Cert: {eq.certificadoOnac}</span>
                             </td>
+
                             <td>
-                              <span className="status-pill" data-tone={semaforo.tone} style={{ fontSize: 10.5 }}>
-                                {semaforo.badge}
+                              <span className="status-pill" data-tone={isExpired ? "danger" : "safe"}>
+                                {isExpired ? "Vencida" : "Vigente"}
                               </span>
-                              <small style={{ display: "block", color: "var(--ink-muted)", fontSize: 10, marginTop: 2 }}>
+                              <span style={{ display: "block", color: "var(--ink-secondary)", fontSize: 10.5, marginTop: 2 }}>
                                 Vence: {eq.fechaVencimiento}
-                              </small>
+                              </span>
                             </td>
-                            <td>
+
+                            <td style={{ textAlign: "center" }}>
                               <button
                                 type="button"
                                 className="action-btn-outline"
-                                style={{ padding: "2px 6px", fontSize: 10 }}
                                 onClick={() => handleEliminarEquipo(eq.id)}
-                                title="Eliminar instrumento de la lista"
+                                title="Eliminar instrumento"
+                                style={{ padding: "3px 8px", fontSize: 11 }}
                               >
-                                ✕
+                                Eliminar
                               </button>
                             </td>
                           </tr>

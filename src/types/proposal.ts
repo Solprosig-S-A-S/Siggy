@@ -34,4 +34,23 @@ export interface StructuredProposalDraft {
   requirements: string[];
   phases: FaseCronograma[];
   images?: DocumentImage[];
+  materialesSugeridosIA?: Array<{
+    nombre_insumo: string;
+    categoria?: string;
+    cantidad_sugerida?: number;
+    justificacion?: string;
+    costo_unitario_estimado?: number;
+  }>;
+  presupuestoGastos?: {
+    itemsGastos: any[];
+    totalGastoMateriales: number;
+    totalBrutoFacilitador: number;
+    gastoTransporteEfectivo: number;
+    totalGastosDirectos: number;
+    margenNetoSolprosig: number;
+    porcentajeMargenSolprosig: number;
+    tarifaReteFuente: number;
+    tarifaReteIca: number;
+    netoGiroFacilitador: number;
+  };
 }

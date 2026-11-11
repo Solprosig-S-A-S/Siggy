@@ -191,7 +191,7 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
   } else {
     section("financial", "Detalle de la propuesta", "01");
     const money = (value: number) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(value);
-    if (input.canal === "ARL_SURA") add("commercial-recipient", "Documento de gestión dirigido al gestor del convenio ARL SURA.", { fontSize: 8.5, color: DOCUMENT_MUTED, label: "Destinatario de la propuesta económica" });
+    if (input.canal === "ARL_SURA") add("commercial-recipient", `Documento de gestión dirigido al gestor del convenio ${input.nombreArl || "ARL"}.`, { fontSize: 8.5, color: DOCUMENT_MUTED, label: "Destinatario de la propuesta económica" });
     add("financial-basis", `Honorarios: ${input.duracionHoras} horas × ${money(input.liquidacion.tarifaHora)} × factor de aforo ${input.liquidacion.factorAforo}.`, { fontSize: 9, color: DOCUMENT_MUTED, label: "Cálculo de honorarios" });
     const rows: Array<[string, string]> = [
       ["Honorarios profesionales", money(input.liquidacion.subtotalHonorarios)], ["Insumos y materiales", money(input.liquidacion.subtotalInsumos)],

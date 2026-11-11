@@ -16,13 +16,16 @@ global.localStorage = {
 };
 global.window = { dispatchEvent() {}, location: { search: "" } };
 global.CustomEvent = class { constructor(type) { this.type = type; } };
-const cloudClient = { rpc: async (name, args) => { writes.push({ rpc: name, args }); return { data: args.p_event?.id, error: cloudError }; }, from: table => {
-  const query = { select() { return this; }, in() { return this; }, order() { return this; }, eq() { return this; }, neq() { return this; }, lt() { return this; }, gt() { return this; }, limit() { return this; },
+const cloudClient = { auth: { getSession: async () => ({ data: { session: { user: { id: "test-account" } } } }) }, rpc: async (name, args) => { writes.push({ rpc: name, args }); return { data: { ...args.p_event, updated_at: "2030-01-01T00:00:00Z" }, error: cloudError }; }, from: table => {
+  let payload, operation, offset = 0, end;
+  const query = { select() { return this; }, in() { return this; }, order() { return this; }, eq() { return this; }, is() { return this; }, neq() { return this; }, lt() { return this; }, gt() { return this; }, limit() { return this; }, range(a,b) { offset=a; end=b; return this; },
     upsert(value) { writes.push({ table, value }); return this; },
+    insert(value) { payload=value; operation="insert"; writes.push({ table, value }); return this; },
+    update(value) { payload=value; operation="update"; writes.push({ table, value }); return this; },
     delete() { writes.push({ table, action: "delete" }); return this; },
     async maybeSingle() { const data = cloudRowsByTable[table] ?? cloudRows; return { data: Array.isArray(data) ? data[0] ?? null : data, error: cloudError }; },
-    async single() { return this.maybeSingle(); },
-    then(resolve, reject) { return Promise.resolve({ data: cloudRowsByTable[table] ?? cloudRows, error: cloudError }).then(resolve, reject); },
+    async single() { return operation ? { data: { ...payload, updated_at: "2030-01-01T00:00:00Z" }, error: cloudError } : this.maybeSingle(); },
+    then(resolve, reject) { const rows=cloudRowsByTable[table] ?? cloudRows; return Promise.resolve({ data: Array.isArray(rows) ? rows.slice(offset, end === undefined ? undefined : end+1) : rows, error: cloudError }).then(resolve, reject); },
   }; return query;
 } };
 function load(relative) {
@@ -63,10 +66,14 @@ function load(relative) {
   assert.deepEqual(bridge.getLocalBacklogOrders(), []);
   assert.deepEqual(bridge.getLocalMovementLogs(), []);
   const types = load("src/types/enterprise.ts");
-  for (const key of ["BANCO_RAG_SEED", "FACILITADORES_PILA_SEED", "ZONAS_TRANSPORTE_SEED", "INSUMOS_CATALOGO_SEED"]) assert.deepEqual(types[key], []);
+  assert.deepEqual(types.FACILITADORES_PILA_SEED, []);
+  assert.equal(types.BANCO_RAG_SEED.length > 0, true);
+  assert.deepEqual(types.ZONAS_TRANSPORTE_SEED, []);
+  assert.deepEqual(types.INSUMOS_CATALOGO_SEED, []);
   const repo = load("src/services/supabaseRepository.ts").SupabaseEnterpriseRepository;
   const state = await repo.loadInitialEnterpriseState();
-  for (const key of ["bancoRag", "facilitadores", "zonasTransporte", "cotizaciones", "ordenesLogistica", "paquetesSura"]) assert.deepEqual(state[key], []);
+  for (const key of ["facilitadores", "zonasTransporte", "catalogoInsumos", "cotizaciones", "ordenesLogistica", "paquetesSura"]) assert.deepEqual(state[key], []);
+  assert.equal(state.bancoRag.length > 0, true);
   await assert.rejects(repo.dispatchDualQuoteViaEdgeFunction({ consecutivo: "real-quote" }), /No se ha enviado/);
   await assert.rejects(repo.radicarPaqueteAuditoriaSuraRpc({ consecutivo: "real-quote" }), /evidencias reales/);
   assert.equal(localStorage.getItem("siggy_v45_bandeja_correos_operaciones"), null);
@@ -79,7 +86,7 @@ function load(relative) {
   assert.throws(() => service.validateCalendarEvent({ ...actual, end_time: actual.start_time }, []), /posterior/);
   assert.throws(() => service.validateCalendarEvent({ ...actual, location_address: " ", latitude: undefined, longitude: undefined, activity_location: null }, []), /Selecciona|Completa/);
   const source = await service.saveLudicaCalendarEvent(actual, [], "admin_operaciones", "Creación solicitada");
-  assert.equal(source, "local"); assert.equal(bridge.getLocalScheduledEvents().length, 1);
+  assert.equal(source.source, "local"); assert.equal(bridge.getLocalScheduledEvents().length, 1);
   const moved = { ...actual, start_time: service.calendarTimestamp(testDate, "10:00"), end_time: service.calendarTimestamp(testDate, "11:00") };
   await service.saveLudicaCalendarEvent(moved, [actual], "admin_operaciones", "Cambio solicitado por la empresa");
   assert.equal(bridge.getLocalScheduledEvents().length, 1);
@@ -137,7 +144,7 @@ function load(relative) {
   assert.equal(service.getActualLocalEvents().length, 0);
   cloudError = null;
   await service.saveLudicaCalendarEvent(fromRequest, [], "admin_operaciones", "Programación", card.consecutivo_siggy);
-  assert.equal(writes.at(-1).rpc, "schedule_ludica_activity");
+  assert.equal(writes.at(-1).rpc, "schedule_calendar_request");
   assert.equal(writes.at(-1).args.p_quote_code, card.consecutivo_siggy);
   assert.equal(bridge.getLocalBacklogOrders().length, 0);
   bridge.saveLocalBacklogOrder(card);
@@ -241,7 +248,7 @@ function load(relative) {
 
   // Test calendar event deletion
   cloud = true;
-  const delSource = await service.deleteLudicaCalendarEvent("real-event", "admin_operaciones");
+  const delSource = await service.deleteLudicaCalendarEvent("real-event", "admin_operaciones", "2030-01-01T00:00:00Z");
   assert.equal(delSource, "cloud");
   assert.equal(writes.at(-1).table, "calendar_events");
   assert.equal(writes.at(-1).action, "delete");

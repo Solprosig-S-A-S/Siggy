@@ -24,9 +24,13 @@ import {
   scanPayloadForMonetaryLeakage,
   TipoActividad,
   TipoEspacio,
+  TipoLineaMisional,
+  TipoTecnologia,
   ZONAS_TRANSPORTE_SEED,
   ZonaTransporte,
 } from "./types/enterprise";
+import { InventarioTechService } from "./services/inventarioTechService";
+import { LogisticaInsumosAiService } from "./services/logisticaInsumosAiService";
 import {
   getRuntimeConfig,
   isLiveGeminiConfigured,
@@ -66,6 +70,9 @@ import {
 import { ModuloOperacionesAuditoria } from "./components/ModuloOperacionesAuditoria";
 import { ModuloLogisticaTransporte } from "./components/ModuloLogisticaTransporte";
 import { PortalFacilitadorExterno } from "./components/PortalFacilitadorExterno";
+const TechnicalLineModule=React.lazy(()=>import("./components/technical/TechnicalLineModule").then(module=>({default:module.TechnicalLineModule})));
+const TechnicalConsultantArea=React.lazy(()=>import("./components/technical/TechnicalConsultantArea").then(module=>({default:module.TechnicalConsultantArea})));
+const TechnicalInbox=React.lazy(()=>import("./components/technical/TechnicalInbox").then(module=>({default:module.TechnicalInbox})));
 import { ModuloGobernanzaRag } from "./components/ModuloGobernanzaRag";
 import { bogotaDate, bogotaTime, getActualLocalEvents, loadLudicaCalendar, LudicaCalendarEvent } from "./services/ludicaCalendarService";
 import { generateMethodologicalDraft } from "./services/geminiProposalService";
@@ -113,6 +120,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const [activeModule, updateActiveModule] = useState<ActiveModule>(identity.role === "facilitador_externo" ? "FACILITADOR_PORTAL" : "MAPA_PROCESOS");
   const [isMobileSheetOpen, setIsMobileSheetOpen] = useState<boolean>(false);
   const [agendaRequestCode, setAgendaRequestCode] = useState<string | null>(null);
+  const [technicalFocus,setTechnicalFocus]=useState<{id:string;request:string;tab?:"operation"|"observations";quoteId?:string;observationId?:string;assignmentId?:string}|null>(null);
   const [agendaFocusId, setAgendaFocusId] = useState<string | null>(null);
   const [scheduledActivities, setScheduledActivities] = useState<LudicaCalendarEvent[]>(getActualLocalEvents);
 
@@ -163,6 +171,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
   // Parámetros del Panel 1 (Matriz de Entrada del Cotizador)
   const [canal, setCanal] = useState<CanalCliente>("ARL_SURA");
+  const [nombreArl, setNombreArl] = useState<string>("ARL SURA");
   const [empresaNombre, setEmpresaNombre] = useState<string>(
     "",
   );
@@ -184,6 +193,9 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const [costoTransporteCustom, setCostoTransporteCustom] = useState<number | null>(null);
   const [duracionHoras, setDuracionHoras] = useState<number>(2);
   const [requiereInsumos, setRequiereInsumos] = useState<boolean>(true);
+  const [requiereEquiposTech, setRequiereEquiposTech] = useState<boolean>(false);
+  const [tipoEquipoTech, setTipoEquipoTech] = useState<TipoTecnologia>("REALIDAD_VIRTUAL");
+  const [cantidadEquiposTech, setCantidadEquiposTech] = useState<number>(2);
   const [selectedFacilitadorId, setSelectedFacilitadorId] = useState<string>(
     "",
   );
@@ -214,6 +226,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const [aiSynthesizedTimeline, setAiSynthesizedTimeline] = useState<
     NonNullable<DinamicaRagItem["fases_cronograma"]> | null
   >(null);
+  const [aiSynthesizedMateriales, setAiSynthesizedMateriales] = useState<any[]>([]);
 
   const [customMethodologicalNotes, setCustomMethodologicalNotes] = useState<string>(
     "",
@@ -243,13 +256,13 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   });
   const [isEditingTimelinePhases, setIsEditingTimelinePhases] = useState<boolean>(false);
   const workspaceSnapshot: WorkspaceDraft = { version: 1, savedAt: "", parameters: {
-    canal, empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, tipoActividad, tematicaSst, aforoPersonas, espacio,
+    canal, nombreArl, empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, tipoActividad, tematicaSst, aforoPersonas, espacio,
     municipioZona, activityLocation, costoTransporteCustom, duracionHoras, requiereInsumos, selectedFacilitadorId, consecutivoActual, generationOptions,
   }, proposal: { aiSynthesizedDinamicaId, aiSynthesizedTitle, aiSynthesizedObjective, aiSynthesizedTimeline, proposalImages, documentLayout,
     proposalSpecificObjectives, proposalImpact, proposalLegalReference, proposalRequirements, customMethodologicalNotes } };
   const { ready: workspaceReady, status: draftSaveStatus } = useWorkspaceDraft(workspaceSnapshot, saved => {
         const p = saved.parameters, d = saved.proposal;
-        setCanal(p.canal); setEmpresaNombre(p.empresaNombre); setEmpresaNit(p.empresaNit);
+        setCanal(p.canal); setNombreArl(p.nombreArl || (p.canal === "ARL_SURA" ? "ARL SURA" : "")); setEmpresaNombre(p.empresaNombre); setEmpresaNit(p.empresaNit);
         setContactoEmail(p.contactoEmail); setGestorSuraEmail(p.gestorSuraEmail);
         setTipoActividad(p.tipoActividad); setTematicaSst(p.tematicaSst); setAforoPersonas(p.aforoPersonas);
         setEspacio(p.espacio); setMunicipioZona(p.municipioZona); setActivityLocation(normalizeMapLocation(p.activityLocation)); setCostoTransporteCustom(p.costoTransporteCustom);
@@ -285,6 +298,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       setBandejaOperaciones(state.bandejaOperaciones);
       setPaquetesRadicadosSura(state.paquetesSura);
       setTrainingDiffs(state.trainingDiffs);
+      void LogisticaInsumosAiService.purgarPlanesDemo(state.cotizaciones.map((c) => c.codigo_consecutivo));
   };
 
   useEffect(() => {
@@ -302,8 +316,9 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     const update = () => setScheduledActivities(getActualLocalEvents());
     const refresh = () => { void loadLudicaCalendar().then(result => setScheduledActivities(result.events)).catch(error => setOperationBanner({ tone: "warning", text: error instanceof Error ? error.message : "No se pudo consultar la agenda." })); };
     refresh();
+    window.addEventListener("siggy_technical_updated", refresh);
     window.addEventListener("siggy_calendar_updated", update); window.addEventListener("storage", update); window.addEventListener("siggy_connection_updated", refresh);
-    return () => { window.removeEventListener("siggy_calendar_updated", update); window.removeEventListener("storage", update); window.removeEventListener("siggy_connection_updated", refresh); };
+    return () => { window.removeEventListener("siggy_technical_updated", refresh); window.removeEventListener("siggy_calendar_updated", update); window.removeEventListener("storage", update); window.removeEventListener("siggy_connection_updated", refresh); };
   }, []);
 
   useEffect(() => {
@@ -350,8 +365,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       base =
         byLineAndTheme ??
         (tipoActividad === "NO_LUDICA"
-          ? bancoRag.find((d) => d.linea === "TECNICA_HIGIENE") ?? bancoRag[0]
-          : bancoRag[0]);
+          ? bancoRag.find((d) => d.linea === "TECNICA_HIGIENE")
+          : bancoRag.find((d) => d.linea === "LUDICA_VIVENCIAL"));
     }
     base = base ?? EMPTY_DINAMICA;
     return {
@@ -373,24 +388,58 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   ]);
 
   const matchedZonaTransporte = useMemo(() => {
-    const cleanMun = municipioZona.trim().toLowerCase();
-    return (
-      zonasTransporte.find((z) =>
-        z.municipios_incluidos.some((m) => m.toLowerCase() === cleanMun),
-      ) ?? EMPTY_ZONA
+    const cleanMun = municipioZona.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if (!cleanMun) return zonasTransporte[0] ?? EMPTY_ZONA;
+    const found = zonasTransporte.find((z) =>
+      z.municipios_incluidos.some((m) => {
+        const normM = m.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        return normM === cleanMun || cleanMun.includes(normM) || normM.includes(cleanMun);
+      })
     );
+    return found ?? zonasTransporte.find((z) => z.codigo_zona === "ZONA-01-CTG") ?? zonasTransporte[0] ?? EMPTY_ZONA;
   }, [zonasTransporte, municipioZona]);
 
   const resolvedInsumos = useMemo(() => {
     if (!requiereInsumos) return [];
     const multiplicadorGrupos = Math.max(1, Math.ceil(aforoPersonas / 30));
-    return catalogoInsumos
-      .filter((i) => (matchedDinamica.insumos_skus ?? []).includes(i.sku))
-      .map((insumo) => ({
-        ...insumo,
-        cantidad: multiplicadorGrupos,
-        subtotal: insumo.costo_unitario * multiplicadorGrupos,
-      }));
+
+    // 1. Coincidencia por SKUs explícitos
+    let matched = catalogoInsumos.filter((i) =>
+      (matchedDinamica.insumos_skus ?? []).includes(i.sku)
+    );
+
+    // 2. Si no hay SKUs asignados, buscar por correspondencia temática y de insumos
+    if (matched.length === 0 && catalogoInsumos.length > 0) {
+      const tematicaClean = ((matchedDinamica.tematica_sst || matchedDinamica.tematica || "") + " " + (matchedDinamica.titulo || "")).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      const descClean = ((matchedDinamica.descripcion_metodologica || "") + " " + ((matchedDinamica.materiales_incluidos ?? []).join(" "))).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+      matched = catalogoInsumos.filter((i) => {
+        const cat = i.categoria.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        const nom = i.nombre_insumo.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+        if (tematicaClean.includes("vial") && (cat.includes("vial") || nom.includes("vial"))) return true;
+        if (tematicaClean.includes("ergo") && (cat.includes("ergo") || nom.includes("biomecanico") || nom.includes("pelota"))) return true;
+        if ((tematicaClean.includes("critic") || tematicaClean.includes("loto") || tematicaClean.includes("altura") || tematicaClean.includes("caliente") || tematicaClean.includes("confinado")) && (cat.includes("critico") || cat.includes("loto") || nom.includes("loto") || nom.includes("bloqueo"))) return true;
+        if ((tematicaClean.includes("mental") || tematicaClean.includes("psicosocial") || tematicaClean.includes("estres") || tematicaClean.includes("liderazgo")) && (cat.includes("mental") || nom.includes("emocion") || nom.includes("ruleta"))) return true;
+        if (tematicaClean.includes("mano") && (cat.includes("mano") || nom.includes("mano") || nom.includes("destreza"))) return true;
+        if ((tematicaClean.includes("cardio") || tematicaClean.includes("primeros auxilios") || tematicaClean.includes("emergencia")) && (cat.includes("cardio") || nom.includes("rcp") || nom.includes("auxilio"))) return true;
+        if ((tematicaClean.includes("ludica") || tematicaClean.includes("juego")) && (cat.includes("ludica") || nom.includes("jenga") || nom.includes("dado"))) return true;
+
+        return descClean.includes(nom) || (i.sku && descClean.includes(i.sku.toLowerCase()));
+      });
+    }
+
+    // 3. Fallback inteligente al kit homologado institucional SURA Solprosig
+    if (matched.length === 0 && catalogoInsumos.length > 0) {
+      const general = catalogoInsumos.find((i) => i.sku === "KIT-SST-GENERAL") || catalogoInsumos[0];
+      if (general) matched = [general];
+    }
+
+    return matched.map((insumo) => ({
+      ...insumo,
+      cantidad: multiplicadorGrupos,
+      subtotal: insumo.costo_unitario * multiplicadorGrupos,
+    }));
   }, [catalogoInsumos, requiereInsumos, aforoPersonas, matchedDinamica]);
 
   const selectedFacilitador = useMemo(
@@ -522,6 +571,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     phases: scaledTimeline,
     images: proposalImages,
     layout: documentLayout,
+    materialesSugeridosIA: aiSynthesizedMateriales,
   };
 
   const buildCurrentQuoteSnapshot = (stored: CotizacionGuardadaRecord) => composeQuotationSnapshot(stored, proposalDraft, {
@@ -536,11 +586,12 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       saveQuoteLocally(snapshot);
       setCotizacionesGuardadas(prev => prev.map(row => row.codigo_consecutivo === snapshot.codigo_consecutivo ? snapshot : row));
     } catch { setOperationBanner({ tone: "danger", text: "No se pudieron conservar las ediciones en este navegador. Comprueba el almacenamiento antes de recargar." }); }
-  }, [workspaceReady, consecutivoActual, cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual)?.id, proposalFingerprint(proposalDraft), empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, canal, tematicaSst, espacio, aforoPersonas, duracionHoras, municipioZona, JSON.stringify(activityLocation), selectedFacilitador.id, JSON.stringify(financialBreakdown)]);
+  }, [workspaceReady, consecutivoActual, cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual)?.id, proposalFingerprint(proposalDraft), empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, canal, nombreArl, tematicaSst, espacio, aforoPersonas, duracionHoras, municipioZona, JSON.stringify(activityLocation), selectedFacilitador.id, JSON.stringify(financialBreakdown)]);
 
   const handleUpdateProposal = (patch: Partial<StructuredProposalDraft>) => {
     if (patch.images !== undefined) setProposalImages(patch.images);
     if (patch.layout !== undefined) setDocumentLayout(normalizeDocumentLayout(patch.layout));
+    if (patch.materialesSugeridosIA !== undefined) setAiSynthesizedMateriales(patch.materialesSugeridosIA);
     if (patch.title !== undefined) setAiSynthesizedTitle(patch.title);
     if (patch.objective !== undefined) setAiSynthesizedObjective(patch.objective);
     if (patch.specificObjectives !== undefined) setProposalSpecificObjectives(patch.specificObjectives);
@@ -568,6 +619,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     setProposalImages(cot.document_images ?? []);
     setConsecutivoActual(cot.codigo_consecutivo);
     setCanal(cot.canal);
+    setNombreArl(cot.nombre_arl || (cot.canal === "ARL_SURA" ? "ARL SURA" : ""));
     setEmpresaNombre(cot.empresa_nombre);
     setEmpresaNit(cot.empresa_nit);
     setContactoEmail(cot.contacto_email);
@@ -619,6 +671,14 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       setAiSynthesizedTimeline(null);
     }
 
+    if (cot.requiere_equipos_tech !== undefined) {
+      setRequiereEquiposTech(Boolean(cot.requiere_equipos_tech));
+      if (cot.tipo_equipo_tech) setTipoEquipoTech(cot.tipo_equipo_tech);
+      if (cot.cantidad_equipos_tech) setCantidadEquiposTech(cot.cantidad_equipos_tech);
+    } else {
+      setRequiereEquiposTech(false);
+    }
+
     setActiveModule("COTIZADOR_TRI_PANEL");
     setOperationBanner({
       tone: cot.requires_financial_review ? "warning" : "safe",
@@ -641,7 +701,25 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     }
   };
 
-  const handleGenerateQuote = async (options: ProposalGenerationOptions = generationOptions) => {
+  interface GenerateQuoteOverrides {
+    topic?: string;
+    line?: TipoActividad;
+    hours?: number;
+    participants?: number;
+    baseMethodology?: string;
+    instructions?: string;
+    legalReference?: string;
+    requirements?: string[];
+    serviceTitle?: string;
+    dinamicaId?: string;
+    requiereInsumos?: boolean;
+    matchedService?: ServicioTecnicoHigiene;
+  }
+
+  const handleGenerateQuote = async (
+    options: ProposalGenerationOptions = generationOptions,
+    overrides?: GenerateQuoteOverrides
+  ) => {
     if (isRunningPipeline) return;
     setIsRunningPipeline(true);
     setGenerationFeedback({ state: "loading", message: "Preparando los datos de la propuesta…" });
@@ -649,21 +727,61 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     const started = performance.now();
     try {
       requirePermission("generate");
-      requireLine(currentLine);
-      assertQuoteFields({ company: empresaNombre, nit: empresaNit, email: contactoEmail, managerEmail: canal === "ARL_SURA" ? gestorSuraEmail : "", location: municipioZona, participants: aforoPersonas, hours: duracionHoras, instructions: options.instructions });
+      const effectiveLine = overrides?.line ?? tipoActividad;
+      const effectiveTopic = (overrides?.topic ?? tematicaSst).trim();
+      const effectiveHours = overrides?.hours ?? duracionHoras;
+      const effectiveParticipants = overrides?.participants ?? (aforoPersonas > 0 ? aforoPersonas : 20);
+      const effectiveInstructions = overrides?.instructions ?? options.instructions ?? "";
+      const effectiveOptions: ProposalGenerationOptions = { ...options, instructions: effectiveInstructions };
+      const effectiveCurrentLine: TipoLineaMisional = effectiveLine === "NO_LUDICA" ? "TECNICA_HIGIENE" : effectiveLine === "LUDICA" ? "LUDICA_VIVENCIAL" : "MIXTA";
+      const effectiveBaseMethodology = overrides?.baseMethodology ?? matchedDinamica.descripcion_metodologica;
+      const effectiveLegalRef = overrides?.legalReference ?? matchedDinamica.normativa_sst_referencia;
+      const effectiveDinamicaId = overrides?.dinamicaId ?? matchedDinamica.id;
+      const effectiveRequiereInsumos = overrides?.requiereInsumos ?? (overrides?.matchedService ? Boolean(overrides.matchedService.requiereEquiposOnac) : requiereInsumos);
+
+      requireLine(effectiveCurrentLine);
+      assertQuoteFields({
+        company: empresaNombre,
+        nit: empresaNit,
+        email: contactoEmail,
+        managerEmail: canal === "ARL_SURA" ? gestorSuraEmail : "",
+        location: municipioZona,
+        participants: effectiveParticipants,
+        hours: effectiveHours,
+        instructions: effectiveOptions.instructions,
+      });
       if (costoTransporteCustom !== null && (!Number.isFinite(costoTransporteCustom) || costoTransporteCustom < 0)) throw new Error("El importe de transporte debe ser un número igual o mayor que cero.");
-      if (!(duracionHoras > 0) || !(aforoPersonas > 0)) throw new Error("Indica una duración y un número de participantes mayores que cero.");
-      if (!tematicaSst.trim() && !options.instructions?.trim()) throw new Error("Escribe una temática o instrucciones para la propuesta.");
-      const rate = canal === "ARL_SURA" ? matchedDinamica.tarifa_hora_sura : matchedDinamica.tarifa_hora_particular;
-      const canCompileQuote = Boolean(empresaNombre.trim() && empresaNit.trim() && municipioZona.trim() && hasCoordinates(activityLocation) && matchedDinamica.id && selectedFacilitador.id && selectedFacilitador.verificado_por_operaciones && !selectedFacilitador.bloqueado_para_servicio && typeof rate === "number" && Number.isFinite(rate) && rate > 0);
+      if (!(effectiveHours > 0) || !(effectiveParticipants > 0)) throw new Error("Indica una duración y un número de participantes mayores que cero.");
+      if (!effectiveTopic && !effectiveOptions.instructions?.trim()) throw new Error("Escribe una temática o instrucciones para la propuesta.");
+      const rate = canal === "ARL_SURA"
+        ? (overrides?.matchedService?.tarifaHoraSura ?? matchedDinamica.tarifa_hora_sura)
+        : (overrides?.matchedService?.tarifaHoraParticular ?? matchedDinamica.tarifa_hora_particular);
+      const canCompileQuote = Boolean(empresaNombre.trim() && empresaNit.trim() && municipioZona.trim() && hasCoordinates(activityLocation) && effectiveDinamicaId && selectedFacilitador.id && selectedFacilitador.verificado_por_operaciones && !selectedFacilitador.bloqueado_para_servicio && typeof rate === "number" && Number.isFinite(rate) && rate > 0);
       if (!canCompileQuote) {
-        const draft = await generateMethodologicalDraft({ company: empresaNombre.trim(), nit: empresaNit.trim(), location: municipioZona.trim(), topic: tematicaSst,
-          participants: aforoPersonas, minutes: Math.round(duracionHoras * 60), space: espacio, line: tipoActividad, options, base: matchedDinamica.descripcion_metodologica }, onGenerationProgress);
+        const draft = await generateMethodologicalDraft({
+          company: empresaNombre.trim(),
+          nit: empresaNit.trim(),
+          location: municipioZona.trim(),
+          topic: effectiveTopic,
+          participants: effectiveParticipants,
+          minutes: Math.round(effectiveHours * 60),
+          space: espacio,
+          line: effectiveLine,
+          options: effectiveOptions,
+          base: effectiveBaseMethodology,
+        }, onGenerationProgress);
         requirePermission("generate");
-        const audit = scanPayloadForMonetaryLeakage({ title: draft.titulo_intervencion, objective: draft.objetivo_general, methodology: draft.metodologia_vivencial,
-          specific: draft.objetivos_especificos.join(" "), impact: draft.impacto_esperado, phases: draft.fases_cronograma.map(row => `${row.fase} ${row.objetivo_momento} ${row.descripcion_vivencial}`).join(" ") });
+        const audit = scanPayloadForMonetaryLeakage({
+          title: draft.titulo_intervencion,
+          objective: draft.objetivo_general,
+          methodology: draft.metodologia_vivencial,
+          specific: draft.objetivos_especificos.join(" "),
+          impact: draft.impacto_esperado,
+          phases: draft.fases_cronograma.map(row => `${row.fase} ${row.objetivo_momento} ${row.descripcion_vivencial}`).join(" "),
+        });
         if (!audit.passed) throw new Error("La respuesta de Gemini contiene términos económicos en el documento metodológico. Ajusta las instrucciones y vuelve a generar.");
-        const draftCode = consecutivoActual.trim() || `COT-${canal === "ARL_SURA" ? "SURA" : "PART"}-${Date.now().toString().slice(-6)}`;
+        const arlPrefix = nombreArl ? nombreArl.replace(/^ARL\s*/i, "").slice(0, 4).toUpperCase() : "SURA";
+        const draftCode = consecutivoActual.trim() || `COT-${canal === "ARL_SURA" ? arlPrefix : "PART"}-${Date.now().toString().slice(-6)}`;
         const existingDraft = cotizacionesGuardadas.find(row => row.codigo_consecutivo === draftCode);
         const borradorMetodologico: CotizacionGuardadaRecord = {
           id: existingDraft?.id || (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `55555555-5555-4555-8555-${Math.floor(Math.random() * 0xffffffffffff).toString(16).padStart(12, "0")}`),
@@ -672,12 +790,13 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           empresa_nit: empresaNit,
           contacto_email: contactoEmail,
           gestor_sura_email: gestorSuraEmail,
+          nombre_arl: canal === "ARL_SURA" ? (nombreArl || "ARL SURA") : undefined,
           canal,
-          linea_operativa: currentLine,
-          tematica: tematicaSst,
+          linea_operativa: effectiveCurrentLine,
+          tematica: effectiveTopic,
           espacio,
-          aforo: aforoPersonas,
-          duracion_horas: duracionHoras,
+          aforo: effectiveParticipants,
+          duracion_horas: effectiveHours,
           municipio_destino: municipioZona,
           activity_location: activityLocation,
           facilitador_id: selectedFacilitador.id,
@@ -687,23 +806,23 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           propuesta_tecnica_payload: {
             document_layout: { ...documentLayout, commercial: { ...documentLayout.commercial, customTexts: [] } },
             ubicacion_actividad: activityLocation,
-            dinamica_origen_id: matchedDinamica.id,
-            solicitud_generacion: options,
+            dinamica_origen_id: effectiveDinamicaId,
+            solicitud_generacion: effectiveOptions,
             version_esquema: "4.5-SURA-FIREWALL-SAFE",
             sello_seguridad: "FIREWALL ACTIVO - DOCUMENTO SIN PRECIOS",
-            linea_misional: currentLine,
+            linea_misional: effectiveCurrentLine,
             empresa_usuaria: {
               razon_social: empresaNombre,
               nit: empresaNit,
               municipio_ejecucion: municipioZona,
               espacio_intervenido: espacio,
-              aforo_estimado: aforoPersonas,
-              duracion_total_horas: duracionHoras,
+              aforo_estimado: effectiveParticipants,
+              duracion_total_horas: effectiveHours,
             },
             ficha_metodologica: {
               titulo_intervencion: draft.titulo_intervencion,
-              tematica_sst: tematicaSst,
-              marco_normativo_sst: matchedDinamica.normativa_sst_referencia,
+              tematica_sst: effectiveTopic,
+              marco_normativo_sst: effectiveLegalRef,
               objetivo_general_pedagogico: draft.objetivo_general,
               objetivos_especificos: draft.objetivos_especificos,
               metodologia_vivencial_detalle: draft.metodologia_vivencial,
@@ -734,13 +853,27 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         };
         setConsecutivoActual(draftCode);
         setCotizacionEstado("BORRADOR_IA");
-        setAiSynthesizedTitle(draft.titulo_intervencion); setAiSynthesizedObjective(draft.objetivo_general);
-        setProposalSpecificObjectives(draft.objetivos_especificos); setProposalImpact(draft.impacto_esperado);
-        setAiSynthesizedTimeline(draft.fases_cronograma); setCustomMethodologicalNotes(draft.metodologia_vivencial);
-        setAgentTraceLogs([{ agentId: "AGENT_03_GEMINI_SYNTHESIS", agentName: "Gemini", status: "SUCCESS", durationMs: Math.round(performance.now() - started), summary: "Propuesta metodológica generada con Gemini.", telemetry: { model: draft.model } }]);
+        setAiSynthesizedTitle(draft.titulo_intervencion);
+        setAiSynthesizedObjective(draft.objetivo_general);
+        setProposalSpecificObjectives(draft.objetivos_especificos);
+        setProposalImpact(draft.impacto_esperado);
+        setAiSynthesizedTimeline(draft.fases_cronograma);
+        setCustomMethodologicalNotes(draft.metodologia_vivencial);
+        setAiSynthesizedMateriales(draft.materiales_sugeridos || []);
+        setAgentTraceLogs([{
+          agentId: "AGENT_03_GEMINI_SYNTHESIS",
+          agentName: "Gemini",
+          status: "SUCCESS",
+          durationMs: Math.round(performance.now() - started),
+          summary: `Propuesta metodológica especializada para "${effectiveTopic}" generada con IA.`,
+          telemetry: { model: draft.model }
+        }]);
         const persistedDraft = await SupabaseEnterpriseRepository.saveCurrentQuote(borradorMetodologico).catch(() => ({ savedInCloud: false }));
         setCotizacionesGuardadas((prev) => [borradorMetodologico, ...prev.filter(row => row.codigo_consecutivo !== draftCode)]);
-        setGenerationFeedback({ state: "success", message: `Propuesta ${draftCode} recibida de ${draft.model} en ${Math.round((performance.now() - started) / 1000)} s y guardada (${persistedDraft.savedInCloud ? "Supabase" : "navegador local"}). Ya puedes revisarla, editarla o enviarla al calendario.` });
+        setGenerationFeedback({
+          state: "success",
+          message: `Propuesta ${draftCode} generada con éxito por ${draft.model} en ${Math.round((performance.now() - started) / 1000)} s para "${effectiveTopic}". Ya puedes revisarla o descargarla en el visualizador.`,
+        });
         return;
       }
       const executedDinamicaIdsForCompany = cotizacionesGuardadas
@@ -761,19 +894,20 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         canal,
         empresaNombre,
         empresaNit,
-        tipoActividad,
-        tematicaSst,
-        aforoPersonas,
+        tipoActividad: effectiveLine,
+        tematicaSst: effectiveTopic,
+        aforoPersonas: effectiveParticipants,
         espacio,
         municipioZona,
-        duracionHoras,
-        requiereInsumos,
+        duracionHoras: effectiveHours,
+        requiereInsumos: effectiveRequiereInsumos,
         bancoRag,
         zonasTransporte,
         catalogoInsumos,
         trainingDiffs,
         executedDinamicaIdsForCompany,
-        generationOptions: options, costoTransporteCustom,
+        generationOptions: effectiveOptions,
+        costoTransporteCustom,
         requireLiveAi: true,
         onGenerationProgress,
       });
@@ -789,10 +923,11 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       setAiSynthesizedObjective(synthesis.aiGeneratedObjective);
       setProposalSpecificObjectives(synthesis.aiSpecificObjectives);
       setProposalImpact(synthesis.aiExpectedImpact);
-      setProposalLegalReference(null);
-      setProposalRequirements(null);
+      setProposalLegalReference(effectiveLegalRef ?? null);
+      setProposalRequirements(overrides?.requirements ?? null);
       setAiSynthesizedTimeline(synthesis.cronogramaMinutos);
       setCustomMethodologicalNotes(synthesis.aiMethodologyNarrative);
+      setAiSynthesizedMateriales(synthesis.materialesSugeridosIA || []);
       setAgentTraceLogs(synthesis.agentTraceLogs);
       setCotizacionEstado("BORRADOR_IA");
 
@@ -810,12 +945,13 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         empresa_nit: empresaNit,
         contacto_email: contactoEmail,
         gestor_sura_email: gestorSuraEmail,
+        nombre_arl: canal === "ARL_SURA" ? (nombreArl || "ARL SURA") : undefined,
         canal,
         linea_operativa: synthesis.lineaMisional,
-        tematica: tematicaSst,
+        tematica: effectiveTopic,
         espacio,
-        aforo: aforoPersonas,
-        duracion_horas: duracionHoras,
+        aforo: effectiveParticipants,
+        duracion_horas: effectiveHours,
         municipio_destino: municipioZona,
         activity_location: activityLocation,
         facilitador_id: selectedFacilitador.id,
@@ -825,7 +961,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           document_layout: { ...documentLayout, commercial: { ...documentLayout.commercial, customTexts: [] } },
           ubicacion_actividad: activityLocation,
           dinamica_origen_id: synthesis.matchedDinamica.id,
-          solicitud_generacion: options,
+          solicitud_generacion: effectiveOptions,
           version_esquema: "4.5-SURA-FIREWALL-SAFE",
           sello_seguridad: "FIREWALL ACTIVO - DOCUMENTO SIN PRECIOS",
           linea_misional: synthesis.lineaMisional,
@@ -835,14 +971,14 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             nit: empresaNit,
             municipio_ejecucion: municipioZona,
             espacio_intervenido: espacio,
-            aforo_estimado: aforoPersonas,
-            duracion_total_horas: duracionHoras,
+            aforo_estimado: effectiveParticipants,
+            duracion_total_horas: effectiveHours,
           },
           ficha_metodologica: {
             titulo_intervencion: synthesis.aiGeneratedTitle,
-            tematica_sst: tematicaSst,
+            tematica_sst: effectiveTopic,
             marco_normativo_sst:
-              synthesis.matchedDinamica.normativa_sst_referencia,
+              effectiveLegalRef || synthesis.matchedDinamica.normativa_sst_referencia,
             objetivo_general_pedagogico: synthesis.aiGeneratedObjective,
             objetivos_especificos: synthesis.aiSpecificObjectives,
             metodologia_vivencial_detalle: synthesis.aiMethodologyNarrative,
@@ -885,7 +1021,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           moneda: "COP",
           desglose_honorarios: {
             linea: synthesis.lineaMisional,
-            horas_cotizadas: duracionHoras,
+            horas_cotizadas: effectiveHours,
             tarifa_hora_aplicada: synthesis.financials.tarifaHora,
             subtotal_honorarios: synthesis.financials.subtotalHonorarios,
           },
@@ -989,6 +1125,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     return {
         consecutivo: consecutivoActual,
         canal,
+        nombreArl: canal === "ARL_SURA" ? (nombreArl || "ARL SURA") : "Particular",
         empresaNombre,
         empresaNit,
         contactoEmail,
@@ -1082,7 +1219,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     if (canal === "ARL_SURA") {
       setOperationBanner({
         tone: "safe",
-        text: `Proveedor confirmó el envío de la propuesta metodológica a ${contactoEmail} y de la propuesta económica al gestor (${gestorSuraEmail}). La aprobación del cliente sigue pendiente.`,
+        text: `Proveedor confirmó el envío de la propuesta metodológica a ${contactoEmail} y de la propuesta económica al gestor (${nombreArl || "ARL"}: ${gestorSuraEmail}). La aprobación del cliente sigue pendiente.`,
       });
     } else {
       setOperationBanner({
@@ -1110,6 +1247,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         empresa_nit: empresaNit,
         contacto_email: contactoEmail,
         gestor_sura_email: gestorSuraEmail,
+        nombre_arl: canal === "ARL_SURA" ? (nombreArl || "ARL SURA") : undefined,
         canal,
         linea_operativa: currentLine,
         tematica: tematicaSst,
@@ -1132,23 +1270,58 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         firewall_precios_verificado: firewallScan.passed,
         hash_integridad_firewall: sha256FirewallHash,
         estado: "BORRADOR_IA" as const,
+        requiere_equipos_tech: requiereEquiposTech,
+        tipo_equipo_tech: tipoEquipoTech,
+        cantidad_equipos_tech: cantidadEquiposTech,
         creado_en: new Date().toISOString(),
       };
-      const quote = { ...buildCurrentQuoteSnapshot(stored), codigo_consecutivo: activeCode, estado: "APROBADO_LIDER" as const };
+      const quote = {
+        ...buildCurrentQuoteSnapshot(stored),
+        codigo_consecutivo: activeCode,
+        estado: "APROBADO_LIDER" as const,
+        requiere_equipos_tech: requiereEquiposTech,
+        tipo_equipo_tech: tipoEquipoTech,
+        cantidad_equipos_tech: cantidadEquiposTech,
+      };
       if (!quote.firewall_precios_verificado) throw new Error("Revisa los importes detectados en la propuesta técnica antes de continuar.");
       await SupabaseEnterpriseRepository.saveCurrentQuote(quote);
       const { card, source } = await enqueueSchedulingRequest({
-        consecutivo: activeCode, empresaNombre, municipioZona, activityLocation, tematicaSst, duracionHoras, canal, tipoActividad,
+        consecutivo: activeCode, empresaNombre, municipioZona, activityLocation, tematicaSst, duracionHoras, canal,
+        nombreArl: canal === "ARL_SURA" ? (nombreArl || "ARL SURA") : "Particular",
+        tipoActividad,
         tituloActividad: proposalDraft.title, descripcion: proposalDraft.methodology,
         facilitadorId: selectedFacilitador.id, facilitadorNombre: selectedFacilitador.nombre_completo,
         actor: authenticatedEmail || currentRole,
-        insumosResumen: resolvedInsumos.map(item => `${item.cantidad}x ${item.nombre_insumo}`).join(", "),
+        insumosResumen: [
+          ...resolvedInsumos.map(item => `${item.cantidad}x ${item.nombre_insumo}`),
+          ...(requiereEquiposTech ? [`${cantidadEquiposTech}x ${tipoEquipoTech === "REALIDAD_VIRTUAL" ? "Meta Quest 3 VR" : tipoEquipoTech === "TABLET_EVALUACION" ? "Samsung Galaxy Tab S9" : "Equipos Tech"} (En custodia)`] : [])
+        ].join(", "),
       });
+
+      let techReservationMsg = "";
+      if (requiereEquiposTech) {
+        try {
+          const reservados = await InventarioTechService.reservarEquiposParaCotizacion({
+            consecutivo: activeCode,
+            empresa: empresaNombre,
+            tipo: tipoEquipoTech,
+            cantidad: cantidadEquiposTech,
+            facilitadorNombre: selectedFacilitador.nombre_completo,
+            facilitadorId: selectedFacilitador.id,
+          });
+          if (reservados.length > 0) {
+            techReservationMsg = ` · ${reservados.length} equipos reservados (${reservados.map(r => r.codigo_activo).join(", ")}) para custodia en App Móvil`;
+          }
+        } catch {
+          // Safe fallback
+        }
+      }
+
       setCotizacionesGuardadas(prev => [quote, ...prev.filter(row => row.codigo_consecutivo !== quote.codigo_consecutivo)]);
       setAgendaFocusId(null);
       setAgendaRequestCode(card.consecutivo_siggy);
       setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
-      setOperationBanner({ tone: "safe", text: `Propuesta ${card.consecutivo_siggy} guardada y enviada a la agenda ${source === "cloud" ? "compartida" : "de este navegador"}. Elige fecha y hora en Por agendar.` });
+      setOperationBanner({ tone: "safe", text: `Propuesta ${card.consecutivo_siggy} guardada y enviada a la agenda ${source === "cloud" ? "compartida" : "de este navegador"}${techReservationMsg}. Elige fecha y hora en Por agendar.` });
     } catch (error) {
       setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "No se pudo enviar la propuesta a la agenda." });
     }
@@ -1218,6 +1391,17 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     } catch (error) { setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "No se pudo guardar la tarifa." }); return false; }
   };
 
+  const handleCreateZonaTransporte = async (nuevaZona: ZonaTransporte): Promise<boolean> => {
+    try {
+      requirePermission("logistics");
+      const updated = await SupabaseEnterpriseRepository.createTransportZone(nuevaZona, zonasTransporte);
+      assertAccount();
+      setZonasTransporte(updated);
+      setOperationBanner({ tone: "safe", text: `Zona de transporte "${nuevaZona.nombre_zona}" registrada.` });
+      return true;
+    } catch (error) { setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "No se pudo registrar la zona." }); return false; }
+  };
+
   const handleReindexAllRag = async () => {
     setIsReindexingRag(true);
     try {
@@ -1275,6 +1459,27 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     });
   };
 
+  const handleSaveFacilitador = async (facilitador: FacilitadorConPila) => {
+    assertAccount();
+    if (currentRole !== "facilitador_externo") requirePermission("verify_pila");
+    const exists = facilitadores.some((f) => f.id === facilitador.id);
+    const updated = exists
+      ? facilitadores.map((f) => (f.id === facilitador.id ? facilitador : f))
+      : [facilitador, ...facilitadores];
+    setFacilitadores(updated);
+    const saved = await SupabaseEnterpriseRepository.saveFacilitadoresPilaState(
+      updated,
+      facilitador,
+      currentRole === "gerencia_general" ? "gerencia_general" : "admin_operaciones"
+    );
+    setOperationBanner({
+      tone: "safe",
+      text: saved.syncedToCloud
+        ? `Facilitador ${facilitador.nombre_completo} guardado y sincronizado en Supabase.`
+        : `Facilitador ${facilitador.nombre_completo} guardado en el sistema local.`,
+    });
+  };
+
   const handleSaveCloudCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -1303,6 +1508,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         onToggleTheme={handleToggleTheme}
         onOpenAuthModal={() => setShowAuthModal(true)}
         onOpenCloudModal={() => setShowCloudModal(!showCloudModal)}
+        extraActions={currentRole!=="ludica_vivencial"?<React.Suspense fallback={null}><TechnicalInbox identity={identity} onOpen={notification=>{setTechnicalFocus({id:notification.workspace_id||"",request:crypto.randomUUID(),tab:notification.kind.startsWith("standalone")?"observations":"operation",quoteId:notification.quote_id||undefined,observationId:notification.kind.startsWith("standalone")?notification.subject_id:undefined});setActiveModule(currentRole==="facilitador_externo"?"FACILITADOR_PORTAL":"TECNICA_CONSULTORIA_SST");}}/></React.Suspense>:null}
         onOpenMobileSheet={() => setIsMobileSheetOpen(true)}
       />
 
@@ -1451,6 +1657,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           onLoadSavedQuote={handleLoadSavedQuoteIntoTriPanel}
           canal={canal}
           setCanal={setCanal}
+          nombreArl={nombreArl}
+          setNombreArl={setNombreArl}
           tipoActividad={tipoActividad}
           setTipoActividad={setTipoActividad}
           tematicaSst={tematicaSst}
@@ -1481,6 +1689,13 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           selectedFacilitador={selectedFacilitador}
           requiereInsumos={requiereInsumos}
           setRequiereInsumos={setRequiereInsumos}
+          requiereEquiposTech={requiereEquiposTech}
+          setRequiereEquiposTech={setRequiereEquiposTech}
+          tipoEquipoTech={tipoEquipoTech}
+          setTipoEquipoTech={setTipoEquipoTech}
+          cantidadEquiposTech={cantidadEquiposTech}
+          setCantidadEquiposTech={setCantidadEquiposTech}
+          onNavigateToInventarioTech={() => setActiveModule("DIRECCION_GOBERNANZA_RAG")}
           resolvedInsumos={resolvedInsumos}
           matchedZonaTransporte={matchedZonaTransporte}
           costoTransportePersonalizado={costoTransporteCustom}
@@ -1563,6 +1778,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             actorName={authenticatedEmail}
             requestQuote={agendaRequestCode}
             focusActivityId={agendaFocusId}
+            onOpenTechnical={(id,assignmentId)=>{if(canAccessModule(currentRole,"TECNICA_CONSULTORIA_SST")){setTechnicalFocus({id,request:crypto.randomUUID(),assignmentId});setActiveModule("TECNICA_CONSULTORIA_SST");}}}
+
             onOpenQuote={(code) => {
               const quote = cotizacionesGuardadas.find(row => row.codigo_consecutivo === code);
               if (quote) { handleLoadSavedQuoteIntoTriPanel(quote); setActiveModule("COTIZADOR_TRI_PANEL"); }
@@ -1602,6 +1819,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
       {activeModule === "TECNICA_CONSULTORIA_SST" && canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST") && (
         <main className="module-container">
+          <React.Suspense fallback={<p role="status">Cargando operación técnica…</p>}><TechnicalLineModule focusWorkspace={technicalFocus} identity={identity} quotes={cotizacionesGuardadas} facilitators={facilitadores} onOpenCalendar={id=>{setAgendaFocusId(id);setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");}}>
           <LineaTecnicaHigiene
             currentRole={currentRole}
             catalogoDinamicas={bancoRag}
@@ -1612,29 +1830,84 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
               return result;
             }}
             onSelectForCotizador={(servicio: ServicioTecnicoHigiene) => {
-              const activity = bancoRag.find(row => row.codigo_dinamica === servicio.codigo);
+              const targetHours = servicio.horasMinimas || 4;
+              const targetTopic = servicio.titulo;
+              const targetNotes = servicio.alcanceMetodologico || servicio.titulo;
+              const targetLegal = servicio.norma || "Resolución 0312 de 2019 / Ley 1562 de 2012";
+              const targetEntregables = servicio.entregables || [];
+              const targetInstructions = `Servicio Técnico Especializado Línea B: ${servicio.titulo}. Marco Normativo Aplicable: ${targetLegal}. Perfil profesional exigido: ${servicio.perfilProfesional}. Alcance técnico y metodológico: ${targetNotes}. Entregables formales obligatorios: ${targetEntregables.join(", ")}. Genera una propuesta técnica rigurosa y formal para el cliente sin incluir importes económicos en el documento metodológico.`;
+
+              // Buscar o sincronizar registro en bancoRag
+              let matched = bancoRag.find((row) => row.codigo_dinamica === servicio.codigo);
+              if (!matched) {
+                matched = {
+                  id: `RAG-TEC-${servicio.codigo}`,
+                  codigo_dinamica: servicio.codigo,
+                  linea: "TECNICA_HIGIENE",
+                  titulo: servicio.titulo,
+                  tematica_sst: servicio.tematica_sst || "Higiene Industrial y Seguridad Técnica",
+                  normativa_sst_referencia: targetLegal,
+                  duracion_sugerida_min: targetHours * 60,
+                  duracion_minutos: targetHours * 60,
+                  tarifa_hora_sura: servicio.tarifaHoraSura,
+                  tarifa_hora_particular: servicio.tarifaHoraParticular,
+                  descripcion_metodologica: targetNotes,
+                  objetivo_pedagogico: `Ejecutar servicio técnico especializado de ${servicio.titulo} conforme a ${targetLegal}.`,
+                  requerimientos_empresa: targetEntregables,
+                  aforo_minimo: 1,
+                  aforo_maximo: 500,
+                } as DinamicaRagItem;
+                setBancoRag((prev) => [matched!, ...prev]);
+              }
+
               setProposalImages([]);
               setDocumentLayout(normalizeDocumentLayout(null));
-              setConsecutivoActual(""); setAiSynthesizedDinamicaId(activity?.id ?? null);
-              setAiSynthesizedTitle(null); setAiSynthesizedObjective(null); setAiSynthesizedTimeline(null);
-              setProposalSpecificObjectives([]); setProposalImpact("");
-              setProposalLegalReference(servicio.norma || activity?.normativa_sst_referencia || null); setProposalRequirements(servicio.entregables?.length ? servicio.entregables : null);
-              setCustomMethodologicalNotes(activity?.descripcion_metodologica ?? servicio.alcanceMetodologico ?? "");
-              setDuracionHoras(servicio.horasMinimas || 1);
-
+              setConsecutivoActual("");
+              setAiSynthesizedDinamicaId(matched.id);
+              setAiSynthesizedTitle(null);
+              setAiSynthesizedObjective(null);
+              setAiSynthesizedTimeline(null);
+              setProposalSpecificObjectives([]);
+              setProposalImpact("");
+              setProposalLegalReference(targetLegal);
+              setProposalRequirements(targetEntregables.length ? targetEntregables : null);
+              setCustomMethodologicalNotes(targetNotes);
+              setDuracionHoras(targetHours);
               setTipoActividad("NO_LUDICA");
-              setTematicaSst(
-                servicio.tematica_sst ||
-                  TEMATICAS_SST_CHIPS[3] ||
-                  servicio.titulo,
-              );
+              setTematicaSst(targetTopic);
+              setRequiereInsumos(Boolean(servicio.requiereEquiposOnac));
+              if (aforoPersonas <= 0) setAforoPersonas(20);
+
+              const newOptions: ProposalGenerationOptions = {
+                approach: "normativo",
+                instructions: targetInstructions,
+              };
+              setGenerationOptions(newOptions);
+
               setActiveModule("COTIZADOR_TRI_PANEL");
               setOperationBanner({
                 tone: "safe",
-                text: `Servicio técnico especializado "${servicio.titulo}" seleccionado para el Cotizador Tri-Panel.`,
+                text: `Servicio técnico "${servicio.titulo}" transferido al Cotizador Tri-Panel. Generando propuesta estructurada con IA...`,
+              });
+
+              // Mandar automáticamente a la IA con los parámetros técnicos de la Línea B
+              handleGenerateQuote(newOptions, {
+                topic: targetTopic,
+                line: "NO_LUDICA",
+                hours: targetHours,
+                participants: aforoPersonas > 0 ? aforoPersonas : 20,
+                baseMethodology: targetNotes,
+                instructions: targetInstructions,
+                legalReference: targetLegal,
+                requirements: targetEntregables,
+                serviceTitle: servicio.titulo,
+                dinamicaId: matched.id,
+                requiereInsumos: Boolean(servicio.requiereEquiposOnac),
+                matchedService: servicio,
               });
             }}
           />
+          </TechnicalLineModule></React.Suspense>
         </main>
       )}
 
@@ -1648,6 +1921,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             calendarEvents={scheduledActivities}
             onRadicarPaqueteSura={handleRadicarPaqueteSura}
             onTogglePilaVerification={toggleOperacionesPilaVerification}
+            onSaveFacilitador={handleSaveFacilitador}
           />
         </main>
       )}
@@ -1660,6 +1934,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             zonasTransporte={zonasTransporte}
             onAdvanceLogisticsState={handleAdvanceLogisticsState}
             onUpdateZonaTransporte={handleUpdateZonaTransporte}
+            onCreateZonaTransporte={handleCreateZonaTransporte}
           />
         </main>
       )}
@@ -1667,6 +1942,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       {activeModule === "FACILITADOR_PORTAL" && canAccessModule(currentRole, "FACILITADOR_PORTAL") && (
         <main className="module-container">
           <PortalFacilitadorExterno
+            technicalFocusKey={technicalFocus?.request}
+            technicalProjects={<React.Suspense fallback={<p role="status">Cargando proyectos…</p>}><TechnicalConsultantArea focusWorkspace={technicalFocus} identity={identity} facilitators={facilitadores} /></React.Suspense>}
             facilitadores={currentRole === "facilitador_externo" ? facilitadores.filter(row => row.id === identity.facilitatorId) : facilitadores}
             lockedFacilitatorId={currentRole === "facilitador_externo" ? identity.facilitatorId || "" : undefined}
             agendaServicios={currentRole === "facilitador_externo" ? facilitatorAgenda : cotizacionesGuardadas}
@@ -1764,6 +2041,9 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             trainingDiffs={trainingDiffs}
             onReindexAllRag={handleReindexAllRag}
             isReindexingRag={isReindexingRag}
+            cotizacionesGuardadas={cotizacionesGuardadas}
+            consecutivoActual={consecutivoActual}
+            onSeleccionarCotizacion={setConsecutivoActual}
           />
         </main>
       )}
