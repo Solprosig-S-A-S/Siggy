@@ -1,4 +1,5 @@
 import { appStorage as localStorage } from "../lib/accountStorage";
+import { quoteFieldErrors } from "../../supabase/functions/_shared/inputConstraints.ts";
 // ========================================================================================
 // PROCESADOR MASIVO POR LOTES PARA SOLICITUDES DE ARL SURA (CIERRE DE BRECHA #4)
 // ========================================================================================
@@ -133,7 +134,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
     const lines = processedRows.map((r) =>
       [
         r.consecutivo,
-        r.canal,
+        r.canal === "ARL_SURA" ? (r.nombreArl || "ARL SURA") : "PARTICULAR",
         `"${r.empresaNombre.replace(/"/g, '""')}"`,
         r.nit,
         r.emailEmpresa,
@@ -214,7 +215,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
 
       const canal: CanalCliente =
         ((parts[0] || "").trim().toUpperCase() === "PARTICULAR" ? "PARTICULAR" : "ARL_SURA");
-      const rawCanal = (parts[0] || "").trim();
+      const rawCanal = (parts[0] || "").replace(/_/g, " ").trim();
       const detectedArl = canal === "ARL_SURA"
         ? (/^ARL/i.test(rawCanal) ? rawCanal : (rawCanal && rawCanal.toUpperCase() !== "CONVENIO" ? `ARL ${rawCanal}` : "ARL SURA"))
         : undefined;
@@ -261,8 +262,11 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
       const valorIva = Math.round(baseGravable * (ivaPct / 100));
       const totalPropuesta = baseGravable + valorIva;
 
+      const arlTag = canal === "ARL_SURA"
+        ? ((detectedArl || "SURA").replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SURA")
+        : "PART";
       out.push({
-        consecutivo: `COT-${canal === "ARL_SURA" ? (detectedArl ? detectedArl.replace(/^ARL\s*/i, "").slice(0, 4).toUpperCase() : "SURA") : "PART"}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+        consecutivo: `COT-${arlTag}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
         dinamicaId: matchedDinamica.id,
         canal,
         nombreArl: detectedArl,
@@ -478,7 +482,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
                       </td>
                       <td>
                         <span className="status-pill" data-tone="safe">
-                          {r.canal} · {r.linea}
+                          {r.canal === "ARL_SURA" ? (r.nombreArl || "ARL SURA") : "PARTICULAR"} · {r.linea}
                         </span>
                       </td>
                       <td>
@@ -550,5 +554,3 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
     </div>
   );
 };
-
-import { quoteFieldErrors } from "../../supabase/functions/_shared/inputConstraints.ts";

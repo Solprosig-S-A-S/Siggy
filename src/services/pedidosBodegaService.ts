@@ -139,7 +139,7 @@ export const PedidosBodegaService = {
             es_retornable: item.es_retornable,
             codigo_barras_qr: item.codigo_barras_qr,
             descripcion: item.descripcion,
-          });
+          }, { onConflict: "sku" });
         }
       } catch (e) {
         console.error("[PedidosBodegaService] Error guardando insumo remoto:", e);
@@ -207,13 +207,13 @@ export const PedidosBodegaService = {
     );
 
     const nuevoPedido: PedidoBodegaRecord = {
-      id: "ped-" + Date.now().toString(36),
+      id: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : "ped-" + Date.now().toString(36),
       numero_pedido: numeroPedido,
       event_id: datos.event_id || null,
       consecutivo_siggy: datos.consecutivo_siggy || null,
       facilitador_id: datos.facilitador_id || null,
       facilitador_nombre: datos.facilitador_nombre || "Facilitador por Asignar",
-      empresa_cliente: datos.empresa_cliente || "Cliente Solprosig",
+      empresa_cliente: datos.empresa_cliente || "Sin empresa asignada",
       actividad_titulo: datos.actividad_titulo || "Actividad SST de Campo",
       fecha_actividad: datos.fecha_actividad || new Date().toISOString(),
       estado_pedido: datos.estado_pedido || "SOLICITADO",
@@ -221,7 +221,7 @@ export const PedidosBodegaService = {
       total_items_planeados: totalPlaneados,
       total_items_despachados: 0,
       total_items_devueltos: 0,
-      responsable_bodega: datos.responsable_bodega || "Samuel Henríquez (Operaciones)",
+      responsable_bodega: datos.responsable_bodega || "Coordinación de Bodega",
       observaciones: datos.observaciones || "",
       codigo_qr_remision: `QR-PEDIDO-${numeroPedido}`,
       creado_en: new Date().toISOString(),
@@ -239,6 +239,7 @@ export const PedidosBodegaService = {
         const client = getSupabaseClient();
         if (client) {
           await client.from("pedidos_bodega_actividad").insert({
+            id: /^[0-9a-f-]{36}$/i.test(nuevoPedido.id) ? nuevoPedido.id : undefined,
             numero_pedido: nuevoPedido.numero_pedido,
             event_id: nuevoPedido.event_id,
             consecutivo_siggy: nuevoPedido.consecutivo_siggy,
@@ -258,7 +259,7 @@ export const PedidosBodegaService = {
           });
 
           // Si el pedido está asociado a un evento de calendario, sincronizar event_inventory
-          if (nuevoPedido.event_id) {
+          if (nuevoPedido.event_id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(nuevoPedido.event_id)) {
             const inventoryRows = nuevoPedido.items_pedido.map((it) => ({
               event_id: nuevoPedido.event_id,
               item_name: it.nombre_insumo,
@@ -309,7 +310,7 @@ export const PedidosBodegaService = {
               responsable_bodega: pedido.responsable_bodega,
               actualizado_en: new Date().toISOString(),
             })
-            .or(`id.eq.${pedido.id},numero_pedido.eq.${pedido.numero_pedido}`);
+            .match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pedido.id) ? { id: pedido.id } : { numero_pedido: pedido.numero_pedido });
 
           // Sincronizar checkout en event_inventory
           if (pedido.event_id) {
@@ -376,7 +377,7 @@ export const PedidosBodegaService = {
               observaciones: pedido.observaciones,
               actualizado_en: new Date().toISOString(),
             })
-            .or(`id.eq.${pedido.id},numero_pedido.eq.${pedido.numero_pedido}`);
+            .match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pedido.id) ? { id: pedido.id } : { numero_pedido: pedido.numero_pedido });
 
           // Sincronizar check-in en event_inventory
           if (pedido.event_id) {

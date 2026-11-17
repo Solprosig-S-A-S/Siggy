@@ -308,10 +308,9 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const [isCustomArl, setIsCustomArl] = useState<boolean>(() => !isPresetArl && Boolean(nombreArl));
 
   useEffect(() => {
-    if (nombreArl && !ARL_OPTIONS_COLOMBIA.includes(nombreArl as any)) {
-      setIsCustomArl(true);
-    }
-  }, [nombreArl]);
+    if (!nombreArl) return;
+    setIsCustomArl(!ARL_OPTIONS_COLOMBIA.includes(nombreArl as any));
+  }, [nombreArl, consecutivoActual]);
 
   const getArlEmailPlaceholder = (arl: string) => {
     const lower = (arl || "").toLowerCase();
@@ -435,13 +434,31 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const [customCostoTransporte, setCustomCostoTransporte] = useState<number | null>(null);
   const [guardadoPresupuestoFeedback, setGuardadoPresupuestoFeedback] = useState<string | null>(null);
 
-  // Sincronizar catálogo e insumos iniciales cuando cambie resolvedInsumos o proposalDraft.materialesSugeridosIA
+  // Sincronizar catálogo e insumos iniciales cuando cambie consecutivoActual, resolvedInsumos o proposalDraft.materialesSugeridosIA
+  const lastBudgetConsecutivoRef = useRef<string>(consecutivoActual);
   useEffect(() => {
+    const consecutivoChanged = lastBudgetConsecutivoRef.current !== consecutivoActual;
+    if (consecutivoChanged) {
+      lastBudgetConsecutivoRef.current = consecutivoActual;
+      const savedBudget = proposalDraft.presupuestoGastos;
+      setIncluirHonorariosFacilitador(true);
+      setCustomTarifaHora(null);
+      setIncluirViaticosFacilitador(true);
+      setCustomViaticosFacilitador(null);
+      setTarifaReteFuentePresupuesto(savedBudget?.tarifaReteFuente ?? 10);
+      setTarifaReteIcaPresupuesto(savedBudget?.tarifaReteIca ?? 9.66);
+      setGuardadoPresupuestoFeedback(null);
+    }
+
     setItemsGastos((prev) => {
-      if (prev.length === 0 && proposalDraft.presupuestoGastos?.itemsGastos?.length) {
-        return proposalDraft.presupuestoGastos.itemsGastos;
+      const seedBudget = proposalDraft.presupuestoGastos?.itemsGastos;
+      if (consecutivoChanged) {
+        if (seedBudget?.length) return seedBudget;
+      } else if (prev.length === 0 && seedBudget?.length) {
+        return seedBudget;
       }
-      const existingMap = new Map(prev.map((item) => [item.id, item]));
+      const basePrev = consecutivoChanged ? [] : prev;
+      const existingMap = new Map(basePrev.map((item) => [item.id, item]));
 
       const fromResolved: ItemGastoPresupuestado[] = resolvedInsumos.map((i) => {
         const existing = existingMap.get(i.sku);
@@ -466,12 +483,13 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
       });
 
       const fromIa: ItemGastoPresupuestado[] = (proposalDraft.materialesSugeridosIA ?? []).map((s) => {
-        const id = `IA_${s.nombre_insumo.toLowerCase().replace(/\s+/g, "_")}`;
+        const cleanName = s.nombre_insumo || "Insumo_IA";
+        const id = `IA_${cleanName.toLowerCase().replace(/\s+/g, "_")}`;
         const existing = existingMap.get(id);
         if (existing) return existing;
         return {
           id,
-          nombre: s.nombre_insumo,
+          nombre: cleanName,
           categoria: s.categoria || "Vivencial",
           proveedor: "Sugerido IA (Gemini)",
           cantidad: s.cantidad_sugerida ?? Math.max(1, Math.ceil(aforoPersonas / 15)),
@@ -482,10 +500,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
         };
       });
 
-      const manualItems = prev.filter((item) => item.origen === "MANUAL");
+      const manualItems = basePrev.filter((item) => item.origen === "MANUAL");
       const combined = [...fromResolved];
       for (const ia of fromIa) {
-        if (!combined.some((c) => c.nombre.toLowerCase().trim() === ia.nombre.toLowerCase().trim())) {
+        if (!combined.some((c) => (c.nombre || "").toLowerCase().trim() === (ia.nombre || "").toLowerCase().trim())) {
           combined.push(ia);
         }
       }
@@ -495,9 +513,9 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
         }
       }
 
-      return combined.length > 0 ? combined : prev;
+      return consecutivoChanged ? combined : (combined.length > 0 ? combined : prev);
     });
-  }, [resolvedInsumos, proposalDraft.materialesSugeridosIA, aforoPersonas]);
+  }, [consecutivoActual, resolvedInsumos, proposalDraft.materialesSugeridosIA, aforoPersonas]);
 
   const handleSugerirMaterialesConIA = async () => {
     setIsSugerirIaLoading(true);
@@ -523,8 +541,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
       }));
 
       setItemsGastos((prev) => {
-        const existingNames = new Set(prev.map((p) => p.nombre.toLowerCase().trim()));
-        const uniqueNuevos = nuevosItems.filter((n) => !existingNames.has(n.nombre.toLowerCase().trim()));
+        const existingNames = new Set(prev.map((p) => (p.nombre || "").toLowerCase().trim()));
+        const uniqueNuevos = nuevosItems.filter((n) => !existingNames.has((n.nombre || "").toLowerCase().trim()));
         return [...prev, ...uniqueNuevos];
       });
 
@@ -610,6 +628,11 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   });
 
   const [isCustomTematica, setIsCustomTematica] = useState<boolean>(() => !tematicasChips.includes(tematicaSst) && tematicaSst.trim().length > 0);
+  useEffect(() => {
+    if (tematicaSst.trim().length > 0 && !tematicasChips.includes(tematicaSst)) {
+      setIsCustomTematica(true);
+    }
+  }, [tematicaSst, tematicasChips]);
 
   const handleTextAdaptiveCheck = (text: string) => {
     if (!text) return;
@@ -717,9 +740,11 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 onClick={() => onLoadSavedQuote(cot)}
               >
                 <span className="mono-code">{cot.codigo_consecutivo}</span>
-                <span>· {cot.empresa_nombre.slice(0, 24)}</span>
+                <span>· {(cot.empresa_nombre || "Sin empresa").slice(0, 24)}</span>
                 <span className="status-pill" data-tone="safe">
-                  {cot.canal === "ARL_SURA" ? "SURA 0%" : "PART 19%"}
+                  {cot.canal === "ARL_SURA"
+                    ? `${(cot.nombre_arl || "SURA").replace(/^ARL[\s_]*/i, "").slice(0, 8).toUpperCase()} 0%`
+                    : "PART 19%"}
                 </span>
               </button>
             ))}

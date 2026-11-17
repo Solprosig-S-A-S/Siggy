@@ -36,7 +36,9 @@ Deno.serve(async req => {
       return Number(value);
     };
     const input: DualDocumentCompilerInput = {
-      consecutivo: quote.codigo_consecutivo, canal: quote.canal, empresaNombre: company.nombre_razon_social, empresaNit: company.nit,
+      consecutivo: quote.codigo_consecutivo, canal: quote.canal,
+      nombreArl: quote.nombre_arl || technical.nombre_arl || economic.nombre_arl || (quote.canal === "ARL_SURA" ? "ARL SURA" : "Particular"),
+      empresaNombre: company.nombre_razon_social, empresaNit: company.nit,
       contactoEmail: company.contacto_email || "", gestorSuraEmail: company.gestor_sura_email || "", municipioDestino: quote.municipio_destino || "Por completar",
       activityLocation: venue,
       aforo: quote.aforo, duracionHoras: quote.duracion_horas, espacio: quote.espacio,

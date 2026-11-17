@@ -86,13 +86,26 @@ export const PortalFacilitadorExterno: React.FC<
     facilitadores.find((f) => f.id === selectedFacilitadorId) ??
     facilitadores[0] ??
     EMPTY_FACILITADOR;
-  const actividadesAsignadas = agendaProgramada.filter(row => (row.facilitador_id === facilitadorActual.id || (facilitadorActual.user_id && row.assigned_worker_id === facilitadorActual.user_id)) && row.status !== "cancelled");
+  const actividadesAsignadas = agendaProgramada.filter(row => (row.facilitador_id === facilitadorActual.id || (facilitadorActual.user_id && (row.assigned_worker_id === facilitadorActual.user_id || (row.co_workers || []).includes(facilitadorActual.user_id)))) && row.status !== "cancelled");
 
   const agendaDelFacilitador = agendaServicios.filter(
     (s) => s.facilitador_id === facilitadorActual.id,
   );
   const serviciosVisibles =
     agendaDelFacilitador;
+
+  useEffect(() => {
+    if (!facilitadorActual.id) return;
+    setPeriodoPila(facilitadorActual.pila_periodo || bogotaDate().slice(0, 7));
+    setNumeroPlanilla(
+      facilitadorActual.numero_planilla_pila &&
+        !facilitadorActual.numero_planilla_pila.startsWith("PENDIENTE")
+        ? facilitadorActual.numero_planilla_pila
+        : "",
+    );
+    setArlInput(facilitadorActual.arl_afiliada || "");
+    setConsecutivoCampo("");
+  }, [facilitadorActual.id]);
 
   const handleFacilitadorChange = (newId: string) => {
     if (lockedFacilitatorId !== undefined) return;
@@ -171,7 +184,10 @@ export const PortalFacilitadorExterno: React.FC<
 
     setIsSubmittingEvidence(true);
     try {
-      if (!consecutivoCampo || !serviciosVisibles.some(row => row.codigo_consecutivo === consecutivoCampo) || !actaFile || !fotoEventoFile) throw new Error("Selecciona una actividad asignada y adjunta el acta y la fotografía reales.");
+      const hasAssignedConsecutivo =
+        serviciosVisibles.some(row => row.codigo_consecutivo === consecutivoCampo) ||
+        actividadesAsignadas.some(row => row.consecutivo_siggy === consecutivoCampo);
+      if (!consecutivoCampo || !hasAssignedConsecutivo || !actaFile || !fotoEventoFile) throw new Error("Selecciona una actividad asignada y adjunta el acta y la fotografía reales.");
       const acta = await SupabaseEnterpriseRepository.uploadFileToSupabaseBucket("auditoria-operaciones", `actas/${consecutivoCampo}_${actaFile.name}`, actaFile);
       const foto = await SupabaseEnterpriseRepository.uploadFileToSupabaseBucket("dinamicas-galeria", `ejecucion/${consecutivoCampo}_${fotoEventoFile.name}`, fotoEventoFile);
       const actaUrl = acta.url, fotoUrl = foto.url;
@@ -423,7 +439,7 @@ export const PortalFacilitadorExterno: React.FC<
             >
               {isSubmittingEvidence
                 ? "Enviando soportes a Coordinación de Operaciones..."
-                : "Radicar Acta Firmada y Evidencia para Auditoría SURA"}
+                : "Radicar Acta Firmada y Evidencia para Auditoría ARL"}
             </button>
 
             <div className="facilitator-scheduled-activities"><h4>Actividades en mi agenda</h4>{actividadesAsignadas.length === 0 ? <p>No hay actividades agendadas para este facilitador.</p> : actividadesAsignadas.map(activity => <article key={activity.id} className="surface-card"><strong>{activity.title}</strong><p>{activity.company_name_snapshot}</p><p>{new Date(activity.start_time).toLocaleDateString("es-CO", { timeZone: "America/Bogota" })} · {bogotaTime(activity.start_time)}–{bogotaTime(activity.end_time)}</p><p>{activity.location_address}</p>{hasCoordinates(activity) && <a className="action-btn-outline" href={openStreetMapUrl(activity)} target="_blank" rel="noopener noreferrer">Abrir ubicación exacta ↗</a>}{activity.consecutivo_siggy && <button type="button" className="action-btn-outline" onClick={() => setConsecutivoCampo(activity.consecutivo_siggy!)}>Seleccionar para las evidencias</button>}</article>)}</div>

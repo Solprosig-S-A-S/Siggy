@@ -12,7 +12,7 @@ import {
   analyzeDocumentWithAI,
   AnalyzedPilaDocument,
 } from "../services/documentVisionService";
-import { LudicaCalendarEvent } from "../services/ludicaCalendarService";
+import { bogotaDate, LudicaCalendarEvent } from "../services/ludicaCalendarService";
 import { ModuloCuentasCobroFacilitador } from "./ModuloCuentasCobroFacilitador";
 
 interface ModuloOperacionesAuditoriaProps {
@@ -53,7 +53,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
     e.preventDefault();
     if (!formNombre.trim() || !formDoc.trim()) return;
     const nuevo: FacilitadorConPila = {
-      id: "fac-" + Date.now().toString(36),
+      id: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : "fac-" + Date.now().toString(36),
       nombre_completo: formNombre.trim(),
       documento_identidad: formDoc.trim(),
       linea_operativa: formLinea,
@@ -62,13 +62,13 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
       telefono: formTelefono.trim(),
       email: formEmail.trim(),
       tarifa_hora: Number(formTarifa) || 0,
-      pila_periodo: new Date().toISOString().slice(0, 7),
+      pila_periodo: bogotaDate().slice(0, 7),
       numero_planilla_pila: formPlanilla.trim(),
       arl_afiliada: formArl.trim(),
       eps_afiliada: formEps.trim(),
       soporte_pago_url: "",
-      verificado_por_operaciones: Boolean(formPlanilla.trim()),
-      bloqueado_para_servicio: !Boolean(formPlanilla.trim()),
+      verificado_por_operaciones: false,
+      bloqueado_para_servicio: true,
     };
     onSaveFacilitador?.(nuevo);
     setShowRegisterModal(false);
@@ -119,9 +119,9 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
     if (operacionesSearchQuery.trim()) {
       const q = operacionesSearchQuery.toLowerCase();
       return (
-        f.nombre_completo.toLowerCase().includes(q) ||
-        f.documento_identidad.toLowerCase().includes(q) ||
-        f.numero_planilla_pila.toLowerCase().includes(q)
+        (f.nombre_completo || "").toLowerCase().includes(q) ||
+        (f.documento_identidad || "").toLowerCase().includes(q) ||
+        (f.numero_planilla_pila || "").toLowerCase().includes(q)
       );
     }
     return true;
@@ -131,10 +131,10 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
     if (!operacionesSearchQuery.trim()) return true;
     const q = operacionesSearchQuery.toLowerCase();
     return (
-      m.consecutivo_cotizacion.toLowerCase().includes(q) ||
-      m.empresa_usuaria.toLowerCase().includes(q) ||
-      m.destinatario_1a_empresa.toLowerCase().includes(q) ||
-      m.aprobacion_email_id.toLowerCase().includes(q)
+      (m.consecutivo_cotizacion || "").toLowerCase().includes(q) ||
+      (m.empresa_usuaria || "").toLowerCase().includes(q) ||
+      (m.destinatario_1a_empresa || "").toLowerCase().includes(q) ||
+      (m.aprobacion_email_id || "").toLowerCase().includes(q)
     );
   });
 
@@ -142,11 +142,11 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
     if (!operacionesSearchQuery.trim()) return true;
     const q = operacionesSearchQuery.toLowerCase();
     return (
-      p.radicado.toLowerCase().includes(q) ||
-      p.consecutivo.toLowerCase().includes(q) ||
-      p.empresa.toLowerCase().includes(q) ||
-      p.facilitador.toLowerCase().includes(q) ||
-      p.planillaPila.toLowerCase().includes(q)
+      (p.radicado || "").toLowerCase().includes(q) ||
+      (p.consecutivo || "").toLowerCase().includes(q) ||
+      (p.empresa || "").toLowerCase().includes(q) ||
+      (p.facilitador || "").toLowerCase().includes(q) ||
+      (p.planillaPila || "").toLowerCase().includes(q)
     );
   });
 
@@ -174,7 +174,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
           className={`module-subnav-btn ${activeSubTab === "BANDEJA_SURA" ? "active" : ""}`}
           onClick={() => setActiveSubTab("BANDEJA_SURA")}
         >
-          <span>Bandeja Despachos y Paquetes SURA</span>
+          <span>Bandeja Despachos y Paquetes ARL</span>
           <span className="module-subnav-badge">{paquetesRadicadosSura.length}</span>
         </button>
       </nav>
@@ -386,7 +386,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                         <strong>{f.numero_planilla_pila}</strong>
                       </div>
                       <small className="text-muted">
-                        {f.arl_afiliada} · {f.soporte_pago_url.slice(0, 38)}
+                        {f.arl_afiliada} · {(f.soporte_pago_url || "").slice(0, 38)}
                       </small>
                     </td>
                     <td>
@@ -599,7 +599,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                   <th>Consecutivo / Canal</th>
                   <th>Empresa Usuaria</th>
                   <th>Destinatario 1A (Cero Precios)</th>
-                  <th>Destinatario 1B (Gestor SURA)</th>
+                  <th>Destinatario 1B (Gestor ARL)</th>
                   <th>ID Aprobación Cliente</th>
                   <th>Fecha Despacho</th>
                 </tr>
@@ -671,8 +671,8 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                     </td>
                   </tr>
                 ) : (
-                  filteredPaquetes.map((p) => (
-                    <tr key={p.id || p.consecutivo}>
+                  filteredPaquetes.map((p, idx) => (
+                    <tr key={p.id || `${p.consecutivo}-${p.radicado}-${idx}`}>
                       <td className="mono-code">
                         <strong>{p.radicado}</strong>
                       </td>

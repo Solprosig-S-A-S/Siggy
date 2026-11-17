@@ -3,8 +3,6 @@ import React, { useEffect, useState } from "react";
 import { BacklogOrderCard } from "../services/calendarBridgeService";
 import { bogotaDate, bogotaTime, calendarDays, layoutDayEvents, LudicaCalendarEvent } from "../services/ludicaCalendarService";
 
-export { calendarDays };
-
 const STATUS = { pending: "Pendiente", confirmed: "Confirmada", scheduled: "Programada", in_progress: "En ruta", on_site: "En sitio", completed: "Completada", cancelled: "Cancelada" };
 const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 interface Props {
@@ -65,11 +63,11 @@ export function LudicaCalendarView({ events, backlog, focusDate, view, canManage
         <p className="ludica-selected-date">{dayLabel}</p>
         {dayRows.length === 0 ? <div className="ludica-day-empty"><span aria-hidden="true">□</span><h3>Día disponible</h3><p>No hay actividades registradas para esta fecha.</p>{canManage && focusDate >= today && <button type="button" className="action-btn-outline" onClick={() => onCreate(focusDate)}>Agendar en este día</button>}</div> : dayRows.map(({ event }) => <article className="ludica-agenda-card" key={event.id}>
           <div className="ludica-agenda-time"><time>{bogotaTime(event.start_time)}–{bogotaTime(event.end_time)}</time><span data-status={event.status}>{STATUS[event.status]}</span></div>
-          <h3>{event.title}</h3><p>{event.company_name_snapshot}</p><dl><div><dt>Facilitador</dt><dd>{event.assigned_worker_name || "Pendiente de asignar"}</dd></div><div><dt>Lugar</dt><dd>{event.location_address}</dd></div></dl>
+          <h3>{event.title}</h3><p>{event.company_name_snapshot}</p><dl>{event.arl_name && <div><dt>ARL</dt><dd>{event.arl_name}</dd></div>}<div><dt>Facilitador</dt><dd>{event.assigned_worker_name || "Pendiente de asignar"}</dd></div><div><dt>Lugar</dt><dd>{event.location_address}</dd></div></dl>
           <div className="ludica-agenda-card-actions">{hasCoordinates(event) && <a className="ludica-text-button" href={openStreetMapUrl(event)} target="_blank" rel="noopener noreferrer">Ver ubicación ↗</a>}{(canEditEvent ? canEditEvent(event) : canManage) && <button type="button" className="action-btn-outline" onClick={() => onEdit(event)}>Editar actividad</button>}{event.consecutivo_siggy && onOpenQuote && <button type="button" className="ludica-text-button" onClick={() => onOpenQuote(event.consecutivo_siggy!)}>Ver propuesta ↗</button>}</div>
         </article>)}
       </div> : <div className="ludica-panel-content"><p className="ludica-selected-date">Solicitudes del cotizador</p>{backlog.length === 0 ? <div className="ludica-day-empty"><h3>Todo al día</h3><p>No hay solicitudes pendientes de programación.</p></div> : backlog.map(order => <article className={`ludica-agenda-card ${order.consecutivo_siggy === requestQuote ? "is-highlighted" : ""}`} key={order.id}>
-        <small>{order.consecutivo_siggy}</small><h3>{order.title}</h3><p>{order.company}</p><dl><div><dt>Duración</dt><dd>{order.durationMinutes} minutos</dd></div><div><dt>Facilitador</dt><dd>{order.facilitatorName || "Pendiente de asignar"}</dd></div></dl>
+        <small>{order.consecutivo_siggy}</small><h3>{order.title}</h3><p>{order.company}</p><dl>{order.arl && <div><dt>ARL</dt><dd>{order.arl}</dd></div>}<div><dt>Duración</dt><dd>{order.durationMinutes} minutos</dd></div><div><dt>Facilitador</dt><dd>{order.facilitatorName || "Pendiente de asignar"}</dd></div></dl>
         <div className="ludica-agenda-card-actions">{canManage && <button type="button" className="action-btn-primary" onClick={() => onSchedule(order)}>Elegir fecha y hora</button>}{onOpenQuote && <button type="button" className="ludica-text-button" onClick={() => onOpenQuote(order.consecutivo_siggy)}>Ver propuesta ↗</button>}</div>
       </article>)}</div>}
     </aside>

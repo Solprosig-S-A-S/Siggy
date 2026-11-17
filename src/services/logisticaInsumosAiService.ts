@@ -431,7 +431,7 @@ ${input.customInstructions ? `Instrucciones adicionales: ${input.customInstructi
             checklist_operativo: plan.checklistOperativo,
             presupuesto_total_compras: plan.presupuestoTotalCompras,
             estado_plan: plan.estadoPlan,
-            generado_por: plan.generadoPor === "MANUAL" ? "GEMINI_AI" : plan.generadoPor,
+            generado_por: plan.generadoPor,
             actualizado_en: new Date().toISOString(),
           };
 
@@ -469,6 +469,11 @@ ${input.customInstructions ? `Instrucciones adicionales: ${input.customInstructi
               localStorage.removeItem(`${STORAGE_KEY_PREFIX}${consecutivo}`);
               return null;
             }
+            let localPlan: PlanLogisticoOrden | null = null;
+            try {
+              const rawLocal = localStorage.getItem(`${STORAGE_KEY_PREFIX}${consecutivo}`);
+              if (rawLocal) localPlan = JSON.parse(rawLocal) as PlanLogisticoOrden;
+            } catch {}
             const plan: PlanLogisticoOrden = {
               id: data.id,
               consecutivoCotizacion: data.consecutivo_cotizacion,
@@ -476,6 +481,7 @@ ${input.customInstructions ? `Instrucciones adicionales: ${input.customInstructi
               tematicaSst: data.tematica_sst,
               aforoPersonas: data.aforo_personas,
               duracionHoras: Number(data.duracion_horas),
+              fechaEvento: data.fecha_evento || localPlan?.fechaEvento,
               facilitadorNombre: data.facilitador_nombre,
               facilitadorId: data.facilitador_id,
               lugarDireccion: data.lugar_direccion,

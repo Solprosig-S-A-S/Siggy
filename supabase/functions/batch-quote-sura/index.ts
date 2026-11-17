@@ -263,9 +263,11 @@ serve(async (req: Request) => {
         ],
       };
 
+      const arlName = item.cliente.canal === "ARL_SURA" ? (item.cliente.nombre_arl?.trim() || "ARL SURA") : undefined;
       const propuestaEconomica = {
         version_esquema: "4.5-FINANCIAL-CORE",
         canal_comercial: item.cliente.canal,
+        nombre_arl: arlName,
         regimen_tributario_aplicado:
           item.cliente.canal === "ARL_SURA"
             ? "CONVENIO_INTERMEDIACION_ARL_SURA_SIN_IVA_0_PCT"
@@ -309,7 +311,8 @@ serve(async (req: Request) => {
       // Validación estricta del Firewall Comercial en cada elemento del lote
       assertZeroMonetaryLeakage(propuestaTecnica);
 
-      const codigoConsecutivo = `COT-${item.cliente.canal === "ARL_SURA" ? "SURA" : "PART"}-B${Date.now().toString().slice(-4)}-${idx + 1}`;
+      const arlTag = arlName ? arlName.replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SURA" : "PART";
+      const codigoConsecutivo = `COT-${item.cliente.canal === "ARL_SURA" ? arlTag : "PART"}-B${Date.now().toString().slice(-4)}-${idx + 1}`;
 
       // Persistir transaccionalmente en `empresas`, `cotizaciones` y `ordenes_logistica_insumos`
       const { data: empRow, error: companyError } = await supabase
@@ -336,6 +339,7 @@ serve(async (req: Request) => {
           codigo_consecutivo: codigoConsecutivo,
           empresa_id: empRow?.id ?? null,
           canal: item.cliente.canal,
+          nombre_arl: arlName ?? null,
           linea_operativa: lineaMisional,
           tematica: item.parametros_evento.tematica_sst,
           espacio: item.parametros_evento.espacio,

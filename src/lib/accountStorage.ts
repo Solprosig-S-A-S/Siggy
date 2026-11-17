@@ -16,7 +16,7 @@ export function captureAccountGuard(): () => void {
 const scopedKey = (key: string) => GLOBAL_KEYS.has(key) ? key : `siggy_account:${getAccountStorageScope()}:${key}`;
 export const appStorage = {
   getItem(key: string): string | null { if (!accountId && !GLOBAL_KEYS.has(key)) return null; return localStorage.getItem(scopedKey(key)); },
-  setItem(key: string, value: string): void { localStorage.setItem(scopedKey(key), value); },
+  setItem(key: string, value: string): void { if (accountId || GLOBAL_KEYS.has(key)) localStorage.setItem(scopedKey(key), value); },
   removeItem(key: string): void { if (accountId || GLOBAL_KEYS.has(key)) localStorage.removeItem(scopedKey(key)); },
   keys(): string[] { if (!accountId) return []; const prefix = `siggy_account:${getAccountStorageScope()}:`; return Object.keys(localStorage).filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length)); },
 };

@@ -149,15 +149,16 @@ export const SupabaseEnterpriseRepository = {
     const ivaPorcentaje = quote.canal === "ARL_SURA" ? 0 : 19;
     const valorIva = quote.canal === "ARL_SURA" ? 0 : (Number(quote.propuesta_economica_payload?.valorIva ?? liquidacion.valor_iva ?? Math.round(baseGravable * 0.19)) || 0);
     const totalPropuesta = Number(quote.total_propuesta ?? liquidacion.total_neto_pagar ?? (baseGravable + valorIva)) || 0;
+    const resolvedArl = quote.canal === "ARL_SURA" ? (quote.nombre_arl || "ARL SURA") : undefined;
     const { error } = await client.rpc("save_app_quotation", {
       p_quote: {
         codigo_consecutivo: quote.codigo_consecutivo, empresa_id: company.id,
         facilitador_asignado_id: UUID_REGEX.test(quote.facilitador_id) ? quote.facilitador_id : null,
-        canal: quote.canal, linea_operativa: quote.linea_operativa, tematica: quote.tematica, espacio: quote.espacio, aforo: quote.aforo,
+        canal: quote.canal, nombre_arl: resolvedArl ?? null, linea_operativa: quote.linea_operativa, tematica: quote.tematica, espacio: quote.espacio, aforo: quote.aforo,
         duracion_horas: quote.duracion_horas, municipio_destino: quote.municipio_destino,
         activity_location: quote.activity_location ?? null,
         document_images: quote.document_images ?? [], requires_financial_review: Boolean(quote.requires_financial_review),
-        propuesta_tecnica_payload: { ...quote.propuesta_tecnica_payload, ubicacion_actividad: normalizeMapLocation(Object.prototype.hasOwnProperty.call(quote, "activity_location") ? quote.activity_location : quote.propuesta_tecnica_payload?.ubicacion_actividad) }, propuesta_economica_payload: quote.propuesta_economica_payload ?? {},
+        propuesta_tecnica_payload: { ...quote.propuesta_tecnica_payload, ...(resolvedArl ? { nombre_arl: resolvedArl } : {}), ubicacion_actividad: normalizeMapLocation(Object.prototype.hasOwnProperty.call(quote, "activity_location") ? quote.activity_location : quote.propuesta_tecnica_payload?.ubicacion_actividad) }, propuesta_economica_payload: { ...(quote.propuesta_economica_payload ?? {}), ...(resolvedArl ? { nombre_arl: resolvedArl } : {}) },
         subtotal_honorarios: subtotalHonorarios, subtotal_insumos: subtotalInsumos, costo_transporte: costoTransporte,
         iva_porcentaje: ivaPorcentaje, total_propuesta: totalPropuesta,
         subtotal_operativo: subtotalOperativo,
@@ -276,7 +277,9 @@ export const SupabaseEnterpriseRepository = {
         const company = row.empresas ?? {};
         const person = people.find(item => item.id === row.facilitador_asignado_id);
         return {
-          ...row, empresa_nombre: company.nombre_razon_social ?? row.propuesta_tecnica_payload?.empresa_usuaria?.razon_social ?? "",
+          ...row,
+          nombre_arl: row.nombre_arl ?? row.propuesta_tecnica_payload?.nombre_arl ?? row.propuesta_economica_payload?.nombre_arl ?? (row.canal === "ARL_SURA" ? "ARL SURA" : undefined),
+          empresa_nombre: company.nombre_razon_social ?? row.propuesta_tecnica_payload?.empresa_usuaria?.razon_social ?? "",
           empresa_nit: company.nit ?? row.propuesta_tecnica_payload?.empresa_usuaria?.nit ?? "",
           contacto_email: company.contacto_email ?? "", gestor_sura_email: company.gestor_sura_email ?? "",
           facilitador_id: row.facilitador_asignado_id ?? "", facilitador_nombre: person?.nombre_completo ?? ""
@@ -392,6 +395,7 @@ export const SupabaseEnterpriseRepository = {
             items: nuevasCotizaciones.map((c) => ({
               cliente: {
                 canal: c.canal,
+                nombre_arl: c.canal === "ARL_SURA" ? (c.nombre_arl || "ARL SURA") : undefined,
                 empresa_usuaria_nombre: c.empresa_nombre,
                 nit: c.empresa_nit,
                 contacto_email: c.contacto_email,
@@ -434,6 +438,7 @@ export const SupabaseEnterpriseRepository = {
   async dispatchDualQuoteViaEdgeFunction(params: {
     consecutivo: string;
     canal: CanalCliente;
+    nombreArl?: string;
     empresaNombre: string;
     contactoEmail: string;
     gestorSuraEmail: string;
@@ -472,7 +477,7 @@ export const SupabaseEnterpriseRepository = {
         params.canal === "ARL_SURA" ? params.gestorSuraEmail : undefined,
       asunto:
         params.canal === "ARL_SURA"
-          ? `[Despacho Dual SURA ${params.consecutivo}] 1A Ficha Pedagógica (Cero Precios) + 1B Liquidación 0% IVA`
+          ? `[Despacho Dual ${params.nombreArl || "ARL SURA"} ${params.consecutivo}] 1A Ficha Pedagógica (Cero Precios) + 1B Liquidación 0% IVA`
           : `[Oferta Integral Particular ${params.consecutivo}] Propuesta Metodológica + Comercial (IVA 19%)`,
       sello_firewall_1a: "VERIFICADO_CERO_PRECIOS",
       estado_aprobacion_cliente: "ENVIADO_ESPERANDO_FIRMA",
@@ -806,6 +811,7 @@ export const SupabaseEnterpriseRepository = {
     if (syncedInCloud) await deleteLocalRecord(actionKey);
     assertAccount();
     const nuevoPaquete: PaqueteAuditoriaSuraRecord = {
+      id: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `pkg-${Date.now()}`,
       radicado: radicadoCampo,
       consecutivo: params.consecutivo,
       empresa: params.empresaNombre,

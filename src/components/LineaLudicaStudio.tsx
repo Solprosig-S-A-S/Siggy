@@ -83,8 +83,8 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
     const q = searchCatalogo.trim().toLowerCase();
     if (!q) return true;
     return (
-      d.titulo.toLowerCase().includes(q) ||
-      d.codigo_dinamica.toLowerCase().includes(q) ||
+      (d.titulo || "").toLowerCase().includes(q) ||
+      (d.codigo_dinamica || "").toLowerCase().includes(q) ||
       (d.tematica_sst ?? d.tematica ?? "").toLowerCase().includes(q) ||
       (d.objetivo_pedagogico ?? "").toLowerCase().includes(q)
     );
@@ -158,7 +158,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
         parsedSuraRate !== undefined &&
         (!Number.isFinite(parsedSuraRate) || parsedSuraRate <= 0)
       )
-        throw new Error("La tarifa hora SURA debe ser mayor que cero.");
+        throw new Error("La tarifa hora ARL Convenio debe ser mayor que cero.");
       if (
         parsedPartRate !== undefined &&
         (!Number.isFinite(parsedPartRate) || parsedPartRate <= 0)
@@ -609,7 +609,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
                     <div className="grid-two-columns" style={{ gap: 10 }}>
                       <div className="field-group">
                         <label className="field-label">
-                          Tarifa Hora ARL SURA (COP, 0% IVA)
+                          Tarifa Hora ARL Convenio (COP, 0% IVA)
                         </label>
                         <input
                           type="number"

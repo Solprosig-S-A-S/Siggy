@@ -60,6 +60,7 @@ type EventForm = {
   end: string;
   description: string;
   quote: string;
+  arlName: string;
   reason: string;
   category: LudicaCalendarEvent["category"];
   status: LudicaCalendarEvent["status"];
@@ -220,9 +221,13 @@ export const LudicaCalendar: React.FC<Props> = ({
       dialog.current.showModal();
   }, [Boolean(form)]);
   useEffect(() => {
-    const activity = events.find((row) => row.id === focusActivityId);
-    if (activity && bogotaDate(new Date(activity.start_time)) >= bogotaDate())
-      setFocusDate(bogotaDate(new Date(activity.start_time)));
+    if (!focusActivityId) return;
+    const activity = events.find(
+      (row) =>
+        row.id === focusActivityId ||
+        row.technical_assignment_id === focusActivityId,
+    );
+    if (activity) setFocusDate(bogotaDate(new Date(activity.start_time)));
   }, [focusActivityId, events]);
   const openForm = (
     date: string,
@@ -293,6 +298,7 @@ export const LudicaCalendar: React.FC<Props> = ({
       end: event ? bogotaTime(event.end_time) : end,
       description: event?.description ?? order?.materials ?? "",
       quote: event?.consecutivo_siggy ?? order?.consecutivo_siggy ?? "",
+      arlName: event?.arl_name ?? order?.arl ?? "",
       reason: "",
       category:
         event?.category ??
@@ -351,6 +357,7 @@ export const LudicaCalendar: React.FC<Props> = ({
         longitude: form.location?.longitude,
         status: form.status,
         consecutivo_siggy: form.quote.trim() || undefined,
+        arl_name: form.arlName.trim() || null,
         is_locked_by_admin: true,
       };
       const savedSource = await saveLudicaCalendarEvent(
@@ -460,6 +467,7 @@ export const LudicaCalendar: React.FC<Props> = ({
         latitude: form.location?.latitude,
         longitude: form.location?.longitude,
         consecutivo_siggy: form.quote.trim() || undefined,
+        arl_name: form.arlName.trim() || null,
         is_locked_by_admin: true,
       };
       const savedSource = await saveLudicaCalendarEvent(
@@ -535,7 +543,7 @@ export const LudicaCalendar: React.FC<Props> = ({
             }
             title="Exportar agenda de actividades y solicitudes a archivo Excel (.csv)"
           >
-            📊 Exportar a Excel
+            Exportar a Excel
           </button>
           {canManage && (
             <button
@@ -758,6 +766,17 @@ export const LudicaCalendar: React.FC<Props> = ({
                   value={form.company}
                   onChange={(event) =>
                     updateForm({ company: event.target.value })
+                  }
+                />
+              </label>
+              <label>
+                ARL / Convenio (opcional)
+                <input
+                  maxLength={150}
+                  placeholder="Ej. ARL SURA, Colmena, Positiva o Particular"
+                  value={form.arlName}
+                  onChange={(event) =>
+                    updateForm({ arlName: event.target.value })
                   }
                 />
               </label>

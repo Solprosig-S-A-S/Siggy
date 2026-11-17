@@ -11,6 +11,7 @@ import {
   canReviewTechnical,
   technicalAlerts,
   technicalClosureBlockers,
+  technicalConsultantEconomics,
   technicalSummary,
   technicalAllocationHours,
 } from "../../services/technicalWorkflowService";
@@ -19,84 +20,14 @@ import type {
   TechnicalCommand,
   TechnicalWorkspace,
 } from "../../services/technicalWorkflowService";
-import { TECHNICAL_LABELS as labels } from "./TechnicalRecordForm";
+import {
+  TECHNICAL_LABELS as labels,
+  TECHNICAL_SECTIONS,
+} from "./forms/formModel";
 import type {
   TechnicalFormKind,
   TechnicalSection,
-} from "./TechnicalRecordForm";
-export const TECHNICAL_SECTIONS: Array<{
-  id: TechnicalSection;
-  title: string;
-  description: string;
-  accent: string;
-}> = [
-  {
-    id: "overview",
-    title: "Resumen",
-    description: "Alcance, horas y pendientes del proyecto",
-    accent: "blue",
-  },
-  {
-    id: "orders",
-    title: "Órdenes de servicio",
-    description: "Respaldo ARL, provisionales y cancelaciones",
-    accent: "blue",
-  },
-  {
-    id: "budget",
-    title: "Presupuesto",
-    description: "Recurso operativo y distribución mensual",
-    accent: "amber",
-  },
-  {
-    id: "plan",
-    title: "Planeación y PDT",
-    description: "Actividades, hallazgos y entregables",
-    accent: "purple",
-  },
-  {
-    id: "assignments",
-    title: "Equipo y agenda",
-    description: "Consultores, horas y ubicaciones",
-    accent: "purple",
-  },
-  {
-    id: "execution",
-    title: "Ejecución",
-    description: "Trabajo real y revisión del director",
-    accent: "teal",
-  },
-  {
-    id: "documents",
-    title: "Documentos",
-    description: "Actas, reportes y entregables relacionados",
-    accent: "teal",
-  },
-  {
-    id: "issues",
-    title: "Riesgos y compromisos",
-    description: "Responsables, plazos y acciones",
-    accent: "amber",
-  },
-  {
-    id: "reports",
-    title: "Informes",
-    description: "Aportes individuales y consolidación",
-    accent: "teal",
-  },
-  {
-    id: "finance",
-    title: "Facturación y cierre",
-    description: "Movimientos reales y conciliación",
-    accent: "amber",
-  },
-  {
-    id: "history",
-    title: "Historial",
-    description: "Cambios registrados con autor y fecha",
-    accent: "blue",
-  },
-];
+} from "./forms/formModel";
 export function TechnicalEmpty({ children }: { children: React.ReactNode }) {
   return (
     <div className="technical-empty">
@@ -391,6 +322,37 @@ export function TechnicalSections({
             </small>
           </figure>
         )}
+        {canManageTechnical(actor) && (
+          <section className="technical-surface">
+            <h3>Resumen económico de la operación</h3>
+            <div className="technical-metrics">
+              <div>
+                <small>Valor autorizado en órdenes</small>
+                <strong>{money(summary.authorizedOrderValue)}</strong>
+              </div>
+              <div>
+                <small>Comprometido a consultores</small>
+                <strong>{money(summary.committed)}</strong>
+              </div>
+              <div>
+                <small>Devengado aprobado (por pagar)</small>
+                <strong>{money(summary.recognizedPay)}</strong>
+              </div>
+              <div>
+                <small>Pagado a consultores</small>
+                <strong>{money(summary.consultantPaid)}</strong>
+              </div>
+              <div>
+                <small>Pendiente por pagar (aprobado)</small>
+                <strong>{money(summary.consultantPendingPay)}</strong>
+              </div>
+              <div>
+                <small>Facturado al cliente / ARL</small>
+                <strong>{money(summary.invoicedToClient)}</strong>
+              </div>
+            </div>
+          </section>
+        )}
         <div className="technical-overview-grid">
           <section className="technical-surface">
             <h3>Alcance y condiciones</h3>
@@ -539,8 +501,56 @@ export function TechnicalSections({
               <Detail label="Valor autorizado / hora">
                 {money(order.authorizedHourlyValue)}
               </Detail>
+              <Detail label="Valor total autorizado">
+                {order.authorizedHours !== null &&
+                order.authorizedHourlyValue !== null
+                  ? money(order.authorizedHours * order.authorizedHourlyValue)
+                  : "Pendiente"}
+              </Detail>
               <Detail label="Máximo de pago / hora">
                 {money(order.paymentCeiling)}
+              </Detail>
+              <Detail label="Costo comprometido consultores">
+                {money(
+                  data.assignments
+                    .filter((item) =>
+                      data.activities.some(
+                        (act) =>
+                          act.id === item.activityId &&
+                          act.orderId === order.id,
+                      ),
+                    )
+                    .reduce(
+                      (sum, item) =>
+                        sum +
+                        technicalAllocationHours(data, item) *
+                          (item.hourlyPay ?? 0),
+                      0,
+                    ),
+                )}
+              </Detail>
+              <Detail label="Costo reconocido aprobado">
+                {money(
+                  data.executions
+                    .filter(
+                      (exec) =>
+                        exec.review === "approved" &&
+                        exec.outcome !== "cancelled",
+                    )
+                    .reduce((sum, exec) => {
+                      const assign = data.assignments.find(
+                        (item) => item.id === exec.assignmentId,
+                      );
+                      const act = data.activities.find(
+                        (item) => item.id === assign?.activityId,
+                      );
+                      if (!assign || act?.orderId !== order.id) return sum;
+                      return (
+                        sum +
+                        (exec.recognizedHours ?? 0) * (assign.hourlyPay ?? 0)
+                      );
+                    }, 0),
+                )}
               </Detail>
               <Detail label="Contacto">{order.contact}</Detail>
             </dl>
@@ -763,9 +773,61 @@ export function TechnicalSections({
             <dl>
               <Detail label="Horas asignadas">{assignment.hours}</Detail>
               {canManageTechnical(actor) && (
-                <Detail label="Pago pactado / hora">
-                  {money(assignment.hourlyPay)}
-                </Detail>
+                <>
+                  <Detail label="Pago pactado / hora">
+                    {money(assignment.hourlyPay)}
+                  </Detail>
+                  <Detail label="Total previsto">
+                    {assignment.hourlyPay === null
+                      ? "Pendiente"
+                      : money(assignment.hours * assignment.hourlyPay)}
+                  </Detail>
+                  <Detail label="Horas reconocidas">
+                    {data.executions
+                      .filter(
+                        (exec) =>
+                          exec.assignmentId === assignment.id &&
+                          exec.review === "approved" &&
+                          exec.outcome !== "cancelled",
+                      )
+                      .reduce(
+                        (sum, exec) => sum + (exec.recognizedHours ?? 0),
+                        0,
+                      )}
+                  </Detail>
+                  <Detail label="Devengado aprobado">
+                    {assignment.hourlyPay === null
+                      ? "Pendiente"
+                      : money(
+                          data.executions
+                            .filter(
+                              (exec) =>
+                                exec.assignmentId === assignment.id &&
+                                exec.review === "approved" &&
+                                exec.outcome !== "cancelled",
+                            )
+                            .reduce(
+                              (sum, exec) =>
+                                sum +
+                                (exec.recognizedHours ?? 0) *
+                                  (assignment.hourlyPay ?? 0),
+                              0,
+                            ),
+                        )}
+                  </Detail>
+                  <Detail label="Pagado en finanzas">
+                    {money(
+                      data.finance
+                        .filter(
+                          (mov) =>
+                            mov.type === "consultant_payment" &&
+                            mov.status === "paid" &&
+                            mov.assignmentId === assignment.id,
+                        )
+                        .reduce((sum, mov) => sum + mov.amount, 0),
+                    )}
+                  </Detail>
+                </>
               )}
               <Detail label="Inicio (Bogotá)">
                 {assignment.start
@@ -825,7 +887,12 @@ export function TechnicalSections({
             <header>
               <div>
                 <small>
-                  {execution.date} · {labels[execution.outcome]}
+                  {execution.date} · {labels[execution.outcome]} ·{" "}
+                  {activityName(
+                    data.assignments.find(
+                      (item) => item.id === execution.assignmentId,
+                    )?.activityId ?? null,
+                  )}
                 </small>
                 <h3>
                   {
@@ -848,6 +915,22 @@ export function TechnicalSections({
               <Detail label="Horas reconocidas">
                 {execution.recognizedHours ?? "Pendientes de revisión"}
               </Detail>
+              {canManageTechnical(actor) && (
+                <Detail label="Valor reconocido a pagar">
+                  {(() => {
+                    const assign = data.assignments.find(
+                      (item) => item.id === execution.assignmentId,
+                    );
+                    if (
+                      execution.review !== "approved" ||
+                      execution.recognizedHours === null ||
+                      assign?.hourlyPay == null
+                    )
+                      return "Pendiente de aprobación o tarifa";
+                    return money(execution.recognizedHours * assign.hourlyPay);
+                  })()}
+                </Detail>
+              )}
             </dl>
             <p className="technical-prose">{execution.result}</p>
             <p className="technical-prose">{execution.justification}</p>
@@ -1138,12 +1221,28 @@ export function TechnicalSections({
             </strong>
           </div>
           <div>
-            <small>Adicionales recibidos</small>
-            <strong>{money(summary.additional)}</strong>
+            <small>Devengado aprobado consultores</small>
+            <strong>{money(summary.recognizedPay)}</strong>
           </div>
           <div>
-            <small>Gastos y pagos registrados</small>
-            <strong>{money(summary.expenses)}</strong>
+            <small>Pagado a consultores</small>
+            <strong>{money(summary.consultantPaid)}</strong>
+          </div>
+          <div>
+            <small>Pendiente por pagar (aprobado)</small>
+            <strong>{money(summary.consultantPendingPay)}</strong>
+          </div>
+          <div>
+            <small>Gastos operativos pagados</small>
+            <strong>{money(summary.operatingExpenses)}</strong>
+          </div>
+          <div>
+            <small>Facturado al cliente / ARL</small>
+            <strong>{money(summary.invoicedToClient)}</strong>
+          </div>
+          <div>
+            <small>Adicionales recibidos</small>
+            <strong>{money(summary.additional)}</strong>
           </div>
           <div>
             <small>Saldo de recurso registrado</small>
@@ -1157,6 +1256,45 @@ export function TechnicalSections({
           previstas y los gastos/pagos realizados se muestran por separado para
           evitar sumarlos dos veces.
         </p>
+        {technicalConsultantEconomics(data).length > 0 && (
+          <section className="technical-surface">
+            <h3>Liquidación económica por consultor</h3>
+            <div className="technical-card-list">
+              {technicalConsultantEconomics(data).map((row) => (
+                <article key={row.facilitatorId} className="technical-surface">
+                  <header>
+                    <div>
+                      <small>
+                        {row.assignmentsCount} asignación(es) · Tarifas:{" "}
+                        {row.rates.length
+                          ? row.rates.map((r) => money(r)).join(" / ")
+                          : "Pendiente"}
+                      </small>
+                      <h4>{row.personName}</h4>
+                    </div>
+                  </header>
+                  <dl>
+                    <Detail label="Horas asignadas">{row.assignedHours}</Detail>
+                    <Detail label="Horas reales">{row.actualHours}</Detail>
+                    <Detail label="Horas reconocidas">
+                      {row.recognizedHours}
+                    </Detail>
+                    <Detail label="Total previsto">
+                      {money(row.plannedPay)}
+                    </Detail>
+                    <Detail label="Devengado aprobado">
+                      {money(row.recognizedPay)}
+                    </Detail>
+                    <Detail label="Pagado">{money(row.paidAmount)}</Detail>
+                    <Detail label="Pendiente por pagar (aprobado)">
+                      {money(row.pendingRecognizedPay)}
+                    </Detail>
+                  </dl>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
         {visibleFinance.length ? (
           <div className="technical-card-list">
             {visibleFinance.map((item) => (

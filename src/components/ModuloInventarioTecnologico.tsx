@@ -106,9 +106,9 @@ export const ModuloInventarioTecnologico: React.FC = () => {
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       return (
-        d.nombre_dispositivo.toLowerCase().includes(q) ||
-        d.codigo_activo.toLowerCase().includes(q) ||
-        d.serial.toLowerCase().includes(q) ||
+        (d.nombre_dispositivo || "").toLowerCase().includes(q) ||
+        (d.codigo_activo || "").toLowerCase().includes(q) ||
+        (d.serial || "").toLowerCase().includes(q) ||
         (d.custodio_actual_nombre && d.custodio_actual_nombre.toLowerCase().includes(q))
       );
     }

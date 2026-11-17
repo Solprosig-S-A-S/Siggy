@@ -58,7 +58,7 @@ export const InventarioTechService = {
               serial: row.serial,
               codigo_qr: row.codigo_qr,
               estado_operativo: row.estado_operativo as EstadoOperativoActivo,
-              nivel_bateria_pct: Number(row.nivel_bateria_pct) || 100,
+              nivel_bateria_pct: row.nivel_bateria_pct !== null && row.nivel_bateria_pct !== undefined && Number.isFinite(Number(row.nivel_bateria_pct)) ? Number(row.nivel_bateria_pct) : 100,
               custodio_actual_id: row.custodio_actual_id,
               custodio_actual_nombre: row.custodio_actual_nombre,
               ubicacion_actual: row.ubicacion_actual || "Sede El Nuevo Bosque (Bodega Tech)",
@@ -126,7 +126,7 @@ export const InventarioTechService = {
             especificaciones: dispositivo.especificaciones || {},
             foto_activo_url: dispositivo.foto_activo_url,
             actualizado_en: new Date().toISOString(),
-          });
+          }, { onConflict: "codigo_activo" });
         }
       } catch {}
     }
@@ -169,8 +169,8 @@ export const InventarioTechService = {
               fecha_devolucion_esperada: row.fecha_devolucion_esperada,
               fecha_devolucion_real: row.fecha_devolucion_real,
               estado_prestamo: row.estado_prestamo as EstadoCustodiaPrestamo,
-              bateria_salida_pct: Number(row.bateria_salida_pct) || undefined,
-              bateria_retorno_pct: Number(row.bateria_retorno_pct) || undefined,
+              bateria_salida_pct: row.bateria_salida_pct !== null && row.bateria_salida_pct !== undefined && Number.isFinite(Number(row.bateria_salida_pct)) ? Number(row.bateria_salida_pct) : undefined,
+              bateria_retorno_pct: row.bateria_retorno_pct !== null && row.bateria_retorno_pct !== undefined && Number.isFinite(Number(row.bateria_retorno_pct)) ? Number(row.bateria_retorno_pct) : undefined,
               acta_entrega_firma_url: row.acta_entrega_firma_url,
               foto_estado_salida_url: row.foto_estado_salida_url,
               foto_estado_retorno_url: row.foto_estado_retorno_url,
@@ -180,8 +180,12 @@ export const InventarioTechService = {
               creado_en: row.creado_en,
               actualizado_en: row.actualizado_en,
             }));
-            localStorage.setItem(STORAGE_KEYS.CUSTODIAS, JSON.stringify(remote));
-            return remote;
+            const merged = [
+              ...remote,
+              ...local.filter((item) => !remote.some((r) => r.id === item.id)),
+            ];
+            localStorage.setItem(STORAGE_KEYS.CUSTODIAS, JSON.stringify(merged));
+            return merged;
           }
         }
       } catch {}
@@ -198,6 +202,36 @@ export const InventarioTechService = {
       localStorage.setItem(STORAGE_KEYS.CUSTODIAS, JSON.stringify(updated));
     } catch {}
 
+    if (isLiveSupabaseConfigured()) {
+      try {
+        const client = getSupabaseClient();
+        if (client) {
+          await client.from("custodia_dispositivos").upsert({
+            id: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(custodia.id) ? custodia.id : undefined,
+            dispositivo_id: custodia.dispositivo_id,
+            consecutivo_siggy: custodia.consecutivo_siggy,
+            evento_calendario_id: custodia.evento_calendario_id,
+            empresa_cliente: custodia.empresa_cliente,
+            facilitador_id: custodia.facilitador_id,
+            assigned_worker_id: custodia.assigned_worker_id,
+            facilitador_nombre: custodia.facilitador_nombre,
+            fecha_prestamo: custodia.fecha_prestamo,
+            fecha_devolucion_esperada: custodia.fecha_devolucion_esperada,
+            fecha_devolucion_real: custodia.fecha_devolucion_real,
+            estado_prestamo: custodia.estado_prestamo,
+            bateria_salida_pct: custodia.bateria_salida_pct,
+            bateria_retorno_pct: custodia.bateria_retorno_pct,
+            acta_entrega_firma_url: custodia.acta_entrega_firma_url,
+            foto_estado_salida_url: custodia.foto_estado_salida_url,
+            foto_estado_retorno_url: custodia.foto_estado_retorno_url,
+            observaciones_salida: custodia.observaciones_salida,
+            observaciones_retorno: custodia.observaciones_retorno,
+            autorizado_por: custodia.autorizado_por,
+          });
+        }
+      } catch {}
+    }
+
     // Sincronizar estado en inventario local
     const inventario = await this.getInventarioTecnologico();
     const targetDisp = inventario.find((d) => d.id === custodia.dispositivo_id);
@@ -210,30 +244,6 @@ export const InventarioTechService = {
         targetDisp.nivel_bateria_pct = custodia.bateria_salida_pct;
       }
       await this.saveDispositivo(targetDisp);
-    }
-
-    if (isLiveSupabaseConfigured()) {
-      try {
-        const client = getSupabaseClient();
-        if (client) {
-          await client.from("custodia_dispositivos").insert({
-            id: custodia.id.includes("-") && custodia.id.length === 36 ? custodia.id : undefined,
-            dispositivo_id: custodia.dispositivo_id,
-            consecutivo_siggy: custodia.consecutivo_siggy,
-            evento_calendario_id: custodia.evento_calendario_id,
-            empresa_cliente: custodia.empresa_cliente,
-            facilitador_id: custodia.facilitador_id,
-            assigned_worker_id: custodia.assigned_worker_id,
-            facilitador_nombre: custodia.facilitador_nombre,
-            fecha_prestamo: custodia.fecha_prestamo,
-            fecha_devolucion_esperada: custodia.fecha_devolucion_esperada,
-            estado_prestamo: custodia.estado_prestamo,
-            bateria_salida_pct: custodia.bateria_salida_pct,
-            observaciones_salida: custodia.observaciones_salida,
-            autorizado_por: custodia.autorizado_por,
-          });
-        }
-      } catch {}
     }
 
     if (typeof window !== "undefined") {

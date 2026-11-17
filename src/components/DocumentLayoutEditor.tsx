@@ -280,7 +280,7 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange }: Props)
             {[...scene.blocks.filter(block => block.page === page), ...scene.images.filter(image => image.page === page)].map(object => {
               const isText = "rootId" in object, id = isText ? object.rootId : object.id, active = selections.some(choice => choice.id === id && choice.kind === (isText ? "text" : "image"));
               return <div key={object.id} className={`pdf-editor-object ${active ? "is-selected" : ""} ${object.locked ? "is-locked" : ""} ${overlaps.includes(id) ? "has-overlap" : ""}`} style={{ left: object.x, top: object.y, width: object.width, height: object.height }}
-                role="button" tabIndex={0} aria-label={isText ? `${object.label}. Arrastra para mover. Doble clic o F2 para editar.` : `Imagen ${object.image.name}. Arrastra para mover.`}
+                role="group" tabIndex={0} aria-label={isText ? `${object.label}. Arrastra para mover. Doble clic o F2 para editar.` : `Imagen ${object.image.name}. Arrastra para mover.`}
                 onFocus={() => { if (editing !== null) return; setSelection({ kind: isText ? "text" : "image", id }); setCurrentPage(page); }} onDoubleClick={() => { if (isText && editing === null) openText(object); }}
                 onPointerDown={event => start(event, object, isText ? "text" : "image", "move")} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
                 {active && <><span className="pdf-editor-object-label">{object.locked ? "Bloqueado · " : ""}{isText ? object.label : "Imagen"}</span>

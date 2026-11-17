@@ -1695,33 +1695,63 @@ export function applyTechnicalCommand(
 }
 
 export function technicalSummary(data: TechnicalWorkspace) {
-  const active = data.assignments.filter((item) => item.status !== "cancelled"),
-    actual = data.executions.filter((item) => item.outcome !== "cancelled");
+  const activeOrders = data.orders.filter(
+      (item) => !["cancelled", "withdrawn"].includes(item.status),
+    ),
+    active = data.assignments.filter((item) => item.status !== "cancelled"),
+    actual = data.executions.filter((item) => item.outcome !== "cancelled"),
+    assignmentMap = new Map(data.assignments.map((item) => [item.id, item]));
   const resource = data.periods
     .filter((item) => item.approved)
     .reduce((sum, item) => sum + (item.authorizedAmount ?? 0), 0);
-  const committed = data.assignments.reduce(
+  const authorizedOrderValue = activeOrders.reduce(
+      (sum, item) =>
+        sum + (item.authorizedHours ?? 0) * (item.authorizedHourlyValue ?? 0),
+      0,
+    ),
+    committed = data.assignments.reduce(
       (sum, item) => sum + allocationHours(data, item) * (item.hourlyPay ?? 0),
       0,
     ),
+    recognizedPay = actual
+      .filter((item) => item.review === "approved")
+      .reduce((sum, item) => {
+        const assignment = assignmentMap.get(item.assignmentId);
+        return (
+          sum + (item.recognizedHours ?? 0) * (assignment?.hourlyPay ?? 0)
+        );
+      }, 0),
     fixed = data.periods.reduce((sum, item) => sum + item.fixedCosts, 0),
     reserve = data.periods.reduce((sum, item) => sum + item.reserveAmount, 0);
-  const expenses = data.finance
+  const consultantPaid = data.finance
       .filter(
-        (item) =>
-          ["expense", "consultant_payment"].includes(item.type) &&
-          item.status === "paid",
+        (item) => item.type === "consultant_payment" && item.status === "paid",
       )
       .reduce((sum, item) => sum + item.amount, 0),
+    operatingExpenses = data.finance
+      .filter((item) => item.type === "expense" && item.status === "paid")
+      .reduce((sum, item) => sum + item.amount, 0),
+    expenses = consultantPaid + operatingExpenses,
     additional = data.finance
       .filter(
         (item) => item.type === "additional_resource" && item.status === "paid",
       )
+      .reduce((sum, item) => sum + item.amount, 0),
+    invoicedToClient = data.finance
+      .filter(
+        (item) => item.type === "client_invoice" && item.status !== "cancelled",
+      )
+      .reduce((sum, item) => sum + item.amount, 0),
+    collectedFromClient = data.finance
+      .filter(
+        (item) => item.type === "client_invoice" && item.status === "paid",
+      )
       .reduce((sum, item) => sum + item.amount, 0);
   return {
-    authorizedHours: data.orders
-      .filter((item) => !["cancelled", "withdrawn"].includes(item.status))
-      .reduce((sum, item) => sum + (item.authorizedHours ?? 0), 0),
+    authorizedHours: activeOrders.reduce(
+      (sum, item) => sum + (item.authorizedHours ?? 0),
+      0,
+    ),
     plannedHours: data.activities
       .filter((item) => item.status !== "cancelled" && !item.parentId)
       .reduce((sum, item) => sum + item.plannedHours, 0),
@@ -1730,8 +1760,17 @@ export function technicalSummary(data: TechnicalWorkspace) {
     recognizedHours: actual
       .filter((item) => item.review === "approved")
       .reduce((sum, item) => sum + (item.recognizedHours ?? 0), 0),
+    authorizedOrderValue,
     resource,
     committed,
+    recognizedPay,
+    consultantPaid,
+    operatingExpenses,
+    consultantPendingPay: Math.max(0, recognizedPay - consultantPaid),
+    committedPendingPay: Math.max(0, committed - consultantPaid),
+    invoicedToClient,
+    collectedFromClient,
+    projectedMargin: authorizedOrderValue - (committed + fixed + reserve),
     fixed,
     reserve,
     expenses,
@@ -1753,6 +1792,93 @@ export function technicalSummary(data: TechnicalWorkspace) {
       ["cancelled", "withdrawn"].includes(item.status),
     ).length,
   };
+}
+export interface TechnicalConsultantEconomicRow {
+  facilitatorId: string;
+  personName: string;
+  assignmentsCount: number;
+  assignedHours: number;
+  actualHours: number;
+  recognizedHours: number;
+  plannedPay: number;
+  recognizedPay: number;
+  paidAmount: number;
+  pendingRecognizedPay: number;
+  pendingPlannedPay: number;
+  rates: number[];
+}
+export function technicalConsultantEconomics(
+  data: TechnicalWorkspace,
+): TechnicalConsultantEconomicRow[] {
+  const rows = new Map<string, TechnicalConsultantEconomicRow>();
+  const assignmentToFacilitator = new Map<string, string>();
+  const ensure = (facilitatorId: string, personName: string) => {
+    const existing = rows.get(facilitatorId);
+    if (existing) return existing;
+    const created: TechnicalConsultantEconomicRow = {
+      facilitatorId,
+      personName,
+      assignmentsCount: 0,
+      assignedHours: 0,
+      actualHours: 0,
+      recognizedHours: 0,
+      plannedPay: 0,
+      recognizedPay: 0,
+      paidAmount: 0,
+      pendingRecognizedPay: 0,
+      pendingPlannedPay: 0,
+      rates: [],
+    };
+    rows.set(facilitatorId, created);
+    return created;
+  };
+  for (const assignment of data.assignments) {
+    assignmentToFacilitator.set(assignment.id, assignment.facilitatorId);
+    const entry = ensure(assignment.facilitatorId, assignment.personName);
+    const hours = allocationHours(data, assignment);
+    if (assignment.status !== "cancelled") {
+      entry.assignmentsCount += 1;
+      entry.assignedHours += assignment.hours;
+    }
+    entry.plannedPay += hours * (assignment.hourlyPay ?? 0);
+    if (
+      assignment.hourlyPay !== null &&
+      !entry.rates.includes(assignment.hourlyPay)
+    )
+      entry.rates.push(assignment.hourlyPay);
+  }
+  const assignmentMap = new Map(data.assignments.map((item) => [item.id, item]));
+  for (const execution of data.executions) {
+    if (execution.outcome === "cancelled") continue;
+    const assignment = assignmentMap.get(execution.assignmentId);
+    if (!assignment) continue;
+    const entry = ensure(assignment.facilitatorId, assignment.personName);
+    entry.actualHours += execution.actualHours;
+    if (execution.review === "approved") {
+      const rec = execution.recognizedHours ?? 0;
+      entry.recognizedHours += rec;
+      entry.recognizedPay += rec * (assignment.hourlyPay ?? 0);
+    }
+  }
+  for (const mov of data.finance) {
+    if (
+      mov.type !== "consultant_payment" ||
+      mov.status !== "paid" ||
+      !mov.assignmentId
+    )
+      continue;
+    const facilitatorId = assignmentToFacilitator.get(mov.assignmentId);
+    if (!facilitatorId) continue;
+    const entry = rows.get(facilitatorId);
+    if (entry) entry.paidAmount += mov.amount;
+  }
+  return Array.from(rows.values())
+    .map((entry) => ({
+      ...entry,
+      pendingRecognizedPay: Math.max(0, entry.recognizedPay - entry.paidAmount),
+      pendingPlannedPay: Math.max(0, entry.plannedPay - entry.paidAmount),
+    }))
+    .sort((a, b) => b.plannedPay - a.plannedPay);
 }
 export function technicalAlerts(
   data: TechnicalWorkspace,

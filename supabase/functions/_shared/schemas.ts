@@ -1,4 +1,4 @@
-﻿// ========================================================================================
+// ========================================================================================
 // SUPABASE EDGE FUNCTIONS - ZOD SCHEMAS & STRICT DOMAIN TYPES
 // ========================================================================================
 
@@ -23,6 +23,7 @@ export type TipoEspacio = z.infer<typeof TipoEspacioSchema>;
 export const QuoteInputMatrixSchema = z.object({
   cliente: z.object({
     canal: CanalClienteSchema,
+    nombre_arl: z.string().max(150).optional(),
     empresa_usuaria_nombre: z.string().min(2).max(255),
     nit: z.string().min(5).max(25),
     contacto_email: z.string().trim().email().max(150),
@@ -68,6 +69,7 @@ export const InsumoTecnicoSinPrecioSchema = z.object({
 export const PropuestaTecnicaPayloadSchema = z.object({
   version_esquema: z.literal("4.5-SURA-FIREWALL-SAFE"),
   sello_seguridad: z.literal("FIREWALL ACTIVO - DOCUMENTO SIN PRECIOS"),
+  nombre_arl: z.string().max(150).optional(),
   linea_misional: z.enum(["LUDICA_VIVENCIAL", "TECNICA_HIGIENE", "MIXTA"]),
   responsable_operativo: z.string(),
   empresa_usuaria: z.object({
@@ -107,6 +109,7 @@ export type PropuestaTecnicaPayload = z.infer<
 export const PropuestaEconomicaPayloadSchema = z.object({
   version_esquema: z.literal("4.5-FINANCIAL-CORE"),
   canal_comercial: CanalClienteSchema,
+  nombre_arl: z.string().max(150).optional(),
   regimen_tributario_aplicado: z.enum([
     "CONVENIO_INTERMEDIACION_ARL_SURA_SIN_IVA_0_PCT",
     "REGIMEN_COMUN_PARTICULAR_CON_IVA_19_PCT",

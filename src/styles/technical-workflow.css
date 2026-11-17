@@ -77,6 +77,53 @@
   color: white;
   border-color: var(--technical-ink);
 }
+.technical-tutorial-toggle {
+  margin-left: auto;
+}
+.technical-tutorial-banner {
+  background: var(--technical-soft);
+  border: 1px solid var(--technical-line);
+  border-left: 4px solid var(--technical-accent);
+  border-radius: 10px;
+  padding: 16px 20px;
+  margin-bottom: 20px;
+}
+.technical-tutorial-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.technical-tutorial-header h3 {
+  margin: 2px 0 0;
+  font-size: 15px;
+  color: var(--technical-ink);
+}
+.technical-tutorial-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 16px;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 14px;
+  font-size: 13px;
+}
+.technical-tutorial-steps li {
+  background: var(--bg-surface, #fff);
+  border: 1px solid var(--technical-line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.technical-tutorial-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.technical-tutorial-dismiss {
+  color: var(--technical-accent);
+}
 .technical-workspace-heading {
   display: flex;
   justify-content: space-between;
@@ -223,28 +270,36 @@
   transform: translateY(-2px);
 }
 .technical-project-card header,
+.technical-project-card-header,
 .technical-surface > header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
 }
-.technical-project-card h3 {
+.technical-project-card h3,
+.technical-project-card-title {
+  display: block;
   font-size: 19px;
+  font-weight: 700;
   margin: 6px 0;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-.technical-project-card p {
+.technical-project-card p,
+.technical-project-card-company {
+  display: block;
   margin: 0;
   font-size: 13px;
 }
 .technical-project-card > span,
+.technical-project-card-dates,
 .technical-project-card small {
   font-size: 11px;
   color: var(--ink-secondary, #647586);
 }
-.technical-project-card footer {
+.technical-project-card footer,
+.technical-project-card-footer {
   border-top: 1px solid var(--technical-line);
   padding-top: 16px;
   margin-top: 14px;

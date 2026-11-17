@@ -45,6 +45,7 @@ export const CuentasCobroService = {
     facilitadorId?: string,
   ): Promise<CuentaCobroFacilitador[]> {
     const guard = captureAccountGuard();
+    let linkedPersonId: string | null = null;
     let linkedUserId: string | null = null;
     let cuentas: CuentaCobroFacilitador[] = [];
     try {
@@ -72,17 +73,20 @@ export const CuentasCobroService = {
           if (facilitadorId) {
             const { data: person, error: personError } = await client
               .from("facilitadores")
-              .select("user_id")
-              .eq("id", facilitadorId)
+              .select("id,user_id")
+              .or(`id.eq.${facilitadorId},user_id.eq.${facilitadorId}`)
               .maybeSingle();
             guard();
             if (personError) throw personError;
+            linkedPersonId = person?.id || null;
             linkedUserId = person?.user_id || null;
-            query = linkedUserId
-              ? query.or(
-                  `facilitador_id.eq.${facilitadorId},facilitador_id.eq.${linkedUserId},assigned_worker_id.eq.${linkedUserId}`,
-                )
-              : query.eq("facilitador_id", facilitadorId);
+            const filterParts = new Set<string>([`facilitador_id.eq.${facilitadorId}`]);
+            if (linkedPersonId) filterParts.add(`facilitador_id.eq.${linkedPersonId}`);
+            if (linkedUserId) {
+              filterParts.add(`facilitador_id.eq.${linkedUserId}`);
+              filterParts.add(`assigned_worker_id.eq.${linkedUserId}`);
+            }
+            query = query.or([...filterParts].join(","));
           }
           const { data, error } = await query;
           guard();
@@ -146,7 +150,10 @@ export const CuentasCobroService = {
       return cuentas.filter(
         (c) =>
           c.facilitador_id === facilitadorId ||
-          (linkedUserId && c.facilitador_id === linkedUserId),
+          (linkedPersonId && c.facilitador_id === linkedPersonId) ||
+          (linkedUserId && c.facilitador_id === linkedUserId) ||
+          c.assigned_worker_id === facilitadorId ||
+          (linkedUserId && c.assigned_worker_id === linkedUserId),
       );
     }
     return cuentas;
@@ -280,7 +287,10 @@ export const CuentasCobroService = {
     const updatedCuenta: CuentaCobroFacilitador = {
       ...target,
       estado: nuevoEstado,
-      motivo_observacion: motivoObservacion || target.motivo_observacion,
+      motivo_observacion:
+        nuevoEstado === "APROBADA"
+          ? motivoObservacion ?? undefined
+          : motivoObservacion || target.motivo_observacion,
       soporte_observacion_url:
         soporteObservacionUrl || target.soporte_observacion_url,
       revisado_por: revisorNombre,
@@ -465,7 +475,11 @@ export const CuentasCobroService = {
     periodo?: string,
   ): void {
     const list = periodo
-      ? eventos.filter((ev) => ev.start_time?.slice(0, 7) === periodo)
+      ? eventos.filter((ev) =>
+          ev.start_time
+            ? bogotaDate(new Date(ev.start_time)).slice(0, 7) === periodo
+            : false,
+        )
       : eventos;
 
     const headers = [
@@ -495,7 +509,7 @@ export const CuentasCobroService = {
       const end = new Date(ev.end_time);
       const diffMs = end.getTime() - start.getTime();
       const horas = Math.max(
-        1,
+        0.5,
         Math.round((diffMs / (1000 * 60 * 60)) * 10) / 10,
       );
       const fac = facilitadores.find(
@@ -506,9 +520,9 @@ export const CuentasCobroService = {
 
       return [
         escapeCsv(ev.consecutivo_siggy || "N/A"),
-        escapeCsv(ev.start_time?.slice(0, 10)),
-        escapeCsv(ev.start_time?.slice(11, 16)),
-        escapeCsv(ev.end_time?.slice(11, 16)),
+        escapeCsv(ev.start_time ? bogotaDate(new Date(ev.start_time)) : ""),
+        escapeCsv(ev.start_time ? bogotaTime(ev.start_time) : ""),
+        escapeCsv(ev.end_time ? bogotaTime(ev.end_time) : ""),
         escapeCsv(horas),
         escapeCsv(ev.company_name_snapshot || "Empresa Cliente"),
         escapeCsv(ev.location_address || "Cartagena"),
@@ -647,6 +661,20 @@ export const CuentasCobroService = {
       // Ignorar
     }
 
+    if (isLiveSupabaseConfigured()) {
+      try {
+        const client = getSupabaseClient();
+        if (client) {
+          await client
+            .from("notificaciones_facilitador")
+            .update({ leida: true })
+            .eq("id", notifId);
+        }
+      } catch {
+        // Ignorar en modo diferido
+      }
+    }
+
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("siggy_notificaciones_updated"));
     }
@@ -705,7 +733,7 @@ export const CuentasCobroService = {
       const updated = cuentas.map((c: CuentaCobroFacilitador) => {
         const fecha = new Date(c.fecha_radicacion);
         if (
-          (c.estado === "PAGADA" || c.estado === "APROBADA") &&
+          c.estado === "PAGADA" &&
           !c.archivos_purgados &&
           fecha < cutoffDate
         ) {
