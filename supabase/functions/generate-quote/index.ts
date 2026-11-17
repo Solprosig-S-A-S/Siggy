@@ -341,6 +341,7 @@ serve(async (req: Request) => {
       PropuestaEconomicaPayloadSchema.parse({
         version_esquema: "4.5-FINANCIAL-CORE",
         canal_comercial: input.cliente.canal,
+        nombre_arl: input.cliente.canal === "ARL_SURA" ? (input.cliente.nombre_arl?.trim() || "ARL SURA") : undefined,
         regimen_tributario_aplicado:
           input.cliente.canal === "ARL_SURA"
             ? "CONVENIO_INTERMEDIACION_ARL_SURA_SIN_IVA_0_PCT"
@@ -396,7 +397,9 @@ serve(async (req: Request) => {
       });
 
     // 10. Persistir Cotización Dual en PostgreSQL
-    const codigoConsecutivo = `COT-${input.cliente.canal === "ARL_SURA" ? "SURA" : "PART"}-${Date.now().toString().slice(-6)}`;
+    const arlName = input.cliente.canal === "ARL_SURA" ? (input.cliente.nombre_arl?.trim() || "ARL SURA") : undefined;
+    const arlTag = arlName ? arlName.replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SURA" : "PART";
+    const codigoConsecutivo = `COT-${input.cliente.canal === "ARL_SURA" ? arlTag : "PART"}-${Date.now().toString().slice(-6)}`;
 
     const { data: savedCotizacion, error: cotErr } = await supabase
       .from("cotizaciones")
@@ -404,6 +407,7 @@ serve(async (req: Request) => {
         codigo_consecutivo: codigoConsecutivo,
         empresa_id: empresaId,
         canal: input.cliente.canal,
+        nombre_arl: arlName ?? null,
         linea_operativa: lineaMisional,
         tematica: input.parametros_evento.tematica_sst,
         espacio: input.parametros_evento.espacio,

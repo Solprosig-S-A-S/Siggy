@@ -12,11 +12,8 @@ import type {
   StandaloneTechnicalObservation,
   TechnicalActor,
 } from "../../services/technicalWorkflowService";
-import {
-  emptyTechnicalItem,
-  TechnicalRecordForm,
-  TECHNICAL_LABELS,
-} from "./TechnicalRecordForm";
+import { TechnicalRecordForm } from "./TechnicalRecordForm";
+import { emptyTechnicalItem, TECHNICAL_LABELS } from "./forms/formModel";
 import { TechnicalEmpty, TechnicalStatus } from "./TechnicalSections";
 export function TechnicalObservations({
   identity,

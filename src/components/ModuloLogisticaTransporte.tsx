@@ -93,10 +93,10 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
     if (logisticaSearchQuery.trim()) {
       const q = logisticaSearchQuery.toLowerCase();
       return (
-        ord.codigo_orden.toLowerCase().includes(q) ||
-        ord.cotizacion_codigo.toLowerCase().includes(q) ||
-        ord.empresa_destino.toLowerCase().includes(q) ||
-        ord.municipio_destino.toLowerCase().includes(q)
+        (ord.codigo_orden || "").toLowerCase().includes(q) ||
+        (ord.cotizacion_codigo || "").toLowerCase().includes(q) ||
+        (ord.empresa_destino || "").toLowerCase().includes(q) ||
+        (ord.municipio_destino || "").toLowerCase().includes(q)
       );
     }
     return true;
@@ -206,7 +206,7 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                     </td>
                     <td>{ord.proveedor_insumos}</td>
                     <td style={{ fontSize: 11.5 }}>
-                      {ord.items_solicitados.map((i) => `${i.cantidad}x ${i.sku}`).join(" + ")}{" "}
+                      {(ord.items_solicitados || []).map((i) => `${i.cantidad}x ${i.sku}`).join(" + ")}{" "}
                       ({formatCOPCurrency(ord.costo_total_insumos)})
                     </td>
                     <td className="mono-code">
@@ -285,7 +285,7 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                           <strong>{z.nombre_zona}</strong>
                           <div className="mono-code text-muted">{z.codigo_zona}</div>
                         </td>
-                        <td style={{ fontSize: 12 }}>{z.municipios_incluidos.join(", ")}</td>
+                        <td style={{ fontSize: 12 }}>{(z.municipios_incluidos || []).join(", ")}</td>
                         <td>{z.proveedor_transporte_nombre}</td>
                         <td className="mono-code">
                           <strong>

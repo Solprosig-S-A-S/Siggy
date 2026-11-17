@@ -80,6 +80,12 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
   }, [consecutivoSeleccionado]);
 
   useEffect(() => {
+    if (!consecutivoActual && cotizaciones.length > 0) {
+      setConsecutivoActual(cotizaciones[0].codigo_consecutivo);
+    }
+  }, [cotizaciones, consecutivoActual]);
+
+  useEffect(() => {
     cargarPlan(consecutivoActual);
   }, [consecutivoActual]);
 
@@ -230,10 +236,10 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
       `*LISTA DE COMPRAS (CONSUMIBLES):*`,
       ...plan.itemsComprar.map(
         (i, idx) =>
-          `${idx + 1}. [${i.comprado ? "COMPRADO" : "PENDIENTE"}] ${i.nombre} - ${i.cantidad} ${i.unidad} (Aprox: $${i.costoTotalEstimado.toLocaleString("es-CO")}) en ${i.proveedorSugerido}`
+          `${idx + 1}. [${i.comprado ? "COMPRADO" : "PENDIENTE"}] ${i.nombre} - ${i.cantidad} ${i.unidad} (Aprox: $${(i.costoTotalEstimado ?? 0).toLocaleString("es-CO")}) en ${i.proveedorSugerido}`
       ),
       `---------------------------------------`,
-      `*TOTAL PRESUPUESTO COMPRAS:* $${plan.presupuestoTotalCompras.toLocaleString("es-CO")} COP`,
+      `*TOTAL PRESUPUESTO COMPRAS:* $${(plan.presupuestoTotalCompras ?? 0).toLocaleString("es-CO")} COP`,
       `\n*EQUIPOS OBLIGATORIOS DE BODEGA:*`,
       ...plan.itemsLlevar.map(
         (l, idx) => `${idx + 1}. ${l.nombre} (Cant: ${l.cantidad}) - ${l.observaciones || "Bodega Solprosig"}`
@@ -451,7 +457,7 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
               <div className="kpi-metric-box">
                 <span className="kpi-eyebrow">PRESUPUESTO TOTAL DE COMPRAS</span>
                 <div className="kpi-value">
-                  ${plan.presupuestoTotalCompras.toLocaleString("es-CO")} COP
+                  ${(plan.presupuestoTotalCompras ?? 0).toLocaleString("es-CO")} COP
                 </div>
                 <span className="kpi-caption">
                   {compradosCount} de {totalItemsComprar} insumos adquiridos ({pctComprado}%)
@@ -632,10 +638,10 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
                           </td>
                           <td style={{ textAlign: "right" }}>
                             <strong className="mono-code" style={{ fontSize: 13, color: "var(--area-ink)" }}>
-                              ${item.costoTotalEstimado.toLocaleString("es-CO")}
+                              ${(item.costoTotalEstimado ?? 0).toLocaleString("es-CO")}
                             </strong>
                             <div className="text-muted" style={{ fontSize: 10.5 }}>
-                              (${item.costoUnitarioEstimado.toLocaleString("es-CO")} c/u)
+                              (${(item.costoUnitarioEstimado ?? 0).toLocaleString("es-CO")} c/u)
                             </div>
                           </td>
                         </tr>

@@ -172,9 +172,10 @@ export async function fetchMovementLogsFromSupabase(): Promise<CalendarMovementL
       details: row.details,
     }));
 
-    // Cachear localmente
-    localStorage.setItem(STORAGE_MOVEMENT_LOGS_KEY, JSON.stringify(mapped));
-    return mapped;
+    const local = getLocalMovementLogs();
+    const merged = [...mapped, ...local.filter((l) => !mapped.some((m) => m.id === l.id))];
+    localStorage.setItem(STORAGE_MOVEMENT_LOGS_KEY, JSON.stringify(merged));
+    return merged;
   } catch {
     assertAccount();
     return getLocalMovementLogs();

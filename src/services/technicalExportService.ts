@@ -44,6 +44,9 @@ export function exportTechnicalCompliance(data: TechnicalWorkspace) {
       "Entregable",
       "Resultado",
       "Justificación",
+      "Pago/hora (COP)",
+      "Total previsto (COP)",
+      "Total reconocido (COP)",
     ],
   ];
   for (const activity of data.activities) {
@@ -73,11 +76,16 @@ export function exportTechnicalCompliance(data: TechnicalWorkspace) {
         activity.deliverables,
         "",
         activity.reason,
+        "",
+        "",
+        "",
       ]);
     for (const person of assignments) {
       const executions = data.executions.filter(
         (item) => item.assignmentId === person.id,
       );
+      const plannedCost =
+        person.hourlyPay === null ? "" : person.hours * person.hourlyPay;
       if (!executions.length)
         rows.push([
           ...base,
@@ -91,6 +99,9 @@ export function exportTechnicalCompliance(data: TechnicalWorkspace) {
           activity.deliverables,
           "",
           person.reason,
+          person.hourlyPay ?? "",
+          plannedCost,
+          "",
         ]);
       for (const execution of executions)
         rows.push([
@@ -105,6 +116,13 @@ export function exportTechnicalCompliance(data: TechnicalWorkspace) {
           activity.deliverables,
           execution.result,
           execution.justification,
+          person.hourlyPay ?? "",
+          plannedCost,
+          execution.review === "approved" &&
+          execution.recognizedHours !== null &&
+          person.hourlyPay !== null
+            ? execution.recognizedHours * person.hourlyPay
+            : "",
         ]);
     }
   }

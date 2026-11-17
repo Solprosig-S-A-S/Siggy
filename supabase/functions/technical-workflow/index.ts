@@ -754,6 +754,8 @@ Deno.serve(async (req) => {
           facilitador_id: item.facilitatorId,
           assigned_worker_id: item.userId || "",
           person_name: item.personName,
+          arl_name: project.core.arl || null,
+          consecutivo_siggy: project.core.quoteReference || null,
           reason: item.reason,
           status: item.status === "cancelled" ? "cancelled" : "pending",
         };

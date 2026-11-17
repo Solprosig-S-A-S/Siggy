@@ -45,20 +45,20 @@ import type {
   TechnicalEnvelope,
   TechnicalQuotationEntry,
 } from "../../services/technicalWorkflowService";
+import { TechnicalRecordForm } from "./TechnicalRecordForm";
 import {
   emptyTechnicalItem,
-  TechnicalRecordForm,
   TECHNICAL_LABELS,
-} from "./TechnicalRecordForm";
+  TECHNICAL_SECTIONS,
+} from "./forms/formModel";
 import type {
   TechnicalFormKind,
   TechnicalSection,
-} from "./TechnicalRecordForm";
+} from "./forms/formModel";
 import {
   TechnicalEmpty,
   TechnicalSections,
   TechnicalStatus,
-  TECHNICAL_SECTIONS,
 } from "./TechnicalSections";
 import { TechnicalClientReviews } from "./TechnicalClientReviews";
 import "../../styles/technical-workflow.css";
@@ -261,6 +261,39 @@ export function TechnicalWorkspace({
       stopped = true;
     };
   }, [selected, loading, localOnly, guard]);
+  useEffect(() => {
+    if (!selected || localOnly || !isLiveSupabaseConfigured()) return;
+    let stopped = false;
+    const syncRemote = () => {
+      if (busy) return;
+      void getTechnicalWorkspace(selected)
+        .then((result) => {
+          guard();
+          if (stopped) return;
+          setRecords((previous) => {
+            const current = previous.find(
+              (row) => row.data.core.id === result.data.core.id,
+            );
+            if (current && current.cloudRevision >= result.cloudRevision)
+              return previous;
+            return [
+              result,
+              ...previous.filter(
+                (row) => row.data.core.id !== result.data.core.id,
+              ),
+            ];
+          });
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("siggy_calendar_updated", syncRemote);
+    window.addEventListener("online", syncRemote);
+    return () => {
+      stopped = true;
+      window.removeEventListener("siggy_calendar_updated", syncRemote);
+      window.removeEventListener("online", syncRemote);
+    };
+  }, [selected, localOnly, busy, guard]);
   const fallback = useMemo<TechnicalDirectoryPerson[]>(
     () => [
       { id: actor.id, name: actor.name, role: actor.role, active: true },
@@ -857,27 +890,27 @@ export function TechnicalWorkspace({
                       setError("");
                     }}
                   >
-                    <header>
+                    <span className="technical-project-card-header">
                       <small>
                         {TECHNICAL_LABELS[project.core.kind]} ·{" "}
                         {project.core.arl ||
                           TECHNICAL_LABELS[project.core.origin]}
                       </small>
                       <TechnicalStatus value={project.state} />
-                    </header>
-                    <h3>{project.core.title}</h3>
-                    <p>{project.core.company}</p>
-                    <span>
+                    </span>
+                    <strong className="technical-project-card-title">{project.core.title}</strong>
+                    <span className="technical-project-card-company">{project.core.company}</span>
+                    <span className="technical-project-card-dates">
                       {project.core.startDate} → {project.core.endDate}
                     </span>
-                    <footer>
+                    <span className="technical-project-card-footer">
                       <span>{totals.plannedHours} h planificadas</span>
                       <span>
                         {alerts
                           ? `${alerts} pendiente(s) de atención`
                           : "Abrir expediente →"}
                       </span>
-                    </footer>
+                    </span>
                     {item.pending.length > 0 && (
                       <small>Cambios locales pendientes</small>
                     )}

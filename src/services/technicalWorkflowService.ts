@@ -55,6 +55,7 @@ export {
   canManageTechnicalFinance,
   canReviewTechnical,
   technicalSummary,
+  technicalConsultantEconomics,
   technicalAlerts,
   technicalClosureBlockers,
   technicalAllocationHours,

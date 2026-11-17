@@ -300,3 +300,77 @@ export function emptyTechnicalItem(
   };
   return defaults[kind];
 }
+
+export const TECHNICAL_SECTIONS: Array<{
+  id: TechnicalSection;
+  title: string;
+  description: string;
+  accent: string;
+}> = [
+  {
+    id: "overview",
+    title: "Resumen",
+    description: "Alcance, horas y pendientes del proyecto",
+    accent: "blue",
+  },
+  {
+    id: "orders",
+    title: "Órdenes de servicio",
+    description: "Respaldo ARL, provisionales y cancelaciones",
+    accent: "blue",
+  },
+  {
+    id: "budget",
+    title: "Presupuesto",
+    description: "Recurso operativo y distribución mensual",
+    accent: "amber",
+  },
+  {
+    id: "plan",
+    title: "Planeación y PDT",
+    description: "Actividades, hallazgos y entregables",
+    accent: "purple",
+  },
+  {
+    id: "assignments",
+    title: "Equipo y agenda",
+    description: "Consultores, horas y ubicaciones",
+    accent: "purple",
+  },
+  {
+    id: "execution",
+    title: "Ejecución",
+    description: "Trabajo real y revisión del director",
+    accent: "teal",
+  },
+  {
+    id: "documents",
+    title: "Documentos",
+    description: "Actas, reportes y entregables relacionados",
+    accent: "teal",
+  },
+  {
+    id: "issues",
+    title: "Riesgos y compromisos",
+    description: "Responsables, plazos y acciones",
+    accent: "amber",
+  },
+  {
+    id: "reports",
+    title: "Informes",
+    description: "Aportes individuales y consolidación",
+    accent: "teal",
+  },
+  {
+    id: "finance",
+    title: "Facturación y cierre",
+    description: "Movimientos reales y conciliación",
+    accent: "amber",
+  },
+  {
+    id: "history",
+    title: "Historial",
+    description: "Cambios registrados con autor y fecha",
+    accent: "blue",
+  },
+];

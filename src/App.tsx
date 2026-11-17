@@ -33,6 +33,7 @@ import { InventarioTechService } from "./services/inventarioTechService";
 import { LogisticaInsumosAiService } from "./services/logisticaInsumosAiService";
 import {
   getRuntimeConfig,
+  getSupabaseClient,
   isLiveGeminiConfigured,
   isLiveSupabaseConfigured,
   saveRuntimeConfig,
@@ -60,13 +61,11 @@ import { DocumentImage, ProposalGenerationFeedback, ProposalGenerationOptions, S
 import { normalizeProposalTimeline, totalProposalMinutes } from "./services/proposalStructure";
 import { AuthGateModal } from "./components/AuthGateModal";
 import { MapaProcesosSolprosig } from "./components/MapaProcesosSolprosig";
+import { ModuleQuickGuideBanner } from "./components/ModuleQuickGuideBanner";
 import { CotizadorTriPanel } from "./components/CotizadorTriPanel";
 import { BatchRowItem, ModuloBatchSura } from "./components/ModuloBatchSura";
 import { LineaLudicaStudio } from "./components/LineaLudicaStudio";
-import {
-  LineaTecnicaHigiene,
-  ServicioTecnicoHigiene,
-} from "./components/LineaTecnicaHigiene";
+import type { ServicioTecnicoHigiene } from "./components/LineaTecnicaHigiene";
 import { ModuloOperacionesAuditoria } from "./components/ModuloOperacionesAuditoria";
 import { ModuloLogisticaTransporte } from "./components/ModuloLogisticaTransporte";
 import { PortalFacilitadorExterno } from "./components/PortalFacilitadorExterno";
@@ -313,13 +312,58 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   useEffect(() => { if (activeModule === "CALENDARIO_OPERATIVO") setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO"); }, [activeModule]);
 
   useEffect(() => {
-    const update = () => setScheduledActivities(getActualLocalEvents());
-    const refresh = () => { void loadLudicaCalendar().then(result => setScheduledActivities(result.events)).catch(error => setOperationBanner({ tone: "warning", text: error instanceof Error ? error.message : "No se pudo consultar la agenda." })); };
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const update = () => {
+      if (!stopped) setScheduledActivities(getActualLocalEvents());
+    };
+    const refresh = () => {
+      void loadLudicaCalendar()
+        .then((result) => {
+          if (!stopped) setScheduledActivities(result.events);
+        })
+        .catch((error) => {
+          if (!stopped)
+            setOperationBanner({
+              tone: "warning",
+              text:
+                error instanceof Error
+                  ? error.message
+                  : "No se pudo consultar la agenda.",
+            });
+        });
+    };
     refresh();
     window.addEventListener("siggy_technical_updated", refresh);
-    window.addEventListener("siggy_calendar_updated", update); window.addEventListener("storage", update); window.addEventListener("siggy_connection_updated", refresh);
-    return () => { window.removeEventListener("siggy_technical_updated", refresh); window.removeEventListener("siggy_calendar_updated", update); window.removeEventListener("storage", update); window.removeEventListener("siggy_connection_updated", refresh); };
-  }, []);
+    window.addEventListener("online", refresh);
+    window.addEventListener("siggy_calendar_updated", update);
+    window.addEventListener("storage", update);
+    window.addEventListener("siggy_connection_updated", refresh);
+    const client = getSupabaseClient();
+    const channel = client
+      ?.channel(`siggy-app-calendar-${crypto.randomUUID()}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "calendar_events" },
+        () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            if (!stopped) refresh();
+          }, 300);
+        },
+      )
+      .subscribe();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      if (channel) void client?.removeChannel(channel);
+      window.removeEventListener("siggy_technical_updated", refresh);
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("siggy_calendar_updated", update);
+      window.removeEventListener("storage", update);
+      window.removeEventListener("siggy_connection_updated", refresh);
+    };
+  }, [identity.id]);
 
   useEffect(() => {
     const updateLocation = (event: Event) => {
@@ -414,8 +458,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       const descClean = ((matchedDinamica.descripcion_metodologica || "") + " " + ((matchedDinamica.materiales_incluidos ?? []).join(" "))).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
       matched = catalogoInsumos.filter((i) => {
-        const cat = i.categoria.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-        const nom = i.nombre_insumo.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        const cat = (i.categoria ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        const nom = (i.nombre_insumo ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
         if (tematicaClean.includes("vial") && (cat.includes("vial") || nom.includes("vial"))) return true;
         if (tematicaClean.includes("ergo") && (cat.includes("ergo") || nom.includes("biomecanico") || nom.includes("pelota"))) return true;
@@ -538,25 +582,26 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   );
 
   const scaledTimeline = useMemo(() => {
-    const totalMin = Math.round(duracionHoras * 60);
+    const safeHours = Number.isFinite(duracionHoras) && duracionHoras > 0 ? duracionHoras : 0.5;
+    const totalMin = Math.max(1, Math.round(safeHours * 60));
     if (aiSynthesizedTimeline && aiSynthesizedTimeline.length > 0) {
-      const lastEnd =
-        aiSynthesizedTimeline[aiSynthesizedTimeline.length - 1]?.minuto_fin ||
-        totalMin;
+      const rawLastEnd = Number(aiSynthesizedTimeline[aiSynthesizedTimeline.length - 1]?.minuto_fin);
+      const lastEnd = Number.isFinite(rawLastEnd) && rawLastEnd > 0 ? rawLastEnd : totalMin;
       const ratioAi = totalMin / lastEnd;
       return aiSynthesizedTimeline.map((fase) => ({
         ...fase,
-        minuto_inicio: Math.round(fase.minuto_inicio * ratioAi),
-        minuto_fin: Math.round(fase.minuto_fin * ratioAi),
+        minuto_inicio: Math.round((Number(fase.minuto_inicio) || 0) * ratioAi),
+        minuto_fin: Math.round((Number(fase.minuto_fin) || 0) * ratioAi),
       }));
     }
-    const baseMin = matchedDinamica.duracion_sugerida_min || 120;
+    const rawBaseMin = Number(matchedDinamica.duracion_sugerida_min || matchedDinamica.duracion_minutos);
+    const baseMin = Number.isFinite(rawBaseMin) && rawBaseMin > 0 ? rawBaseMin : 120;
     const ratio = totalMin / baseMin;
 
     return (matchedDinamica.fases_cronograma ?? []).map((fase) => ({
       ...fase,
-      minuto_inicio: Math.round(fase.minuto_inicio * ratio),
-      minuto_fin: Math.round(fase.minuto_fin * ratio),
+      minuto_inicio: Math.round((Number(fase.minuto_inicio) || 0) * ratio),
+      minuto_fin: Math.round((Number(fase.minuto_fin) || 0) * ratio),
     }));
   }, [matchedDinamica, duracionHoras, aiSynthesizedTimeline]);
 
@@ -658,6 +703,16 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     setAiSynthesizedTitle(loadedTitle);
     setAiSynthesizedObjective(loadedObj);
     setAgentTraceLogs([]);
+    setCostoTransporteCustom(null);
+    setRequiereInsumos(
+      Boolean(
+        cot.subtotal_insumos > 0 ||
+          (rawTec?.logistica_sin_compras_manuales?.insumos_incluidos_sin_valor?.length ?? 0) > 0,
+      ),
+    );
+    setAiSynthesizedMateriales(
+      Array.isArray(rawTec?.materiales_sugeridos_ia) ? rawTec.materiales_sugeridos_ia : [],
+    );
     setProposalSpecificObjectives(rawTec?.ficha_metodologica?.objetivos_especificos ?? []);
     setProposalImpact(rawTec?.ficha_metodologica?.impacto_esperado_indicadores ?? "");
     setProposalLegalReference(rawTec?.ficha_metodologica?.marco_normativo_sst ?? rawTec?.ficha_metodologica?.marco_normativo_obligatorio ?? null);
@@ -780,7 +835,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           phases: draft.fases_cronograma.map(row => `${row.fase} ${row.objetivo_momento} ${row.descripcion_vivencial}`).join(" "),
         });
         if (!audit.passed) throw new Error("La respuesta de Gemini contiene términos económicos en el documento metodológico. Ajusta las instrucciones y vuelve a generar.");
-        const arlPrefix = nombreArl ? nombreArl.replace(/^ARL\s*/i, "").slice(0, 4).toUpperCase() : "SURA";
+        const arlPrefix = nombreArl ? nombreArl.replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SURA" : "SURA";
         const draftCode = consecutivoActual.trim() || `COT-${canal === "ARL_SURA" ? arlPrefix : "PART"}-${Date.now().toString().slice(-6)}`;
         const existingDraft = cotizacionesGuardadas.find(row => row.codigo_consecutivo === draftCode);
         const borradorMetodologico: CotizacionGuardadaRecord = {
@@ -877,7 +932,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         return;
       }
       const executedDinamicaIdsForCompany = cotizacionesGuardadas
-        .filter((c) => c.empresa_nit.trim() === empresaNit.trim())
+        .filter((c) => (c.empresa_nit ?? "").trim() === empresaNit.trim())
         .map((c) => {
           const matched = bancoRag.find(
             (d) =>
@@ -892,6 +947,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
       const synthesis = await runMultiAgentCognitivePipeline({
         canal,
+        nombreArl: canal === "ARL_SURA" ? (nombreArl || "ARL SURA") : "Particular",
+        consecutivoExistente: consecutivoActual,
         empresaNombre,
         empresaNit,
         tipoActividad: effectiveLine,
@@ -1205,6 +1262,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       await SupabaseEnterpriseRepository.dispatchDualQuoteViaEdgeFunction({
         consecutivo: consecutivoActual,
         canal,
+        nombreArl: canal === "ARL_SURA" ? (nombreArl || "ARL SURA") : undefined,
         empresaNombre,
         contactoEmail,
         gestorSuraEmail,
@@ -1238,7 +1296,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       requireLine(currentLine);
       if (!hasCoordinates(activityLocation)) throw new Error("Selecciona el lugar de la actividad en el mapa antes de enviarla al calendario.");
       if (!empresaNombre.trim() || !municipioZona.trim() || !proposalDraft.title.trim()) throw new Error("Guarda una propuesta con empresa, actividad y ubicación antes de enviarla a la agenda.");
-      const activeCode = consecutivoActual.trim() || `COT-${canal === "ARL_SURA" ? "SURA" : "PART"}-${Date.now().toString().slice(-6)}`;
+      const arlPrefix = nombreArl ? nombreArl.replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SURA" : "SURA";
+      const activeCode = consecutivoActual.trim() || `COT-${canal === "ARL_SURA" ? arlPrefix : "PART"}-${Date.now().toString().slice(-6)}`;
       if (activeCode !== consecutivoActual) setConsecutivoActual(activeCode);
       const stored = cotizacionesGuardadas.find(row => row.codigo_consecutivo === activeCode) ?? {
         id: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `55555555-5555-4555-8555-${Math.floor(Math.random() * 0xffffffffffff).toString(16).padStart(12, "0")}`,
@@ -1375,7 +1434,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       if (!nextState) return;
       const updated = await SupabaseEnterpriseRepository.updateLogisticsOrderStatus(orden.id, nextState, ordenesLogistica);
       assertAccount();
-      setOrdenesLogistica(previous => previous.map(row => row.id === orden.id ? updated.find(item => item.id === row.id)! : row));
+      setOrdenesLogistica(previous => previous.map(row => row.id === orden.id ? (updated.find(item => item.id === row.id) ?? row) : row));
       setOperationBanner({ tone: "safe", text: `Orden ${orden.codigo_orden} confirmada en Supabase: ${nextState}.` });
     } catch (error) { setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "No se pudo actualizar la orden." }); }
   };
@@ -1385,7 +1444,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       requirePermission("logistics");
       const updated = await SupabaseEnterpriseRepository.updateTransportRate(id, nuevaTarifaBase, zonasTransporte);
       assertAccount();
-      setZonasTransporte(previous => previous.map(row => row.id === id ? updated.find(item => item.id === id)! : row));
+      setZonasTransporte(previous => previous.map(row => row.id === id ? (updated.find(item => item.id === id) ?? row) : row));
       setOperationBanner({ tone: "safe", text: "Tarifa de transporte guardada y confirmada en Supabase." });
       return true;
     } catch (error) { setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "No se pudo guardar la tarifa." }); return false; }
@@ -1636,6 +1695,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       {showAuthModal && <AuthGateModal identity={identity} onSignOut={onSignOut} onClose={() => setShowAuthModal(false)} />}
 
       {/* 5. VISTAS MODULARES DE LA PLATAFORMA */}
+      <ModuleQuickGuideBanner moduleKey={activeModule} identityId={identity.id} />
       {activeModule === "MAPA_PROCESOS" && canAccessModule(currentRole, "MAPA_PROCESOS") && (
         <main className="module-container">
           <MapaProcesosSolprosig
@@ -1798,6 +1858,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
               setProposalImages([]);
               setDocumentLayout(normalizeDocumentLayout(null));
               setConsecutivoActual("");
+              setCostoTransporteCustom(null);
+              setAiSynthesizedMateriales([]);
               setAiSynthesizedTitle(null); setAiSynthesizedObjective(null); setAiSynthesizedTimeline(null);
               setProposalSpecificObjectives([]); setProposalImpact("");
               setCustomMethodologicalNotes(dinamica.descripcion_metodologica);
@@ -1819,95 +1881,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
       {activeModule === "TECNICA_CONSULTORIA_SST" && canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST") && (
         <main className="module-container">
-          <React.Suspense fallback={<p role="status">Cargando operación técnica…</p>}><TechnicalLineModule focusWorkspace={technicalFocus} identity={identity} quotes={cotizacionesGuardadas} facilitators={facilitadores} onOpenCalendar={id=>{setAgendaFocusId(id);setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");}}>
-          <LineaTecnicaHigiene
-            currentRole={currentRole}
-            catalogoDinamicas={bancoRag}
-            onAddServicioTecnico={async (nuevo) => {
-              requirePermission("technical_catalog");
-              const result = await SupabaseEnterpriseRepository.saveNewRagDinamica(nuevo, [nuevo, ...bancoRag], nuevo.embedding);
-              setBancoRag(prev => [nuevo, ...prev]);
-              return result;
-            }}
-            onSelectForCotizador={(servicio: ServicioTecnicoHigiene) => {
-              const targetHours = servicio.horasMinimas || 4;
-              const targetTopic = servicio.titulo;
-              const targetNotes = servicio.alcanceMetodologico || servicio.titulo;
-              const targetLegal = servicio.norma || "Resolución 0312 de 2019 / Ley 1562 de 2012";
-              const targetEntregables = servicio.entregables || [];
-              const targetInstructions = `Servicio Técnico Especializado Línea B: ${servicio.titulo}. Marco Normativo Aplicable: ${targetLegal}. Perfil profesional exigido: ${servicio.perfilProfesional}. Alcance técnico y metodológico: ${targetNotes}. Entregables formales obligatorios: ${targetEntregables.join(", ")}. Genera una propuesta técnica rigurosa y formal para el cliente sin incluir importes económicos en el documento metodológico.`;
-
-              // Buscar o sincronizar registro en bancoRag
-              let matched = bancoRag.find((row) => row.codigo_dinamica === servicio.codigo);
-              if (!matched) {
-                matched = {
-                  id: `RAG-TEC-${servicio.codigo}`,
-                  codigo_dinamica: servicio.codigo,
-                  linea: "TECNICA_HIGIENE",
-                  titulo: servicio.titulo,
-                  tematica_sst: servicio.tematica_sst || "Higiene Industrial y Seguridad Técnica",
-                  normativa_sst_referencia: targetLegal,
-                  duracion_sugerida_min: targetHours * 60,
-                  duracion_minutos: targetHours * 60,
-                  tarifa_hora_sura: servicio.tarifaHoraSura,
-                  tarifa_hora_particular: servicio.tarifaHoraParticular,
-                  descripcion_metodologica: targetNotes,
-                  objetivo_pedagogico: `Ejecutar servicio técnico especializado de ${servicio.titulo} conforme a ${targetLegal}.`,
-                  requerimientos_empresa: targetEntregables,
-                  aforo_minimo: 1,
-                  aforo_maximo: 500,
-                } as DinamicaRagItem;
-                setBancoRag((prev) => [matched!, ...prev]);
-              }
-
-              setProposalImages([]);
-              setDocumentLayout(normalizeDocumentLayout(null));
-              setConsecutivoActual("");
-              setAiSynthesizedDinamicaId(matched.id);
-              setAiSynthesizedTitle(null);
-              setAiSynthesizedObjective(null);
-              setAiSynthesizedTimeline(null);
-              setProposalSpecificObjectives([]);
-              setProposalImpact("");
-              setProposalLegalReference(targetLegal);
-              setProposalRequirements(targetEntregables.length ? targetEntregables : null);
-              setCustomMethodologicalNotes(targetNotes);
-              setDuracionHoras(targetHours);
-              setTipoActividad("NO_LUDICA");
-              setTematicaSst(targetTopic);
-              setRequiereInsumos(Boolean(servicio.requiereEquiposOnac));
-              if (aforoPersonas <= 0) setAforoPersonas(20);
-
-              const newOptions: ProposalGenerationOptions = {
-                approach: "normativo",
-                instructions: targetInstructions,
-              };
-              setGenerationOptions(newOptions);
-
-              setActiveModule("COTIZADOR_TRI_PANEL");
-              setOperationBanner({
-                tone: "safe",
-                text: `Servicio técnico "${servicio.titulo}" transferido al Cotizador Tri-Panel. Generando propuesta estructurada con IA...`,
-              });
-
-              // Mandar automáticamente a la IA con los parámetros técnicos de la Línea B
-              handleGenerateQuote(newOptions, {
-                topic: targetTopic,
-                line: "NO_LUDICA",
-                hours: targetHours,
-                participants: aforoPersonas > 0 ? aforoPersonas : 20,
-                baseMethodology: targetNotes,
-                instructions: targetInstructions,
-                legalReference: targetLegal,
-                requirements: targetEntregables,
-                serviceTitle: servicio.titulo,
-                dinamicaId: matched.id,
-                requiereInsumos: Boolean(servicio.requiereEquiposOnac),
-                matchedService: servicio,
-              });
-            }}
-          />
-          </TechnicalLineModule></React.Suspense>
+          <React.Suspense fallback={<p role="status">Cargando operación técnica…</p>}><TechnicalLineModule focusWorkspace={technicalFocus} identity={identity} quotes={cotizacionesGuardadas} facilitators={facilitadores} onOpenCalendar={id=>{setAgendaFocusId(id);setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");}} /></React.Suspense>
         </main>
       )}
 

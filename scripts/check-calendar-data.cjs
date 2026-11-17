@@ -150,7 +150,7 @@ function load(relative) {
   bridge.saveLocalBacklogOrder(card);
   cloudRowsByTable.activity_scheduling_requests = [{ quote_code: card.consecutivo_siggy, payload: card, state: "scheduled" }];
   assert.equal((await loadSchedulingRequests()).orders.length, 0, "Requests scheduled by another user must leave the queue");
-  const { calendarDays } = load("src/components/LudicaCalendarView.tsx");
+  const { calendarDays } = load("src/services/ludicaCalendarService.ts");
   assert.equal(calendarDays("2026-10-29", "month").length, 35);
   assert.equal(calendarDays("2026-03-15", "month").length, 42);
   assert.equal(calendarDays("2027-02-15", "month").length, 28);

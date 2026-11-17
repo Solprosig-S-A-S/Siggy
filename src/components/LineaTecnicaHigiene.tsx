@@ -143,8 +143,8 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
     if (filtroCategoria === "TODOS") return true;
     if (filtroCategoria === "HIGIENE_ONAC") return srv.requiereEquiposOnac;
     if (filtroCategoria === "PSICOSOCIAL") return srv.tematica_sst?.includes("Psicosocial");
-    if (filtroCategoria === "AUDITORIA_SG") return srv.tematica_sst?.includes("Consultoría") || srv.titulo.includes("Estándares");
-    if (filtroCategoria === "EMERGENCIAS") return srv.titulo.includes("Emergencias") || srv.titulo.includes("Brigadas");
+    if (filtroCategoria === "AUDITORIA_SG") return srv.tematica_sst?.includes("Consultoría") || (srv.titulo || "").includes("Estándares");
+    if (filtroCategoria === "EMERGENCIAS") return (srv.titulo || "").includes("Emergencias") || (srv.titulo || "").includes("Brigadas");
     return true;
   });
 
@@ -346,6 +346,15 @@ export const LineaTecnicaHigiene: React.FC<LineaTecnicaHigieneProps> = ({
   const getEstadoCalibracion = (fechaVencimiento: string) => {
     const today = new Date();
     const venc = new Date(fechaVencimiento);
+    if (!fechaVencimiento || Number.isNaN(venc.getTime())) {
+      return {
+        estado: "VENCIDO",
+        tone: "danger" as const,
+        dias: 0,
+        badge: "Fecha sin registrar",
+        descripcion: "Fecha de calibración no registrada o inválida · Inhabilitado para peritajes",
+      };
+    }
     const diffTime = venc.getTime() - today.getTime();
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 

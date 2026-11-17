@@ -96,6 +96,12 @@ export const ModuloCuentasCobroFacilitador: React.FC<
     rotation: number;
   } | null>(null);
 
+  const isPdfPreview = (s: { url: string; nombre: string; tipo: string }) =>
+    s.tipo === "CUENTA_COBRO" ||
+    s.url.toLowerCase().includes(".pdf") ||
+    s.url.toLowerCase().startsWith("data:application/pdf") ||
+    s.nombre.toLowerCase().endsWith(".pdf");
+
   // Estados para Balance Tributario y Retenciones de Ley (ReteFuente & ReteICA)
   const [tarifaReteFuente, setTarifaReteFuente] = useState<number>(10); // 0%, 4%, 10%, 11%
   const [tarifaReteIca, setTarifaReteIca] = useState<number>(9.66); // 0‰, 7‰, 9.66‰, 10‰
@@ -125,8 +131,12 @@ export const ModuloCuentasCobroFacilitador: React.FC<
         );
         await refreshData();
       }
-    } catch {
-      setFeedbackMsg("Error al ejecutar la purga de almacenamiento.");
+    } catch (error) {
+      setFeedbackMsg(
+        error instanceof Error
+          ? error.message
+          : "Error al ejecutar la purga de almacenamiento.",
+      );
     } finally {
       setIsProcessingPurga(false);
     }
@@ -162,6 +172,9 @@ export const ModuloCuentasCobroFacilitador: React.FC<
   };
 
   useEffect(() => {
+    setSelectedCuenta(null);
+    setIsCreatingDraft(false);
+    setActionPromptType(null);
     void refreshData();
     const handleUpdate = () => void refreshData();
     window.addEventListener("siggy_cuentas_cobro_updated", handleUpdate);
@@ -178,7 +191,9 @@ export const ModuloCuentasCobroFacilitador: React.FC<
       ? ev.facilitador_id === currentFacilitadorId ||
         ev.assigned_worker_id === currentFacilitadorId
       : true;
-    const matchPeriod = ev.start_time?.slice(0, 7) === selectedPeriodo;
+    const matchPeriod =
+      (ev.start_time ? bogotaDate(new Date(ev.start_time)).slice(0, 7) : "") ===
+      selectedPeriodo;
     const matchStatus = ev.status !== "cancelled";
     return matchFac && matchPeriod && matchStatus;
   });
@@ -198,8 +213,12 @@ export const ModuloCuentasCobroFacilitador: React.FC<
         `Cuenta de cobro ${cuenta.numero_consecutivo} APROBADA con éxito. Notificación enviada al facilitador.`,
       );
       await refreshData();
-    } catch {
-      setFeedbackMsg("Error al aprobar la cuenta de cobro.");
+    } catch (error) {
+      setFeedbackMsg(
+        error instanceof Error
+          ? error.message
+          : "Error al aprobar la cuenta de cobro.",
+      );
     } finally {
       setIsProcessingAction(false);
     }
@@ -246,8 +265,12 @@ export const ModuloCuentasCobroFacilitador: React.FC<
       setMotivoInput("");
       setArchivoDevolucion(null);
       await refreshData();
-    } catch {
-      setFeedbackMsg("Error al procesar la acción.");
+    } catch (error) {
+      setFeedbackMsg(
+        error instanceof Error
+          ? error.message
+          : "Error al procesar la acción.",
+      );
     } finally {
       setIsProcessingAction(false);
     }
@@ -310,8 +333,12 @@ export const ModuloCuentasCobroFacilitador: React.FC<
       setIsCreatingDraft(false);
       setSelectedCuenta(null);
       await refreshData();
-    } catch {
-      setFeedbackMsg("No se pudo radicar la cuenta de cobro.");
+    } catch (error) {
+      setFeedbackMsg(
+        error instanceof Error
+          ? error.message
+          : "No se pudo radicar la cuenta de cobro.",
+      );
     } finally {
       setIsProcessingAction(false);
     }
@@ -671,7 +698,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                                 className="mono-code"
                                 style={{ fontSize: 11.5 }}
                               >
-                                {ev.start_time.slice(0, 10)}
+                                {ev.start_time ? bogotaDate(new Date(ev.start_time)) : ""}
                               </strong>
                               <small
                                 style={{
@@ -989,7 +1016,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                             fontSize: 10.5,
                           }}
                         >
-                          {c.fecha_radicacion.slice(0, 10)}
+                          {(c.fecha_radicacion || "Sin radicar").slice(0, 10)}
                         </small>
                       </td>
                       {mode === "OPERACIONES" && (
@@ -1007,7 +1034,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                         </td>
                       )}
                       <td className="mono-code">{c.periodo_mes_anio}</td>
-                      <td>{c.items.length} ses.</td>
+                      <td>{(c.items || []).length} ses.</td>
                       <td>{c.total_horas}h</td>
                       <td>
                         <strong style={{ color: "var(--sura-blue)" }}>
@@ -1074,7 +1101,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                           data-tone={getBadgeColor(c.estado)}
                           style={{ fontSize: 10.5 }}
                         >
-                          {c.estado.replace("_", " ")}
+                          {(c.estado || "BORRADOR").replace(/_/g, " ")}
                         </span>
                       </td>
                       <td>
@@ -1148,7 +1175,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     }}
                   >
                     Periodo: <strong>{selectedCuenta.periodo_mes_anio}</strong>{" "}
-                    · Radicada el {selectedCuenta.fecha_radicacion.slice(0, 10)}
+                    · Radicada el {(selectedCuenta.fecha_radicacion || "Sin radicar").slice(0, 10)}
                   </p>
                 </div>
 
@@ -1157,7 +1184,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     className="status-pill"
                     data-tone={getBadgeColor(selectedCuenta.estado)}
                   >
-                    {selectedCuenta.estado.replace("_", " ")}
+                    {(selectedCuenta.estado || "BORRADOR").replace(/_/g, " ")}
                   </span>
                   <button
                     type="button"
@@ -1627,7 +1654,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
 
               {/* CUADRO DESGLOSADO DE A DÓNDE FUERON, QUÉ HICIERON Y TIEMPOS */}
               <h4 style={{ fontSize: 13, margin: "14px 0 8px 0" }}>
-                Actividades Ejecutadas Incluidas ({selectedCuenta.items.length})
+                Actividades Ejecutadas Incluidas ({(selectedCuenta.items || []).length})
               </h4>
               <div className="table-touch-container">
                 <table className="financial-breakdown-table">
@@ -1642,7 +1669,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     </tr>
                   </thead>
                   <tbody>
-                    {selectedCuenta.items.map((item) => (
+                    {(selectedCuenta.items || []).map((item) => (
                       <tr key={item.id}>
                         <td>
                           <span className="mono-code" style={{ fontSize: 11 }}>
@@ -2245,7 +2272,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 }}
               >
                 Se han compilado automáticamente{" "}
-                <strong>{selectedCuenta.items.length} actividades</strong> de tu
+                <strong>{(selectedCuenta.items || []).length} actividades</strong> de tu
                 agenda con un total de{" "}
                 <strong>{selectedCuenta.total_horas} horas</strong>. Verifica
                 tus datos de desembolso antes de radicar.
@@ -2781,10 +2808,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   <div
                     style={{ display: "flex", alignItems: "center", gap: 10 }}
                   >
-                    {!(
-                      previewSupport.url.toLowerCase().includes(".pdf") ||
-                      previewSupport.tipo === "CUENTA_COBRO"
-                    ) && (
+                    {!isPdfPreview(previewSupport) && (
                       <div
                         style={{
                           display: "flex",
@@ -2963,8 +2987,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     padding: 10,
                   }}
                 >
-                  {previewSupport.url.toLowerCase().includes(".pdf") ||
-                  previewSupport.tipo === "CUENTA_COBRO" ? (
+                  {isPdfPreview(previewSupport) ? (
                     <iframe
                       src={previewSupport.url}
                       title={previewSupport.nombre}

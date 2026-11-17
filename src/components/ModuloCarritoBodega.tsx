@@ -26,9 +26,9 @@ interface ModuloCarritoBodegaProps {
 export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
   eventId,
   consecutivoSiggy,
-  empresaNombre = "Cliente Solprosig S.A.S.",
-  actividadTitulo = "Jornada Lúdica de Prevención y Seguridad SST",
-  facilitadorNombre = "Facilitador en Campo",
+  empresaNombre = "Sin empresa asignada",
+  actividadTitulo = "Actividad operativa SST",
+  facilitadorNombre = "Facilitador asignado",
   onPedidoCreado,
   onClose,
 }) => {
@@ -163,7 +163,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
         fecha_actividad: new Date().toISOString(),
         estado_pedido: "SOLICITADO",
         items_pedido: carrito,
-        responsable_bodega: "Samuel Henríquez (Operaciones)",
+        responsable_bodega: "Coordinación de Bodega",
         observaciones: observacionesPedido,
       });
 
@@ -215,8 +215,8 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
     const query = searchQuery.toLowerCase().trim();
     const matchQuery =
       !query ||
-      it.sku.toLowerCase().includes(query) ||
-      it.nombre_insumo.toLowerCase().includes(query) ||
+      (it.sku || "").toLowerCase().includes(query) ||
+      (it.nombre_insumo || "").toLowerCase().includes(query) ||
       (it.codigo_barras_qr && it.codigo_barras_qr.toLowerCase().includes(query));
     return matchCat && matchQuery;
   });
@@ -654,7 +654,9 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                           <td className="mono-code">
                             <strong>{p.numero_pedido}</strong>
                             <div className="text-muted" style={{ fontSize: 10.5 }}>
-                              {new Date(p.creado_en || "").toLocaleDateString("es-CO")}
+                              {p.creado_en && !Number.isNaN(new Date(p.creado_en).getTime())
+                                ? new Date(p.creado_en).toLocaleDateString("es-CO")
+                                : "Fecha sin registrar"}
                             </div>
                           </td>
                           <td>
@@ -668,7 +670,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                           </td>
                           <td>
                             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                              {p.items_pedido.map((it) => (
+                              {(p.items_pedido || []).map((it) => (
                                 <span
                                   key={it.sku}
                                   className="mono-code"
@@ -688,7 +690,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                           </td>
                           <td>
                             <span className="status-pill" data-tone={tone}>
-                              {p.estado_pedido.replace(/_/g, " ")}
+                              {(p.estado_pedido || "").replace(/_/g, " ")}
                             </span>
                           </td>
                           <td>
@@ -886,7 +888,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
             </p>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 18 }}>
-              {pedidoDevolucion.items_pedido.map((it) => {
+              {(pedidoDevolucion.items_pedido || []).map((it) => {
                 const actual = devolucionInputs[it.sku] || {
                   cantidad: it.cantidad_solicitada,
                   condicion: "perfect",

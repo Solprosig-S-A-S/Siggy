@@ -264,6 +264,8 @@ export function computeLevenshteinDistanceAndTokenDiff(
 
 export async function runMultiAgentCognitivePipeline(params: {
   canal: CanalCliente;
+  nombreArl?: string;
+  consecutivoExistente?: string;
   empresaNombre: string;
   empresaNit: string;
   tipoActividad: TipoActividad;
@@ -420,6 +422,7 @@ export async function runMultiAgentCognitivePipeline(params: {
 
   let aiGeneratedTitle = `${bestCandidate.titulo} — Intervención Especializada ${params.empresaNombre}`;
   let aiGeneratedObjective = bestCandidate.objetivo_pedagogico;
+  const arlLabel = params.canal === "ARL_SURA" ? (params.nombreArl || "ARL SURA") : "empresa cliente";
   let aiSpecificObjectives = [
     `Intervenir a ${params.aforoPersonas} colaboradores de ${params.empresaNombre} en ${params.tematicaSst} mediante metodología ${
       lineaMisional === "TECNICA_HIGIENE"
@@ -427,22 +430,22 @@ export async function runMultiAgentCognitivePipeline(params: {
         : "vivencial de alto impacto neuro-pedagógico"
     }.`,
     `Alinear los comportamientos seguros del turno con ${bestCandidate.normativa_sst_referencia} en espacio ${params.espacio}.`,
-    `Entregar trazabilidad documental completa lista para auditoría de Coordinación de Operaciones ante ARL SURA.`,
+    `Entregar trazabilidad documental completa lista para auditoría de Coordinación de Operaciones ante ${arlLabel}.`,
   ];
   let aiMethodologyNarrative = `${bestCandidate.descripcion_metodologica} Adaptado específicamente para un aforo de ${params.aforoPersonas} participantes durante ${params.duracionHoras} horas en ${params.municipioZona}, garantizando transferencia inmediata al puesto de trabajo.`;
   let aiExpectedImpact =
     "Reducción medible de incidentes asociados al peligro intervenido, cumplimiento de indicadores de proceso/resultado del SG-SST y respaldo documental auditable.";
-  let totalMin = Math.round(params.duracionHoras * 60);
-  let baseMin = bestCandidate.duracion_sugerida_min || 120;
-  let ratio = totalMin / baseMin;
-
-  let cronogramaMinutos: FaseCronograma[] = (bestCandidate.fases_cronograma ?? []).map(
-    (f) => ({
-      ...f,
-      minuto_inicio: Math.round(f.minuto_inicio * ratio),
-      minuto_fin: Math.round(f.minuto_fin * ratio),
-    }),
-  );
+  const safeHours = Number.isFinite(params.duracionHoras) && params.duracionHoras > 0 ? params.duracionHoras : 0.5;
+  const totalMin = Math.max(1, Math.round(safeHours * 60));
+  const candidatePhases = bestCandidate.fases_cronograma ?? [];
+  let cronogramaMinutos: FaseCronograma[] =
+    candidatePhases.length >= 2
+      ? normalizeProposalTimeline(candidatePhases, totalMin)
+      : candidatePhases.map((f) => ({
+          ...f,
+          minuto_inicio: 0,
+          minuto_fin: totalMin,
+        }));
 
   let usedLiveGemini = false;
   let liveModel = "";
@@ -482,7 +485,7 @@ export async function runMultiAgentCognitivePipeline(params: {
           : "";
 
       const systemPrompt = `Actúa como Google Gemini, Arquitecto Pedagógico y Técnico SST de SIGGY Enterprise.
-REGLA INQUEBRANTABLE DEL FIREWALL COMERCIAL ARL SURA:
+REGLA INQUEBRANTABLE DEL FIREWALL COMERCIAL (${params.canal === "ARL_SURA" ? (params.nombreArl || "ARL") : "EMPRESA"}):
 ESTÁ TERMINANTEMENTE PROHIBIDO incluir símbolos de moneda ($), códigos COP/USD, cifras monetarias o las palabras precio, tarifa, costo, valor, factura, IVA, honorarios o margen.
 Redacta en español claro. Integra el enfoque y las instrucciones de la solicitud en TODA la propuesta:
 explica qué se hará, cómo se hará, quién participará y cómo se verificará el aprendizaje.
@@ -729,9 +732,16 @@ ${fewShotContext}${knowledgeContext}`;
     },
   });
 
-  const consecutivo = `COT-${params.canal === "ARL_SURA" ? "SURA" : "PART"}-${Date.now()
-    .toString()
-    .slice(-6)}`;
+  const arlTag = (params.nombreArl || "SURA")
+    .replace(/^ARL[\s_]*/i, "")
+    .replace(/[^a-zA-Z0-9]/g, "")
+    .slice(0, 4)
+    .toUpperCase() || "SURA";
+  const consecutivo =
+    params.consecutivoExistente?.trim() ||
+    `COT-${params.canal === "ARL_SURA" ? arlTag : "PART"}-${Date.now()
+      .toString()
+      .slice(-6)}`;
 
   return {
     consecutivo,

@@ -2,7 +2,9 @@ import { useTechnicalDialog } from "./useTechnicalDialog";
 import { technicalQuotationSource } from "../../../supabase/functions/_shared/technicalQuotationSource.ts";
 import React, { useEffect, useRef, useState } from "react";
 import { CoordinateLocationPicker } from "../CoordinateLocationPicker";
+import { formatCOPCurrency } from "../../lib/supabase";
 import { storeAndUploadFile } from "../../services/fileUploadService";
+import { technicalAllocationHours } from "../../services/technicalWorkflowService";
 import type { CotizacionGuardadaRecord } from "../../types/enterprise";
 import type {
   TechnicalActor,
@@ -21,8 +23,6 @@ import { useTechnicalFormDraft } from "./forms/useTechnicalFormDraft";
 import { fieldsFor } from "./forms/formFields";
 import { today, localDateTime, TECHNICAL_LABELS } from "./forms/formModel";
 import type { TechnicalFormKind } from "./forms/formModel";
-export { emptyTechnicalItem, TECHNICAL_LABELS } from "./forms/formModel";
-export type { TechnicalFormKind, TechnicalSection } from "./forms/formModel";
 interface Props {
   kind: TechnicalFormKind;
   initial: Record<string, unknown>;
@@ -378,10 +378,34 @@ export function TechnicalRecordForm({
                       required={field.required}
                       disabled={disabled}
                       onChange={(event) => {
-                        set(
-                          field.key,
-                          event.target.value || (field.nullable ? null : ""),
-                        );
+                        const nextVal =
+                          event.target.value || (field.nullable ? null : "");
+                        if (kind === "assignment" && field.key === "facilitatorId") {
+                          const prevPerson = people.find(
+                            (person) => person.id === item.facilitatorId,
+                          );
+                          const nextPerson = people.find(
+                            (person) => person.id === nextVal,
+                          );
+                          setItem((previous) => {
+                            const shouldAutofillRate =
+                              previous.hourlyPay === null ||
+                              previous.hourlyPay === "" ||
+                              (prevPerson?.hourlyRate != null &&
+                                previous.hourlyPay === prevPerson.hourlyRate);
+                            return {
+                              ...previous,
+                              facilitatorId: nextVal,
+                              personName: nextPerson?.name || "",
+                              userId: nextPerson?.userId || null,
+                              hourlyPay: shouldAutofillRate
+                                ? (nextPerson?.hourlyRate ?? null)
+                                : previous.hourlyPay,
+                            };
+                          });
+                          return;
+                        }
+                        set(field.key, nextVal);
                         if (
                           field.key === "origin" &&
                           event.target.value !== "quotation"
@@ -475,6 +499,118 @@ export function TechnicalRecordForm({
                 </label>
               );
             })}
+            {kind === "order" && (
+              <div className="technical-field-wide technical-notice">
+                <strong>Cálculo económico de la orden:</strong>{" "}
+                Valor total autorizado:{" "}
+                {item.authorizedHours != null &&
+                item.authorizedHourlyValue != null
+                  ? formatCOPCurrency(
+                      Number(item.authorizedHours) *
+                        Number(item.authorizedHourlyValue),
+                    )
+                  : "Pendiente"}
+                {" · "}
+                Tope máximo de consultoría:{" "}
+                {item.authorizedHours != null && item.paymentCeiling != null
+                  ? formatCOPCurrency(
+                      Number(item.authorizedHours) * Number(item.paymentCeiling),
+                    )
+                  : "Sin tope definido"}
+              </div>
+            )}
+            {kind === "period" && data && (
+              <div className="technical-field-wide technical-notice">
+                {(() => {
+                  const plannedMonth = data.assignments
+                    .filter((row) =>
+                      data.activities.some(
+                        (act) =>
+                          act.id === row.activityId &&
+                          act.month === String(item.month || ""),
+                      ),
+                    )
+                    .reduce(
+                      (sum, row) =>
+                        sum +
+                        technicalAllocationHours(data, row) *
+                          (row.hourlyPay ?? 0),
+                      0,
+                    );
+                  const totalMonth =
+                    plannedMonth +
+                    Number(item.fixedCosts || 0) +
+                    Number(item.reserveAmount || 0);
+                  const available =
+                    item.authorizedAmount == null
+                      ? null
+                      : Number(item.authorizedAmount) - totalMonth;
+                  return (
+                    <>
+                      <strong>Cálculo del período ({String(item.month || "Sin mes")}):</strong>{" "}
+                      Asignaciones previstas: {formatCOPCurrency(plannedMonth)} ·
+                      Total comprometido (asignaciones + fijos + reserva):{" "}
+                      {formatCOPCurrency(totalMonth)} · Disponible:{" "}
+                      {available === null
+                        ? "Pendiente de monto autorizado"
+                        : formatCOPCurrency(available)}
+                    </>
+                  );
+                })()}
+              </div>
+            )}
+            {kind === "assignment" && (
+              <div className="technical-field-wide technical-notice">
+                {(() => {
+                  const selectedPerson = people.find(
+                    (person) => person.id === item.facilitatorId,
+                  );
+                  const selectedActivity = data?.activities.find(
+                    (act) => act.id === item.activityId,
+                  );
+                  const relatedOrder = data?.orders.find(
+                    (ord) => ord.id === selectedActivity?.orderId,
+                  );
+                  const hours = Number(item.hours || 0);
+                  const payRate =
+                    item.hourlyPay === null || item.hourlyPay === ""
+                      ? null
+                      : Number(item.hourlyPay);
+                  const totalPay = payRate === null ? null : hours * payRate;
+                  const exceedsCeiling =
+                    relatedOrder?.paymentCeiling != null &&
+                    payRate !== null &&
+                    payRate > relatedOrder.paymentCeiling;
+                  return (
+                    <>
+                      <strong>Cálculo económico de la asignación:</strong>{" "}
+                      Tarifa de referencia:{" "}
+                      {selectedPerson?.hourlyRate != null
+                        ? formatCOPCurrency(selectedPerson.hourlyRate)
+                        : "Sin tarifa registrada"}
+                      {" · "}
+                      Tope orden:{" "}
+                      {relatedOrder?.paymentCeiling != null
+                        ? formatCOPCurrency(relatedOrder.paymentCeiling)
+                        : "Sin tope"}
+                      {" · "}
+                      Total previsto a pagar:{" "}
+                      <strong>
+                        {totalPay === null
+                          ? "Pendiente de tarifa"
+                          : formatCOPCurrency(totalPay)}
+                      </strong>
+                      {exceedsCeiling && (
+                        <span>
+                          {" "}
+                          (Supera el máximo de pago por hora de la orden.)
+                        </span>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+            )}
             {kind === "assignment" && (
               <div className="technical-field-wide">
                 <p>
