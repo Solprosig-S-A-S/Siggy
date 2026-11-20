@@ -30,6 +30,7 @@ export function hasPermission(role: AppRole, permission: Permission): boolean {
   return INTERNAL.includes(role);
 }
 export function canAccessModule(role: AppRole, module: string): boolean {
+  if (module === "TUTORIAL") return APP_ROLES.includes(role);
   if (module === "USUARIOS_ACCESOS") return hasPermission(role, "manage_users");
   if (module === "DIRECCION_GOBERNANZA_RAG") return hasPermission(role, "governance");
   if (role === "facilitador_externo") return module === "FACILITADOR_PORTAL";

@@ -675,10 +675,20 @@ export const SupabaseEnterpriseRepository = {
     const assertAccount = captureAccountGuard();
     writeLocal(STORAGE_KEYS.FACILITADORES, facilitadores);
     const actionKey = changedFacilitador ? `action:pila:${changedFacilitador.id}` : "";
+    const isRevokingBlock = Boolean(
+      changedFacilitador &&
+        !changedFacilitador.verificado_por_operaciones &&
+        (usuarioVerificador === "admin_operaciones" || usuarioVerificador === "gerencia_general") &&
+        !fileForOcr,
+    );
     if (changedFacilitador) await queuePendingAction({ key: actionKey, type: "pila", payload: changedFacilitador, actor: usuarioVerificador });
     assertAccount();
 
-    if (isLiveSupabaseConfigured() && changedFacilitador && !isLocalFileUrl(changedFacilitador.soporte_pago_url || "")) {
+    if (
+      isLiveSupabaseConfigured() &&
+      changedFacilitador &&
+      (isRevokingBlock || !isLocalFileUrl(changedFacilitador.soporte_pago_url || ""))
+    ) {
       try {
         const supabase = getSupabaseClient();
         if (!supabase) throw new Error("La conexión con Supabase no está disponible.");
@@ -700,16 +710,22 @@ export const SupabaseEnterpriseRepository = {
                 : "application/pdf";
         }
 
+        const safeSoporteUrl =
+          changedFacilitador.soporte_pago_url && !isLocalFileUrl(changedFacilitador.soporte_pago_url)
+            ? changedFacilitador.soporte_pago_url
+            : undefined;
+
         const { error: fnError } = await supabase.functions.invoke(
           "verify-pila-compliance",
           {
             body: {
               facilitador_id: changedFacilitador.id,
-              periodo_mes_anio: changedFacilitador.pila_periodo,
-              numero_planilla_pila: changedFacilitador.numero_planilla_pila,
+              periodo_mes_anio: changedFacilitador.pila_periodo || bogotaDate().slice(0, 7),
+              numero_planilla_pila:
+                changedFacilitador.numero_planilla_pila || (isRevokingBlock ? "BLOQUEO-OPS" : ""),
               eps_afiliada: changedFacilitador.eps_afiliada,
               arl_afiliada: changedFacilitador.arl_afiliada,
-              soporte_pago_url: changedFacilitador.soporte_pago_url,
+              soporte_pago_url: safeSoporteUrl,
               archivo_base64: archivoBase64,
               archivo_mime_type: archivoMimeType,
               aprobar_por_operaciones: changedFacilitador.verificado_por_operaciones,
@@ -727,7 +743,26 @@ export const SupabaseEnterpriseRepository = {
         throw new Error(await edgeErrorMessage(fnError, "No se pudo registrar la planilla PILA."));
       } catch (error) {
         assertAccount();
-        if (changedFacilitador.verificado_por_operaciones) writeLocal(STORAGE_KEYS.FACILITADORES, facilitadores.map(person => person.id === changedFacilitador.id ? { ...person, verificado_por_operaciones: false, bloqueado_para_servicio: true } : person));
+        if (actionKey) await deleteLocalRecord(actionKey).catch(() => {});
+        if (changedFacilitador.verificado_por_operaciones) {
+          writeLocal(
+            STORAGE_KEYS.FACILITADORES,
+            facilitadores.map(person =>
+              person.id === changedFacilitador.id
+                ? { ...person, verificado_por_operaciones: false, bloqueado_para_servicio: true }
+                : person,
+            ),
+          );
+        } else {
+          writeLocal(
+            STORAGE_KEYS.FACILITADORES,
+            facilitadores.map(person =>
+              person.id === changedFacilitador.id
+                ? { ...person, verificado_por_operaciones: true, bloqueado_para_servicio: false }
+                : person,
+            ),
+          );
+        }
         return { syncedToCloud: false, error: error instanceof Error ? error.message : "No se pudo registrar el soporte en Supabase." };
       }
     }

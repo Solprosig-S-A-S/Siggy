@@ -69,9 +69,21 @@ export function followupFields({
         type: "select",
         options: enumChoices("weekly", "monthly", "bimonthly", "final"),
       },
-      { key: "scope", label: "Alcance del período", type: "textarea" },
-      { key: "results", label: "Resultados consolidados", type: "textarea" },
-      { key: "obstacles", label: "Obstáculos y acciones", type: "textarea" },
+      {
+        key: "scope",
+        label: "Alcance del período y seguimiento PDT (GPS-FOR-005)",
+        type: "textarea",
+      },
+      {
+        key: "results",
+        label: "Temas desarrollados y resultados alcanzados (GPS-FOR-005)",
+        type: "textarea",
+      },
+      {
+        key: "obstacles",
+        label: "Obstáculos generales del período",
+        type: "textarea",
+      },
     ],
   };
 }

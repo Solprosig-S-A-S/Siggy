@@ -82,22 +82,30 @@ export function deliveryFields({
       { key: "period", label: "Período / visita" },
       {
         key: "summary",
-        label: "Trabajo realizado / puntos del PDT",
+        label: "Trabajo realizado / Acción del PDT (GPS-FOR-001 / 004 / 011)",
         type: "textarea",
       },
-      { key: "results", label: "Resultados y evidencias", type: "textarea" },
+      {
+        key: "results",
+        label: "Temas abordados, resultados, horas documentales y entregables",
+        type: "textarea",
+      },
       {
         key: "commitments",
-        label: "Compromisos y observaciones",
+        label: "Compromisos (Cliente / SOLPROSIG), próxima reunión y riesgos",
         type: "textarea",
       },
       { key: "dueDate", label: "Plazo de presentación acordado", type: "date" },
       {
         key: "officialTemplatePending",
-        label: "Formato oficial pendiente de recibir",
+        label: "Formato externo de ARL adicional aún pendiente (opcional)",
         type: "checkbox",
       },
-      { key: "templateName", label: "Nombre y versión del formato utilizado" },
+      {
+        key: "templateName",
+        label: "Nombre, código o versión del formato utilizado",
+        hint: "Para un anexo externo, indica el formato recibido de la ARL.",
+      },
       {
         key: "status",
         label: "Guardar como",

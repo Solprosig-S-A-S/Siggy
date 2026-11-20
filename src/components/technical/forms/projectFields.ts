@@ -9,6 +9,9 @@ export function projectFields(
     { key: "title", label: "Nombre del servicio o proyecto", required: true },
     { key: "company", label: "Empresa", required: true },
     { key: "companyNit", label: "NIT" },
+    { key: "contactName", label: "Responsable de la empresa" },
+    { key: "contactPosition", label: "Cargo del responsable" },
+    { key: "contactPhone", label: "Teléfono del responsable" },
     { key: "contactEmail", label: "Correo del contacto", type: "email" },
     {
       key: "kind",

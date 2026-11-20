@@ -1,4 +1,5 @@
 import { useTechnicalDialog } from "./useTechnicalDialog";
+import { TechnicalRequiredMark } from "./TechnicalRequiredMark";
 import { useTechnicalCollection } from "./useTechnicalCollection";
 import { TechnicalPagination } from "./TechnicalPagination";
 import { TechnicalConflictReview } from "./TechnicalConflictReview";
@@ -61,6 +62,10 @@ import {
   TechnicalStatus,
 } from "./TechnicalSections";
 import { TechnicalClientReviews } from "./TechnicalClientReviews";
+import {
+  TechnicalBoardGuidedAssistant,
+  TechnicalProjectGuidedStepper,
+} from "./TechnicalFormatWorkbenches";
 import "../../styles/technical-workflow.css";
 
 interface Props {
@@ -231,6 +236,9 @@ export function TechnicalWorkspace({
   }, []);
   const record = records.find((row) => row.data.core.id === selected) || null,
     data = record?.data || null;
+  const latestRecordRef = useRef<TechnicalEnvelope | null>(record);
+  const busyRef = useRef(false);
+  latestRecordRef.current = record;
   useEffect(() => {
     setSectionQuery("");
     setSectionMonth("");
@@ -305,7 +313,8 @@ export function TechnicalWorkspace({
           id: person.id,
           name: person.nombre_completo,
           role: "consultant",
-          active: true,
+          active: person.activo !== false,
+          hourlyRate: person.tarifa_hora ?? null,
           facilitatorId: person.id,
           userId: person.user_id || undefined,
         })),
@@ -329,18 +338,21 @@ export function TechnicalWorkspace({
     };
   }, [internal, fallback, guard]);
   const command = async (value: TechnicalCommand) => {
-    if (busy) throw new Error("Espera a que termine el guardado actual.");
+    if (busyRef.current)
+      throw new Error("Espera a que termine el guardado actual.");
+    busyRef.current = true;
     setBusy(true);
     setError("");
     setNotice("");
     try {
       const saved = await commitTechnicalCommand(
-        record,
+        latestRecordRef.current,
         value,
         actor,
         localOnly,
       );
       guard();
+      latestRecordRef.current = saved;
       if (mounted.current) {
         setRecords((previous) => [
           saved,
@@ -361,6 +373,7 @@ export function TechnicalWorkspace({
         );
       throw error;
     } finally {
+      busyRef.current = false;
       if (mounted.current) setBusy(false);
     }
   };
@@ -432,6 +445,7 @@ export function TechnicalWorkspace({
       quote.propuesta_tecnica_payload,
       quote.duracion_horas,
       quote.activity_location,
+      quote.subtotal_operativo,
     );
     setForm({
       kind: "create",
@@ -770,6 +784,40 @@ export function TechnicalWorkspace({
       {!data ? (
         <>
           {internal && (
+            <TechnicalBoardGuidedAssistant
+              people={people}
+              incomingCount={incomingVisible.length}
+              firstIncomingLabel={
+                incomingVisible[0]
+                  ? `${incomingVisible[0].codigo_consecutivo} · ${incomingVisible[0].empresa_nombre}`
+                  : undefined
+              }
+              projectsCount={filtered.length}
+              firstProjectLabel={
+                filtered[0]
+                  ? `${filtered[0].data.core.company} (${filtered[0].data.core.title})`
+                  : undefined
+              }
+              busy={busy || loading}
+              onReceiveFirstQuote={
+                incomingVisible[0]
+                  ? () => receive(incomingVisible[0])
+                  : undefined
+              }
+              onOpenFirstProject={
+                filtered[0]
+                  ? () => {
+                      setSelected(filtered[0].data.core.id);
+                      setSection("overview");
+                      setNotice("");
+                      setError("");
+                    }
+                  : undefined
+              }
+              onCreateNewProject={() => openForm("create")}
+            />
+          )}
+          {internal && (
             <details
               className="technical-surface technical-incoming"
               open={incomingOpen}
@@ -951,6 +999,18 @@ export function TechnicalWorkspace({
             </span>
             <span>{data.orders.length} orden(es) vinculadas</span>
           </div>
+          {internal && (
+            <TechnicalProjectGuidedStepper
+              data={data}
+              currentSection={section}
+              busy={busy}
+              onSelectSection={(next: TechnicalSection) => {
+                setSection(next);
+                setError("");
+              }}
+              onOpenModal={(kind: TechnicalFormKind) => openForm(kind)}
+            />
+          )}
           <div className="technical-project-layout">
             <nav
               className="technical-project-nav"
@@ -1027,9 +1087,11 @@ export function TechnicalWorkspace({
                 </div>
               )}
               <TechnicalSections
+                clientReviewsEnabled={record?.source === "cloud" && !localOnly && !record.pending.length}
                 filterText={sectionQuery}
                 filterMonth={sectionMonth}
                 data={data}
+                people={people}
                 section={section}
                 actor={actor}
                 busy={busy}
@@ -1115,7 +1177,7 @@ export function TechnicalWorkspace({
             <div className="technical-review-body">
               {review.type === "activity" && (
                 <label>
-                  Avance técnico verificado (%)
+                  <span>Avance técnico verificado (%)<TechnicalRequiredMark /></span>
                   <input
                     type="number"
                     min={0}
@@ -1134,7 +1196,7 @@ export function TechnicalWorkspace({
               )}
               {review.type === "execution" && (
                 <label>
-                  Horas reconocidas por el entregable
+                  <span>Horas reconocidas por el entregable<TechnicalRequiredMark /></span>
                   <input
                     type="number"
                     min={0}
@@ -1149,9 +1211,10 @@ export function TechnicalWorkspace({
                 </label>
               )}
               <label>
-                {review.type === "close"
+                <span>{review.type === "close"
                   ? "Resultado de la liquidación, saldos y decisiones autorizadas"
                   : "Resultado de la revisión / motivo de devolución"}
+                <TechnicalRequiredMark /></span>
                 <textarea
                   autoFocus
                   rows={5}

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { TechnicalRequiredMark } from "./TechnicalRequiredMark";
 import type { AuthenticatedIdentity } from "../../services/authService";
 import { captureAccountGuard } from "../../lib/accountStorage";
 import { formatCOPCurrency } from "../../lib/supabase";
@@ -201,6 +202,31 @@ export function TechnicalDirectory({
                     precio.
                   </small>
                 </label>
+                <div className="technical-actions" style={{ flexWrap: "wrap" }}>
+                  <small style={{ width: "100%" }}>
+                    Bandas reales GPS-FOR-009 (Hoja TARIFA CONSULTOR):
+                  </small>
+                  {[
+                    ["JUNIOR / BASE SST", "20000", "$20.000 SST Base"],
+                    ["INTERMEDIO", "25000", "$25.000 Semanal / Capacitaciones"],
+                    ["INTERMEDIO", "27000", "$27.000 Especializada"],
+                    ["INTERMEDIO AVANZADO", "29000", "$29.000 HSEQ"],
+                    ["SENIOR", "30500", "$30.500 Senior"],
+                    ["ESPECIALISTA / LÍDER", "35000", "$35.000 Dirección / Revisión"],
+                  ].map(([lvl, val, text]) => (
+                    <button
+                      key={`${lvl}-${val}`}
+                      type="button"
+                      onClick={() => {
+                        setRate(val);
+                        if (!level.trim() || level === "Pendiente")
+                          setLevel(lvl);
+                      }}
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
                 <label className="technical-check">
                   <input
                     type="checkbox"
@@ -210,7 +236,7 @@ export function TechnicalDirectory({
                   Ficha activa para nuevas asignaciones
                 </label>
                 <label>
-                  Motivo del cambio
+                  <span>Motivo del cambio<TechnicalRequiredMark /></span>
                   <textarea
                     required
                     rows={3}

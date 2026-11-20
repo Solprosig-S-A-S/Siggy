@@ -144,6 +144,30 @@ export function AuthBoundary() {
     };
   }, []);
 
+  useEffect(() => {
+    const client = getSupabaseClient();
+    const userId = identity?.id;
+    if (!client || !userId) return;
+    const channel = client
+      .channel(`siggy-access-${userId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "app_user_access",
+          filter: `user_id=eq.${userId}`,
+        },
+        () => {
+          void refresh();
+        },
+      )
+      .subscribe();
+    return () => {
+      void client.removeChannel(channel);
+    };
+  }, [identity?.id]);
+
   if (loading) {
     return (
       <main className="auth-page">

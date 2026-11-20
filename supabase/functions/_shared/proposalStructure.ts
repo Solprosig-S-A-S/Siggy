@@ -4,6 +4,13 @@ export const proposalResponseSchema = {
   type: "object",
   properties: {
     titulo_intervencion: { type: "string" }, objetivo_general: { type: "string" },
+    tematica_sugerida: { type: "string" },
+    linea_sugerida: { type: "string" },
+    duracion_horas_sugerida: { type: "number" },
+    aforo_sugerido: { type: "number" },
+    espacio_sugerido: { type: "string" },
+    marco_normativo_sst: { type: "string" },
+    requerimientos_empresa: { type: "array", items: { type: "string" } },
     objetivos_especificos: { type: "array", items: { type: "string" } },
     metodologia_vivencial: { type: "string" }, impacto_esperado: { type: "string" },
     materiales_sugeridos: {

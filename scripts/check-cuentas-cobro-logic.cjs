@@ -170,6 +170,20 @@ const assert = require("node:assert/strict"),
     "An offline draft is not a submitted shared account",
   );
   live = true;
+  let workItems = [{ event_id: crypto.randomUUID(), technical_execution_id: crypto.randomUUID(), titulo: "Servicio técnico aprobado", fecha: "2026-11-10", horas: 1.5, tarifa_hora: 125, eligible: true, rate_source: "technical_assignment" }];
+  client.rpc = async (name, params) => {
+    assert.equal(name, "get_calendar_facilitator_work_items");
+    assert.equal(params.p_facilitator, person.id);
+    return { data: workItems, error: null };
+  };
+  const technicalClaim = await service.generarDesdeEventosCalendario(person.id, "Persona de prueba", "", "2026-11", [], 999, 20);
+  assert.equal(technicalClaim.total_horas, 1.5);
+  assert.equal(technicalClaim.total_honorarios, 187.5);
+  assert.equal(technicalClaim.total_liquidado, 207.5);
+  assert.equal(technicalClaim.items[0].tarifa_hora, 125, "Technical billing keeps the assignment rate instead of the entered default");
+  assert.equal(technicalClaim.items[0].technical_execution_id, workItems[0].technical_execution_id);
+  workItems = [{ ...workItems[0], eligible: false }];
+  await assert.rejects(service.generarDesdeEventosCalendario(person.id, "Persona de prueba", "", "2026-11", [], 999), /tarifa pendiente/);
   let release;
   service.getCuentasCobro = () => new Promise((resolve) => (release = resolve));
   const before = mutations,
@@ -183,7 +197,7 @@ const assert = require("node:assert/strict"),
     "A session change before the write cannot submit the previous account's work",
   );
   console.log(
-    "Billing behavior passed: legacy identity resolution, canonical responses, rejected writes, full local storage, offline drafts and session changes. Isolated SDK responses; no remote calls.",
+    "Billing behavior passed: technical recognized hours and assignment rates, legacy identity resolution, canonical responses, rejected writes, full local storage, offline drafts and session changes. Isolated SDK responses; no remote calls.",
   );
 })().catch((error) => {
   console.error(error);

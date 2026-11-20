@@ -58,9 +58,9 @@ const uuid = () => crypto.randomUUID();
     );
     const migrations = fs
       .readdirSync("supabase/migrations")
-      .filter((name) => /^2026111000000.*_technical.*\.sql$/.test(name))
+      .filter((name) => /^\d{14}_technical.*\.sql$/.test(name))
       .sort();
-    assert.equal(migrations.length, 8);
+    assert.equal(migrations.length, 9);
     for (const name of migrations) {
       await db.exec(
         fs.readFileSync(path.join("supabase/migrations", name), "utf8"),
@@ -300,6 +300,46 @@ const uuid = () => crypto.randomUUID();
       "Only the first client response may be retained",
     );
     row = await current();
+    row.payload.assignments[0].requiredDocumentType = "weekly_report";
+    row.payload.assignments[0].documentDueDate = "2020-06-05";
+    await commit(row.payload,row.revision);
+    await db.query("SELECT public.notify_overdue_technical_visits()");
+    await db.query("SELECT public.notify_overdue_technical_visits()");
+    const overdue = await db.query("SELECT recipient_user_id,count(*)::int AS n FROM public.technical_notifications WHERE kind='visit_document_due' AND subject_id=$1 GROUP BY recipient_user_id", [row.payload.assignments[0].id]);
+    assert.ok(overdue.rows.length > 0 && overdue.rows.every(r => r.n === 1));
+    const createReview = async (id, target, version, snapshot, token) => db.query(
+      "SELECT public.create_technical_client_review($1,$2,$3,$4,$5,'client@example.test',$6::jsonb,now()+interval '7 days',$7)",
+      [id, project, target, version, token, JSON.stringify(snapshot), admin]);
+    const timed = uuid(), timedHash = "b".repeat(64);
+    await createReview(timed,doc,1,{acceptAfter72Hours:true,title:"Acta"},timedHash);
+    await db.query("SELECT public.settle_technical_review_deadlines($1)",[project]);
+    const getDecision = async id => (await db.query("SELECT status,accepted_by_deadline,decision_deadline,responded_at FROM public.technical_client_reviews WHERE id=$1",[id])).rows[0];
+    assert.equal((await getDecision(timed)).status,"pending", "Preparing a link does not start the clock");
+    await db.query("UPDATE public.technical_client_reviews SET sent_at=now()-interval '73 hours' WHERE id=$1",[timed]);
+    await db.query("SELECT public.settle_technical_review_deadlines($1)",[project]);
+    const automatic = await getDecision(timed);
+    assert.equal(automatic.status,"approved"); assert.equal(automatic.accepted_by_deadline,true);
+    assert.equal(+new Date(automatic.responded_at),+new Date(automatic.decision_deadline));
+    assert.equal((await db.query("SELECT public.respond_technical_client_review($1,$2,'rejected','Late') AS decision",[timed,timedHash])).rows[0].decision,"approved");
+    const explicit = uuid(), explicitHash = "c".repeat(64);
+    await createReview(explicit,doc,1,{acceptAfter72Hours:true,title:"Acta"},explicitHash);
+    await db.query("UPDATE public.technical_client_reviews SET sent_at=now()-interval '71 hours' WHERE id=$1",[explicit]);
+    await db.query("SELECT public.respond_technical_client_review($1,$2,'rejected','Correction')",[explicit,explicitHash]);
+    assert.equal((await getDecision(explicit)).status,"rejected");
+    assert.equal((await getDecision(explicit)).accepted_by_deadline,false);
+    row = await current();
+    const reportId = uuid();
+    row.payload.reports = [{id:reportId,title:"Avance",status:"draft",contributors:[]}];
+    await commit(row.payload,row.revision);
+    await assert.rejects(createReview(uuid(),reportId,1,{sourceKind:"report"},"d".repeat(64)),/informe aprobado/);
+    row = await current();
+    row.payload.reports[0].status="approved";
+    await commit(row.payload,row.revision);
+    await createReview(uuid(),reportId,1,{sourceKind:"report",title:"Avance"},"d".repeat(64));
+    row = await current();
+    await assert.rejects(createReview(uuid(),project,row.revision-1,{sourceKind:"activities"},"e".repeat(64)),/PDT cambió/);
+    await createReview(uuid(),project,row.revision,{sourceKind:"activities",title:"Gestión de actividades"},"e".repeat(64));
+    row = await current();
     row.payload.assignments[0].status = "cancelled";
     row.payload.assignments[0].reason = "Recorded cancellation";
     await commit(row.payload, row.revision, [
@@ -418,7 +458,7 @@ const uuid = () => crypto.randomUUID();
     );
     await assert.rejects(page(), /activo/);
     console.log(
-      "Technical SQL runtime passed: eight migrations, cursor pagination/search/privacy, calendar/project atomic rollback, conflict protection, shared movements, retained calendar status/cancellation reason, document/client review and notifications. Isolated dependency schema and selected policy composition; real Supabase Auth/Storage APIs, complete legacy policies, email and device synchronization not exercised.",
+      "Technical SQL runtime passed: nine migrations, cursor pagination/search/privacy, calendar/project atomic rollback, conflict protection, shared movements, retained calendar status/cancellation reason, review deadlines from dispatch, explicit rejection, approved reports, versioned 011 plans and deduplicated overdue notices. Isolated dependency schema and selected policy composition; real Supabase Auth/Storage APIs, complete legacy policies, email and device synchronization not exercised.",
     );
   } finally {
     await db.close();

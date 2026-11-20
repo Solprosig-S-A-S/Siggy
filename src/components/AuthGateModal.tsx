@@ -13,6 +13,7 @@ interface Props {
   onClose?: () => void;
   error?: string;
   onRetry?: () => void;
+  onOpenTutorial?: () => void;
 }
 
 type AuthTabMode = "login" | "request" | "connection";
@@ -24,6 +25,7 @@ export const AuthGateModal: React.FC<Props> = ({
   onClose,
   error: externalError,
   onRetry,
+  onOpenTutorial,
 }) => {
   const configured = isLiveSupabaseConfigured();
   const runtimeCfg = getRuntimeConfig();
@@ -203,6 +205,12 @@ export const AuthGateModal: React.FC<Props> = ({
             </div>
           )}
         </dl>
+
+        {onOpenTutorial && <section className="auth-permissions-box" aria-label="Tutorial">
+          <h2>Tutorial</h2>
+          <p>Consulta instrucciones paso a paso para cotizar, planificar, ejecutar, revisar documentos, cobrar y cerrar proyectos según tu perfil.</p>
+          <button type="button" className="action-btn-primary" onClick={onOpenTutorial}>Abrir Tutorial completo</button>
+        </section>}
 
         <div className="auth-permissions-box">
           <h2>Permisos activos en este perfil</h2>

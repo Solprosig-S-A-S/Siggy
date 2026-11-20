@@ -5,6 +5,7 @@ import {
   isLiveSupabaseConfigured,
 } from "../lib/supabase";
 import { resolveStoredFileUrl } from "./fileUploadService";
+import { materializeTechnicalDocument } from "./technicalDocumentFiles";
 import { isLocalFileUrl } from "./localPersistence";
 import { toStorageReference } from "../../supabase/functions/_shared/storageReferences.ts";
 import {
@@ -55,6 +56,10 @@ export {
   canManageTechnicalFinance,
   canReviewTechnical,
   technicalSummary,
+  technicalMonthlyBalance,
+  technicalOrderControl,
+  technicalReportTeam,
+  weeklyVisits,
   technicalConsultantEconomics,
   technicalAlerts,
   technicalClosureBlockers,
@@ -148,6 +153,8 @@ async function request<T>(body: Record<string, unknown>): Promise<T> {
     } catch {
       /* Keep actionable connection error. */
     }
+    if (message.includes("Operación técnica no admitida") && Array.isArray(body.commands) && body.commands.some((command) => command.type === "project_data"))
+      message = "El servidor todavía no admite los datos nuevos del proyecto. Se necesita actualizar el módulo técnico en el servidor. El guardado compartido no se ha confirmado.";
     throw new Error(message);
   }
   if (data?.message) throw new Error(data.message);
@@ -332,7 +339,7 @@ export type TechnicalQuotationEntry = Pick<
   | "activity_location"
   | "propuesta_tecnica_payload"
   | "requires_financial_review"
->;
+> & { subtotal_operativo?: number | null };
 export async function loadTechnicalEntries(
   input: TechnicalListQuery = {},
 ): Promise<TechnicalPage<TechnicalQuotationEntry>> {
@@ -461,6 +468,8 @@ export interface TechnicalClientReviewRow {
   responded_at: string | null;
   created_at: string;
   expires_at: string;
+  decision_deadline?: string | null;
+  accepted_by_deadline?: boolean;
   delivery_note: string;
   delivery_channel: string | null;
   sent_at: string | null;
@@ -481,6 +490,8 @@ export async function prepareTechnicalClientReview(
   documentId: string,
   email: string,
   expiryDays: number,
+  sourceKind: "report" | "document" | "activities" = "document",
+  acceptAfter72Hours = false,
 ) {
   const guard = captureAccountGuard();
   const result = await request<{ access: string; expiresAt: string }>({
@@ -489,6 +500,8 @@ export async function prepareTechnicalClientReview(
     documentId,
     email,
     expiryDays,
+    sourceKind,
+    acceptAfter72Hours,
   });
   guard();
   return {
@@ -674,12 +687,22 @@ export async function commitTechnicalCommand(
         throw new Error(
           "Este proyecto cambió en otra ventana. Recarga antes de guardar; tu formulario se conserva.",
         );
-      const data = applyTechnicalCommand(
+      let data = applyTechnicalCommand(
           original?.data || null,
           command,
           actor,
-        ),
-        commands = [...(original?.pending || []), command];
+        );
+      if (command.type === "document") {
+        const documentId = command.item.id;
+        const applied = data.documents.find((doc) => doc.id === documentId)!;
+        const materialized = await materializeTechnicalDocument(data, applied, localOnly || !isLiveSupabaseConfigured());
+        guard();
+        if (materialized !== applied) {
+          command = { type: "document", item: materialized };
+          data = applyTechnicalCommand(original?.data || null, command, actor);
+        }
+      }
+      const commands = [...(original?.pending || []), command];
       let record: TechnicalEnvelope;
       if (!localOnly && isLiveSupabaseConfigured()) {
         if (commands.length > 100 && original)

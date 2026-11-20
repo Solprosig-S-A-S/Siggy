@@ -64,14 +64,35 @@ export async function generateMethodologicalDraft(input: {
   company: string; nit: string; location: string; topic: string; participants: number; minutes: number; space: string;
   line: string; options: ProposalGenerationOptions; base?: string;
 }, onProgress?: GeminiProgress) {
-  assertQuoteFields({ company: input.company, nit: input.nit, location: input.location, participants: input.participants, hours: input.minutes / 60, instructions: input.options.instructions });
-  if (input.options.approach === "personalizado" && !input.options.instructions?.trim()) throw new Error("Escribe las instrucciones de la propuesta personalizada antes de generar.");
-  const system = `Redacta en español una propuesta metodológica SST formal y estructurada. Explica qué se hará, cómo se hará y los tiempos de cada actividad. Sugiere también en 'materiales_sugeridos' los insumos y materiales pedagógicos o técnicos requeridos para la dinámica según el aforo. Aplica el enfoque y TODAS las instrucciones del responsable. No inventes empresas, facilitadores, precios, certificaciones ni datos de logística. Los campos vacíos quedan por completar. No incluyas importes ni términos financieros en los textos. No prometas resultados garantizados. Devuelve únicamente el JSON solicitado. Las fases deben comenzar en 0, ser consecutivas y terminar exactamente en la duración solicitada.`;
+  const effectiveInstructions =
+    input.options.instructions?.trim() ||
+    (input.topic.trim() ? `Diseñar propuesta metodológica sobre ${input.topic.trim()}` : "");
+  assertQuoteFields({ company: input.company, nit: input.nit, location: input.location, participants: input.participants, hours: input.minutes / 60, instructions: effectiveInstructions });
+  if (!input.topic.trim() && !input.options.instructions?.trim()) {
+    throw new Error("Escribe una temática o indicaciones para la IA antes de generar.");
+  }
+  const sourceMode = input.options.sourceMode ?? "nuevo";
+  const strictness = input.options.strictness ?? "ai_flexible";
+  const modeGuidance =
+    sourceMode === "mejorar_actual" && input.options.currentDraft
+      ? `MODO MODIFICAR ACTUAL: Toma 'options.currentDraft' como punto de partida y aplica estrictamente los cambios indicados manteniendo el resto coherente.`
+      : sourceMode === "catalogo_existente" && input.base
+        ? `MODO BASE EXISTENTE: Basa la propuesta en esta actividad/servicio previo del catálogo: "${input.base}". Adapta su estructura y enfoque sin inventar precios.`
+        : `MODO PROPUESTA NUEVA: Diseña una propuesta completamente nueva desde cero según las indicaciones del responsable.`;
+  const strictGuidance =
+    strictness === "strict_params"
+      ? `CONTROL ESTRICTO DE PARÁMETROS: Respeta exactamente los parámetros recibidos (temática "${input.topic || "definida en prompt"}", ${input.participants} personas, ${input.minutes} minutos exactos, espacio ${input.space}, línea ${input.line}).`
+      : `MODO IA LIBRE: Si el responsable lo solicita o faltan datos (como la temática), puedes definir o ajustar 'tematica_sugerida', 'duracion_horas_sugerida', 'aforo_sugerido', 'espacio_sugerido' ("CERRADO"|"ABIERTO"|"CANCHA"|"AUDITORIO"|"MIXTO"), 'linea_sugerida' ("LUDICA"|"NO_LUDICA"|"MIXTA"), 'marco_normativo_sst' y 'requerimientos_empresa'.`;
+  const system = `Redacta en español una propuesta metodológica SST formal y estructurada. ${modeGuidance} ${strictGuidance} Explica qué se hará, cómo se hará y los tiempos de cada actividad. Sugiere también en 'materiales_sugeridos' los insumos y materiales pedagógicos o técnicos requeridos para la dinámica según el aforo. Aplica el enfoque y TODAS las instrucciones del responsable. No inventes precios, tarifas ni costos en los textos. Los campos vacíos quedan por completar. No prometas resultados garantizados. Devuelve únicamente el JSON solicitado. Las fases deben comenzar en 0, ser consecutivas y terminar exactamente en la duración final.`;
   const result = await requestGeminiStructuredContent(system, JSON.stringify(input), onProgress);
   let raw: unknown;
   try { raw = JSON.parse(result.text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")); }
   catch { throw new Error("Gemini devolvió una respuesta que no se pudo interpretar. La propuesta anterior se conserva; vuelve a generar."); }
   const parsed = generatedProposalSchema.safeParse(raw);
   if (!parsed.success) throw new Error("La respuesta de Gemini no incluye todos los objetivos, la metodología y las fases requeridas. Vuelve a generar; tu documento anterior se conserva.");
-  return { ...parsed.data, fases_cronograma: normalizeProposalTimeline(parsed.data.fases_cronograma, input.minutes), model: result.model };
+  const targetMinutes =
+    strictness === "ai_flexible" && parsed.data.duracion_horas_sugerida
+      ? Math.max(15, Math.round(parsed.data.duracion_horas_sugerida * 60))
+      : input.minutes;
+  return { ...parsed.data, fases_cronograma: normalizeProposalTimeline(parsed.data.fases_cronograma, targetMinutes), model: result.model };
 }

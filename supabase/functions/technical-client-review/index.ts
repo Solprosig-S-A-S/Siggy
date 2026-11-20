@@ -22,10 +22,14 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "",
       { auth: { persistSession: false, autoRefreshToken: false } },
     );
+    const { data: accessRow } = await admin.from("technical_client_reviews").select("id").eq("id", id).eq("token_hash", hash).maybeSingle();
+    if (!accessRow) return jsonResponse({ message: "El enlace no está disponible." }, 404);
+    const { error: deadlineError } = await admin.rpc("settle_technical_review_deadlines", { p_id: id });
+    if (deadlineError) throw new Error("No se pudo verificar el plazo de la revisión.");
     const { data: row, error } = await admin
       .from("technical_client_reviews")
       .select(
-        "id,snapshot,status,response_notes,responded_at,expires_at,recipient_email",
+        "id,snapshot,status,response_notes,responded_at,expires_at,decision_deadline,recipient_email",
       )
       .eq("id", id)
       .eq("token_hash", hash)
@@ -43,7 +47,7 @@ Deno.serve(async (req) => {
       return jsonResponse(
         {
           message:
-            "El enlace ha caducado. Solicita uno nuevo al responsable. La falta de respuesta no se registró como aprobación.",
+            "El enlace ha caducado. Solicita uno nuevo al responsable.",
         },
         410,
         { "Cache-Control": "no-store" },
@@ -126,6 +130,7 @@ Deno.serve(async (req) => {
         notes: row.response_notes,
         respondedAt: row.responded_at,
         expiresAt: row.expires_at,
+        deadline: row.decision_deadline,
         expired,
         recipient: row.recipient_email,
       },

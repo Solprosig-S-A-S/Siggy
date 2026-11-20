@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { TechnicalRequiredMark } from "./TechnicalRequiredMark";
 import {
   canReviewTechnical,
   loadTechnicalClientReviews,
@@ -24,6 +25,7 @@ export function TechnicalClientReviews({
     [busy, setBusy] = useState(false),
     [documentId, setDocumentId] = useState(""),
     [email, setEmail] = useState(data.core.contactEmail),
+    [byDeadline, setByDeadline] = useState(false),
     [expiry, setExpiry] = useState(7),
     [link, setLink] = useState(""),
     [access, setAccess] = useState(""),
@@ -32,7 +34,7 @@ export function TechnicalClientReviews({
   const director = canReviewTechnical(actor, data) && data.state !== "closed";
   useEffect(() => {
     let stopped = false;
-    void loadTechnicalClientReviews(data.core.id)
+    const refresh = () => { void loadTechnicalClientReviews(data.core.id)
       .then((rows) => {
         if (!stopped) setRows(rows);
       })
@@ -41,9 +43,12 @@ export function TechnicalClientReviews({
           setError(
             error instanceof Error ? error.message : "No se pudo consultar.",
           );
-      });
+      }); };
+    refresh();
+    window.addEventListener("siggy_technical_client_reviews_updated", refresh);
     return () => {
       stopped = true;
+      window.removeEventListener("siggy_technical_client_reviews_updated", refresh);
     };
   }, [data.core.id]);
   const act = async (operation: () => Promise<void>) => {
@@ -67,8 +72,7 @@ export function TechnicalClientReviews({
       <h3>Revisión del cliente</h3>
       <p className="technical-muted">
         El enlace comparte únicamente la versión y los archivos del documento
-        seleccionado. La caducidad limita el acceso; no produce aprobación
-        automática. Crear el enlace no envía un correo.
+        seleccionado. El plazo de aceptación comienza con la constancia del primer envío cuando se activa esa condición.
       </p>
       {error && (
         <p className="technical-error" role="alert">
@@ -86,6 +90,8 @@ export function TechnicalClientReviews({
                 documentId,
                 email,
                 expiry,
+                data.reports.some(r => r.id === documentId) ? "report" : "document",
+                byDeadline,
               );
               setLink(result.url);
               setAccess(result.access);
@@ -93,7 +99,7 @@ export function TechnicalClientReviews({
           }}
         >
           <label>
-            Documento aprobado
+            <span>Documento aprobado<TechnicalRequiredMark /></span>
             <select
               required
               value={documentId}
@@ -110,10 +116,11 @@ export function TechnicalClientReviews({
                     {item.title} · v{item.version}
                   </option>
                 ))}
+              {data.reports.filter(r => r.status === "approved").map(r => <option key={r.id} value={r.id}>{r.title} · informe aprobado</option>)}
             </select>
           </label>
           <label>
-            Correo del destinatario
+            <span>Correo del destinatario<TechnicalRequiredMark /></span>
             <input
               type="email"
               required
@@ -123,16 +130,17 @@ export function TechnicalClientReviews({
             />
           </label>
           <label>
-            Caducidad de acceso (días)
+            <span>Caducidad de acceso (días)<TechnicalRequiredMark /></span>
             <input
               type="number"
               required
-              min={1}
+              min={byDeadline ? 3 : 1}
               max={30}
               value={expiry}
               onChange={(event) => setExpiry(Number(event.target.value))}
             />
           </label>
+          <label className="technical-check"><input type="checkbox" checked={byDeadline} onChange={e => { setByDeadline(e.target.checked); if (e.target.checked) setExpiry(Math.max(3, expiry)); }} />Aplicar aceptación por plazo tras 72 horas desde el envío registrado</label>
           <button type="submit" disabled={busy || !documentId}>
             Preparar enlace privado
           </button>
@@ -173,7 +181,7 @@ export function TechnicalClientReviews({
           <div>
             <strong>
               {data.documents.find((item) => item.id === row.document_id)
-                ?.title || "Documento"}{" "}
+                ?.title || data.reports.find(r => r.id === row.document_id)?.title || (data.core.id === row.document_id ? "Gestión de actividades · GPS-FOR-011" : "Documento")}{" "}
               · v{row.document_version}
             </strong>
             <p>{row.recipient_email}</p>
@@ -188,6 +196,7 @@ export function TechnicalClientReviews({
                   Enlace caducado, sin aprobación registrada.
                 </p>
               )}
+            {row.decision_deadline && <p>Plazo de respuesta: {new Date(row.decision_deadline).toLocaleString("es-CO", { timeZone: "America/Bogota" })}</p>}
             {row.response_notes && (
               <p className="technical-prose">{row.response_notes}</p>
             )}

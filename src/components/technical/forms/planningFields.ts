@@ -31,6 +31,9 @@ export function planningFields({
       },
       { key: "title", label: "Actividad general", required: true },
       { key: "description", label: "Descripción", type: "textarea" },
+      { key: "processes", label: "Procesos participantes (gestión de actividades)", type: "textarea" },
+      { key: "scheduledDate", label: "Fecha programada de la actividad", type: "date" },
+      { key: "recommendations", label: "Comentarios y recomendaciones de la actividad", type: "textarea" },
       {
         key: "month",
         label: "Mes de planeación",
@@ -55,14 +58,26 @@ export function planningFields({
         options: enumChoices("operational", "administrative", "documentary"),
       },
       { key: "billable", label: "Facturable al cliente", type: "checkbox" },
-      { key: "requirement", label: "Requisito del diagnóstico / PDT" },
-      { key: "finding", label: "Comentario o hallazgo", type: "textarea" },
-      { key: "action", label: "Acción acordada", type: "textarea" },
       {
-        key: "deliverables",
-        label: "Entregables y criterio de cumplimiento",
+        key: "requirement",
+        label: "Requisito / Capítulo o Proceso participante (GPS-FOR-003 / GPS-FOR-011)",
+      },
+      {
+        key: "finding",
+        label: "Comentario, hallazgo o información previa (auditoría / accidentalidad)",
         type: "textarea",
       },
+      {
+        key: "action",
+        label: "Acción acordada en el PDT / Plan de trabajo",
+        type: "textarea",
+      },
+      {
+        key: "deliverables",
+        label: "Entregable tarea y criterio de cumplimiento",
+        type: "textarea",
+      },
+      { key: "requireApprovedDeliverable", label: "Reconocer horas únicamente con el entregable aprobado", type: "checkbox" },
       { key: "dueDate", label: "Fecha de entrega", type: "date" },
       {
         key: "status",

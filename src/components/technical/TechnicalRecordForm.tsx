@@ -1,4 +1,9 @@
+import type { TechnicalReport } from "../../services/technicalWorkflowService";
+import { technicalReportTeam, weeklyVisits } from "../../services/technicalWorkflowService";
 import { useTechnicalDialog } from "./useTechnicalDialog";
+import { TechnicalRequiredMark } from "./TechnicalRequiredMark";
+import { TechnicalOperationalRecordEditor } from "./TechnicalOperationalRecordEditor";
+import type { TechnicalRecordValues, TechnicalRecordRows } from "../../../supabase/functions/_shared/technicalRecordData";
 import { technicalQuotationSource } from "../../../supabase/functions/_shared/technicalQuotationSource.ts";
 import React, { useEffect, useRef, useState } from "react";
 import { CoordinateLocationPicker } from "../CoordinateLocationPicker";
@@ -23,6 +28,10 @@ import { useTechnicalFormDraft } from "./forms/useTechnicalFormDraft";
 import { fieldsFor } from "./forms/formFields";
 import { today, localDateTime, TECHNICAL_LABELS } from "./forms/formModel";
 import type { TechnicalFormKind } from "./forms/formModel";
+import {
+  defaultTemplateForDocumentType,
+  GPS_FOR_005_DELAY_CAUSES,
+} from "../../services/technicalOfficialFormats";
 interface Props {
   kind: TechnicalFormKind;
   initial: Record<string, unknown>;
@@ -45,7 +54,19 @@ export function TechnicalRecordForm({
   onCancel,
   draftScope,
 }: Props) {
-  const [item, setItem] = useState(initial),
+  const [item, setItem] = useState(() => {
+    if (kind !== "document" || !["visit_record", "weekly_report"].includes(String(initial.type))) return initial;
+    const existing = data?.documents.some((d) => d.id === initial.id);
+    const execution = data?.executions.find((e) => e.id === initial.executionId);
+    const assignment = data?.assignments.find((a) => a.id === (initial.assignmentId || execution?.assignmentId));
+    const activity = data?.activities.find((a) => a.id === (assignment?.activityId || initial.activityId));
+    return {
+      ...initial,
+      ...(!existing ? { summary: "", results: "", commitments: "" } : {}),
+      recordData: initial.recordData || { clientRepresentative: data?.core.contactName || "", clientEmail: data?.core.contactEmail || "", ...(initial.type === "visit_record" ? { clientPosition: data?.core.contactPosition || "", clientPhone: data?.core.contactPhone || "", date: execution?.date || today(), duration: execution?.actualHours ?? "", place: assignment?.location?.label || "", topics: execution?.result || "" } : { monthYear: String(initial.period || "") }) },
+      recordRows: initial.recordRows || (initial.type === "visit_record" && activity ? { services: [{ activityId: activity.id, description: activity.title, status: execution?.outcome || activity.status, owner: assignment?.personName || "", attendedBy: data?.core.contactName || "", observation: execution?.result || "" }] } : {}),
+    };
+  }),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [uploading, setUploading] = useState(false);
@@ -95,8 +116,37 @@ export function TechnicalRecordForm({
     };
   }, []);
   const set = (key: string, value: unknown) =>
-    setItem((previous) => ({ ...previous, [key]: value }));
-  const fields = fieldsFor(kind, data, people);
+    setItem(previous => {
+      const next = { ...previous, [key]: value };
+      if (kind === "document" && data && !existing && ["activityId", "executionId", "assignmentId"].includes(key)) {
+        const execution = key === "executionId" ? data.executions.find(e => e.id === value) : undefined;
+        const assignment = data.assignments.find(a => a.id === (execution?.assignmentId || (key === "assignmentId" ? value : null)));
+        const activity = data.activities.find(a => a.id === (assignment?.activityId || (key === "activityId" ? value : null)));
+        if (key === "assignmentId" || key === "activityId") next.executionId = null;
+        if (key !== "activityId") next.assignmentId = assignment?.id || null;
+        else next.assignmentId = null;
+        next.coveredAssignmentIds = undefined;
+        next.activityId = activity?.id || null;
+        if (next.type === "visit_record") {
+          const values = (next.recordData || {}) as TechnicalRecordValues;
+          next.recordData = { ...values, ...(execution ? {date:execution.date, duration:execution.actualHours, topics:execution.result} : {}) };
+          const rows = (next.recordRows || {}) as TechnicalRecordRows;
+          if (activity && !rows.services?.some(r => r.activityId === activity.id)) {
+            next.recordRows = {...rows,services:[...(rows.services || []),{activityId:activity.id, description:activity.action || activity.title,
+              owner:assignment?.personName || "", attendedBy:data.core.contactName || "", observation:execution?.result || ""}]};
+          }
+        }
+      }
+      if (kind === "report" && data && ["from", "to"].includes(key)) {
+        const team = technicalReportTeam(data, String(next.from), String(next.to));
+        const contributors = (next.contributors || []) as TechnicalReport["contributors"];
+        next.contributors = [...contributors.filter(c => c.submitted || team.some(p => p.facilitatorId === c.facilitatorId)),
+          ...team.filter(p => !contributors.some(c => c.facilitatorId === p.facilitatorId)).map(p => ({ facilitatorId:p.facilitatorId, name:p.personName, text:"", submitted:false, authorId:null }))];
+      }
+      return next;
+    });
+  const operationalKind = kind === "document" && (item.type === "visit_record" || item.type === "weekly_report") ? item.type : kind === "report" ? "progress_report" : null;
+  const fields = fieldsFor(kind, data, people).filter(f => f.key !== "netAmount" || item.type === "client_invoice" || item.type === "expense").filter((field) => !operationalKind || kind === "report" || !["summary", "results", "commitments", "templateName"].includes(field.key));
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!draft.ready || draft.candidate) return;
@@ -105,6 +155,7 @@ export function TechnicalRecordForm({
     setError("");
     try {
       const next = { ...item };
+      if (kind === "finance" && next.type !== "client_invoice" && next.type !== "expense") delete next.netAmount;
       if (kind === "assignment") {
         const person = people.find(
           (person) => person.id === next.facilitatorId,
@@ -118,6 +169,10 @@ export function TechnicalRecordForm({
             next[key] = `${next[key]}:00-05:00`;
       }
       if (kind === "document") {
+        if (next.type === "arl_attachment" && next.arlFormat) {
+          next.templateName = String(next.templateName || next.arlFormat);
+          next.attachments = (next.attachments as TechnicalAttachment[]).filter(f => !f.url.startsWith("/_siggy/files/official/"));
+        }
         if (next.executionId) {
           const execution = data?.executions.find(
             (row) => row.id === next.executionId,
@@ -222,9 +277,9 @@ export function TechnicalRecordForm({
                   activity: "Planeación y PDT",
                   assignment: "Asignación del consultor",
                   execution: "Registrar ejecución real",
-                  document: "Documento y entregables",
+                  document: "Servicio o seguimiento del proyecto",
                   issue: "Compromiso, riesgo u observación",
-                  report: "Informe consolidado",
+                  report: "Avance del proyecto",
                   finance: "Movimiento económico",
                 }[kind]
               }
@@ -302,7 +357,7 @@ export function TechnicalRecordForm({
             )}
             {kind === "create" && item.origin === "quotation" && (
               <label className="technical-field-wide">
-                Cotización técnica aprobada
+                <span>Cotización técnica aprobada<TechnicalRequiredMark /></span>
                 <select
                   required
                   value={String(item.quoteId || "")}
@@ -315,6 +370,7 @@ export function TechnicalRecordForm({
                         quote.propuesta_tecnica_payload,
                         quote.duracion_horas,
                         quote.activity_location,
+                        quote.subtotal_operativo,
                       );
                       setItem((previous) => ({
                         ...previous,
@@ -348,20 +404,27 @@ export function TechnicalRecordForm({
                     ))}
                 </select>
                 <small>
-                  Se vincula el origen; el recurso operativo se autoriza por
-                  separado, sin deducir porcentajes de la venta.
+                  El expediente recibe el alcance, los entregables y el recurso operativo registrado en la cotización aprobada.
                 </small>
               </label>
             )}
             {fields.map((field) => {
               const value = item[field.key],
                 name = `technical-${field.key}`,
-                disabled =
+                required = Boolean(field.required ||
+                  (field.type === "select" && !field.nullable && !["directorId", "category"].includes(field.key)) ||
+                  ((kind === "create" || kind === "details") && field.key === "arl" && item.origin === "arl") ||
+                  (kind === "document" && field.key === "activityId" && actor.role === "facilitador_externo") ||
+                  (kind === "assignment" && field.key === "hours") ||
+                  (kind === "finance" && field.key === "assignmentId" && item.type === "consultant_payment" && item.status !== "cancelled")),
+                disabled = (kind === "report" && existing && ["from", "to"].includes(field.key) &&
+                  (item.contributors as TechnicalReport["contributors"]).some(person => person.submitted)) ||
+                  (kind === "document" && field.key === "type" && existing) || (
                   kind === "period" &&
                   field.key === "approved" &&
                   !["gerencia_general", "admin_operaciones"].includes(
                     actor.role,
-                  );
+                  ));
               return (
                 <label
                   key={field.key}
@@ -370,12 +433,12 @@ export function TechnicalRecordForm({
                     field.type === "textarea" ? "technical-field-wide" : ""
                   }
                 >
-                  <span>{field.label}</span>
+                  <span>{field.label}{required && <TechnicalRequiredMark />}</span>
                   {field.type === "select" ? (
                     <select
                       id={name}
                       value={String(value ?? "")}
-                      required={field.required}
+                      required={required}
                       disabled={disabled}
                       onChange={(event) => {
                         const nextVal =
@@ -405,6 +468,23 @@ export function TechnicalRecordForm({
                           });
                           return;
                         }
+                        if (kind === "document" && field.key === "type") {
+                          const nextCode = defaultTemplateForDocumentType(
+                            String(nextVal || "visit_record"),
+                          );
+                          setItem((previous) => ({
+                            ...previous,
+                            type: nextVal,
+                            coveredAssignmentIds: undefined,
+                            arlFormat: undefined,
+                            attachments: (previous.attachments as TechnicalAttachment[]).filter(f => !f.url.startsWith("/_siggy/files/official/")),
+                            templateName: nextCode,
+                            officialTemplatePending: false,
+                            recordData: nextVal === "visit_record" || nextVal === "weekly_report" ? {} : undefined,
+                            recordRows: nextVal === "visit_record" || nextVal === "weekly_report" ? {} : undefined,
+                          }));
+                          return;
+                        }
                         set(field.key, nextVal);
                         if (
                           field.key === "origin" &&
@@ -421,6 +501,7 @@ export function TechnicalRecordForm({
                       {field.options
                         ?.filter(
                           (option) =>
+                            !(kind === "document" && field.key === "type" && !existing && option.value === "final_report") &&
                             !(
                               field.key === "parentId" &&
                               option.value === item.id
@@ -437,7 +518,7 @@ export function TechnicalRecordForm({
                       id={name}
                       rows={3}
                       maxLength={10000}
-                      required={field.required}
+                      required={required}
                       value={String(value ?? "")}
                       onChange={(event) => set(field.key, event.target.value)}
                     />
@@ -453,7 +534,7 @@ export function TechnicalRecordForm({
                     <input
                       id={name}
                       type={field.type || "text"}
-                      required={field.required}
+                      required={required}
                       maxLength={
                         field.type === "email"
                           ? 254
@@ -499,6 +580,22 @@ export function TechnicalRecordForm({
                 </label>
               );
             })}
+            {operationalKind && <TechnicalOperationalRecordEditor kind={operationalKind} data={data}
+              values={(item[kind === "report" ? "reportData" : "recordData"] || {}) as TechnicalRecordValues}
+              rows={(item[kind === "report" ? "reportRows" : "recordRows"] || {}) as TechnicalRecordRows}
+              onValues={(value) => set(kind === "report" ? "reportData" : "recordData", value)}
+              onRows={(value) => set(kind === "report" ? "reportRows" : "recordRows", value)} />}
+            {kind === "document" && item.type === "weekly_report" && data && Boolean(item.assignmentId) && <fieldset className="technical-field-wide"><legend>Visitas incluidas en este reporte semanal</legend>
+              {weeklyVisits(data, String(item.assignmentId)).map(v => <label key={v.id} className="technical-check"><input type="checkbox"
+                checked={v.id === item.assignmentId || ((item.coveredAssignmentIds || []) as string[]).includes(v.id)} disabled={v.id === item.assignmentId}
+                onChange={e => { const ids = (item.coveredAssignmentIds || []) as string[]; set("coveredAssignmentIds", e.target.checked ? [...ids,v.id] : ids.filter(id => id !== v.id)); }} />
+                {localDateTime(v.start).slice(0,10)} · {data.activities.find(a => a.id === v.activityId)?.title}</label>)}
+              </fieldset>}
+            {kind === "document" && item.type === "arl_attachment" && <label>Formato de la aseguradora
+              <select value={String(item.arlFormat || "")} onChange={e => setItem(prev => ({ ...prev, arlFormat: e.target.value, templateName: e.target.value || prev.templateName }))}>
+                <option value="">Seleccionar si aplica</option>{["Acta SURA", "Formato Colmena", "Informe tipo A", "Informe tipo B", "AT28", "Otro formato ARL"].map(v => <option key={v}>{v}</option>)}
+              </select></label>}
+            {operationalKind && kind === "document" && Boolean(item.summary || item.results || item.commitments) && <details className="technical-field-wide"><summary>Contenido anterior conservado</summary>{["summary", "results", "commitments"].map((key) => <label key={key}>{key === "summary" ? "Resumen anterior" : key === "results" ? "Resultados anteriores" : "Compromisos anteriores"}<textarea value={String(item[key] || "")} onChange={(e) => set(key, e.target.value)} /></label>)}</details>}
             {kind === "order" && (
               <div className="technical-field-wide technical-notice">
                 <strong>Cálculo económico de la orden:</strong>{" "}
@@ -517,46 +614,6 @@ export function TechnicalRecordForm({
                       Number(item.authorizedHours) * Number(item.paymentCeiling),
                     )
                   : "Sin tope definido"}
-              </div>
-            )}
-            {kind === "period" && data && (
-              <div className="technical-field-wide technical-notice">
-                {(() => {
-                  const plannedMonth = data.assignments
-                    .filter((row) =>
-                      data.activities.some(
-                        (act) =>
-                          act.id === row.activityId &&
-                          act.month === String(item.month || ""),
-                      ),
-                    )
-                    .reduce(
-                      (sum, row) =>
-                        sum +
-                        technicalAllocationHours(data, row) *
-                          (row.hourlyPay ?? 0),
-                      0,
-                    );
-                  const totalMonth =
-                    plannedMonth +
-                    Number(item.fixedCosts || 0) +
-                    Number(item.reserveAmount || 0);
-                  const available =
-                    item.authorizedAmount == null
-                      ? null
-                      : Number(item.authorizedAmount) - totalMonth;
-                  return (
-                    <>
-                      <strong>Cálculo del período ({String(item.month || "Sin mes")}):</strong>{" "}
-                      Asignaciones previstas: {formatCOPCurrency(plannedMonth)} ·
-                      Total comprometido (asignaciones + fijos + reserva):{" "}
-                      {formatCOPCurrency(totalMonth)} · Disponible:{" "}
-                      {available === null
-                        ? "Pendiente de monto autorizado"
-                        : formatCOPCurrency(available)}
-                    </>
-                  );
-                })()}
               </div>
             )}
             {kind === "assignment" && (
@@ -606,6 +663,7 @@ export function TechnicalRecordForm({
                           (Supera el máximo de pago por hora de la orden.)
                         </span>
                       )}
+
                     </>
                   );
                 })()}
@@ -709,6 +767,47 @@ export function TechnicalRecordForm({
                 )}
               </div>
             )}
+            {(kind === "issue" || kind === "report") && (
+              <div className="technical-field-wide technical-notice">
+                <small style={{ display: "block", marginBottom: 6 }}>
+                  Causas de atraso / puntos críticos tipificados en GPS-FOR-005
+                  (clic para añadir):
+                </small>
+                <div className="technical-actions" style={{ flexWrap: "wrap" }}>
+                  {GPS_FOR_005_DELAY_CAUSES.map((cause) => (
+                    <button
+                      key={cause}
+                      type="button"
+                      onClick={() => {
+                        if (kind === "issue") {
+                          set(
+                            "description",
+                            [
+                              String(item.description || "").trim(),
+                              `Causa tipificada (GPS-FOR-005): ${cause}.`,
+                            ]
+                              .filter(Boolean)
+                              .join("\n"),
+                          );
+                        } else {
+                          set(
+                            "obstacles",
+                            [
+                              String(item.obstacles || "").trim(),
+                              `• [${cause}]: `,
+                            ]
+                              .filter(Boolean)
+                              .join("\n"),
+                          );
+                        }
+                      }}
+                    >
+                      + {cause}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {kind === "report" && (
               <fieldset className="technical-field-wide">
                 <legend>Aportantes de este corte</legend>
@@ -739,6 +838,7 @@ export function TechnicalRecordForm({
                     >
                       <input
                         type="checkbox"
+                        disabled={Boolean(data && technicalReportTeam(data, String(item.from), String(item.to)).some(p => p.facilitatorId === person.facilitatorId))}
                         checked={contributors.some(
                           (row) => row.facilitatorId === person.facilitatorId,
                         )}

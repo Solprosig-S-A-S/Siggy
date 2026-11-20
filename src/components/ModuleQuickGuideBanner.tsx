@@ -257,9 +257,10 @@ export const ModuleQuickGuideBanner: React.FC<{
     return (
       <div
         style={{
+          boxSizing: "border-box",
           display: "flex",
           justifyContent: "flex-end",
-          padding: "8px 24px 0",
+          padding: "12px 32px 0",
           maxWidth: 1440,
           margin: "0 auto",
           width: "100%",
@@ -281,9 +282,10 @@ export const ModuleQuickGuideBanner: React.FC<{
     <section
       aria-label={guide.eyebrow}
       style={{
+        boxSizing: "border-box",
         maxWidth: 1440,
-        margin: "12px auto 0",
-        padding: "0 24px",
+        margin: "16px auto 0",
+        padding: "0 32px",
         width: "100%",
       }}
     >
