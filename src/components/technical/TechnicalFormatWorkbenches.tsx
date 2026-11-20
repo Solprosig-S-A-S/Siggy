@@ -2382,12 +2382,7 @@ export function GpsAssignmentInlineActions({
       summary: tpl.summary,
       results: tpl.results,
       commitments: tpl.commitments,
-      attachments: [
-        {
-          name: `${code}_Generado_SIGGY.html`,
-          url: `/_siggy/files/official/${code.toLowerCase()}-${crypto.randomUUID()}.html`,
-        },
-      ],
+      attachments: [],
       templateName: tpl.templateName,
       officialTemplatePending: false,
       dueDate: assignment.documentDueDate || act?.dueDate || data.core.endDate || today(),
@@ -2593,12 +2588,7 @@ export function GpsExecutionQuickApproveRow({
       summary: `${tpl.summary}\n• Fecha ejecución: ${execution.date} (${execution.actualHours} h)`,
       results: `${execution.result}\n\n${tpl.results}`,
       commitments: tpl.commitments,
-      attachments: [
-        {
-          name: `${code}_Generado_SIGGY.html`,
-          url: `/_siggy/files/official/${code.toLowerCase()}-${crypto.randomUUID()}.html`,
-        },
-      ],
+      attachments: [],
       templateName: tpl.templateName,
       officialTemplatePending: false,
       dueDate: execution.date,
@@ -2723,12 +2713,7 @@ export function GpsDocumentsLauncherBar({
       summary: "",
       results: "",
       commitments: "",
-      attachments: [
-        {
-          name: `${tpl.templateName.split("·")[0].trim()}_Generado_SIGGY.html`,
-          url: `/_siggy/files/official/${tpl.templateName.split("·")[0].trim().toLowerCase()}-${crypto.randomUUID()}.html`,
-        },
-      ],
+      attachments: [],
       templateName: tpl.templateName,
       officialTemplatePending: false,
       dueDate: firstAct?.dueDate || today(),
