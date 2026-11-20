@@ -48,9 +48,23 @@
 .tutorial-steps p { margin-top: 0; }
 .tutorial-verification { border-left: 4px solid var(--sura-blue, #2563eb); padding: 0 18px; margin: 32px 0; }
 .tutorial-pagination { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid var(--border-hairline, #cbd5e1); padding-top: 24px; margin-top: 28px; }
+.tutorial-flutter { margin: 24px 0; padding: 24px; border: 1px solid var(--sura-blue); border-radius: 10px; background: var(--bg-surface-subtle); }
+.tutorial-flutter h2 { margin-top: 0; font-size: 1.3rem; }
+.tutorial-shared-flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding-left: 24px; }
+.tutorial-shared-flow li { padding: 8px; }
+.tutorial-shared-flow strong, .tutorial-shared-flow span { display: block; }
+.tutorial-shared-flow span { margin-top: 8px; line-height: 1.6; }
+.tutorial-screenshot { margin: 28px 0; }
+.tutorial-screenshot img { display: block; width: 100%; height: auto; border: 1px solid var(--border-hairline); border-radius: 8px; box-sizing: border-box; }
+.tutorial-screenshot figcaption { margin-top: 10px; line-height: 1.6; font-size: .92rem; }
+.tutorial-screenshot a { color: var(--sura-blue); }
+.tutorial-screenshot > a { display: block; }
+.tutorial-screenshot > a:focus-visible { outline: 3px solid #60a5fa; outline-offset: 3px; }
 @media (max-width: 760px) {
   .app-tutorial { padding: 0 16px 32px; }
   .tutorial-layout { grid-template-columns: 1fr; }
   .tutorial-index { position: static; max-height: 240px; }
   .tutorial-header, .tutorial-chapter { padding: 20px; }
+  .tutorial-shared-flow { grid-template-columns: 1fr; gap: 4px; }
+  .tutorial-flutter { padding: 18px; }
 }

@@ -24,6 +24,22 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
     help: "Si una pantalla aparece restringida, pide a Dirección revisar el perfil de tu cuenta. Para cerrar tu sesión usa Mi cuenta o el menú móvil.",
   },
   {
+    id: "flutter-calendario", title: "SIGGY y la app Flutter de calendario", audience: "Todos los perfiles, coordinación y equipo de campo",
+    introduction: "SIGGY funciona junto con la app Flutter de calendario de SOLPROSIG. La planificación de la web y el trabajo de campo se relacionan mediante la misma agenda compartida. Cada persona entra con su cuenta y consulta las actividades que le corresponden.",
+    steps: [
+      ["Comprueba el entorno y tu cuenta", "El administrador debe mantener SIGGY y la app Flutter actualizados y conectados al mismo entorno de Supabase. Inicia sesión en la app con tu cuenta autorizada. Coordinación revisa que esa cuenta tenga la ficha correcta del facilitador o consultor."],
+      ["Prepara el servicio en SIGGY", "El responsable revisa la propuesta y la envía a planificación. Para Línea B crea o recibe el proyecto, completa presupuesto y PDT y asigna actividad, consultor, horas y precio pactado. Los campos detallados de los formatos oficiales se diligencian en el expediente de SIGGY."],
+      ["Agenda desde la web o Flutter", "Coordinación puede tomar una solicitud en Por agendar desde SIGGY o la app Flutter. Selecciona fecha, horario, persona y punto del mapa. En una visita técnica, conserva la relación con el proyecto y su actividad. Espera la confirmación del guardado y consulta la agenda actualizada."],
+      ["Consulta la visita en el teléfono", "El consultor abre su agenda en Flutter y selecciona la actividad asignada. Comprueba cliente, fecha, horario, dirección, coordenadas, observaciones y responsable. La agenda web usa la hora de Bogotá. Confirma esa hora acordada antes de desplazarte."],
+      ["Abre el trabajo técnico de la visita", "Cuando la actividad tiene proyecto técnico relacionado, usa Abrir trabajo de esta visita en Flutter. Revisa alcance, horas y entregables. También puedes entrar al mismo expediente desde Mis proyectos técnicos en el portal web con tu cuenta."],
+      ["Registra ejecución y soportes", "Desde las pantallas de trabajo de Flutter registra lo realizado y presenta los documentos disponibles para tu asignación. Completa en SIGGY los datos del acta, semanal o informe que corresponda. Comprueba la confirmación de subida de cada archivo. Operaciones verifica la PILA aplicable antes de compartir una ejecución."],
+      ["Continúa la revisión y el cobro", "El director consulta las ejecuciones y soportes del expediente y revisa horas y resultados. Las horas reconocidas y la tarifa pactada respaldan el trabajo cobrable que el consultor consulta en su cuenta. Revisa el período y las unidades incluidas antes de radicar."],
+      ["Comprueba cambios entre dispositivos", "Después de una reprogramación, actualiza la agenda de SIGGY y Flutter y compara fecha, lugar y persona. Si otro dispositivo modificó el registro, recupera la versión vigente y concilia el borrador antes de guardar de nuevo. Conserva los cambios pendientes si se pierde la conexión."],
+    ],
+    verification: "La misma visita aparece en SIGGY y en la app Flutter con el responsable, horario, ubicación y proyecto esperados. Las ejecuciones y archivos confirmados se pueden consultar por el director con su cuenta.",
+    help: "Si una visita aparece solo en un dispositivo, comprueba conexión, fecha y filtros, cuenta autenticada, ficha asignada y entorno compartido. Pide al administrador revisar las versiones publicadas de ambas aplicaciones y la configuración del servidor. Los avisos se consultan dentro de la aplicación.",
+  },
+  {
     id: "guardado", title: "Guardado, conexión y recuperación", audience: "Todos los perfiles",
     introduction: "Un borrador conservado en el navegador y un registro confirmado en el servidor tienen estados diferentes. Comprueba el estado antes de pedir a otra persona que continúe.",
     steps: [
@@ -90,12 +106,12 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
   },
   {
     id: "agenda", title: "Programar y modificar la agenda", module: "LUDICA_ESTUDIO_PEDAGOGICO", audience: "Coordinación de línea, Operaciones y Dirección",
-    introduction: "La agenda relaciona una actividad, la persona asignada, fecha, horario y ubicación. Los horarios se trabajan en hora de Bogotá.",
+    introduction: "La agenda de SIGGY funciona junto con la app Flutter de calendario. Ambas consultan las actividades compartidas, con su persona asignada, fecha, horario y ubicación. En la web los horarios se trabajan en hora de Bogotá.",
     steps: [
       ["Abre la solicitud", "En Agenda o Línea A abre Por agendar y selecciona la solicitud por consecutivo. Comprueba cliente, servicio y línea. Para una asignación técnica ya existente, ábrela desde el proyecto de Línea B."],
       ["Escoge responsable y horario", "Selecciona una persona activa y habilitada para el servicio. Indica fecha, inicio y fin. Comprueba que las horas coincidan con las autorizadas y revisa los conflictos que indique el sistema."],
       ["Indica ubicación exacta", "Selecciona el punto del mapa y confirma dirección, municipio y coordenadas. Revisa observaciones, contacto y necesidades de materiales antes de guardar."],
-      ["Confirma la programación", "Guarda y comprueba el evento en el calendario. El consultor debe verlo en su portal. Para visitas técnicas recurrentes, distribuye las horas de cada mes en el PDT antes de programar las visitas de ese mes."],
+      ["Confirma la programación", "Guarda y comprueba el evento en el calendario de SIGGY. El consultor debe verlo en la app Flutter de calendario o en su portal web al consultar el mismo entorno. Para visitas técnicas recurrentes, distribuye las horas de cada mes en el PDT antes de programar las visitas de ese mes."],
       ["Reprograma o cancela", "Abre el evento o la asignación de origen y registra la modificación con su motivo. Una asignación con ejecuciones, pagos o reportes presentados conserva sus relaciones históricas y puede requerir cancelar el saldo y crear otra asignación."],
     ],
     verification: "La actividad figura en la fecha colombiana correcta, con el responsable previsto y un mapa que abre la ubicación acordada.",
@@ -255,11 +271,11 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
   },
   {
     id: "portal", title: "Portal del facilitador y proyectos asignados", module: "FACILITADOR_PORTAL", audience: "Facilitadores y consultores externos",
-    introduction: "Tu portal muestra los servicios y proyectos vinculados a tu ficha. Usa siempre tu cuenta para conservar la autoría de soportes, ejecuciones y aportes.",
+    introduction: "Tu portal web y la app Flutter de calendario permiten continuar el trabajo vinculado a tu ficha. Consulta las visitas en Flutter y el expediente en SIGGY según la tarea. Usa siempre tu cuenta para conservar la autoría de soportes, ejecuciones y aportes.",
     steps: [
       ["Revisa tu identidad", "Abre Mi cuenta y confirma tu ficha vinculada. Si aparece que falta la ficha, solicita a Dirección que revise la relación antes de cargar información."],
       ["Carga la planilla", "En el apartado de seguridad social registra período, número de planilla y los datos solicitados. Adjunta el soporte y envíalo a Operaciones. Consulta si sigue pendiente, habilitado o bloqueado."],
-      ["Consulta tu agenda", "Abre la actividad y comprueba fecha en Bogotá, horario, cliente, lugar y observaciones. Usa Abrir ubicación exacta para revisar el punto del mapa. Comunica cualquier dificultad antes de la visita."],
+      ["Consulta tu agenda", "Abre tu agenda en Flutter o en el portal web. Selecciona la actividad y comprueba fecha, horario acordado, cliente, lugar y observaciones. Usa la navegación del mapa para revisar las coordenadas. Comunica cualquier dificultad antes de la visita."],
       ["Trabaja en proyectos técnicos", "Abre Mis proyectos técnicos, selecciona el expediente y tu asignación. Registra fecha real, horas, resultado, ejecución completa o parcial y justificación de diferencias."],
       ["Completa actas o semanales", "Desde la visita o ejecución abre el documento requerido. Diligencia los campos, filas y compromisos. Guarda como borrador mientras lo completas. Adjunta evidencias, presenta a revisión y corrige lo devuelto por el director."],
       ["Presenta tu aporte al informe", "En el corte donde apareces como aportante describe trabajo realizado, resultados y obstáculos. Guarda avance si aún estás completándolo y preséntalo al terminar. El director necesita los aportes del equipo para finalizar."],
@@ -328,7 +344,7 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
       ["Comprueba los perfiles", "Entra con las cuentas preparadas de Dirección, Operaciones, Técnica y consultor. Revisa módulos disponibles, director del proyecto y ficha del consultor. Confirma la configuración del entorno y qué operaciones externas se van a probar."],
       ["Prueba la entrada", "Crea o recibe una cotización técnica aprobada. Revisa datos de origen. En otro expediente prueba una entrada por orden ARL y relaciona una segunda orden. Confirma que ambos aparecen por su búsqueda y filtros."],
       ["Prueba la planificación", "Diligencia el 009, distribuye meses, registra oferta y diagnóstico y crea actividades del PDT. Asigna horas y un precio escrito manualmente. Intenta superar un tope para comprobar el mensaje y corrige el valor antes de guardar."],
-      ["Prueba el trabajo de campo", "Desde la cuenta del consultor confirma la asignación, registra ejecución parcial, completa acta y adjunta evidencia. Devuelve una versión con el director, corrígela y apruébala. Prueba también un semanal con varias visitas."],
+      ["Prueba el trabajo de campo", "Desde la app Flutter de calendario y la cuenta del consultor abre la visita creada en SIGGY. Compara horario, ubicación y proyecto. Registra ejecución parcial y comprueba que se pueda revisar en SIGGY. Completa el acta y adjunta evidencia. Devuelve una versión con el director, corrígela y apruébala. Prueba también un semanal con varias visitas."],
       ["Prueba informes y respuesta", "Abre un corte con varias personas, presenta sus aportes desde sus cuentas y aprueba con el director. Descarga HTML, Excel y Word. Prueba el enlace externo y sus adjuntos con el destinatario preparado para pruebas."],
       ["Prueba conciliación y cierre", "Registra los movimientos de prueba, revisa deudas por persona, saldo mensual y acumulado. Comprueba una reasignación y una cancelación con historial. Resuelve pendientes y cierra con nota del director."],
       ["Registra cada incidencia", "Anota perfil, expediente, paso, valor ingresado, resultado esperado, resultado observado y mensaje mostrado. Para un fallo compartido comprueba también la versión guardada y el estado de conexión."],
