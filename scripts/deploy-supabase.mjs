@@ -32,24 +32,27 @@ if (process.argv.includes("--check")) {
 }
 function run(args) {
   let command = "npx", parameters = ["--yes", "supabase", ...args];
+  let options = { env, stdio: "inherit", windowsHide: true };
   if (process.platform === "win32") {
     if (parameters.some(arg => /[&|<>%!\r\n"]/.test(arg))) throw new Error("Argumento de despliegue no válido.");
     command = env.ComSpec || "cmd.exe";
-    parameters = ["/d", "/s", "/c", `npx ${parameters.map(arg => `"${arg}"`).join(" ")}`];
+    const quoted = `npx ${parameters.map(arg => /\s/.test(arg) ? `"${arg}"` : arg).join(" ")}`;
+    parameters = ["/d", "/s", "/c", `"${quoted}"`];
+    options = { ...options, windowsVerbatimArguments: true };
   }
-  const result = spawnSync(command, parameters, { env, stdio: "inherit", windowsHide: true });
+  const result = spawnSync(command, parameters, options);
   if (result.error || result.status !== 0) throw new Error("La CLI de Supabase detuvo el despliegue. Corrige el error mostrado antes de reintentar; no se repara el historial automáticamente.");
 }
 let directory;
 try {
   run(["link", "--project-ref", ref]);
-  run(["db", "push", "--dry-run"]);
-  run(["db", "push", "--yes"]);
+  run(["db", "push", "--remote", "--dry-run"]);
+  run(["db", "push", "--remote", "--yes"]);
   directory = mkdtempSync(join(tmpdir(), "siggy-deploy-"));
   const secretFile = join(directory, "functions.env");
   writeFileSync(secretFile, ["GEMINI_API_KEY", "APP_SITE_URL", "RESEND_API_KEY", "RESEND_FROM"].filter(name => env[name]).map(name => `${name}=${JSON.stringify(env[name])}`).join("\n"), { mode: 0o600 });
-  run(["secrets", "set", "--project-ref", ref, "--env-file", secretFile]);
-  run(["functions", "deploy", "--project-ref", ref]);
+  run(["secrets", "set", "--yes", "--project-ref", ref, "--env-file", secretFile]);
+  run(["functions", "deploy", "--yes", "--project-ref", ref]);
   console.log("Migraciones, secretos privados y funciones desplegados. Usa Conexiones → Comprobar conexiones para consultar el estado de los servicios.");
   console.log("Activa el primer administrador con supabase/bootstrap-first-admin.sql. En Supabase Auth configura Site URL, redirecciones de invitación/recuperación y el correo SMTP según docs/access-control.md.");
 } catch (error) { console.error(error.message); process.exitCode = 1; }
