@@ -1,7 +1,13 @@
+import { technicalReportSections } from "./technicalReportSections.ts";
+import type { TechnicalRecordSection } from "./technicalRecordData.ts";
 // Shared by the browser and the Edge Function. No financial percentages or ARL
 // templates are inferred here: amounts, ceilings and deliverables are explicit.
 import type { MapLocation } from "./location.ts";
 import { hasCoordinates } from "./location.ts";
+import { validateTechnicalProjectData } from "./technicalProjectData.ts";
+import { validateTechnicalRecordData } from "./technicalRecordData.ts";
+import type { TechnicalRecordRows } from "./technicalRecordData.ts";
+import type { TechnicalProjectData, TechnicalProjectDataCommand } from "./technicalProjectData.ts";
 import type { TechnicalQuotationSource } from "./technicalQuotationSource.ts";
 export type TechnicalRole =
   | "gerencia_general"
@@ -25,6 +31,9 @@ export interface TechnicalDirectoryPerson {
   hourlyRate?: number | null;
 }
 export interface TechnicalCore {
+  contactName?: string;
+  contactPosition?: string;
+  contactPhone?: string;
   sourceTechnical?: TechnicalQuotationSource;
   id: string;
   title: string;
@@ -42,6 +51,8 @@ export interface TechnicalCore {
   scope: string;
 }
 export interface TechnicalOrder {
+  externalStatus?: string;
+  serviceType?: string;
   id: string;
   reference: string;
   arl: string;
@@ -57,6 +68,7 @@ export interface TechnicalOrder {
   reason: string;
 }
 export interface TechnicalPeriod {
+  hourlyCeiling?: number;
   id: string;
   month: string;
   authorizedAmount: number | null;
@@ -66,6 +78,10 @@ export interface TechnicalPeriod {
   approved: boolean;
 }
 export interface TechnicalActivity {
+  requireApprovedDeliverable?: boolean;
+  processes?: string;
+  scheduledDate?: string;
+  recommendations?: string;
   verifiedProgress?: number | null;
   progressReviewerId?: string | null;
   progressReviewNotes?: string;
@@ -128,6 +144,10 @@ export interface TechnicalAttachment {
   url: string;
 }
 export interface TechnicalDocument {
+  coveredAssignmentIds?: string[];
+  arlFormat?: string;
+  recordData?: Record<string, string | number>;
+  recordRows?: TechnicalRecordRows;
   id: string;
   assignmentId?: string | null;
   previousVersionId?: string | null;
@@ -153,8 +173,20 @@ export interface TechnicalDocument {
   reviewerId: string | null;
   reviewNotes: string;
   version: number;
+  officialFormData?:
+    | { format: "GPS-FOR-003"; values: {
+        audInternaRev: string; audInternaCom: string; audInternaAcc: string;
+        audExternaRev: string; audExternaCom: string; audExternaAcc: string;
+        accidCentros: string; accidEventos: string; accidDetalle: string;
+      } }
+    | { format: "GPS-FOR-009"; rows: Array<{
+        description: string; monthlyQuantity: number; evidence: string;
+        totalQuantity: number; observation: string;
+      }> };
 }
 export interface TechnicalIssue {
+  sourceDocumentId?: string;
+  sourceRow?: string;
   id: string;
   authorId?: string;
   activityId: string | null;
@@ -177,7 +209,11 @@ export interface TechnicalContribution {
   authorId: string | null;
 }
 export interface TechnicalReport {
+  reportData?: Record<string, string | number>;
+  reportRows?: TechnicalRecordRows;
   approvedSnapshot?: {
+    sections?: TechnicalRecordSection[];
+    reviewerName?: string;
     projectTitle: string;
     company: string;
     actualHours: number;
@@ -198,6 +234,8 @@ export interface TechnicalReport {
   reviewerId: string | null;
 }
 export interface TechnicalFinance {
+  netAmount?: number | null;
+  orderId?: string | null;
   id: string;
   type:
     | "expense"
@@ -221,6 +259,7 @@ export interface TechnicalHistory {
   itemId: string;
 }
 export interface TechnicalWorkspace {
+  projectData?: TechnicalProjectData;
   schemaVersion: 1;
   core: TechnicalCore;
   state: "planning" | "active" | "closed";
@@ -282,7 +321,14 @@ export function validateStandaloneObservation(
     "Explica cómo se resolvió la observación.",
   );
 }
+export type TechnicalPlanningStep = TechnicalProjectDataCommand
+  | { type: "period"; item: TechnicalPeriod }
+  | { type: "activity"; item: TechnicalActivity }
+  | { type: "assignment"; item: TechnicalAssignment };
+
 export type TechnicalCommand =
+  | { type: "planning_batch"; steps: TechnicalPlanningStep[] }
+  | TechnicalProjectDataCommand
   | { type: "create"; core: TechnicalCore }
   | { type: "details"; core: TechnicalCore }
   | { type: "order"; item: TechnicalOrder }
@@ -447,6 +493,9 @@ const plannedOrRetainedHours = (
     .reduce((sum, item) => sum + (item.recognizedHours ?? 0), 0);
 };
 export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
+  validateTechnicalProjectData(data.projectData);
+  for (const field of [data.core.contactName, data.core.contactPosition, data.core.contactPhone])
+    if (field !== undefined) string(field, "Contacto del proyecto", 200);
   requireCondition(
     data?.schemaVersion === 1,
     "Versión de proyecto no admitida.",
@@ -469,6 +518,7 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
   string(core.scope, "Alcance");
   if (core.sourceTechnical) {
     const source = core.sourceTechnical;
+    if (source.operatingAmount !== undefined) number(source.operatingAmount, "Recurso operativo de origen");
     requireCondition(
       core.origin === "quotation",
       "La referencia técnica debe proceder de una cotización aprobada.",
@@ -546,6 +596,8 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
     "Esa orden de la misma ARL ya está registrada en el proyecto; distribuye sus horas sin duplicarla.",
   );
   for (const row of data.orders) {
+    if (row.externalStatus !== undefined) string(row.externalStatus, "Estado registrado en la ARL", 200);
+    if (row.serviceType !== undefined) string(row.serviceType, "Tipo de servicio", 200);
     string(row.reference, "Orden", 120, true);
     string(row.arl, "ARL", 150, true);
     string(row.contact, "Contacto", 500);
@@ -597,6 +649,9 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
     "Ya existe un presupuesto para ese mes.",
   );
   for (const row of data.activities) {
+    if (row.processes !== undefined) string(row.processes, "Procesos participantes", 3000);
+    if (row.recommendations !== undefined) string(row.recommendations, "Recomendaciones de la actividad", 3000);
+    if (row.scheduledDate) date(row.scheduledDate, "Fecha programada");
     if (row.verifiedProgress !== null && row.verifiedProgress !== undefined) {
       number(row.verifiedProgress, "Avance verificado");
       requireCondition(
@@ -650,6 +705,7 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
       row.reason,
     ])
       string(field, "Planeación");
+    if (row.requireApprovedDeliverable !== undefined) requireCondition(typeof row.requireApprovedDeliverable === "boolean", "Revisa el criterio de aceptación del entregable.");
     number(row.plannedHours, "Horas planificadas");
     requireCondition(
       typeof row.billable === "boolean",
@@ -722,6 +778,9 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
         "La visita supera las horas de esta asignación; distribuye las visitas en asignaciones separadas.",
       );
     }
+    const periodCeiling = data.periods.find(p => p.approved && p.month === activity.month)?.hourlyCeiling;
+    requireCondition(row.status === "cancelled" || periodCeiling === undefined || row.hourlyPay === null || row.hourlyPay <= periodCeiling,
+      "El pago por hora supera el máximo operativo autorizado del mes.");
     const order = data.orders.find((item) => item.id === activity.orderId);
     requireCondition(
       row.status === "cancelled" ||
@@ -780,6 +839,7 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
     );
   }
   for (const period of data.periods) {
+    if (period.hourlyCeiling !== undefined) number(period.hourlyCeiling, "Tope operativo por hora");
     const planned = data.assignments
       .filter((row) =>
         data.activities.some(
@@ -907,7 +967,9 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
       "final_report",
       "arl_attachment",
     ]);
+    if (row.arlFormat) oneOf(row.arlFormat, ["Acta SURA", "Formato Colmena", "Informe tipo A", "Informe tipo B", "AT28", "Otro formato ARL"]);
     string(row.title, "Documento", 200, true);
+    if (row.type === "visit_record" || row.type === "weekly_report") validateTechnicalRecordData(row.type, row.recordData, row.recordRows, new Set(data.activities.map((a) => a.id)));
     for (const field of [
       row.period,
       row.summary,
@@ -942,6 +1004,24 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
         ),
         "Usa archivos del almacenamiento o enlaces HTTPS.",
       );
+    }
+    if (row.officialFormData) {
+      const form = row.officialFormData;
+      requireCondition(form.format === "GPS-FOR-003" || form.format === "GPS-FOR-009", "Formato de datos oficiales inválido.");
+      if (form.format === "GPS-FOR-003") {
+        requireCondition(form.values && typeof form.values === "object", "Falta la información previa del PDT.");
+        for (const key of ["audInternaRev", "audInternaCom", "audInternaAcc", "audExternaRev", "audExternaCom", "audExternaAcc", "accidCentros", "accidEventos", "accidDetalle"] as const)
+          string(form.values[key], "Información previa", 3000);
+      } else {
+        requireCondition(Array.isArray(form.rows) && form.rows.length > 0 && form.rows.length <= 20, "Revisa las filas de la oferta.");
+        for (const offer of form.rows) {
+          string(offer.description, "Descripción de la oferta", 300, true);
+          string(offer.evidence, "Evidencia de la oferta", 500);
+          string(offer.observation, "Observación de la oferta", 500);
+          number(offer.monthlyQuantity, "Cantidad mensual de la oferta");
+          number(offer.totalQuantity, "Cantidad total de la oferta");
+        }
+      }
     }
     requireCondition(
       row.status !== "approved" ||
@@ -987,6 +1067,7 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
       );
     }
     string(row.title, "Informe", 200, true);
+    validateTechnicalRecordData("progress_report", row.reportData, row.reportRows, new Set(data.activities.map((a) => a.id)));
     date(row.from, "Inicio del corte");
     date(row.to, "Fin del corte");
     requireCondition(
@@ -1029,6 +1110,11 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
     );
   }
   for (const row of data.finance) {
+    if (row.netAmount != null) {
+      number(row.netAmount, "Valor neto del movimiento");
+      requireCondition(row.netAmount <= row.amount && (row.type === "client_invoice" || row.type === "expense"), "Revisa el importe sin impuestos del gasto o factura.");
+    }
+    if (row.orderId) requireCondition(data.orders.some(o => o.id === row.orderId), "La orden del movimiento debe pertenecer al proyecto.");
     oneOf(row.type, [
       "expense",
       "consultant_payment",
@@ -1053,6 +1139,14 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
   );
 }
 
+export function planningSteps(command: TechnicalCommand): TechnicalCommand[] {
+  if (command.type !== "planning_batch") return [command];
+  requireCondition(Array.isArray(command.steps) && command.steps.length > 0 && command.steps.length <= 40 &&
+    command.steps.every(step => step && ["project_data", "period", "activity", "assignment"].includes(step.type)),
+    "Revisa los cambios de planeación antes de guardar.");
+  return command.steps;
+}
+
 export function applyTechnicalCommand(
   current: TechnicalWorkspace | null,
   command: TechnicalCommand,
@@ -1064,6 +1158,10 @@ export function applyTechnicalCommand(
     command && typeof command.type === "string",
     "Operación inválida.",
   );
+  if (command.type === "planning_batch") {
+    requireCondition(current && canManageTechnical(actor), "La planeación corresponde a coordinación.");
+    return planningSteps(command).reduce<TechnicalWorkspace>((result, step) => applyTechnicalCommand(result, step, actor, now), current);
+  }
   if (command.type === "visits") {
     requireCondition(
       current && canManageTechnical(actor),
@@ -1139,6 +1237,12 @@ export function applyTechnicalCommand(
   const director = canReviewTechnical(actor, data),
     finance = canManageTechnicalFinance(actor);
   switch (command.type) {
+    case "project_data":
+      requireCondition(command.field !== "control" || finance, "El control financiero corresponde a Dirección u Operaciones.");
+      requireCondition(["control", "priorInformation", "offer"].includes(command.field), "Dato de proyecto no admitido.");
+      requireCondition(command.value && typeof command.value === "object", "Diligencia los datos del proyecto antes de guardar.");
+      data.projectData = { ...data.projectData, [command.field]: command.value };
+      break;
     case "details":
       requireCondition(
         command.core.id === data.core.id,
@@ -1197,17 +1301,30 @@ export function applyTechnicalCommand(
         "Solo Dirección u Operaciones pueden autorizar o cambiar un presupuesto autorizado.",
       );
       data.periods = upsert(data.periods, command.item);
+      if (command.item.approved && data.core.sourceTechnical?.operatingAmount != null) {
+        const authorized = data.periods.reduce((sum,p) => sum + (p.approved ? p.authorizedAmount ?? 0 : 0), 0);
+        requireCondition(authorized <= data.core.sourceTechnical.operatingAmount + 0.01, "El presupuesto mensual acumulado supera el recurso operativo recibido de la cotización.");
+      }
       break;
     }
     case "activity": {
       const previousActivity = data.activities.find(
         (item) => item.id === command.item.id,
       );
+      if (previousActivity) {
+        const family = new Set([previousActivity.id, ...data.activities.filter(a => a.parentId === previousActivity.id).map(a => a.id)]);
+        const assignments = new Set(data.assignments.filter(a => family.has(a.activityId)).map(a => a.id));
+        const hasAcceptedWork = data.executions.some(e => assignments.has(e.assignmentId) && e.review === "approved");
+        requireCondition(!hasAcceptedWork || (previousActivity.month === command.item.month && previousActivity.orderId === command.item.orderId),
+          "La actividad tiene trabajo aceptado. Conserva su mes y orden de origen; planifica el trabajo adicional en otra actividad.");
+      }
+      const changedScope = previousActivity && ["title", "description", "requirement", "finding", "action", "deliverables", "plannedHours", "processes"]
+        .some(key => previousActivity[key as keyof TechnicalActivity] !== command.item[key as keyof TechnicalActivity]);
       data.activities = upsert(data.activities, {
         ...command.item,
-        verifiedProgress: previousActivity?.verifiedProgress ?? null,
-        progressReviewerId: previousActivity?.progressReviewerId ?? null,
-        progressReviewNotes: previousActivity?.progressReviewNotes || "",
+        verifiedProgress: changedScope ? null : previousActivity?.verifiedProgress ?? null,
+        progressReviewerId: changedScope ? null : previousActivity?.progressReviewerId ?? null,
+        progressReviewNotes: changedScope ? "" : previousActivity?.progressReviewNotes || "",
       });
       if (command.item.status === "cancelled") {
         const ids = new Set([
@@ -1258,6 +1375,19 @@ export function applyTechnicalCommand(
     }
     case "assignment": {
       const old = data.assignments.find((item) => item.id === command.item.id);
+      const hasPayments = old && data.finance.some(f => f.type === "consultant_payment" && f.status !== "cancelled" && f.assignmentId === old.id);
+      requireCondition(!hasPayments || (old.facilitatorId === command.item.facilitatorId && old.activityId === command.item.activityId),
+        "La asignación tiene pagos vinculados. Conserva su consultor y actividad; cancela la asignación y crea otra para reasignar.");
+      requireCondition(!old || old.activityId === command.item.activityId || !data.executions.some(e => e.assignmentId === old.id),
+        "La asignación tiene ejecuciones registradas. Conserva su actividad y crea otra asignación para el nuevo trabajo.");
+      const documented = old && data.documents.some(document =>
+        document.type === "weekly_report" && ["submitted", "approved"].includes(document.status) &&
+        (document.assignmentId === old.id || document.coveredAssignmentIds?.includes(old.id)));
+      requireCondition(
+        !documented || (old.start === command.item.start && old.end === command.item.end &&
+          old.facilitatorId === command.item.facilitatorId && old.activityId === command.item.activityId),
+        "La visita ya está incluida en un reporte semanal presentado. Conserva sus datos y crea otra asignación para reprogramar.",
+      );
       requireCondition(
         !old ||
           old.status !== "cancelled" ||
@@ -1302,7 +1432,16 @@ export function applyTechnicalCommand(
           "No puedes programar fechas anteriores a hoy.",
         );
       }
-      data.assignments = upsert(data.assignments, command.item);
+      const item = { ...command.item };
+      if (item.start && !item.requiredDocumentType && !old) item.requiredDocumentType = "visit_record";
+      if (item.start && item.requiredDocumentType && !item.documentDueDate) {
+        const local = new Date(Date.parse(item.start) - 5 * 3600000);
+        const weekday = local.getUTCDay();
+        const days = item.requiredDocumentType === "weekly_report" ? (5 - weekday + 7) % 7 : 2;
+        local.setUTCDate(local.getUTCDate() + days);
+        item.documentDueDate = local.toISOString().slice(0, 10);
+      }
+      data.assignments = upsert(data.assignments, item);
       break;
     }
     case "execution": {
@@ -1363,6 +1502,14 @@ export function applyTechnicalCommand(
           command.recognizedHours === 0,
         "La cancelación no acredita horas ejecutadas; registra cualquier cargo separado con su soporte.",
       );
+      const assignment = data.assignments.find(a => a.id === row.assignmentId);
+      const activity = data.activities.find(a => a.id === assignment?.activityId);
+      if (command.approved && command.recognizedHours > 0 && activity?.requireApprovedDeliverable) {
+        requireCondition(data.documents.some(d => d.status === "approved" && d.attachments.length > 0 &&
+          (d.type === "deliverable" || d.type === "arl_attachment") &&
+          (d.executionId === row.id || (!d.executionId && d.assignmentId === row.assignmentId))),
+          "Aprueba el entregable de esta ejecución o asignación antes de reconocer sus horas.");
+      }
       number(command.recognizedHours, "Horas reconocidas");
       string(command.notes, "Revisión", 10000, true);
       data.executions = data.executions.map((item) =>
@@ -1382,6 +1529,12 @@ export function applyTechnicalCommand(
     }
     case "document": {
       const old = data.documents.find((item) => item.id === command.item.id);
+      if (command.item.coveredAssignmentIds?.length) {
+        const eligible = weeklyVisits(data, command.item.assignmentId || "");
+        requireCondition(command.item.type === "weekly_report" && Array.isArray(command.item.coveredAssignmentIds) &&
+          command.item.coveredAssignmentIds.every(id => eligible.some(v => v.id === id) || old?.coveredAssignmentIds?.includes(id) && old.assignmentId === command.item.assignmentId),
+          "El reporte semanal solo cubre las visitas del mismo consultor y semana.");
+      }
       requireCondition(
         !old || old.status !== "approved",
         "El documento aprobado se conserva; crea otra versión.",
@@ -1391,6 +1544,10 @@ export function applyTechnicalCommand(
         "Solo puedes editar tus documentos.",
       );
       if (!canManageTechnical(actor)) {
+        if (command.item.type === "visit_record" || command.item.type === "weekly_report") {
+          const ownActivities = new Set(data.assignments.filter(item => item.facilitatorId === actor.facilitatorId).map(item => item.activityId));
+          validateTechnicalRecordData(command.item.type, command.item.recordData, command.item.recordRows, ownActivities);
+        }
         if (command.item.assignmentId)
           ownedAssignment(data, command.item.assignmentId, actor);
         if (command.item.executionId) {
@@ -1409,6 +1566,9 @@ export function applyTechnicalCommand(
             ),
           "Relaciona el documento con una actividad asignada a ti.",
         );
+      }
+      if (command.item.type === "arl_attachment" && command.item.arlFormat && command.item.status === "submitted") {
+        requireCondition(command.item.attachments.some(f => !f.url.startsWith("/_siggy/files/official/") && !/^GPS-FOR-\d{3}_SIGGY_/.test(f.name)), "Adjunta el archivo externo de la aseguradora antes de presentarlo.");
       }
       const previousVersion = command.item.previousVersionId
         ? data.documents.find(
@@ -1479,6 +1639,13 @@ export function applyTechnicalCommand(
     }
     case "issue": {
       const old = data.issues.find((item) => item.id === command.item.id);
+      if (old?.sourceDocumentId) requireCondition(old.sourceDocumentId === command.item.sourceDocumentId && old.sourceRow === command.item.sourceRow, "Conserva la referencia del acta.");
+      if (command.item.sourceDocumentId) {
+        const source = data.documents.find(d => d.id === command.item.sourceDocumentId && d.status === "approved");
+        const [key, index] = (command.item.sourceRow || "").split("/");
+        requireCondition(source && /^(clientCommitments|companyCommitments|risks|commitments)$/.test(key) && /^\d+$/.test(index) && source.recordRows?.[key]?.[Number(index)], "Selecciona un compromiso o riesgo del documento aprobado.");
+        requireCondition(!data.issues.some(i => i.id !== command.item.id && i.sourceDocumentId === source.id && i.sourceRow === command.item.sourceRow), "Este punto ya tiene seguimiento.");
+      }
       requireCondition(
         !old || canManageTechnical(actor) || old.authorId === actor.id,
         "No puedes modificar el seguimiento registrado por otra persona.",
@@ -1506,6 +1673,11 @@ export function applyTechnicalCommand(
         !old || old.status !== "approved",
         "El informe aprobado se conserva.",
       );
+      requireCondition(
+        !old || (old.from === command.item.from && old.to === command.item.to) ||
+          !old.contributors.some(person => person.submitted),
+        "El corte tiene aportes presentados. Conserva sus fechas o crea otro informe para el nuevo período.",
+      );
       for (const person of command.item.contributors)
         requireCondition(
           data.assignments.some(
@@ -1513,7 +1685,11 @@ export function applyTechnicalCommand(
           ),
           "Los aportantes deben proceder de asignaciones reales del proyecto.",
         );
-      const contributors = command.item.contributors.map(
+      const selected = [...command.item.contributors];
+      for (const member of technicalReportTeam(data, command.item.from, command.item.to)) {
+        if (!selected.some(p => p.facilitatorId === member.facilitatorId)) selected.push({ facilitatorId: member.facilitatorId, name: member.personName, text: "", submitted: false, authorId: null });
+      }
+      const contributors = selected.map(
         (person) =>
           old?.contributors.find(
             (item) => item.facilitatorId === person.facilitatorId,
@@ -1554,8 +1730,7 @@ export function applyTechnicalCommand(
         "El informe no está abierto para aportes.",
       );
       requireCondition(
-        canManageTechnical(actor) ||
-          command.facilitatorId === actor.facilitatorId,
+        command.facilitatorId === actor.facilitatorId || data.assignments.some(a => a.facilitatorId === command.facilitatorId && a.userId === actor.id),
         "Solo puedes presentar tu propio aporte.",
       );
       requireCondition(
@@ -1603,6 +1778,10 @@ export function applyTechnicalCommand(
         ),
         "El informe debe estar abierto y tener resultados y aportantes definidos. Una aprobación anterior se conserva.",
       );
+      const cut = data.reports.find(item => item.id === command.id)!;
+      const missing = technicalReportTeam(data, cut.from, cut.to).filter(person =>
+        !cut.contributors.some(c => c.facilitatorId === person.facilitatorId && c.submitted));
+      requireCondition(!missing.length, "Faltan aportes del equipo del corte: " + missing.map(p => p.personName).join(", "));
       data.reports = data.reports.map((item) =>
         item.id === command.id
           ? {
@@ -1610,6 +1789,8 @@ export function applyTechnicalCommand(
               status: "approved",
               reviewerId: actor.id,
               approvedSnapshot: {
+                sections: technicalReportSections(data, item),
+                reviewerName: actor.name,
                 projectTitle: data.core.title,
                 company: data.core.company,
                 actualHours: data.executions
@@ -1644,6 +1825,13 @@ export function applyTechnicalCommand(
         finance,
         "Solo Dirección y Operaciones registran facturas y pagos.",
       );
+      requireCondition(command.item.type !== "consultant_payment" || command.item.status === "cancelled" || command.item.assignmentId,
+        "Relaciona el pago con la asignación del consultor para conciliar su cuenta.");
+      if (command.item.orderId && command.item.assignmentId) {
+        const assignment = data.assignments.find(a => a.id === command.item.assignmentId);
+        const activity = data.activities.find(a => a.id === assignment?.activityId);
+        requireCondition(activity?.orderId === command.item.orderId, "La orden del movimiento debe coincidir con la orden de su asignación.");
+      }
       data.finance = upsert(data.finance, command.item);
       break;
     case "activate":
@@ -1692,6 +1880,77 @@ export function applyTechnicalCommand(
     itemId,
   });
   return data;
+}
+
+export function weeklyVisits(data: TechnicalWorkspace, assignmentId: string) {
+  const anchor = data.assignments.find(a => a.id === assignmentId);
+  if (!anchor?.start) return [];
+  const monday = (start: string) => {
+    const d = new Date(Date.parse(start) - 5 * 3600000);
+    d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
+    return d.toISOString().slice(0,10);
+  };
+  const week = monday(anchor.start);
+  return data.assignments.filter(a => a.start && a.status !== "cancelled" && a.requiredDocumentType === "weekly_report" &&
+    a.facilitatorId === anchor.facilitatorId && monday(a.start) === week);
+}
+function coversVisit(document: TechnicalDocument, assignment: TechnicalAssignment) {
+  return document.type === assignment.requiredDocumentType && (document.assignmentId === assignment.id ||
+    (document.type === "weekly_report" && document.coveredAssignmentIds?.includes(assignment.id)));
+}
+
+export function technicalReportTeam(data: TechnicalWorkspace, from: string, to: string) {
+  const worked = new Set(data.executions.filter(e => e.date >= from && e.date <= to && e.outcome !== "cancelled").map(e => e.assignmentId));
+  const months = new Map(data.activities.map(a => [a.id, a.month]));
+  const team = new Map<string, TechnicalAssignment>();
+  const localDate = (value: string) => new Date(Date.parse(value) - 5 * 3600000).toISOString().slice(0, 10);
+  for (const a of data.assignments) {
+    const month = months.get(a.activityId) || "";
+    const overlaps = a.start ? localDate(a.start) <= to && localDate(a.end || a.start) >= from
+      : month >= from.slice(0, 7) && month <= to.slice(0, 7);
+    if (worked.has(a.id) || (a.status !== "cancelled" && overlaps)) team.set(a.facilitatorId, a);
+  }
+  return Array.from(team.values());
+}
+
+export function technicalOrderControl(data: TechnicalWorkspace, order: TechnicalOrder) {
+  const activities = data.activities.filter(a => a.orderId === order.id);
+  const ids = new Set(activities.map(a => a.id));
+  const visits = data.assignments.filter(a => ids.has(a.activityId));
+  const visitIds = new Set(visits.map(a => a.id));
+  const work = data.executions.filter(e => visitIds.has(e.assignmentId) && e.outcome !== "cancelled");
+  const docs = data.documents.filter(d => d.activityId && ids.has(d.activityId));
+  const actual = work.reduce((s,e) => s + e.actualHours,0);
+  return {
+    planned: activities.filter(a => !a.parentId || !ids.has(a.parentId)).reduce((s,a) => s + plannedOrRetainedHours(data,a),0),
+    assigned: visits.filter(a => a.status !== "cancelled").reduce((s,a) => s+a.hours,0), actual,
+    recognized: work.reduce((s,e) => s + (e.review === "approved" ? e.recognizedHours ?? 0 : 0),0),
+    pendingReview: docs.filter(d => d.status === "submitted").length,
+    remaining: order.authorizedHours == null ? null : order.authorizedHours - actual
+  };
+}
+
+export function technicalMonthlyBalance(data: TechnicalWorkspace) {
+  const months = new Set([...data.periods.map(p => p.month), ...data.finance.map(f => f.month), ...data.executions.filter(e => e.review === "approved").map(e => e.date.slice(0,7))]);
+  let cumulative = 0;
+  return Array.from(months).sort().map(month => {
+    const period = data.periods.find(p => p.month === month);
+    const resource = period?.approved ? period.authorizedAmount ?? 0 : 0;
+    const movements = data.finance.filter(f => f.month === month && f.status === "paid");
+    const amount = (type: TechnicalFinance["type"]) => movements.filter(f => f.type === type).reduce((sum, f) => sum + f.amount, 0);
+    const additional = amount("additional_resource"), expenses = amount("expense") + amount("consultant_payment");
+    const balance = resource + additional - expenses;
+    cumulative += balance;
+    const records = data.finance.filter(f => f.month === month && f.status !== "cancelled" && (f.type === "expense" || f.type === "client_invoice"));
+    const verified = data.executions.filter(e => e.review === "approved" && e.outcome !== "cancelled" && e.date.slice(0,7) === month && (e.recognizedHours ?? 0) > 0);
+    const rates = new Map(data.assignments.map(a => [a.id, a.hourlyPay]));
+    const complete = records.every(f => f.netAmount != null) && verified.every(e => rates.get(e.assignmentId) != null);
+    const earned = verified.reduce((sum,e) => sum + (e.recognizedHours ?? 0) * (rates.get(e.assignmentId) ?? 0),0);
+    const netInvoiced = records.filter(f => f.type === "client_invoice").reduce((sum,f) => sum + (f.netAmount ?? 0),0);
+    const netExpenses = records.filter(f => f.type === "expense").reduce((sum,f) => sum + (f.netAmount ?? 0),0);
+    const operatingResult = complete ? netInvoiced - netExpenses - earned : null;
+    return { month, operatingResult, resource, additional, expenses, balance, cumulative, collected: amount("client_invoice") };
+  });
 }
 
 export function technicalSummary(data: TechnicalWorkspace) {
@@ -1747,6 +2006,10 @@ export function technicalSummary(data: TechnicalWorkspace) {
         (item) => item.type === "client_invoice" && item.status === "paid",
       )
       .reduce((sum, item) => sum + item.amount, 0);
+  const consultants = technicalConsultantEconomics(data);
+  const unallocatedConsultantPayments = data.finance
+    .filter(item => item.type === "consultant_payment" && item.status === "paid" && !item.assignmentId)
+    .reduce((sum, item) => sum + item.amount, 0);
   return {
     authorizedHours: activeOrders.reduce(
       (sum, item) => sum + (item.authorizedHours ?? 0),
@@ -1766,8 +2029,9 @@ export function technicalSummary(data: TechnicalWorkspace) {
     recognizedPay,
     consultantPaid,
     operatingExpenses,
-    consultantPendingPay: Math.max(0, recognizedPay - consultantPaid),
-    committedPendingPay: Math.max(0, committed - consultantPaid),
+    consultantPendingPay: consultants.reduce((sum, item) => sum + item.pendingRecognizedPay, 0),
+    committedPendingPay: consultants.reduce((sum, item) => sum + item.pendingPlannedPay, 0),
+    unallocatedConsultantPayments,
     invoicedToClient,
     collectedFromClient,
     projectedMargin: authorizedOrderValue - (committed + fixed + reserve),
@@ -1891,6 +2155,13 @@ export function technicalAlerts(
     tone: "warning" | "danger";
   }> = [];
   const summary = technicalSummary(data);
+  if (summary.unallocatedConsultantPayments > 0)
+    alerts.push({
+      id: "payments-unallocated",
+      section: "finance",
+      title: "Hay pagos históricos sin asignación de consultor. Vincúlalos para conciliar los saldos.",
+      tone: "warning",
+    });
   if (summary.assignedHours > 0 && !summary.hasBudget)
     alerts.push({
       id: "budget-pending",
@@ -1920,8 +2191,7 @@ export function technicalAlerts(
       assignment.documentDueDate < today &&
       !data.documents.some(
         (document) =>
-          document.assignmentId === assignment.id &&
-          document.type === assignment.requiredDocumentType &&
+          coversVisit(document, assignment) &&
           ["submitted", "approved"].includes(document.status) &&
           document.attachments.length > 0,
       )
@@ -2048,8 +2318,7 @@ export function technicalClosureBlockers(data: TechnicalWorkspace): string[] {
         item.requiredDocumentType &&
         !data.documents.some(
           (document) =>
-            document.assignmentId === item.id &&
-            document.type === item.requiredDocumentType &&
+            coversVisit(document, item) &&
             document.status === "approved",
         ),
     )
@@ -2062,6 +2331,13 @@ export function projectTechnicalWorkspace(
   actor: TechnicalActor,
 ): TechnicalWorkspace {
   const copy: TechnicalWorkspace = JSON.parse(JSON.stringify(data));
+  if (!canManageTechnicalFinance(actor)) {
+    if (copy.projectData) { delete copy.projectData.control; delete copy.projectData.quotationPricing; }
+    for (const period of copy.periods) {
+      // Older versions embedded commercial amounts in generated operational notes.
+      period.notes = period.notes.replace(/\(Base antes IVA: [^,]+, Máx\/h: ([^)]+)\)/g, "(Máx/h: $1)");
+    }
+  }
   if (canManageTechnical(actor)) {
     if (!canManageTechnicalFinance(actor))
       copy.finance = copy.finance.filter(
@@ -2079,6 +2355,7 @@ export function projectTechnicalWorkspace(
     "No tienes asignaciones en este proyecto.",
   );
   copy.core = { ...copy.core, contactEmail: "" };
+  if (copy.core.sourceTechnical) delete copy.core.sourceTechnical.operatingAmount;
   copy.orders = [];
   copy.periods = [];
   copy.finance = [];

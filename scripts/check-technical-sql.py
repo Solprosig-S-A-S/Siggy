@@ -11,7 +11,7 @@ except ImportError:
     raise SystemExit("Install pglast in tmp/technical-sql-runtime to run the optional SQL parser.")
 
 functions = 0
-paths = sorted((root / "supabase" / "migrations").glob("2026111000000*_technical*.sql"))
+paths = sorted((root / "supabase" / "migrations").glob("*_technical*.sql"))
 for path in paths:
     source = path.read_text(encoding="utf-8")
     statements = parse_sql(source)

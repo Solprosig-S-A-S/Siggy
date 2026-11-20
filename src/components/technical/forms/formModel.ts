@@ -1,3 +1,4 @@
+import { technicalReportTeam } from "../../../services/technicalWorkflowService";
 import type {
   TechnicalActor,
   TechnicalWorkspace,
@@ -73,11 +74,11 @@ export const TECHNICAL_LABELS: Record<string, string> = {
   operational: "Operativas",
   administrative: "Administrativas",
   documentary: "Documentales",
-  visit_record: "Acta de visita",
-  weekly_report: "Reporte semanal",
-  deliverable: "Entregable",
-  final_report: "Informe final",
-  arl_attachment: "Anexo ARL",
+  visit_record: "Acta de servicios (GPS-FOR-001)",
+  weekly_report: "Reporte semanal in situ (GPS-FOR-004)",
+  deliverable: "Soporte o entregable de una actividad",
+  final_report: "Informe de avance / final (GPS-FOR-005)",
+  arl_attachment: "Anexo externo / Soporte ARL",
   commitment: "Compromiso",
   risk: "Riesgo",
   observation: "Observación",
@@ -128,6 +129,17 @@ export function emptyTechnicalItem(
   const id = crypto.randomUUID(),
     month = data?.core.startDate.slice(0, 7) || today().slice(0, 7),
     date = data?.core.startDate || today();
+  const lastCut = data?.reports.filter(r => r.cadence === "monthly" || r.cadence === "bimonthly").map(r => r.to).sort().at(-1);
+  const nextDay = lastCut ? new Date(Date.parse(lastCut) + 86400000).toISOString().slice(0,10) : date;
+  const from = data && nextDay <= data.core.endDate ? nextDay : date;
+  const endOfCut = (months: number) => {
+    const d = new Date(from + "T00:00:00Z");
+    d.setUTCMonth(d.getUTCMonth() + months, 0);
+    const end = d.toISOString().slice(0,10);
+    return data && end > data.core.endDate ? data.core.endDate : end;
+  };
+  const single = data && technicalReportTeam(data, from, endOfCut(2)).length === 1;
+  const to = endOfCut(single ? 2 : 1);
   const defaults: Record<TechnicalFormKind, Record<string, unknown>> = {
     create: {
       id,
@@ -226,15 +238,15 @@ export function emptyTechnicalItem(
       assignmentId: null,
       activityId: null,
       executionId: null,
-      type: "deliverable",
+      type: "visit_record",
       title: "",
       period: month,
       summary: "",
       results: "",
       commitments: "",
       attachments: [],
-      templateName: "",
-      officialTemplatePending: true,
+      templateName: "GPS-FOR-001 · Acta de Servicios (V004 · Vig. 16/02/2026)",
+      officialTemplatePending: false,
       dueDate: "",
       authorId: actor.id,
       status: "draft",
@@ -259,24 +271,12 @@ export function emptyTechnicalItem(
     report: {
       id,
       title: "",
-      from: date,
-      to: data?.core.endDate || "",
-      cadence:
-        new Set((data?.assignments || []).map((item) => item.facilitatorId))
-          .size === 1
-          ? "bimonthly"
-          : "monthly",
-      scope: "",
+      from, to,
+      cadence: single ? "bimonthly" : "monthly",
+      scope: data?.core.scope || "",
       results: "",
       obstacles: "",
-      contributors: Array.from(
-        new Map(
-          (data?.assignments || []).map((person) => [
-            person.facilitatorId,
-            person,
-          ]),
-        ).values(),
-      ).map((person) => ({
+      contributors: (data ? technicalReportTeam(data, from, to) : []).map((person) => ({
         facilitatorId: person.facilitatorId,
         name: person.personName,
         text: "",
@@ -321,14 +321,14 @@ export const TECHNICAL_SECTIONS: Array<{
   },
   {
     id: "budget",
-    title: "Presupuesto",
-    description: "Recurso operativo y distribución mensual",
+    title: "Control del proyecto · 009",
+    description: "Datos financieros, oferta y distribución mensual",
     accent: "amber",
   },
   {
     id: "plan",
-    title: "Planeación y PDT",
-    description: "Actividades, hallazgos y entregables",
+    title: "Plan de trabajo · 003 / 011",
+    description: "Información previa, procesos, actividades y cronograma",
     accent: "purple",
   },
   {
@@ -345,8 +345,8 @@ export const TECHNICAL_SECTIONS: Array<{
   },
   {
     id: "documents",
-    title: "Documentos",
-    description: "Actas, reportes y entregables relacionados",
+    title: "Servicios y seguimiento · 001 / 004",
+    description: "Reuniones, asistentes, servicios, reportes y compromisos",
     accent: "teal",
   },
   {
@@ -357,8 +357,8 @@ export const TECHNICAL_SECTIONS: Array<{
   },
   {
     id: "reports",
-    title: "Informes",
-    description: "Aportes individuales y consolidación",
+    title: "Avance del proyecto · 005",
+    description: "Resultados, atrasos, riesgos, recomendaciones y conclusiones",
     accent: "teal",
   },
   {

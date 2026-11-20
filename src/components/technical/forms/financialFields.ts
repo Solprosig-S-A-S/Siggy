@@ -9,6 +9,8 @@ export function financialFields({
 }: FieldContext): Record<"order" | "period" | "finance", Field[]> {
   return {
     order: [
+      { key:"serviceType", label:"Tipo de servicio / programa ARL" },
+      { key:"externalStatus", label:"Estado registrado en la plataforma ARL" },
       {
         key: "reference",
         label: "Referencia real de la orden",
@@ -58,19 +60,20 @@ export function financialFields({
       { key: "month", label: "Mes", type: "month", required: true },
       {
         key: "authorizedAmount",
-        label: "Recurso operativo (COP)",
+        label: "Recurso operativo del mes (COP · GPS-FOR-009)",
         type: "number",
         nullable: true,
+        hint: "Puedes calcularlo abajo con el modelo oficial GPS-FOR-009 o ingresarlo directo.",
       },
       {
         key: "reserveAmount",
-        label: "Reserva explícita de imprevistos (COP)",
+        label: "Reserva de imprevistos del mes (COP · 10% GPS-FOR-009)",
         type: "number",
-        hint: "No se aplica un porcentaje supuesto.",
+        hint: "En GPS-FOR-009 corresponde al 10% del Recurso de Intervención dividido por meses.",
       },
       {
         key: "fixedCosts",
-        label: "Costos fijos previstos (COP)",
+        label: "Costos fijos / souvenirs / comisiones del mes (COP)",
         type: "number",
       },
       {
@@ -86,6 +89,8 @@ export function financialFields({
       },
     ],
     finance: [
+      { key: "orderId", label: "Orden de servicio relacionada", type:"select", nullable:true, options:(data?.orders || []).map(o => ({value:o.id,label:o.reference})) },
+      { key:"netAmount", label:"Valor sin impuestos para liquidación (COP)", type:"number", nullable:true, hint:"Base neta de la factura o del gasto. Si el movimiento no incluye impuestos, indica el mismo importe total." },
       {
         key: "type",
         label: "Tipo de movimiento",

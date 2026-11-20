@@ -468,7 +468,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                     onChange={(e) => setFormLinea(e.target.value as TipoLineaMisional)}
                   >
                     <option value="LUDICA_VIVENCIAL">Línea A · Lúdica y Vivencial</option>
-                    <option value="TECNICA_HIGIENE">Línea B · Técnica e Higiene</option>
+                    <option value="TECNICA_HIGIENE">Línea B · Técnica y Consultoría</option>
                   </select>
                 </div>
                 <div className="field-group">

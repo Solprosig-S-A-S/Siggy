@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from "react";
+import type { TechnicalRecordSection } from "../../../supabase/functions/_shared/technicalRecordData";
 import { getRuntimeConfig } from "../../lib/supabase";
 import "../../styles/technical-workflow.css";
 interface Snapshot {
+  acceptAfter72Hours?: boolean;
+  sections?: TechnicalRecordSection[];
   project: string;
   company: string;
   title: string;
@@ -19,6 +22,7 @@ interface Review {
   notes: string;
   respondedAt: string | null;
   expiresAt: string;
+  deadline?: string | null;
   expired: boolean;
   recipient: string;
 }
@@ -123,7 +127,9 @@ export function TechnicalClientReviewPage() {
               {review.snapshot.project} · Versión {review.snapshot.version} ·{" "}
               {review.snapshot.period}
             </p>
+            {review.snapshot.acceptAfter72Hours && <p>Se aplica aceptación por plazo tras 72 horas desde el envío registrado. {review.deadline && "Fecha límite: " + new Date(review.deadline).toLocaleString("es-CO", { timeZone: "America/Bogota" })}</p>}
             <small>Formato: {review.snapshot.template}</small>
+            {review.snapshot.sections?.map((section, index) => <section key={index}><h3>{section.heading}</h3>{section.table && <div className="technical-table-scroll"><table className="technical-matrix-table"><thead><tr>{section.table.headers.map((h, i) => <th key={i}>{h}</th>)}</tr></thead><tbody>{section.table.rows.map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j}>{v}</td>)}</tr>)}</tbody></table></div>}</section>)}
             <h3>Trabajo registrado</h3>
             <p className="technical-prose">{review.snapshot.summary}</p>
             <h3>Resultados</h3>

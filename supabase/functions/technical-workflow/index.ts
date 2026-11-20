@@ -1,8 +1,11 @@
+import { technicalActivitySection, technicalReportSections } from "../_shared/technicalReportSections.ts";
 import { technicalListQuery } from "../_shared/technicalCollections.ts";
+import { technicalRecordSections } from "../_shared/technicalRecordData.ts";
 import { requireAccess, AccessError } from "../_shared/authorization.ts";
 import { corsHeaders, jsonResponse } from "../_shared/cors.ts";
 import {
   applyTechnicalCommand,
+  planningSteps,
   canManageTechnical,
   canManageTechnicalFinance,
   canReviewTechnical,
@@ -65,6 +68,8 @@ Deno.serve(async (req) => {
         "Tu ficha no está activa para nuevas operaciones. Conservas la consulta de tu historial.",
       );
     if (input.action === "notifications") {
+      const { error: overdueError } = await context.admin.rpc("notify_overdue_technical_visits", { p_recipient: actor.id });
+      if (overdueError) throw new AccessError("Falta activar los avisos de entregas vencidas.", 503);
       const [rows, unread] = await Promise.all([
         context.admin
           .from("technical_notifications")
@@ -229,6 +234,12 @@ Deno.serve(async (req) => {
         );
       const rows = (data || []).slice(0, query.pageSize),
         last = rows[rows.length - 1];
+      if (collection === "entries" && rows.length) {
+        const { data: amounts, error: amountError } = await context.admin.from("cotizaciones").select("id,subtotal_operativo").in("id", rows.map((r: {id:string}) => r.id));
+        if (amountError) throw new AccessError("No se pudo recuperar el recurso operativo aprobado.", 503);
+        const byId = new Map((amounts || []).map((q: {id:string; subtotal_operativo:number | null}) => [q.id, q.subtotal_operativo]));
+        for (const r of rows) r.payload.subtotal_operativo = byId.get(r.id) ?? null;
+      }
       const records = rows.map((row: any) =>
         collection === "projects"
           ? {
@@ -363,17 +374,19 @@ Deno.serve(async (req) => {
         );
       const { data: row, error } = await context.admin
         .from("technical_workspaces")
-        .select("payload")
+        .select("payload,revision")
         .eq("id", input.workspaceId)
         .maybeSingle();
       if (error || !row)
         throw new AccessError("No se encontró el proyecto compartido.", 404);
       const workspace = row.payload as TechnicalWorkspace;
+      const { error: deadlineError } = await context.admin.rpc("settle_technical_review_deadlines", { p_workspace: workspace.core.id });
+      if (deadlineError) throw new AccessError("Actualiza la migración de revisiones del cliente.", 503);
       if (input.action === "client_reviews") {
         const { data, error } = await context.admin
           .from("technical_client_reviews")
           .select(
-            "id,document_id,document_version,recipient_email,status,response_notes,responded_at,created_at,expires_at,delivery_note,delivery_channel,sent_at,email_provider_id,email_sent_at",
+            "id,document_id,document_version,recipient_email,status,response_notes,responded_at,created_at,expires_at,decision_deadline,accepted_by_deadline,delivery_note,delivery_channel,sent_at,email_provider_id,email_sent_at",
           )
           .eq("workspace_id", input.workspaceId)
           .order("created_at", { ascending: false });
@@ -446,7 +459,7 @@ Deno.serve(async (req) => {
             from,
             to: [review.recipient_email],
             subject: `Revisión documental · ${review.snapshot.title}`,
-            html: `<p>Presentamos para revisión <strong>${escape(review.snapshot.title)}</strong>, versión ${escape(review.document_version)}, del proyecto ${escape(review.snapshot.project)}.</p><p><a href="${escape(link)}">Consultar documento y registrar respuesta</a></p><p>Este enlace es privado y caduca el ${escape(new Date(review.expires_at).toLocaleString("es-CO", { timeZone: "America/Bogota" }))}. La caducidad no constituye aprobación.</p>`,
+            html: `<p>Presentamos para revisión <strong>${escape(review.snapshot.title)}</strong>, versión ${escape(review.document_version)}, del proyecto ${escape(review.snapshot.project)}.</p><p><a href="${escape(link)}">Consultar documento y registrar respuesta</a></p><p>Este enlace es privado y caduca el ${escape(new Date(review.expires_at).toLocaleString("es-CO", { timeZone: "America/Bogota" }))}. ${review.snapshot.acceptAfter72Hours ? "Por la condición de revisión indicada, se registrará aceptación por plazo si transcurren 72 horas desde el envío sin respuesta." : "Se requiere respuesta expresa."}</p>`,
           }),
         });
         const result = await response.json().catch(() => null);
@@ -473,13 +486,13 @@ Deno.serve(async (req) => {
         return jsonResponse({ sent: true, providerId: result.id }, 200, cors);
       }
       if (input.action === "prepare_client_review") {
-        const document = workspace.documents.find(
+        const plan = input.sourceKind === "activities" && input.documentId === workspace.core.id && workspace.activities.length > 0;
+        const report = input.sourceKind === "report" ? workspace.reports.find(r => r.id === input.documentId && r.status === "approved") : undefined;
+        const document = input.sourceKind === "report" ? undefined : workspace.documents.find(
           (item) => item.id === input.documentId,
         );
         if (
-          !document ||
-          document.status !== "approved" ||
-          document.officialTemplatePending
+          !plan && !report && (!document || document.status !== "approved" || document.officialTemplatePending)
         )
           throw new AccessError(
             "Selecciona un documento aprobado, con formato y archivos recibidos.",
@@ -500,7 +513,16 @@ Deno.serve(async (req) => {
           expires = new Date(
             Date.now() + input.expiryDays * 86400000,
           ).toISOString();
-        const snapshot = {
+        const common = { acceptAfter72Hours: input.acceptAfter72Hours === true, project: workspace.core.title, company: workspace.core.company };
+        if (common.acceptAfter72Hours && input.expiryDays < 3) throw new AccessError("La revisión por plazo requiere al menos tres días de acceso.", 400);
+        const snapshot = plan ? { ...common, sourceKind: "activities", title: "Gestión de actividades · " + workspace.core.title,
+          version: row.revision, template: "GPS-FOR-011", period: workspace.core.startDate + " a " + workspace.core.endDate, summary: workspace.core.scope,
+          results: "", commitments: "", sections: [technicalActivitySection(workspace)], attachments: [] } : report ? {
+          ...common, sourceKind: "report", title: report.title, version: 1, template: report.cadence === "final" ? "Informe final gerencial" : "GPS-FOR-005", period: report.from + " a " + report.to,
+          summary: report.scope, results: report.results, commitments: report.obstacles, attachments: [],
+          sections: technicalReportSections(workspace, report),
+        } : document ? {
+          ...common, sourceKind: "document",
           project: workspace.core.title,
           company: workspace.core.company,
           title: document.title,
@@ -510,15 +532,19 @@ Deno.serve(async (req) => {
           summary: document.summary,
           results: document.results,
           commitments: document.commitments,
+          sections: document.type === "visit_record" || document.type === "weekly_report"
+            ? technicalRecordSections(document.type, document.recordData, document.recordRows, (id) => workspace.activities.find((a) => a.id === id)?.title || "Sin actividad vinculada")
+            : [],
           attachments: document.attachments,
-        };
+        } : null;
+        if (!snapshot) throw new AccessError("La versión seleccionada no está disponible.", 400);
         const { error } = await context.admin.rpc(
           "create_technical_client_review",
           {
             p_id: id,
             p_workspace: workspace.core.id,
-            p_document: document.id,
-            p_version: document.version,
+            p_document: input.documentId,
+            p_version: snapshot.version,
             p_token_hash: await technicalTokenHash(token),
             p_email: input.email,
             p_snapshot: snapshot,
@@ -597,7 +623,9 @@ Deno.serve(async (req) => {
         409,
       );
     let workspace: TechnicalWorkspace | null = row?.payload || null;
-    for (const command of input.commands as TechnicalCommand[]) {
+    const commands = (input.commands as TechnicalCommand[]).flatMap(planningSteps);
+    for (const command of commands) {
+      let quotationPricing: { base: number; ivaPct: number } | undefined;
       if (command.type === "details" && workspace)
         command.core = {
           ...command.core,
@@ -663,7 +691,7 @@ Deno.serve(async (req) => {
         const { data: quote, error } = await context.admin
           .from("cotizaciones")
           .select(
-            "id,estado,linea_operativa,codigo_consecutivo,propuesta_tecnica_payload,duracion_horas,activity_location,requires_financial_review",
+            "id,estado,linea_operativa,codigo_consecutivo,propuesta_tecnica_payload,duracion_horas,activity_location,requires_financial_review,subtotal_operativo,base_gravable,iva_porcentaje",
           )
           .eq("id", command.core.quoteId)
           .maybeSingle();
@@ -679,12 +707,14 @@ Deno.serve(async (req) => {
             "Selecciona una cotización técnica aprobada y sincronizada.",
             400,
           );
+        if (quote.base_gravable != null && quote.iva_porcentaje != null) quotationPricing = { base: Number(quote.base_gravable), ivaPct: Number(quote.iva_porcentaje) };
         command.core = {
           ...command.core,
           sourceTechnical: technicalQuotationSource(
             quote.propuesta_tecnica_payload,
             Number(quote.duracion_horas),
             quote.activity_location,
+            quote.subtotal_operativo,
           ),
         };
       }
@@ -730,6 +760,7 @@ Deno.serve(async (req) => {
         };
       }
       workspace = applyTechnicalCommand(workspace, command, actor);
+      if (quotationPricing) workspace.projectData = { ...workspace.projectData, quotationPricing };
     }
     if (!workspace || workspace.core.id !== id)
       throw new AccessError("Proyecto inconsistente.", 400);
@@ -760,7 +791,7 @@ Deno.serve(async (req) => {
           status: item.status === "cancelled" ? "cancelled" : "pending",
         };
       });
-    const changed = technicalCalendarChangeIds(project, input.commands);
+    const changed = technicalCalendarChangeIds(project, commands);
     const { data: revision, error } = await context.admin.rpc(
       "commit_technical_workspace",
       {
@@ -768,7 +799,7 @@ Deno.serve(async (req) => {
         p_expected_revision: input.expectedRevision,
         p_actor: actor.id,
         p_payload: project,
-        p_actions: input.commands.map((command: TechnicalCommand) => ({
+        p_actions: commands.map((command: TechnicalCommand) => ({
           type: command.type,
           id:
             "item" in command

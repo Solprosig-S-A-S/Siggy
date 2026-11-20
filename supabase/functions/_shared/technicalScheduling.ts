@@ -80,6 +80,7 @@ export function buildTechnicalVisits(
     visits.push({
       ...template,
       id: crypto.randomUUID(),
+      documentDueDate: template.documentDueDate ? new Date(Date.parse(template.documentDueDate) + Date.parse(date) - Date.parse(first)).toISOString().slice(0,10) : "",
       start: visitStart,
       end: visitEnd,
     });

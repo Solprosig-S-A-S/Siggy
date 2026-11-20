@@ -187,6 +187,7 @@ Deno.serve(async req => {
         const { data, error } = await context.admin.from("app_user_access").update({ active: true }).eq("user_id", userId).eq("role", role).eq("active", false).select("user_id");
         if (error || !data?.length) throw new Error("No se confirmó la activación. Actualiza y completa la solicitud antes de conceder permisos manualmente.");
       }
+      await context.admin.auth.admin.updateUserById(userId, { ban_duration: "none" }).catch(() => {});
       const { data: confirmed, error: confirmationError } = await context.admin.from("app_user_access").select("role,active").eq("user_id", userId).maybeSingle();
       if (confirmationError || !confirmed?.active || confirmed.role !== role) throw new AccessError("Los permisos cambiaron durante la aprobación. Actualiza la lista y revisa el acceso antes de completar la solicitud.", 409);
       if (processingRequest) {
@@ -239,7 +240,7 @@ Deno.serve(async req => {
         if (unlinkError) throw new Error("No se pudo desvincular la ficha de facilitador anterior.");
       }
 
-      if (role === "facilitador_externo") {
+      if (input.active && role === "facilitador_externo") {
         const { data, error } = await context.admin.from("facilitadores").select("id").eq("user_id", input.user_id).eq("activo", true).maybeSingle();
         if (error || !data) throw new AccessError("Selecciona y vincula primero la ficha de facilitador correspondiente a esta persona.", 400);
       }
@@ -249,7 +250,18 @@ Deno.serve(async req => {
       }
       const { error } = await context.admin.from("app_user_access").update(updatePayload).eq("user_id", input.user_id);
       if (error) throw new Error(error.message || "No se pudo actualizar el acceso.");
-      return jsonResponse({ status: "UPDATED", message: "Acceso actualizado. Los permisos del servidor se aplican de inmediato." });
+      const { error: banError } = await context.admin.auth.admin.updateUserById(input.user_id, {
+        ban_duration: input.active ? "none" : "876000h",
+      });
+      if (banError) {
+        throw new Error(banError.message || "El estado de acceso cambió, pero no se pudo sincronizar el bloqueo de sesión en Auth.");
+      }
+      return jsonResponse({
+        status: "UPDATED",
+        message: input.active
+          ? "Acceso activado y actualizado. Los permisos del servidor se aplican de inmediato."
+          : "Usuario bloqueado / suspendido. Su acceso quedó revocado de inmediato en la aplicación y en Auth.",
+      });
     }
     throw new AccessError("Acción no admitida.", 400);
   } catch (error) {

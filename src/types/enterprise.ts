@@ -109,6 +109,7 @@ export interface DinamicaRagItem {
 }
 
 export interface FacilitadorConPila {
+  activo?: boolean;
   id: string;
   user_id?: string | null;
   documento_identidad: string;

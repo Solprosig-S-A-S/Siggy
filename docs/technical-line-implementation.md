@@ -1,5 +1,13 @@
 # Línea técnica: implementación local
 
+La corrección funcional vigente está en [Datos del proyecto y formatos oficiales](technical-project-data-model.md): los formatos definen las entidades y campos del proyecto. Se retiraron el catálogo/simulador independiente y el guardado de información previa/oferta como documentos paralelos. Las notas siguientes conservan el contexto de las entregas anteriores.
+
+## Actualización del 18 de noviembre de 2026
+
+Se completaron las cuatro mejoras del cierre técnico: integración de horas reconocidas con cuentas de cobro, descargas HTML/XLSX/DOCX de los seis formatos, persistencia y recarga de Información Previa y Característica de la Oferta, y generación/copia de revisión externa desde cada documento aprobado. El detalle de alcance y comprobaciones está en [Estado de cierre técnico](technical-completion-status.md).
+
+La comprobación visual fue excluida por instrucción del usuario. El texto siguiente conserva el contexto de la entrega inicial del 10 de noviembre; sus menciones a formatos pendientes y exportación solo HTML son históricas y quedan sustituidas por esta actualización. El despliegue remoto no forma parte de esta comprobación local.
+
 Actualizado el 10 de noviembre de 2026. Esta entrega desarrolla el proceso de la reunión en el repositorio. **No se han aplicado migraciones ni desplegado funciones en Supabase.** La activación remota se mantiene pendiente por decisión del usuario. Los formatos oficiales se incorporarán cuando se reciban.
 
 La interpretación de la reunión está en [Proceso de la línea técnica](technical-line-process.md) y su cobertura en [Trazabilidad T01–T55](technical-line-traceability.md).

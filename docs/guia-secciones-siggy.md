@@ -1,0 +1,292 @@
+# Guía completa a profundidad — Secciones de SIGGY v4.5 Enterprise
+
+Documento de referencia operativa y técnica sobre cada pantalla visible de `http://localhost:5173/`. Todas las capturas fueron tomadas en modo de solo lectura bajo sesión autenticada de **Dirección** (`gerencia_general`).
+
+Flujo transversal de la operación:
+`Propuesta -> Aceptación -> Proyecto / Agenda -> Presupuesto y Bodega -> Compras, Pagos PILA y Cierre`
+
+---
+
+## 0. Acceso a la plataforma (`Iniciar sesión en SIGGY`)
+
+![Pantalla de inicio de sesión](./screenshots/00_login.png)
+
+**Propósito operativo:**
+Es la puerta obligatoria (`AuthBoundary` + `AuthGateModal`) antes de montar la aplicación y consultar datos en PostgreSQL. Ninguna vista operativa carga si el usuario no tiene sesión válida en Supabase Auth y registro activo en `public.app_user_access`.
+
+**Roles y reglas de acceso:**
+- `gerencia_general` (**Dirección**): acceso total a los 10 módulos, finanzas, gobernanza IA y gestión de usuarios.
+- `admin_operaciones` (**Operaciones**): acceso comercial, agenda, línea técnica, auditoría PILA, cuentas de cobro, logística y portal operativo (sin gestión de usuarios ni gobernanza IA).
+- `ludica_vivencial` (**Línea A · Lúdica**): cotizador limitado a Línea A, lotes de su línea, agenda y catálogo lúdico (sin métricas económicas comerciales).
+- `tecnica_higiene` (**Línea B · Técnica**): cotizador limitado a Línea B, agenda de Línea B y módulo completo de operación técnica y consultores (sin márgenes comerciales).
+- `facilitador_externo` (**Facilitador**): aislado exclusivamente al **Portal del Facilitador**, viendo únicamente sus propios soportes, agenda y proyectos asignados.
+
+**Controles visibles y funcionamiento:**
+- **Inicio de sesión / recuperación**: correo, contraseña (`Ver` para alternar visibilidad), `¿Olvidaste tu clave?` y `Continuar`. Al autenticar, `verifyCurrentIdentity()` consulta el RPC `get_my_app_access()` para verificar rol, estado `active = true` y ficha de facilitador vinculada.
+- **Solicitud de acceso (`Solicitar acceso a Dirección`)**: invoca la Edge Function `request-access` para registrar solicitudes de nuevas cuentas con nombre, correo, rol solicitado y motivo, quedando en cola de aprobación para Dirección.
+- **Estado inferior (`Cloud conectado`, `Parámetros Cloud`)**: muestra conectividad con Supabase y permite revisar/ajustar la URL y clave pública `anon` sin exponer claves privadas del servidor.
+
+---
+
+## 1. Mapa de Procesos (`Mapa de Procesos`)
+
+![Mapa de procesos](./screenshots/01_mapa_procesos.png)
+
+**Propósito operativo:**
+Funciona como tablero ejecutivo de entrada (`MapaProcesosSolprosig`) bajo enfoque del **Sistema Integrado de Gestión**. Conecta las entradas del cliente con los macroprocesos internos y sus salidas medibles, sirviendo además como lanzador directo hacia cada módulo.
+
+**Estructura visible y qué resuelve cada bloque:**
+- **Entradas (columna izquierda)**: `CONTEXTO`, `REQUISITOS` y `Necesidades de las partes interesadas` (solicitudes ARL, empresas usuarias, requerimientos normativos).
+- **Procesos Estratégicos**:
+  - `Gestión estratégica y comercial`: enlaza hacia la planeación comercial, cotización y control estratégico.
+  - `Gestión de mejora`: seguimiento a calidad, aprendizaje continuo de la IA (`ai_training_diffs`) y actualización documental.
+- **Proceso Misional (`Prestación de servicios`)**: núcleo operativo que articula tanto **Línea A · Lúdica vivencial** como **Línea B · Consultoría técnica**.
+- **Procesos de Apoyo**: `Gestión administrativa` (logística, inventario, presupuestos, despachos) y `Gestión humana` (habilitación PILA, consultores, cuentas de cobro).
+- **Salidas (columna derecha)**: `SATISFACCIÓN`, `RESULTADOS` y `Productos y servicios`.
+- **Acciones y métricas en vivo**: incluye botón superior `+ Crear cotización`, visualización de indicadores reales calculados desde `App.tsx` (cotizaciones por línea/canal, ARL distintas, PDFs emitidos, facilitadores habilitados, agenda activa) y objetivos editables por proceso guardados en el navegador (`siggy_process_objectives_v1`).
+
+**Acceso por rol:** todos los perfiles internos (`Dirección`, `Operaciones`, `Línea A · Lúdica`, `Línea B · Técnica`).
+
+---
+
+## 2. Cotizador de Servicios (`Cotizador`)
+
+![Cotizador de servicios](./screenshots/02_cotizador.png)
+
+**Propósito operativo:**
+Es el núcleo comercial (`CotizadorTriPanel`). Construye propuestas duales separando estrictamente la **Salida 1A (Propuesta Técnica sin precios)** de la **Salida 1B (Propuesta Económica y Presupuesto)** mediante un firewall comercial verificado por hash SHA-256.
+
+**Flujo tri-panel a profundidad:**
+1. **Barra de borradores y navegación interna**:
+   - Muestra borradores locales recientes (como `COT-SURA-280418` y `COT-SURA-671159`) con porcentaje de avance y estado de sincronización.
+   - Permite ocultar el panel izquierdo (`Ocultar Configuración`) para enfocarse en el editor/documento o saltar directamente a `Ver propuesta`.
+2. **Panel 01 · Configuración (`Define el servicio`)**:
+   - **Canal y ARL**: permite escoger convenio ARL (incluyendo `ARL SURA` o ARL editable) o cliente `PARTICULAR` (con cálculo automático de IVA 19% en particular vs exento 0% en ARL).
+   - **Empresa y contacto**: Razón Social, NIT, correo de empresa y correo del gestor ARL cuando aplica.
+   - **Parámetros técnicos**: línea (`Lúdica` o `Técnica`), temática SST libre o sugerida desde catálogo, espacio (`ABIERTO`, `CERRADO`, `MIXTO`), aforo, duración en horas, ubicación geográfica con mapa y cálculo de tarifa de transporte por zona, insumos y tecnología (por ejemplo visores VR).
+   - **Asignación de facilitador con bloqueo PILA**: impide compilar/despachar si el facilitador seleccionado tiene `bloqueado_para_servicio = true` o no está verificado en Operaciones.
+3. **Panel 02 · Asistente Gemini (`Propuesta Metodológica`)**:
+   - Genera títulos, objetivo general, objetivos específicos, metodología, impacto esperado, requerimientos, referencia legal y cronograma minuto a minuto.
+   - Permite escoger modo de origen (crear propuesta nueva, apoyarse en catálogo existente o mejorar propuesta actual), nivel de estrictez de IA (`strict_params` vs `ai_flexible`) y edición manual por bloques.
+4. **Panel 03 · Documento, Finanzas y Cierre**:
+   - **Pestaña Salida 1A (Sin Precios)**: documento técnico limpio para el cliente con editor visual de bloques e imágenes (`DocumentLayoutEditor`).
+   - **Pestaña Salida 1B (Financiera)** y **Presupuesto de Gastos** (visibles solo para **Dirección** y **Operaciones**): desglose de honorarios, insumos, transporte, subtotal operativo, margen comercial, IVA y total neto.
+   - **Traza Multi-Agente / JSON**: auditoría paso a paso del pipeline de IA, similitud coseno RAG y hash del firewall.
+   - **Acciones finales**: generación de PDF binario (`render-pdf`), guardado en Supabase (`save_app_quotation`), envío de aprobación hacia **Agenda** o **Línea B · Técnica**, y despacho por correo (`dispatch-quote`).
+
+**Acceso por rol:** todos los perfiles internos, filtrando la línea permitida y ocultando valores económicos para `Línea A` y `Línea B`.
+
+---
+
+## 3. Lotes Masivos ARL (`Lotes Masivos`)
+
+![Lotes masivos ARL](./screenshots/03_lotes_masivos.png)
+
+**Propósito operativo:**
+Módulo de ingesta rápida (`ModuloBatchSura`) pensado para recibir listados extensos de requerimientos (por ejemplo programaciones mensuales ARL o matrices CSV/texto) y convertirlos en múltiples cotizaciones válidas en una sola operación.
+
+**Cómo opera internamente:**
+- **Entrada por archivo o pegado directo (`01 · IMPORTAR SOLICITUDES`)**:
+  - Acepta archivos o líneas delimitadas por punto y coma con la estructura exacta:
+    `CANAL;Empresa Usuaria;NIT;Email;Municipio;LINEA;Temática SST;Aforo;Espacio;Horas`
+- **Cruce automático por fila (`batch-quote-sura` / `batchRowToQuote`)**:
+  - Empareja cada fila contra el catálogo de experiencias/servicios (`bancoRag`), identifica la zona de transporte según municipio, calcula costos e insumos homologados y genera el par de salidas `1A` (sin precios) y `1B` (financiera) respetando la línea operativa del rol activo.
+- **Resultado y edición posterior**:
+  - Cada fila procesada crea o actualiza su borrador en el historial compartido (`cotizacionesGuardadas`), permite exportar resumen/PDFs y puede cargarse individualmente al **Cotizador Tri-Panel** para ajuste fino, diseño o despacho.
+
+**Acceso por rol:** perfiles internos (`Dirección`, `Operaciones`, `Línea A`, `Línea B`), validando en backend y frontend que cada fila corresponda a una línea autorizada para el rol.
+
+---
+
+## 4. Línea A · Lúdica (`Experiencias y agenda`)
+
+Módulo dedicado a la gestión pedagógica de dinámicas experienciales y a la programación unificada de actividades en calendario (`LineaLudicaStudio`).
+
+### 4.1 Sub-pestaña `Agenda y programación`
+
+![Línea A - Agenda y programación](./screenshots/04a_ludica_agenda.png)
+
+**Qué resuelve a profundidad:**
+- **Calendario unificado multílínea (`LudicaCalendar`)**: muestra en vistas `Mes` y `Semana` (en zona horaria `America/Bogota`) las actividades programadas tanto de Línea A como de Línea B, sincronizadas en tiempo real con PostgreSQL (`calendar_events`) y la app móvil Flutter.
+- **Bandeja `Por agendar`**: recibe solicitudes enviadas desde el Cotizador (`activity_scheduling_requests`), permitiendo tomarlas para fijar fecha, hora inicio/fin, facilitador habilitado y ubicación exacta en mapa (`latitude`, `longitude`, dirección).
+- **Validaciones en base de datos**: triggers de PostgreSQL (`guard_calendar_facilitator_compliance` y `guard_calendar_past_schedule`) impiden agendar en fechas pasadas o asignar facilitadores sin PILA verificada del período correspondiente.
+- **Edición, cancelación y exportación**: permite reprogramar o cancelar registrando motivo obligatorio (`event_reschedule_logs`) y exportar la programación a Excel.
+
+### 4.2 Sub-pestaña `Banco de experiencias (Línea A)`
+
+![Línea A - Banco de experiencias](./screenshots/04b_ludica_banco.png)
+
+**Qué resuelve a profundidad:**
+- **Catálogo vivo (`124 Experiencias Activas`)**: listado paginado (`Tanda 1 / 13`) con código (`SOL-LUD-001`), tipo de espacio, duración sugerida, objetivos y descripción metodológica, con buscador instantáneo.
+- **Creación y vectorización RAG (`Crea una dinámica`)**: al crear una nueva experiencia (`onAddDinamica`), genera embedding vectorial de 768 dimensiones con Gemini y lo persiste vía Edge Function `ingest-rag-dinamica` en `dinamicas_ludicas`, quedando inmediatamente disponible para búsquedas semánticas del Cotizador.
+- **Paso directo al Cotizador**: cada ficha puede enviarse con un clic al Cotizador Tri-Panel precargando temática, duración, espacio y notas metodológicas.
+
+**Acceso por rol:** todos los perfiles internos ven Agenda; el catálogo lúdico se habilita para `Dirección`, `Operaciones` y `Línea A · Lúdica`.
+
+---
+
+## 5. Línea B · Técnica (`Operación técnica y proyectos`)
+
+Módulo especializado (`TechnicalLineModule`) para la gestión técnica y económica de proyectos y servicios de consultoría SST: recepción de órdenes comerciales, presupuestos operativos, liquidación por consultor, programación en calendario, bitácora, entregables y cierre sin mezclar precios comerciales con costos operativos.
+
+### 5.1 Sub-pestaña `Operación y proyectos`
+
+![Línea B - Operación y proyectos](./screenshots/05a_tecnica_operacion.png)
+
+**Qué resuelve a profundidad:**
+- **Recepción desde comercial (`Entradas comerciales por recibir`)**: toma cotizaciones aprobadas de Línea B y las convierte en un `technical_workspace` operativo.
+- **Creación directa (`+ Crear proyecto o servicio`)**: permite abrir proyectos técnicos propios con datos reales de empresa, orden, responsable y tratamiento.
+- **Gestión interna por proyecto**: al abrir un proyecto (gestionado por la Edge Function `technical-workflow`), integra pestañas de resumen, **presupuesto técnico** (horas, tarifas por consultor y cálculo económico en vivo), **programación en calendario** sincronizada con `calendar_events` (con co-responsables, `arl_name` y consecutivo), bitácora operativa, revisión del cliente por enlace seguro (`technical-client-review`) y cierre.
+- **Modo local o nube (`Trabajar en este navegador` / `Actualizar`)**: controla si se trabaja con borrador local o sincronizado directamente con Supabase.
+
+### 5.2 Sub-pestaña `Observaciones y alertas`
+
+![Línea B - Observaciones y alertas](./screenshots/05b_tecnica_observaciones.png)
+
+**Qué resuelve a profundidad:**
+- **Seguimiento independiente (`+ Registrar seguimiento`)**: permite documentar riesgos, compromisos o hallazgos incluso antes de que exista un proyecto abierto o sin estar atado a una orden puntual.
+- **Trazabilidad y notificaciones**: cada observación tiene estado (`Abierto`, `En curso`, `Cerrado`), tipo y alertas automáticas que llegan a la campana `Avisos técnicos` de la barra superior.
+
+### 5.3 Sub-pestaña `Consultores`
+
+![Línea B - Consultores técnicos](./screenshots/05c_tecnica_consultores.png)
+
+**Qué resuelve a profundidad:**
+- **Directorio de consultores técnicos**: lista cada especialista activo con su nivel registrado (`Pendiente`, `INTERMEDIO`, etc.), tarifa de referencia por hora y estado de vinculación a cuenta de usuario.
+- **Actualización con auditoría (`Administrar ficha`)**: cualquier ajuste de nivel, tarifa o estado activo exige ingresar el **motivo del cambio** y guarda historial sin alterar retroactivamente tarifas pactadas en asignaciones anteriores.
+
+**Acceso por rol:** `Dirección`, `Operaciones` y `Línea B · Técnica`.
+
+---
+
+## 6. Operaciones y Auditoría (`Operaciones`)
+
+Centro de control administrativo, legal y financiero en terreno (`ModuloOperacionesAuditoria`).
+
+### 6.1 Sub-pestaña `Cuentas de Cobro y Liquidación Facilitadores`
+
+![Operaciones - Cuentas de Cobro](./screenshots/06a_operaciones_cuentas_cobro.png)
+
+**Qué resuelve a profundidad:**
+- **Mesa de Control (`ModuloCuentasCobroFacilitador` en modo `OPERACIONES`)**: agrupa por período mensual todas las cuentas de cobro radicadas por facilitadores y consultores.
+- **Indicadores clave**: muestra `TOTAL RADICADO`, `POR REVISAR`, `DEVUELTAS / AJUSTE` y `APROBADAS`, además de horas de campo consolidadas y porcentaje liquidado frente al presupuesto.
+- **Flujo de revisión y exportación**: permite revisar soportes por cuenta, devolver con observaciones para corrección, aprobar para tesorería/pago, calcular retenciones (`Retención y Purga`) y descargar reporte consolidado (`Exportar a Excel`).
+
+### 6.2 Sub-pestaña `Auditoría PILA y Facilitadores`
+
+![Operaciones - Auditoría PILA y Facilitadores](./screenshots/06b_operaciones_pila.png)
+
+**Qué resuelve a profundidad:**
+- **Lectura documental con IA (`Planillas y evidencias de campo`)**: mediante `Subir Archivo para Auditoría`, Gemini Vision analiza planillas PILA (PDF o imagen) para extraer cotizante, cédula, número de planilla, período, EPS, ARL, clase de riesgo y estado de pago.
+- **Habilitación o bloqueo en PostgreSQL (`Habilitación de facilitadores`)**: tabla maestra donde Operaciones puede registrar nuevos facilitadores (`+ Registrar Facilitador`), habilitar una planilla vigente tras verificar soporte en Storage (`verify-pila-compliance`) o **revocar/bloquear** inmediatamente al facilitador en `validaciones_seguridad_social` (`bloqueado_para_servicio = true`), bloqueando su asignación tanto en Cotizador como en Agenda.
+
+### 6.3 Sub-pestaña `Bandeja Despachos y Paquetes ARL`
+
+![Operaciones - Bandeja de Despachos y Paquetes ARL](./screenshots/06c_operaciones_bandeja_arl.png)
+
+**Qué resuelve a profundidad:**
+- **Trazabilidad de correos y aprobaciones (`Bandeja de operaciones`)**: registra qué propuesta fue despachada al cliente (Salida 1A cero precios), qué copia recibió el gestor ARL (Salida 1B), identificador de aprobación del cliente y fecha de despacho.
+- **Radicación de paquetes de auditoría (`Registrar auditoría`)**: compila actas de asistencia firmadas, evidencias fotográficas y planilla PILA vigente del facilitador para generar paquetes auditables exigidos por la ARL.
+
+**Acceso por rol:** `Dirección` y `Operaciones`.
+
+---
+
+## 7. Logística y Transporte (`Logística`)
+
+Módulo de cadena de suministro física, tarifas geográficas y bodega (`ModuloLogisticaTransporte` + `ModuloCarritoBodega`).
+
+### 7.1 Sub-pestaña `Despachos a Domicilio & Tarifas`
+
+![Logística - Despachos y transporte](./screenshots/07a_logistica_despachos.png)
+
+**Qué resuelve a profundidad:**
+- **Ciclo de entregas (`Despachos y transporte`)**: administra las órdenes logísticas vinculadas a cotizaciones (`ordenes_logistica_insumos`), permitiendo filtrar por estado (`Todas las órdenes`, `Programadas`, `Solicitadas`, `En ruta`, `Entregadas`) y avanzar el estado operativo de cada despacho.
+- **Tabulador de zonas de transporte**: en la parte inferior permite crear zonas geográficas (`zonas_transporte`) con municipios incluidos, proveedor, peajes, viáticos y editar en línea la tarifa base de transporte que luego consume automáticamente el Cotizador.
+
+### 7.2 Sub-pestaña `Bodega, Códigos SKU & Carrito de Pedidos`
+
+![Logística - Bodega y SKU](./screenshots/07b_logistica_bodega.png)
+
+**Qué resuelve a profundidad:**
+- **Trazabilidad SKU / QR (`Bodega & Requisición de Dotación SST`)**: controla los elementos almacenados en **Bodega El Nuevo Bosque** (`Catálogo & Armar Carrito`, `Historial de Pedidos`, `+ Registrar Elemento (SKU)`).
+- **Control de existencias y entregas**: muestra métricas de SKUs codificados, carrito actual, pedidos por despachar y unidades activas en campo, permitiendo armar requisiciones de salida y auditar el retorno físico de cada insumo o dotación.
+
+**Acceso por rol:** `Dirección` y `Operaciones`.
+
+---
+
+## 8. Portal del Facilitador (`Portal Facilitador`)
+
+Portal de campo (`PortalFacilitadorExterno`) diseñado con aislamiento estricto de privacidad: cuando ingresa un `facilitador_externo`, solo ve su propia ficha, sus propios soportes y sus actividades asignadas, sin acceso a tarifas de venta al cliente ni márgenes de la empresa.
+
+### 8.1 Sub-pestaña `01 · Seguridad Social PILA y Evidencias`
+
+![Portal del Facilitador - PILA y Evidencias](./screenshots/08a_portal_facilitador_pila.png)
+
+**Qué resuelve a profundidad:**
+- **Presentación de PILA (`01 · SEGURIDAD SOCIAL`)**: el facilitador selecciona período, número de planilla, ARL y sube su comprobante en PDF o imagen al bucket privado `auditoria-operaciones` mediante `verify-pila-compliance`. Por seguridad, la carga propia del facilitador deja la planilla pendiente de revisión (`verificado_por_operaciones = false`) hasta que Operaciones la apruebe.
+- **Cierre de servicio en campo (`02 · CIERRE DEL SERVICIO`)**: carga el listado/acta de asistencia firmada y la evidencia fotográfica real ligada al consecutivo ejecutado.
+
+### 8.2 Sub-pestaña `02 · Mis Cuentas de Cobro y Liquidación`
+
+![Portal del Facilitador - Cuentas de Cobro](./screenshots/08b_portal_facilitador_cobros.png)
+
+**Qué resuelve a profundidad:**
+- **Autoliquidación desde agenda (`+ Generar Cuenta desde mi Agenda`)**: consulta las actividades ejecutadas/programadas en el período (`2026-11`), calcula horas y honorarios según tarifa declarada (respetando en visitas técnicas la tarifa pactada del proyecto), exporta a Excel y radica la cuenta directamente hacia la bandeja de Operaciones.
+
+**Sub-pestañas adicionales visibles en la barra del portal:**
+- **`Mis proyectos técnicos`**: incrusta `TechnicalConsultantArea` para que el consultor reporte horas reales, avances y entregables en sus proyectos de Línea B asignados.
+- **`03 · Bodega, Códigos SKU y Carrito de Dotación`**: permite solicitar insumos o dotación requerida para sus jornadas.
+
+**Acceso por rol:** `Facilitador` (bloqueado a su propia cuenta), `Dirección` y `Operaciones` (con selector de facilitador para supervisión).
+
+---
+
+## 9. Centro de Conocimiento y Gobernanza IA (`Gobernanza IA`)
+
+Módulo exclusivo de **Dirección General** (`ModuloGobernanzaRag`) para aprovisionamiento logístico asistido, trazabilidad de equipos tecnológicos y entrenamiento del motor de IA.
+
+### 9.1 Sub-pestaña `Plan Logístico & Compras IA`
+
+![Gobernanza IA - Plan Logístico y Compras](./screenshots/09a_gobernanza_plan_compras.png)
+
+**Qué resuelve a profundidad:**
+- **Planeación de compras por cotización (`ModuloLogisticaInsumosIA`)**: toma una cotización (`COT-SURA-280418`), analiza aforo, duración y requerimientos con Gemini (`Generar Plan con IA`) y estima lista de consumibles, presupuesto total de compras y equipos requeridos de bodega.
+- **Salida operativa rápida**: permite copiar el resumen de compras y logística listo para compartir por WhatsApp (`Copiar para WhatsApp`).
+
+### 9.2 Sub-pestaña `Inventario Tecnológico & Custodia Móvil`
+
+![Gobernanza IA - Inventario Tecnológico](./screenshots/09b_gobernanza_inventario_tech.png)
+
+**Qué resuelve a profundidad:**
+- **Trazabilidad QR integrada con Flutter (`ModuloInventarioTecnologico`)**: controla activos críticos como visores de Realidad Virtual (`VISORES REALIDAD VIRTUAL: 2 / 2`), tablets de evaluación (`3 / 3`), equipos actualmente en campo y actas digitales de custodia.
+- **Control de préstamos y reservas**: sincroniza reservas automáticas del Cotizador con entregas/devoluciones físicas registradas desde web o desde el escáner QR móvil (`custodia_dispositivos` / `inventario_tecnologico`).
+
+### 9.3 Sub-pestaña `Gobernanza RAG & Memoria IA`
+
+![Gobernanza IA - RAG y Memoria IA](./screenshots/09c_gobernanza_rag_ia.png)
+
+**Qué resuelve a profundidad:**
+- **Aprendizaje continuo (`DIFFS COSECHADOS`)**: recolecta correcciones reales hechas por humanos sobre salidas de la IA (`ai_training_diffs`, midiendo distancia de edición Levenshtein) para usarlas como ejemplos *Few-Shot* en futuras propuestas.
+- **Ingesta documental (`Documentos y plantillas` / `+ Subir documento`)**: procesa PDFs o fichas históricas reales para alinear el vocabulario técnico y estructura de cronogramas de Gemini, además de permitir reindexar embeddings 768-d de todo el catálogo.
+
+**Acceso por rol:** exclusivamente `Dirección` (`gerencia_general`).
+
+---
+
+## 10. Usuarios y Accesos (`Usuarios`)
+
+![Usuarios y accesos](./screenshots/10_usuarios_accesos.png)
+
+**Propósito operativo:**
+Panel administrativo exclusivo de **Dirección** (`UserAccessPanel` conectado a la Edge Function `manage-users`) para gobernar identidad, permisos RLS y vinculaciones de personal en Supabase.
+
+**Capacidades detalladas:**
+- **Resumen superior en tiempo real**: muestra cuentas activas (`1 / 1 registradas`), solicitudes pendientes por aprobar, invitaciones sin completar contraseña y fichas de facilitador disponibles sin cuenta vinculada (`5`).
+- **Aprobación o rechazo de solicitudes (`Solicitudes por revisar`)**: permite asignar el rol definitivo y, si es `facilitador_externo`, vincular su ficha antes de aprobar y disparar la invitación o enlace de recuperación por correo (con protección contra doble procesamiento por *lease token*).
+- **Altas y vinculaciones directas**: acordeones para crear primero una ficha real de facilitador en `public.facilitadores` o invitar directamente por correo sin esperar solicitud previa.
+- **Directorio de cuentas y bloqueo inmediato**:
+  - Permite filtrar por nombre/correo, rol y estado (`Activos`, `Suspendidos`, `Invitación pendiente`).
+  - Permite cambiar perfil, cambiar o desvincular ficha de facilitador, reenviar enlace de clave (`resend_access_link`) y activar o **suspender/bloquear** una cuenta de inmediato: el bloqueo actualiza `app_user_access.active = false`, aplica `ban_duration` en Supabase Auth y cierra sesiones abiertas en tiempo real vía suscripción a `app_user_access` en `AuthBoundary`.
+  - Incluye protección a nivel de trigger PostgreSQL (`guard_app_access_changes`) para impedir desactivar o eliminar la última cuenta activa de **Dirección**.

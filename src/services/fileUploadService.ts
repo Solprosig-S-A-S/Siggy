@@ -25,12 +25,13 @@ export async function uploadStoredFile(record: PendingFile): Promise<string> {
   return url;
 }
 
-export async function storeAndUploadFile(bucket: string, path: string, file: File) {
+export async function storeAndUploadFile(bucket: string, path: string, file: File, localOnly = false) {
   const assertAccount = captureAccountGuard();
   const account = getAccountScope();
   if (!path.startsWith(`${account}/`)) path = `${account}/${path}`;
   const record = await persistPendingFile(bucket, path, file);
   assertAccount();
+  if (localOnly) return { url: record.localUrl, uploadedToCloud: false };
   try { return { url: await uploadStoredFile(record), uploadedToCloud: true }; }
   catch (error) {
     assertAccount();

@@ -36,7 +36,9 @@ const collections = {
   finance: "finance",
 } as const;
 const names: Record<TechnicalCommand["type"], string> = {
+  planning_batch: "Planeación del proyecto",
   create: "Creación",
+  project_data: "Datos operativos del proyecto",
   details: "Datos del proyecto",
   order: "Orden",
   period: "Presupuesto",
@@ -61,6 +63,8 @@ function target(
   command: TechnicalCommand,
 ): unknown {
   if (!data) return null;
+  if (command.type === "planning_batch") return command.steps.map(step => target(data, step));
+  if (command.type === "project_data") return data.projectData?.[command.field];
   if (command.type === "details" || command.type === "create") return data.core;
   if (command.type === "visits")
     return data.assignments.filter((item) =>

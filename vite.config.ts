@@ -41,6 +41,9 @@ export default defineConfig(({ mode }) => {
     port: 5173,
     strictPort: true,
     host: true,
+    watch: {
+      ignored: ["**/Linea tecnica docs/**", "**/docs/**", "**/tmp/**"],
+    },
   },
   build: { rollupOptions: { output: { manualChunks(id) {
     if (id.includes("node_modules")) {

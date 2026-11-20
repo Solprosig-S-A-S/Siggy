@@ -1,6 +1,7 @@
 import { normalizeMapLocation } from "./location.ts";
 import type { MapLocation } from "./location.ts";
 export interface TechnicalQuotationSource {
+  operatingAmount?: number;
   title: string;
   objective: string;
   methodology: string;
@@ -13,6 +14,7 @@ export function technicalQuotationSource(
   payload: Record<string, unknown>,
   hours: unknown,
   location: unknown,
+  operatingAmount?: unknown,
 ): TechnicalQuotationSource {
   const sheet =
     payload.ficha_metodologica && typeof payload.ficha_metodologica === "object"
@@ -28,6 +30,7 @@ export function technicalQuotationSource(
       ? value.filter((item): item is string => typeof item === "string")
       : [];
   return {
+    ...(typeof operatingAmount === "number" && Number.isFinite(operatingAmount) && operatingAmount >= 0 ? { operatingAmount } : {}),
     title: text(payload.titulo, sheet.titulo_intervencion),
     objective: text(
       payload.objetivo,

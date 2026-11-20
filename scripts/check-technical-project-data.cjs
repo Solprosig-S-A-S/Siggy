@@ -1,0 +1,182 @@
+const assert = require("node:assert/strict");
+
+module.exports = async function checkProjectData({ load, data, apply, actor }) {
+  const forms = load("src/services/technicalOfficialFormats.ts");
+  const domain = load("supabase/functions/_shared/technicalWorkflow.ts");
+  const initialDocuments = data.documents.length;
+  const values = Object.fromEntries(Object.keys(forms.defaultGps003PreviaState()).map((key) => [key, `Dato real ${key}`]));
+  const offer = [{ description: "Acompañamiento pactado", monthlyQuantity: 3, totalQuantity: 18, evidence: "Resultados del proyecto", observation: "Alcance acordado" }];
+  const control = { valorAntesIva: 24000000, aplicaIva19: false, numeroMeses: 6, horasMesOperativa: 32, retencionPct: 11.8, utilidadPct: 20, gastoAdminPct: 20, imprevistoPct: 10 };
+  let saved = apply(data, { type: "project_data", field: "priorInformation", value: values }, actor);
+  saved = apply(saved, { type: "project_data", field: "offer", value: offer }, actor);
+  saved = apply(saved, { type: "project_data", field: "control", value: control }, actor);
+  assert.equal(saved.documents.length, initialDocuments, "Project data does not create parallel official documents");
+  const reloaded = JSON.parse(JSON.stringify(saved));
+  assert.deepEqual(forms.projectPriorInformation(reloaded).state, values);
+  assert.deepEqual(forms.projectOfferCharacteristics(reloaded).rows, offer);
+  assert.deepEqual(reloaded.projectData.control, control);
+  const coordinator = { id: crypto.randomUUID(), name: "Coordinación de prueba", role: "tecnica_higiene" };
+  assert.throws(() => apply(saved, { type: "project_data", field: "control", value: control }, coordinator), /Dirección/);
+  assert.equal(domain.projectTechnicalWorkspace(saved, coordinator).projectData.control, undefined, "Commercial control inputs are not disclosed to technical coordination");
+  assert.throws(() => apply(saved, { type: "project_data", field: "offer", value: [{ ...offer[0], totalQuantity: -1 }] }, actor), /cantidades/);
+  assert.throws(() => apply(saved, { type: "project_data", field: "control", value: { ...control, numeroMeses: 0 } }, actor), /meses/);
+  const conflict = load("supabase/functions/_shared/technicalConflicts.ts");
+  const command = { type: "project_data", field: "priorInformation", value: { ...values, audInternaCom: "Actualización local" } };
+  const local = { data: saved, baseData: saved, pending: [command], revision: 1, cloudRevision: 1, source: "local" };
+  const remote = { ...local, pending: [], source: "cloud" };
+  assert.equal(conflict.compareTechnicalChanges(local, remote, actor)[0].status, "safe");
+  const changed = apply(saved, { type: "project_data", field: "priorInformation", value: { ...values, audInternaCom: "Cambio remoto" } }, actor);
+  assert.equal(conflict.compareTechnicalChanges(local, { ...remote, data: changed }, actor)[0].status, "conflict");
+
+  const base = data.documents[0];
+  const record = { ...base, id: crypto.randomUUID(), previousVersionId: null, status: "draft", summary: "", results: "", commitments: "", type: "visit_record", recordData: { objectives: "Revisar controles operativos", documentaryHours: 2, duration: 3, date: "2027-01-10" }, recordRows: { attendees: [{ name: "Asistente de prueba", position: "Responsable" }], clientCommitments: [{ description: "Enviar información", owner: "Responsable", dueDate: "2027-01-20" }] } };
+  saved = apply(saved, { type: "document", item: record }, actor);
+  assert.deepEqual(saved.documents.find((d) => d.id === record.id).recordRows, record.recordRows);
+  assert.throws(() => apply(saved, { type: "document", item: { ...record, recordData: { ...record.recordData, documentaryHours: -1 } } }, actor), /Horas documentales/);
+  const sections = load("supabase/functions/_shared/technicalRecordData.ts").technicalRecordSections("visit_record", record.recordData, record.recordRows);
+  assert.ok(sections.some((s) => s.table?.rows.some((r) => r.includes("Asistente de prueba"))));
+  const exporter = load("src/services/technicalExportService.ts");
+  for (const format of ["html", "xlsx", "docx"]) {
+    const payload = exporter.buildOfficialDocumentPayload(saved, record, format);
+    const text = typeof payload.bytes === "string" ? payload.bytes : new TextDecoder().decode(payload.bytes);
+    assert.ok(text.includes("Revisar controles operativos"));
+    assert.ok(text.includes("Asistente de prueba"));
+    assert.ok(text.includes("Enviar información"));
+  }
+  const weekly = { ...record, id: crypto.randomUUID(), type: "weekly_report", templateName: forms.defaultTemplateForDocumentType("weekly_report"), recordData: { weekNumber: 2, plannedHours: 8, objectives: "Control semanal", concerns: "Revisar entregas" }, recordRows: { work: [{ date: "2027-01-10", onSiteHours: 5, remoteHours: 3, results: "Controles revisados", evidence: "Registro de inspección" }] } };
+  saved = apply(saved, { type: "document", item: weekly }, actor);
+  assert.throws(() => apply(saved, { type: "document", item: { ...weekly, recordData: { weekNumber: 54 } } }, actor), /semana/);
+  assert.throws(() => apply(saved, { type: "document", item: { ...weekly, recordRows: { work: [{ activityId: crypto.randomUUID() }] } } }, actor), /no pertenece/);
+  for (const format of ["html", "xlsx", "docx"]) {
+    const payload = exporter.buildOfficialDocumentPayload(saved, weekly, format);
+    const text = typeof payload.bytes === "string" ? payload.bytes : new TextDecoder().decode(payload.bytes);
+    assert.ok(text.includes("Control semanal"));
+    assert.ok(text.includes("Registro de inspección"));
+  }
+  const report = { id: crypto.randomUUID(), title: "Avance del proyecto", from: "2027-01-01", to: "2027-01-31", cadence: "monthly", scope: "Alcance real", results: "Resultados verificados", obstacles: "", contributors: [], status: "draft", reviewerId: null, reportData: { expectedProgress: 35, optimization: "Optimización registrada", recommendations: "Recomendación registrada", conclusions: "Conclusión registrada" }, reportRows: { risks: [{ description: "Riesgo identificado", solution: "Control propuesto", owner: "Responsable", dueDate: "2027-01-25" }] } };
+  saved = apply(saved, { type: "report", item: report }, actor);
+  assert.deepEqual(saved.reports.find((r) => r.id === report.id).reportData, report.reportData);
+  const team = domain.technicalReportTeam(saved, report.from, report.to);
+  assert.ok(team.length >= 2);
+  const captured = saved.reports.find(r => r.id === report.id);
+  assert.deepEqual(captured.contributors.map(c => c.facilitatorId).sort(), team.map(p => p.facilitatorId).sort());
+  let contributions = saved;
+  for (const person of team) {
+    const submit = {type:"contribution", id:report.id, facilitatorId:person.facilitatorId, text:"Aporte individual de " + person.personName, submitted:true};
+    assert.throws(() => apply(contributions, submit, actor), /propio aporte/);
+    assert.throws(() => apply(contributions, {type:"approve_report",id:report.id}, actor), /aportes/);
+    contributions = apply(contributions, submit, {id:person.userId || crypto.randomUUID(), name:person.personName, facilitatorId:person.facilitatorId, role:"facilitador_externo"});
+  }
+  const approved = apply(contributions,{type:"approve_report",id:report.id},actor);
+  const submittedCut = contributions.reports.find(r => r.id === report.id);
+  assert.throws(() => apply(contributions, {type:"report", item:{...submittedCut, to:"2027-02-28"}}, actor), /corte tiene aportes/);
+  assert.equal(apply(contributions, {type:"report", item:{...submittedCut, title:"Título corregido"}}, actor).reports.find(r => r.id === report.id).contributors[0].submitted, true);
+  const sealed = approved.reports.find(r => r.id === report.id);
+  const reportSections = load("supabase/functions/_shared/technicalReportSections.ts");
+  assert.deepEqual(reportSections.technicalReportSections({...approved,activities:[],issues:[],executions:[]},sealed), sealed.approvedSnapshot.sections);
+  assert.ok(sealed.approvedSnapshot.sections.some(s => s.heading === "Aportes del equipo" && s.table.rows.length === team.length));
+  const liveAssignment = saved.assignments.find(a => a.status !== "cancelled");
+  const nightVisit = {...liveAssignment, start:"2027-02-01T04:00:00Z", end:"2027-02-01T04:30:00Z"};
+  const monthEnd = {...saved, assignments:[nightVisit], executions:[]};
+  assert.equal(domain.technicalReportTeam(monthEnd,"2027-01-01","2027-01-31").length,1,"A January 31 visit in Colombia belongs to January even when stored as February 1 UTC");
+  assert.equal(domain.technicalReportTeam(monthEnd,"2027-02-01","2027-02-28").length,0);
+  const documentedVisit = {...weekly, assignmentId:liveAssignment.id, activityId:liveAssignment.activityId, executionId:null, status:"submitted"};
+  const weeklyData = {...saved, documents:[...saved.documents.filter(d => d.id !== weekly.id), documentedVisit]};
+  assert.throws(() => apply(weeklyData, {type:"assignment", item:{...liveAssignment, start:"2027-01-20T08:00:00-05:00", end:"2027-01-20T09:00:00-05:00"}}, actor), /reporte semanal presentado/);
+  const recordModel = load("supabase/functions/_shared/technicalRecordData.ts");
+  for (const invalid of ["2027-02-29", "2027-04-31", "2027-13-01"]) {
+    assert.throws(() => recordModel.validateTechnicalRecordData("visit_record", {date:invalid}), /Fecha del servicio/);
+    assert.throws(() => recordModel.validateTechnicalRecordData("weekly_report", {}, {work:[{date:invalid}]}), /Fecha/);
+  }
+  recordModel.validateTechnicalRecordData("visit_record", {date:"2028-02-29"});
+  const unassigned = saved.activities.find(a => !saved.assignments.some(v => v.activityId === a.id && v.facilitatorId === liveAssignment.facilitatorId));
+  assert.ok(unassigned);
+  const consultant = {id:liveAssignment.userId || crypto.randomUUID(), facilitatorId:liveAssignment.facilitatorId, name:liveAssignment.personName, role:"facilitador_externo"};
+  assert.throws(() => apply(saved,{type:"document",item:{...record,id:crypto.randomUUID(),assignmentId:liveAssignment.id,activityId:liveAssignment.activityId,executionId:null,recordRows:{services:[{activityId:unassigned.id,description:"Actividad de otro equipo"}]}}},consultant), /no pertenece/);
+  const value = 31237;
+  const withoutLimits = {...saved, orders:saved.orders.map(o => ({...o,paymentCeiling:null})), periods:saved.periods.map(p => ({...p,approved:false}))};
+  const pact = apply(withoutLimits,{type:"assignment",item:{...liveAssignment,hourlyPay:value}},actor);
+  assert.equal(pact.assignments.find(a => a.id === liveAssignment.id).hourlyPay,value);
+  assert.deepEqual(pact.orders,withoutLimits.orders);
+  const replace = {type:"planning_batch",steps:[
+    {type:"assignment",item:{...liveAssignment,status:"cancelled",reason:"Cambio de consultor"}},
+    {type:"assignment",item:{...liveAssignment,id:crypto.randomUUID(),hours:9999}}
+  ]};
+  const before = JSON.stringify(saved);
+  assert.throws(() => apply(saved,replace,actor),/horas/);
+  assert.equal(JSON.stringify(saved),before);
+  const shared = {...saved, projectData:{...saved.projectData,quotationPricing:{base:1234567,ivaPct:19}},
+    periods:saved.periods.map(p => ({...p,notes:"GPS-FOR-009 (Base antes IVA: $12.000.000, Máx/h: $30.000)."}))};
+  const projected = domain.projectTechnicalWorkspace(shared,coordinator);
+  assert.equal(projected.projectData.quotationPricing,undefined);
+  assert.ok(projected.periods.every(p => !p.notes.includes("12.000.000")));
+  const cash = domain.technicalMonthlyBalance({...saved,periods:[{month:"2027-01",approved:true,authorizedAmount:100}],finance:[
+    {type:"expense",month:"2027-01",status:"paid",amount:120},{type:"additional_resource",month:"2027-02",status:"paid",amount:30},
+    {type:"client_invoice",month:"2027-02",status:"paid",amount:300},{type:"expense",month:"2027-02",status:"cancelled",amount:50}]});
+  assert.deepEqual(cash.map(r => r.cumulative),[-20,10]);
+  assert.equal(cash[1].collected,300);
+  assert.equal(cash[1].operatingResult,null);
+  const net = domain.technicalMonthlyBalance({...saved,periods:[],executions:[],finance:[
+    {month:"2027-01",type:"client_invoice",status:"pending",amount:1190,netAmount:1000},
+    {month:"2027-01",type:"expense",status:"paid",amount:595,netAmount:500},
+    {month:"2027-01",type:"consultant_payment",status:"paid",amount:200}]});
+  assert.equal(net[0].operatingResult,500,"Settling a consultant payment does not double-count the recognized hours");
+
+  const assignedActivity = saved.activities.find(a => a.id === liveAssignment.activityId);
+  const acceptedExecution = saved.executions.find(e => e.review === "approved");
+  const acceptedAssignment = saved.assignments.find(a => a.id === acceptedExecution.assignmentId);
+  const acceptedActivity = saved.activities.find(a => a.id === acceptedAssignment.activityId);
+  assert.throws(() => apply(saved, {type:"activity", item:{...acceptedActivity, month:"2027-02"}}, actor), /Conserva su mes y orden/);
+  assert.throws(() => apply(saved, {type:"activity", item:{...acceptedActivity, orderId:null}}, actor), /Conserva su mes y orden/);
+  assert.throws(() => apply(saved, {type:"assignment", item:{...acceptedAssignment, activityId:unassigned.id}}, actor), /Conserva su actividad/);
+  const reviewedPlan = apply(saved, {type:"review_activity",id:assignedActivity.id,percentage:100,notes:"Entregable comprobado"}, actor);
+  const revisedPlan = apply(reviewedPlan, {type:"activity",item:{...reviewedPlan.activities.find(a => a.id === assignedActivity.id),deliverables:"Nuevo entregable agregado al alcance"}}, actor);
+  assert.equal(revisedPlan.activities.find(a => a.id === assignedActivity.id).verifiedProgress,null);
+  assert.equal(reviewedPlan.activities.find(a => a.id === assignedActivity.id).verifiedProgress,100);
+  const creditorA = {...liveAssignment,id:crypto.randomUUID(),facilitatorId:crypto.randomUUID(),hourlyPay:100};
+  const creditorB = {...liveAssignment,id:crypto.randomUUID(),facilitatorId:crypto.randomUUID(),hourlyPay:100};
+  const accounting = {...saved, assignments:[creditorA,creditorB],executions:[
+    {...acceptedExecution,assignmentId:creditorA.id,recognizedHours:2},
+    {...acceptedExecution,id:crypto.randomUUID(),assignmentId:creditorB.id,recognizedHours:3}],finance:[
+    {id:crypto.randomUUID(),type:"consultant_payment",status:"paid",assignmentId:creditorA.id,amount:500}]};
+  assert.equal(domain.technicalSummary(accounting).consultantPendingPay,300,"Overpaying one consultant does not settle another consultant's recognized work");
+  const legacyPayment = {...accounting.finance[0],id:crypto.randomUUID(),assignmentId:null,amount:400};
+  const historicalPayments = {...accounting,finance:[...accounting.finance,legacyPayment]};
+  assert.equal(domain.technicalSummary(historicalPayments).consultantPendingPay,300);
+  assert.equal(domain.technicalSummary(historicalPayments).unallocatedConsultantPayments,400);
+  assert.ok(domain.technicalAlerts(historicalPayments).some(a => a.id === "payments-unallocated"));
+  assert.throws(() => apply(saved,{type:"finance",item:{...legacyPayment,reference:"Pago sin vínculo",date:"2027-01-20",month:"2027-01",notes:"Transferencia"}},actor),/Relaciona el pago/);
+  const linkedPayment = {...legacyPayment,id:crypto.randomUUID(),assignmentId:liveAssignment.id,reference:"Transferencia del consultor",date:"2027-01-20",month:"2027-01",notes:"Pago registrado"};
+  const paidVisit = {...saved,finance:[linkedPayment]};
+  assert.throws(() => apply(paidVisit,{type:"assignment",item:{...liveAssignment,facilitatorId:crypto.randomUUID()}},actor),/pagos vinculados/);
+  assert.throws(() => apply(paidVisit,{type:"assignment",item:{...liveAssignment,activityId:unassigned.id}},actor),/pagos vinculados/);
+  const stoppedVisit = apply(paidVisit,{type:"assignment",item:{...liveAssignment,status:"cancelled",reason:"Continuar con otro consultor"}},actor);
+  assert.equal(stoppedVisit.finance[0].assignmentId,liveAssignment.id);
+  assert.equal(stoppedVisit.assignments.find(a => a.id === liveAssignment.id).facilitatorId,liveAssignment.facilitatorId);
+  const orderMismatch = {...linkedPayment,orderId:crypto.randomUUID()};
+  assert.throws(() => apply(saved,{type:"finance",item:orderMismatch},actor),/coincidir con la orden/);
+  const evidenceRequired = {...saved,activities:saved.activities.map(a => a.id === assignedActivity.id ? {...a,requireApprovedDeliverable:true} : a)};
+  const delivery = { ...saved.executions[0],id:crypto.randomUUID(),assignmentId:liveAssignment.id, review:"pending",recognizedHours:null,reviewerId:null };
+  const pending = {...evidenceRequired,executions:[...saved.executions,delivery]};
+  const decision = {type:"review_execution",id:delivery.id,approved:true,recognizedHours:1,notes:"Entrega revisada"};
+  assert.throws(() => apply(pending,decision,actor),/entregable/);
+  const supporting = {...record,id:crypto.randomUUID(),type:"deliverable",status:"approved",assignmentId:liveAssignment.id,activityId:liveAssignment.activityId,executionId:delivery.id,reviewerId:actor.id,attachments:[{name:"Resultado",url:"https://example.test/resultado"}]};
+  assert.equal(apply({...pending,documents:[...pending.documents,supporting]},decision,actor).executions.at(-1).recognizedHours,1);
+  const originalDocument = globalThis.document, originalURL = globalThis.URL;
+  let blob;
+  globalThis.document = { createElement: () => ({ click() {} }) };
+  globalThis.URL = { createObjectURL(value) { blob = value; return "blob:project-data-check"; }, revokeObjectURL() {} };
+  try {
+    exporter.exportTechnicalFinancialControlGps009(saved);
+    assert.ok((await blob.text()).includes("24.000.000"), "Financial export reads the saved project control");
+    for (const format of ["html", "xlsx", "docx"]) {
+      exporter.exportTechnicalReport(saved, report, format);
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const text = new TextDecoder().decode(bytes);
+      assert.ok(text.includes("Optimización registrada"));
+      assert.ok(text.includes("Conclusión registrada"));
+      assert.ok(text.includes("Riesgo identificado"));
+    }
+  } finally { globalThis.document = originalDocument; globalThis.URL = originalURL; }
+  console.log("Project data passed: canonical financial control, previous information and offer; no parallel documents; permissions, reload, conflicts, structured service data and exports.");
+};

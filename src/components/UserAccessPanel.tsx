@@ -346,7 +346,7 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
           </div>
 
           <p className="user-access-intro">
-            Invita a cada persona con el perfil que necesita. Desactivar una cuenta impide sus operaciones en tiempo real en el servidor, aunque conserve una sesión abierta en su navegador.
+            Invita a cada persona con el perfil que necesita. Suspender o bloquear una cuenta se guarda de inmediato e impide sus operaciones en el servidor y en Auth en tiempo real.
           </p>
 
           {notice && (
@@ -602,13 +602,26 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
                               type="checkbox"
                               checked={user.active}
                               disabled={busy || isSelf}
-                              onChange={event =>
+                              onChange={event => {
+                                const nextActive = event.target.checked;
+                                if (nextActive && user.role === "facilitador_externo" && !user.facilitator_id) {
+                                  setIsErrorNotice(true);
+                                  setNotice("Selecciona primero una ficha de facilitador activa antes de reactivar esta cuenta.");
+                                  return;
+                                }
                                 setUsers(previous =>
                                   previous.map(row =>
-                                    row.user_id === user.user_id ? { ...row, active: event.target.checked } : row,
+                                    row.user_id === user.user_id ? { ...row, active: nextActive } : row,
                                   ),
-                                )
-                              }
+                                );
+                                void act({
+                                  action: "update",
+                                  user_id: user.user_id,
+                                  role: user.role,
+                                  active: nextActive,
+                                  facilitator_id: user.facilitator_id || "",
+                                });
+                              }}
                             />
                             <span>{user.active ? "Activo" : "Suspendido"}</span>
                           </label>
@@ -619,32 +632,20 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
                             <button
                               type="button"
                               className="action-btn-outline"
-                              disabled={busy || isSelf || (user.role === "facilitador_externo" && !user.facilitator_id)}
+                              disabled={busy || isSelf || (user.active && user.role === "facilitador_externo" && !user.facilitator_id)}
                               title={
-                                user.role === "facilitador_externo" && !user.facilitator_id
+                                user.active && user.role === "facilitador_externo" && !user.facilitator_id
                                   ? "Selecciona una ficha de facilitador antes de guardar"
                                   : undefined
                               }
-                              onClick={async () => {
-                                setBusy(true);
-                                setIsErrorNotice(false);
-                                try {
-                                  const data = await invoke({
-                                    action: "update",
-                                    user_id: user.user_id,
-                                    role: user.role,
-                                    active: user.active,
-                                    facilitator_id: user.facilitator_id || "",
-                                  });
-                                  setNotice(data.message);
-                                  await load();
-                                } catch (error) {
-                                  setIsErrorNotice(true);
-                                  setNotice(errorMessage(error));
-                                  await load().catch(() => {});
-                                } finally {
-                                  setBusy(false);
-                                }
+                              onClick={() => {
+                                void act({
+                                  action: "update",
+                                  user_id: user.user_id,
+                                  role: user.role,
+                                  active: user.active,
+                                  facilitator_id: user.facilitator_id || "",
+                                });
                               }}
                             >
                               {isSelf ? "Tu cuenta" : "Guardar cambios"}

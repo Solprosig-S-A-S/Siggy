@@ -56,6 +56,13 @@ export interface MultiAgentQuoteSynthesisResult {
   aiSpecificObjectives: string[];
   aiMethodologyNarrative: string;
   aiExpectedImpact: string;
+  aiSuggestedTopic?: string;
+  aiSuggestedHours?: number;
+  aiSuggestedParticipants?: number;
+  aiSuggestedSpace?: TipoEspacio;
+  aiSuggestedLine?: TipoActividad;
+  aiSuggestedLegalRef?: string;
+  aiSuggestedRequirements?: string[];
   cronogramaMinutos: FaseCronograma[];
   insumosDomicilio: Array<
     InsumoHomologado & { cantidad: number; subtotal: number }
@@ -285,8 +292,8 @@ export async function runMultiAgentCognitivePipeline(params: {
   onGenerationProgress?: (message: string) => void;
 }): Promise<MultiAgentQuoteSynthesisResult> {
 
-  if (params.generationOptions?.approach === "personalizado" && !params.generationOptions.instructions?.trim()) {
-    throw new Error("Describe tus instrucciones para que Gemini construya la propuesta personalizada.");
+  if (!params.tematicaSst.trim() && !params.generationOptions?.instructions?.trim()) {
+    throw new Error("Escribe una temática o indicaciones para que Gemini construya la propuesta.");
   }
 
   const logs: AgentExecutionStepLog[] = [];
@@ -360,36 +367,49 @@ export async function runMultiAgentCognitivePipeline(params: {
   let bestSimilarity = -1;
   let bestRawSimilarity = 0;
 
-  for (const cand of candidates) {
-    const candCorpus = `${cand.titulo} ${cand.tematica_sst} ${cand.espacio_requerido} ${cand.descripcion_metodologica} ${cand.objetivo_pedagogico}`;
-    const candVec = computeDeterministic768Embedding(candCorpus);
-    const sim = computeCosineSimilarity(queryEmbeddingResult.vector, candVec);
+  const explicitBase =
+    params.generationOptions?.sourceMode === "catalogo_existente" &&
+    params.generationOptions.baseDinamicaId
+      ? params.bancoRag.find(
+          (d) => d.id === params.generationOptions?.baseDinamicaId,
+        )
+      : undefined;
 
-    const candSearchable = normalizeToken(
-      `${cand.tematica_sst} ${cand.titulo} ${cand.normativa_sst_referencia}`,
-    );
-    const matchedKeywords = queryKeywords.filter((kw) =>
-      candSearchable.includes(kw),
-    ).length;
+  if (explicitBase) {
+    bestCandidate = explicitBase;
+    bestRawSimilarity = 0.99;
+  } else {
+    for (const cand of candidates) {
+      const candCorpus = `${cand.titulo} ${cand.tematica_sst} ${cand.espacio_requerido} ${cand.descripcion_metodologica} ${cand.objetivo_pedagogico}`;
+      const candVec = computeDeterministic768Embedding(candCorpus);
+      const sim = computeCosineSimilarity(queryEmbeddingResult.vector, candVec);
 
-    const themeBoost =
-      matchedKeywords > 0
-        ? Math.min(0.28, matchedKeywords * 0.1)
-        : 0;
-    const spaceBoost =
-      cand.espacio_requerido === params.espacio ||
-      cand.espacio_requerido === "MIXTO"
-        ? 0.06
-        : 0;
-    const totalScore = Math.min(
-      0.99,
-      Number((sim + themeBoost + spaceBoost).toFixed(4)),
-    );
+      const candSearchable = normalizeToken(
+        `${cand.tematica_sst} ${cand.titulo} ${cand.normativa_sst_referencia}`,
+      );
+      const matchedKeywords = queryKeywords.filter((kw) =>
+        candSearchable.includes(kw),
+      ).length;
 
-    if (totalScore > bestSimilarity) {
-      bestSimilarity = totalScore;
-      bestRawSimilarity = sim;
-      bestCandidate = cand;
+      const themeBoost =
+        matchedKeywords > 0
+          ? Math.min(0.28, matchedKeywords * 0.1)
+          : 0;
+      const spaceBoost =
+        cand.espacio_requerido === params.espacio ||
+        cand.espacio_requerido === "MIXTO"
+          ? 0.06
+          : 0;
+      const totalScore = Math.min(
+        0.99,
+        Number((sim + themeBoost + spaceBoost).toFixed(4)),
+      );
+
+      if (totalScore > bestSimilarity) {
+        bestSimilarity = totalScore;
+        bestRawSimilarity = sim;
+        bestCandidate = cand;
+      }
     }
   }
 
@@ -447,6 +467,14 @@ export async function runMultiAgentCognitivePipeline(params: {
           minuto_fin: totalMin,
         }));
 
+  let aiSuggestedTopic: string | undefined;
+  let aiSuggestedHours: number | undefined;
+  let aiSuggestedParticipants: number | undefined;
+  let aiSuggestedSpace: TipoEspacio | undefined;
+  let aiSuggestedLine: TipoActividad | undefined;
+  let aiSuggestedLegalRef: string | undefined;
+  let aiSuggestedRequirements: string[] | undefined;
+
   let usedLiveGemini = false;
   let liveModel = "";
   let generationIssue = "Gemini no devolvió una propuesta completa con la estructura requerida.";
@@ -484,21 +512,39 @@ export async function runMultiAgentCognitivePipeline(params: {
               .join("\n---\n")
           : "";
 
+      const sourceMode = params.generationOptions?.sourceMode ?? "nuevo";
+      const strictness = params.generationOptions?.strictness ?? "ai_flexible";
+      const currentDraft = params.generationOptions?.currentDraft;
+      const modeInstruction =
+        sourceMode === "mejorar_actual" && currentDraft
+          ? `MODO MODIFICAR PROPUESTA ACTUAL: Toma como base el borrador actual visible y aplica los ajustes solicitados.\nBorrador actual: ${JSON.stringify(currentDraft)}`
+          : sourceMode === "catalogo_existente"
+            ? `MODO BASARSE EN ACTIVIDAD EXISTENTE: Toma como referencia directa la ficha seleccionada "${bestCandidate.titulo}" (${bestCandidate.descripcion_metodologica}).`
+            : `MODO PROPUESTA NUEVA: Crea una propuesta completamente nueva desde cero adaptada a la solicitud (no te limites al título de fichas anteriores).`;
+      const strictInstruction =
+        strictness === "strict_params"
+          ? `CONTROL ESTRICTO DE PARÁMETROS: Respeta exactamente la temática ("${params.tematicaSst || "definida en instrucciones"}"), ${params.aforoPersonas} personas, ${params.duracionHoras} horas (${totalMin} minutos exactos), espacio ${params.espacio} y línea ${params.tipoActividad}.`
+          : `MODO IA LIBRE: Puedes proponer o ajustar tematica_sugerida, duracion_horas_sugerida, aforo_sugerido, espacio_sugerido ("CERRADO"|"ABIERTO"|"CANCHA"|"AUDITORIO"|"MIXTO"), linea_sugerida ("LUDICA"|"NO_LUDICA"|"MIXTA"), marco_normativo_sst y requerimientos_empresa según lo pedido.`;
+
       const systemPrompt = `Actúa como Google Gemini, Arquitecto Pedagógico y Técnico SST de SIGGY Enterprise.
 REGLA INQUEBRANTABLE DEL FIREWALL COMERCIAL (${params.canal === "ARL_SURA" ? (params.nombreArl || "ARL") : "EMPRESA"}):
 ESTÁ TERMINANTEMENTE PROHIBIDO incluir símbolos de moneda ($), códigos COP/USD, cifras monetarias o las palabras precio, tarifa, costo, valor, factura, IVA, honorarios o margen.
-Redacta en español claro. Integra el enfoque y las instrucciones de la solicitud en TODA la propuesta:
-explica qué se hará, cómo se hará, quién participará y cómo se verificará el aprendizaje.
+Redacta en español claro. ${modeInstruction}
+${strictInstruction}
+Integra el enfoque y las instrucciones de la solicitud en TODA la propuesta: explica qué se hará, cómo se hará, quién participará y cómo se verificará el aprendizaje.
 Cada actividad debe indicar una acción concreta, su desarrollo y su objetivo.
 Las fases deben empezar en el minuto 0, ser consecutivas, sin huecos ni solapamientos y terminar exactamente en la duración solicitada.
 No prometas resultados garantizados ni inventes certificaciones o habilitaciones.
-Responde ÚNICAMENTE con un objeto JSON válido con esta estructura exacta:
+Responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
 {
   "titulo_intervencion": "string",
+  "tematica_sugerida": "string (opcional)",
   "objetivo_general": "string",
   "objetivos_especificos": ["string", "string", "string"],
   "metodologia_vivencial": "string",
   "impacto_esperado": "string",
+  "marco_normativo_sst": "string (opcional)",
+  "requerimientos_empresa": ["string (opcional)"],
   "fases_cronograma": [
     { "minuto_inicio": number, "minuto_fin": number, "fase": "string", "objetivo_momento": "string", "descripcion_vivencial": "string" }
   ]
@@ -508,13 +554,14 @@ Responde ÚNICAMENTE con un objeto JSON válido con esta estructura exacta:
 - Empresa Usuaria: ${params.empresaNombre} (NIT ${params.empresaNit})
 - Municipio: ${params.municipioZona}
 - Línea Misional: ${lineaMisional}
-- Temática SST: ${params.tematicaSst}
+- Temática SST: ${params.tematicaSst || "A definir por la IA según instrucciones"}
 - Aforo: ${params.aforoPersonas} personas
 - Espacio: ${params.espacio}
 - Duración Total: ${params.duracionHoras} horas (${totalMin} minutos exactos)
 - Enfoque seleccionado: ${params.generationOptions?.approach ?? "Según la línea de servicio"}
+- Modo de origen: ${sourceMode} · Control: ${strictness}
 - Instrucciones y preferencias del responsable: ${JSON.stringify(params.generationOptions?.instructions ?? "Sin instrucciones adicionales")}
-- Base RAG seleccionada: ${bestCandidate.titulo} (${bestCandidate.descripcion_metodologica})
+${sourceMode === "catalogo_existente" ? `- Base RAG seleccionada: ${bestCandidate.titulo} (${bestCandidate.descripcion_metodologica})` : ""}
 ${fewShotContext}${knowledgeContext}`;
 
       const { text: textOut, model } = await requestGeminiStructuredContent(systemPrompt, userPrompt, params.onGenerationProgress);
@@ -525,6 +572,23 @@ ${fewShotContext}${knowledgeContext}`;
         aiGeneratedTitle = sanitizeMonetaryLeakageFromText(
           parsed.titulo_intervencion || aiGeneratedTitle,
         );
+        if (parsed.tematica_sugerida?.trim()) {
+          aiSuggestedTopic = sanitizeMonetaryLeakageFromText(parsed.tematica_sugerida.trim());
+        }
+        if (strictness === "ai_flexible") {
+          if (typeof parsed.duracion_horas_sugerida === "number") aiSuggestedHours = parsed.duracion_horas_sugerida;
+          if (typeof parsed.aforo_sugerido === "number") aiSuggestedParticipants = parsed.aforo_sugerido;
+          if (parsed.espacio_sugerido) aiSuggestedSpace = parsed.espacio_sugerido;
+          if (parsed.linea_sugerida) aiSuggestedLine = parsed.linea_sugerida;
+        }
+        if (parsed.marco_normativo_sst?.trim()) {
+          aiSuggestedLegalRef = sanitizeMonetaryLeakageFromText(parsed.marco_normativo_sst.trim());
+        }
+        if (Array.isArray(parsed.requerimientos_empresa) && parsed.requerimientos_empresa.length > 0) {
+          aiSuggestedRequirements = parsed.requerimientos_empresa
+            .map((item) => sanitizeMonetaryLeakageFromText(String(item).trim()))
+            .filter(Boolean);
+        }
         aiGeneratedObjective = sanitizeMonetaryLeakageFromText(
           parsed.objetivo_general || aiGeneratedObjective,
         );
@@ -542,13 +606,15 @@ ${fewShotContext}${knowledgeContext}`;
         aiExpectedImpact = sanitizeMonetaryLeakageFromText(
           parsed.impacto_esperado || aiExpectedImpact,
         );
+        const resolvedTotalMin =
+          aiSuggestedHours ? Math.max(15, Math.round(aiSuggestedHours * 60)) : totalMin;
         if (
           Array.isArray(parsed.fases_cronograma) &&
           parsed.fases_cronograma.length >= 2
         ) {
           cronogramaMinutos = normalizeProposalTimeline(parsed.fases_cronograma.map((f) => ({
             minuto_inicio: Number(f.minuto_inicio ?? 0),
-            minuto_fin: Number(f.minuto_fin ?? totalMin),
+            minuto_fin: Number(f.minuto_fin ?? resolvedTotalMin),
             fase: sanitizeMonetaryLeakageFromText(String(f.fase ?? "Fase")),
             objetivo_momento: sanitizeMonetaryLeakageFromText(
               String(f.objetivo_momento ?? "Objetivo del segmento"),
@@ -556,7 +622,7 @@ ${fewShotContext}${knowledgeContext}`;
             descripcion_vivencial: sanitizeMonetaryLeakageFromText(
               String(f.descripcion_vivencial ?? ""),
             ),
-          })), totalMin);
+          })), resolvedTotalMin);
         }
         if (Array.isArray(parsed.materiales_sugeridos)) {
           materialesSugeridosIA = parsed.materiales_sugeridos.map((m) => ({
@@ -755,6 +821,13 @@ ${fewShotContext}${knowledgeContext}`;
     aiSpecificObjectives,
     aiMethodologyNarrative,
     aiExpectedImpact,
+    aiSuggestedTopic,
+    aiSuggestedHours,
+    aiSuggestedParticipants,
+    aiSuggestedSpace,
+    aiSuggestedLine,
+    aiSuggestedLegalRef,
+    aiSuggestedRequirements,
     cronogramaMinutos,
     insumosDomicilio,
     materialesSugeridosIA,

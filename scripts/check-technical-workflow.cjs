@@ -19,6 +19,8 @@ function load(relative) {
   compiled.require = (name) => {
     if (name.endsWith("/lib/accountStorage"))
       return {
+        getAccountScope: () => account,
+        getAccountStorageScope: () => account,
         captureAccountGuard() {
           const current = epoch;
           return () => {
@@ -40,6 +42,12 @@ function load(relative) {
             .map(([, value]) => value),
         writeLocalRecord: async (key, value) =>
           database.set(`${account}|${key}`, structuredClone(value)),
+        persistPendingFile: async (bucket, filePath, file) => {
+          const id = crypto.randomUUID();
+          const record = { id, bucket, path: filePath, file, localUrl: `http://localhost/_siggy/files/${account}/${id}` };
+          database.set(`${account}|file:${id}`, record);
+          return record;
+        },
         deleteLocalRecord: async (key) => database.delete(`${account}|${key}`),
         writeLocalRecordIfRevision: async (key, value, expected) => {
           const scoped = `${account}|${key}`;
@@ -1026,8 +1034,368 @@ function load(relative) {
       .title,
     "Other tab",
   );
+
+  // --- Official SOLPROSIG Formats (GPS-FOR-001, 003, 004, 005, 009, 011) End-to-End Verification ---
+  const formats = load("src/services/technicalOfficialFormats.ts");
+  const gps009 = formats.calculateGpsFor009FinancialControl({
+    valorAntesIva: 12000000,
+    aplicaIva19: true,
+    retencionPct: 11.8,
+    utilidadPct: 20,
+    gastoAdminPct: 20,
+    imprevistoPct: 10,
+    numeroMeses: 6,
+    horasMesOperativa: 48,
+    horasAdministrativasMes: 4,
+  });
+  assert.equal(gps009.valorIva, 2280000);
+  assert.equal(gps009.valorTotalContrato, 14280000);
+  assert.equal(gps009.valorRetencion, 1416000);
+  assert.equal(gps009.totalIvaRetencion, 10584000);
+  assert.equal(gps009.valorUtilidad, 2116800);
+  assert.equal(gps009.valorGastoAdmin, 2116800);
+  assert.equal(gps009.recursoIntervencion, 6350400);
+  assert.equal(gps009.valorImprevisto, 635040);
+  assert.equal(gps009.disponible, 5715360);
+  assert.equal(gps009.mesOperativo, 952560);
+  assert.equal(gps009.imprevistoMes, 105840);
+  assert.equal(gps009.totalHorasOperativas, 288);
+  assert.equal(gps009.valorMaximoHora, 19845);
+  assert.equal(gps009.valorHoraPromedioConImprevisto, 22050);
+
+  assert.deepEqual(
+    formats.GPS_FOR_009_OFFICIAL_PROFILE_TARIFFS.map((r) => r.recursoIntervencion),
+    [22315, 28184, 32017, 38412],
+  );
+  assert.equal(formats.GPS_FOR_003_FULL_28_PDT_ITEMS.length, 28);
+  assert.equal(
+    formats.GPS_FOR_003_FULL_28_PDT_ITEMS.reduce((s, i) => s + i.suggestedHours, 0),
+    187,
+  );
+  assert.equal(formats.GPS_FOR_011_EXACT_5_ACTIVITIES.length, 5);
+  assert.equal(
+    formats.GPS_FOR_011_EXACT_5_ACTIVITIES.reduce((s, i) => s + i.suggestedHours, 0),
+    20,
+  );
+
+  // Simulate workbench batch operations on a clean project with an order ceiling
+  let wbData = apply(
+    null,
+    {
+      type: "create",
+      core: {
+        id: uuid(),
+        title: "Proyecto Verificación Formatos Oficiales",
+        company: "Empresa Verificación SAS",
+        companyNit: "900123456-1",
+        contactEmail: "calidad@verificacion.co",
+        kind: "project",
+        origin: "arl",
+        arl: "ARL SURA",
+        quoteId: null,
+        quoteReference: "",
+        scope: "Verificación integral GPS-FOR-001 a 011",
+        startDate: "2027-01-01",
+        endDate: "2027-06-30",
+        directorId: admin.id,
+        sourceTechnical: null,
+      },
+    },
+    admin,
+    "2027-01-02T12:00:00Z",
+  );
+  const wbOrder = {
+    id: uuid(),
+    reference: "OS-VERIF-01",
+    arl: "ARL SURA",
+    contact: "Coordinación",
+    notes: "",
+    startDate: "2027-01-01",
+    endDate: "2027-06-30",
+    authorizedHours: 30,
+    authorizedHourlyValue: 66000,
+    paymentCeiling: 32017,
+    level: "AVANZADO",
+    status: "active",
+    reason: "",
+  };
+  wbData = apply(wbData, { type: "order", item: wbOrder }, admin, "2027-01-02T12:00:00Z");
+
+  // 1. Generate all 6 months using GPS-FOR-009 model
+  for (const m of ["2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06"]) {
+    wbData = apply(
+      wbData,
+      {
+        type: "period",
+        item: {
+          id: uuid(),
+          month: m,
+          authorizedAmount: gps009.recursoTotalMesConImprevisto,
+          reserveAmount: gps009.imprevistoMes,
+          fixedCosts: 0,
+          approved: true,
+          notes: "GPS-FOR-009",
+        },
+      },
+      admin,
+      "2027-01-02T12:00:00Z",
+    );
+  }
+  assert.equal(wbData.periods.length, 6);
+
+  // 2. Load all 28 GPS-FOR-003 items (187h) respecting the 30h order ceiling
+  let usedOrdHrs = 0;
+  for (const tpl of formats.GPS_FOR_003_FULL_28_PDT_ITEMS) {
+    const canAttach = usedOrdHrs + tpl.suggestedHours <= wbOrder.authorizedHours + 0.0001;
+    if (canAttach) usedOrdHrs += tpl.suggestedHours;
+    wbData = apply(
+      wbData,
+      {
+        type: "activity",
+        item: {
+          id: uuid(),
+          parentId: null,
+          category: "reunion_coordinacion",
+          title: `${tpl.requirement} — ${tpl.deliverables}`,
+          description: tpl.action,
+          month: "2027-01",
+          orderId: canAttach ? wbOrder.id : null,
+          requirement: tpl.requirement,
+          finding: tpl.comment,
+          action: tpl.action,
+          deliverables: tpl.deliverables,
+          plannedHours: tpl.suggestedHours,
+          hourType: "operational",
+          billable: true,
+          dueDate: "2027-06-30",
+          status: "planned",
+          reason: "",
+        },
+      },
+      admin,
+      "2027-01-02T12:00:00Z",
+    );
+  }
+  assert.equal(wbData.activities.length, 28);
+  assert.equal(technicalSummary(wbData).plannedHours, 187);
+
+  // 3. Assign consultant to first 8h activity, log 2h partial execution, approve 2h, then reassign remaining 6h to second consultant
+  const targetAct = wbData.activities[0];
+  const assign1Id = uuid();
+  wbData = apply(
+    wbData,
+    {
+      type: "assignment",
+      item: {
+        id: assign1Id,
+        activityId: targetAct.id,
+        facilitatorId: worker.facilitatorId,
+        personName: worker.name,
+        userId: worker.id,
+        hours: 8,
+        hourlyPay: 25000,
+        start: "",
+        end: "",
+        location: null,
+        notes: "Inicial",
+        status: "planned",
+        reason: "",
+        requiredDocumentType: "visit_record",
+        documentDueDate: "2027-06-30",
+      },
+    },
+    admin,
+    "2027-01-02T12:00:00Z",
+  );
+  const exec1Id = uuid();
+  wbData = apply(
+    wbData,
+    {
+      type: "execution",
+      item: {
+        id: exec1Id,
+        assignmentId: assign1Id,
+        date: "2027-01-10",
+        actualHours: 2,
+        reportedProgress: 25,
+        result: "Avance parcial contexto",
+        justification: "Ejecución parcial de 2h",
+        outcome: "partial",
+        authorId: worker.id,
+        review: "pending",
+        recognizedHours: null,
+        reviewNotes: "",
+        reviewerId: null,
+      },
+    },
+    worker,
+    "2027-01-10T18:00:00Z",
+  );
+  wbData = apply(
+    wbData,
+    {
+      type: "review_execution",
+      id: exec1Id,
+      approved: true,
+      recognizedHours: 2,
+      notes: "Aprobadas 2h",
+    },
+    admin,
+    "2027-01-10T19:00:00Z",
+  );
+  // Cancel assign1 (retaining 2h) and assign remaining 6h to second consultant
+  wbData = apply(
+    wbData,
+    {
+      type: "assignment",
+      item: {
+        ...wbData.assignments[0],
+        status: "cancelled",
+        reason: "Reasignado a segundo consultor",
+      },
+    },
+    admin,
+    "2027-01-11T10:00:00Z",
+  );
+  wbData = apply(
+    wbData,
+    {
+      type: "assignment",
+      item: {
+        id: uuid(),
+        activityId: targetAct.id,
+        facilitatorId: uuid(),
+        personName: "Segundo Consultor",
+        userId: null,
+        hours: 6,
+        hourlyPay: 25000,
+        start: "",
+        end: "",
+        location: null,
+        notes: "Continuación",
+        status: "planned",
+        reason: "",
+        requiredDocumentType: "visit_record",
+        documentDueDate: "2027-06-30",
+      },
+    },
+    admin,
+    "2027-01-11T10:01:00Z",
+  );
+  // 4. Create, submit and approve official GPS-FOR-001 document with generated attachment
+  const docId = uuid();
+  const tpl001 = formats.buildOfficialDocumentTemplateContent("visit_record");
+  wbData = apply(
+    wbData,
+    {
+      type: "document",
+      item: {
+        id: docId,
+        assignmentId: assign1Id,
+        activityId: targetAct.id,
+        executionId: exec1Id,
+        type: "visit_record",
+        title: "GPS-FOR-001 · Acta de Servicios",
+        period: "2027-01",
+        summary: tpl001.summary,
+        results: tpl001.results,
+        commitments: tpl001.commitments,
+        attachments: [
+          {
+            name: "GPS-FOR-001_Generado_SIGGY.html",
+            url: "/_siggy/files/official/gps-for-001-test.html",
+          },
+        ],
+        templateName: tpl001.templateName,
+        officialTemplatePending: false,
+        dueDate: "2027-01-10",
+        authorId: admin.id,
+        status: "submitted",
+        reviewerId: null,
+        reviewNotes: "",
+        version: 1,
+      },
+    },
+    admin,
+    "2027-01-11T11:00:00Z",
+  );
+  wbData = apply(
+    wbData,
+    {
+      type: "review_document",
+      id: docId,
+      approved: true,
+      notes: "Formato oficial GPS-FOR-001 conforme.",
+    },
+    admin,
+    "2027-01-11T11:05:00Z",
+  );
+  assert.equal(wbData.documents[0].status, "approved");
+
+  // 5. Verify all official export generators (GPS-FOR-001, 003, 004, 005, 009, 011)
+  const exportedFiles = [];
+  let lastBlobContent = "";
+  const origBlob = globalThis.Blob;
+  const origURL = globalThis.URL;
+  const origDoc = globalThis.document;
+  globalThis.Blob = class MockBlob {
+    constructor(parts, opts) {
+      this.content = parts.join("");
+      this.type = opts?.type || "";
+      lastBlobContent = this.content;
+    }
+  };
+  globalThis.URL = {
+    ...origURL,
+    createObjectURL: () => "blob:mock-url",
+    revokeObjectURL: () => {},
+  };
+  globalThis.document = {
+    createElement: () => ({
+      href: "",
+      download: "",
+      click() {
+        exportedFiles.push({ name: this.download, content: lastBlobContent });
+      },
+    }),
+  };
+  try {
+    const exporter = load("src/services/technicalExportService.ts");
+    exporter.exportTechnicalFinancialControlGps009(wbData);
+    exporter.exportTechnicalPdtCronogramaGps003(wbData);
+    exporter.exportTechnicalActivityManagementGps011(wbData);
+    exporter.exportTechnicalDocumentOfficial(wbData, wbData.documents[0]);
+    for (const docType of ["weekly_report", "deliverable", "final_report", "arl_attachment"]) {
+      const tpl = formats.buildOfficialDocumentTemplateContent(docType);
+      exporter.exportTechnicalDocumentOfficial(wbData, {
+        ...wbData.documents[0],
+        type: docType,
+        templateName: tpl.templateName,
+        summary: tpl.summary,
+        results: tpl.results,
+        commitments: tpl.commitments,
+      });
+    }
+    assert.equal(exportedFiles.length, 8);
+    assert.ok(exportedFiles[0].content.includes("GPS-FOR-009"));
+    assert.ok(exportedFiles[0].content.includes("HOJA TARIFAS 2025"));
+    assert.ok(exportedFiles[1].content.includes("GPS-FOR-003"));
+    assert.ok(exportedFiles[1].content.includes("ÍTEM A: Información Previa"));
+    assert.ok(exportedFiles[2].content.includes("GPS-FOR-011"));
+    assert.ok(exportedFiles[3].content.includes("GPS-FOR-001"));
+    assert.ok(exportedFiles[4].content.includes("GPS-FOR-004"));
+    assert.ok(exportedFiles[6].content.includes("GPS-FOR-005"));
+  } finally {
+    globalThis.Blob = origBlob;
+    globalThis.URL = origURL;
+    globalThis.document = origDoc;
+  }
+
+  await require("./check-technical-exports.cjs")({ load, data: wbData, apply, actor: admin });
+  await require("./check-technical-project-data.cjs")({ load, data: wbData, apply, actor: admin });
+
   console.log(
-    "Technical workflow passed: budgets, order hours, assignment ceilings, partial execution, reviewer permissions, cancellation resource retention, report contributions, document versions, privacy, local revisions and account isolation. No network or operational data used.",
+    "Technical workflow passed: budgets, order hours, assignment ceilings, partial execution, reviewer permissions, cancellation resource retention, report contributions, document versions, privacy, local revisions, account isolation and official SOLPROSIG formats + exports (GPS-FOR-001, 003, 004, 005, 009, 011). No network or operational data used.",
   );
 })().catch((error) => {
   console.error(error);

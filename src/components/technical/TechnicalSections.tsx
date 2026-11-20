@@ -1,8 +1,16 @@
 import {
   exportTechnicalReport,
   exportTechnicalCompliance,
+  exportTechnicalDocumentOfficial,
+  exportTechnicalPdtCronogramaGps003,
+  exportTechnicalActivityManagementGps011,
+  exportTechnicalFinancialControlGps009,
 } from "../../services/technicalExportService";
+import { calculateGpsFor009FinancialControl } from "../../services/technicalOfficialFormats";
 import React, { useState } from "react";
+import { TechnicalExportMenu } from "./TechnicalExportMenu";
+import { TechnicalClientReviewLink } from "./TechnicalClientReviewLink";
+import { TechnicalOperationalRecordView } from "./TechnicalOperationalRecordEditor";
 import { formatCOPCurrency } from "../../lib/supabase";
 import { resolveStoredFileUrl } from "../../services/fileUploadService";
 import {
@@ -12,15 +20,29 @@ import {
   technicalAlerts,
   technicalClosureBlockers,
   technicalConsultantEconomics,
+  technicalMonthlyBalance,
+  technicalOrderControl,
   technicalSummary,
   technicalAllocationHours,
 } from "../../services/technicalWorkflowService";
 import type {
   TechnicalActor,
   TechnicalCommand,
+  TechnicalDirectoryPerson,
   TechnicalWorkspace,
 } from "../../services/technicalWorkflowService";
 import {
+  Gps003And011PdtHeaderWorkbench,
+  Gps009BudgetGeneratorBar,
+  Gps009PeriodInlineRow,
+  Gps009QuickAssignmentBar,
+  GpsAssignmentInlineActions,
+  GpsDocumentsLauncherBar,
+  GpsExecutionQuickApproveRow,
+  GpsPdtActivityInlineCard,
+} from "./TechnicalFormatWorkbenches";
+import {
+  emptyTechnicalItem,
   TECHNICAL_LABELS as labels,
   TECHNICAL_SECTIONS,
 } from "./forms/formModel";
@@ -55,7 +77,7 @@ function Detail({
   return (
     <div className="technical-detail">
       <dt>{label}</dt>
-      <dd>{children || "Sin registrar"}</dd>
+      <dd>{children === "" || children == null ? "Sin registrar" : children}</dd>
     </div>
   );
 }
@@ -63,6 +85,7 @@ interface Props {
   filterText?: string;
   filterMonth?: string;
   data: TechnicalWorkspace;
+  people?: TechnicalDirectoryPerson[];
   section: TechnicalSection;
   actor: TechnicalActor;
   busy: boolean;
@@ -74,6 +97,7 @@ interface Props {
   ) => void;
   onSection: (section: TechnicalSection) => void;
   onOpenCalendar?: (id: string) => void;
+  clientReviewsEnabled?: boolean;
 }
 function ContributionEditor({
   data,
@@ -87,7 +111,7 @@ function ContributionEditor({
   const report = data.reports.find((item) => item.id === reportId)!;
   const people = report.contributors.filter(
     (person) =>
-      canManageTechnical(actor) || person.facilitatorId === actor.facilitatorId,
+      person.facilitatorId === actor.facilitatorId || data.assignments.some(a => a.facilitatorId === person.facilitatorId && a.userId === actor.id),
   );
   const [personId, setPersonId] = useState(people[0]?.facilitatorId || ""),
     [text, setText] = useState(people[0]?.text || ""),
@@ -110,6 +134,7 @@ function ContributionEditor({
       );
     }
   };
+  if (!people.length) return null;
   return (
     <div className="technical-contribution">
       <label>
@@ -165,8 +190,10 @@ function ContributionEditor({
     </div>
   );
 }
+const EMPTY_PEOPLE: TechnicalDirectoryPerson[] = [];
 export function TechnicalSections({
   data,
+  people = EMPTY_PEOPLE,
   filterText = "",
   filterMonth = "",
   section,
@@ -177,6 +204,7 @@ export function TechnicalSections({
   onReview,
   onSection,
   onOpenCalendar,
+  clientReviewsEnabled = false,
 }: Props) {
   const manage = canManageTechnical(actor) && data.state !== "closed",
     review = canReviewTechnical(actor, data) && data.state !== "closed",
@@ -356,6 +384,7 @@ export function TechnicalSections({
         <div className="technical-overview-grid">
           <section className="technical-surface">
             <h3>Alcance y condiciones</h3>
+            {data.core.sourceTechnical?.operatingAmount !== undefined && <Detail label="Recurso operativo de la cotización aprobada">{money(data.core.sourceTechnical.operatingAmount)}</Detail>}
             {data.core.sourceTechnical && (
               <details>
                 <summary>Referencia de la propuesta aprobada</summary>
@@ -439,31 +468,183 @@ export function TechnicalSections({
               </p>
             )}
             <p className="technical-muted">
-              Las alertas usan los plazos registrados. No se presume un plazo de
-              acta de 48 horas ni aprobación tácita del cliente.
+              Cada alerta usa el plazo de entrega de la visita o del compromiso.
             </p>
           </section>
         </div>
         <section className="technical-surface">
-          <h3>Recorrido de la operación</h3>
-          <div className="technical-process">
+          <header>
+            <div>
+              <small>RUTA OPERATIVA EN VIVO · QUÉ HACER EN ESTE PROYECTO</small>
+              <h3>Guía paso a paso del proyecto (haz clic en cada etapa para abrirla)</h3>
+            </div>
+          </header>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+              gap: 12,
+              marginTop: 10,
+            }}
+          >
             {[
-              "orders",
-              "budget",
-              "plan",
-              "assignments",
-              "execution",
-              "documents",
-              "reports",
-              "finance",
-            ].map((key, index) => (
+              {
+                key: "orders" as TechnicalSection,
+                step: "01",
+                format: "Orden / Contrato",
+                done: data.orders.length > 0,
+                badge:
+                  data.orders.length > 0
+                    ? `${data.orders.length} orden(es)`
+                    : "Pendiente",
+                howTo:
+                  "Registra el número de orden ARL o contrato, sus horas autorizadas, valor facturado/h y tope de pago/h al consultor.",
+              },
+              {
+                key: "budget" as TechnicalSection,
+                step: "02",
+                format: "GPS-FOR-009",
+                done: data.periods.length > 0,
+                badge:
+                  data.periods.length > 0
+                    ? `${data.periods.length} mes(es)`
+                    : "Por generar",
+                howTo:
+                  "Ingresa el Valor Antes de IVA y meses, y pulsa «Generar / actualizar los meses del proyecto (GPS-FOR-009)» para distribuir Mes Operativo e Imprevisto 10%.",
+              },
+              {
+                key: "plan" as TechnicalSection,
+                step: "03",
+                format: "GPS-FOR-003 / 011",
+                done: data.activities.length > 0,
+                badge:
+                  data.activities.length > 0
+                    ? `${data.activities.length} act. (${summary.plannedHours}h)`
+                    : "Por cargar",
+                howTo:
+                  "Diligencia el ÍTEM A: Información Previa y carga en 1 clic los 28 ítems de GPS-FOR-003 (187h) o las 5 acciones de GPS-FOR-011 (20h).",
+              },
+              {
+                key: "assignments" as TechnicalSection,
+                step: "04",
+                format: "GPS-FOR-009",
+                done: data.assignments.filter((a) => a.status !== "cancelled").length > 0,
+                badge:
+                  data.assignments.filter((a) => a.status !== "cancelled").length > 0
+                    ? `${data.assignments.filter((a) => a.status !== "cancelled").length} asig.`
+                    : "Por asignar",
+                howTo:
+                  "Asigna o reasigna consultor con sus horas y tarifa en 1 clic (desde aquí o desde cada tarjeta del PDT), o agenda visita con mapa.",
+              },
+              {
+                key: "execution" as TechnicalSection,
+                step: "05",
+                format: "Control de Horas",
+                done: data.executions.length > 0,
+                badge:
+                  data.executions.length > 0
+                    ? `${summary.recognizedHours || summary.actualHours}h rep.`
+                    : "Sin reportes",
+                howTo:
+                  "El consultor registra horas ejecutadas desde su asignación y el Director las aprueba aquí en 1 clic («Aprobar horas en 1 clic»).",
+              },
+              {
+                key: "documents" as TechnicalSection,
+                step: "06",
+                format: "GPS-FOR-001 / 004",
+                done: data.documents.length > 0,
+                badge:
+                  data.documents.length > 0
+                    ? `${data.documents.length} doc(s)`
+                    : "Sin actas",
+                howTo:
+                  "Crea y exporta el Acta de Servicios (GPS-FOR-001), Reporte Semanal In Situ (GPS-FOR-004) o Gestión de Actividades (GPS-FOR-011).",
+              },
+              {
+                key: "issues" as TechnicalSection,
+                step: "07",
+                format: "Hallazgos / Riesgos",
+                done: data.issues.length > 0,
+                badge:
+                  data.issues.length > 0
+                    ? `${data.issues.length} seg.`
+                    : "Opcional",
+                howTo:
+                  "Registra compromisos del cliente o de SOLPROSIG, problemas actuales y riesgos con responsable, criticidad y plazo.",
+              },
+              {
+                key: "reports" as TechnicalSection,
+                step: "08",
+                format: "GPS-FOR-005",
+                done: data.reports.length > 0,
+                badge:
+                  data.reports.length > 0
+                    ? `${data.reports.length} informe(s)`
+                    : "Por consolidar",
+                howTo:
+                  "Consolida el corte semanal, mensual o final con aportes de consultores, causas de atraso y exporta el Informe de Avance GPS-FOR-005.",
+              },
+              {
+                key: "finance" as TechnicalSection,
+                step: "09",
+                format: "Pagos y Facturas",
+                done: data.finance.length > 0,
+                badge:
+                  data.finance.length > 0
+                    ? `${data.finance.length} mov.`
+                    : "Al liquidar",
+                howTo:
+                  "Dirección u Operaciones registra los pagos a consultores (según devengado aprobado) y las facturas emitidas al cliente o ARL.",
+              },
+            ].map((item) => (
               <button
-                key={key}
+                key={item.key}
                 type="button"
-                onClick={() => onSection(key as TechnicalSection)}
+                onClick={() => onSection(item.key)}
+                style={{
+                  textAlign: "left",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                  padding: 14,
+                }}
               >
-                <span>{String(index + 1).padStart(2, "0")}</span>
-                {TECHNICAL_SECTIONS.find((item) => item.id === key)?.title}
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    width: "100%",
+                    gap: 8,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      color: "var(--technical-accent)",
+                    }}
+                  >
+                    PASO {item.step} · {item.format}
+                  </span>
+                  <span
+                    className={`technical-status is-${item.done ? "approved" : "pending"}`}
+                  >
+                    {item.badge}
+                  </span>
+                </div>
+                <strong style={{ fontSize: 13.5 }}>
+                  {TECHNICAL_SECTIONS.find((s) => s.id === item.key)?.title}
+                </strong>
+                <span
+                  style={{
+                    fontSize: 11.5,
+                    color: "var(--ink-secondary, #647586)",
+                    lineHeight: 1.5,
+                  }}
+                >
+                  {item.howTo}
+                </span>
               </button>
             ))}
           </div>
@@ -489,14 +670,14 @@ export function TechnicalSections({
               <Detail label="Horas autorizadas">
                 {order.authorizedHours ?? "Por registrar"}
               </Detail>
-              <Detail label="Horas planificadas">
-                {data.activities
-                  .filter(
-                    (item) =>
-                      item.orderId === order.id && item.status !== "cancelled",
-                  )
-                  .reduce((sum, item) => sum + item.plannedHours, 0)}
-              </Detail>
+              {(() => {
+                const control = technicalOrderControl(data, order);
+                return <><Detail label="Programa / tipo">{order.serviceType}</Detail><Detail label="Estado en la ARL">{order.externalStatus}</Detail>
+                  <Detail label="Horas planificadas">{String(control.planned)}</Detail><Detail label="Horas asignadas">{String(control.assigned)}</Detail>
+                  <Detail label="Horas ejecutadas">{String(control.actual)}</Detail><Detail label="Horas reconocidas">{String(control.recognized)}</Detail>
+                  <Detail label="Horas autorizadas menos ejecutadas">{control.remaining ?? "Pendiente"}</Detail>
+                  <Detail label="Soportes pendientes de revisión">{String(control.pendingReview)}</Detail></>;
+              })()}
               <Detail label="Nivel de la orden">{order.level}</Detail>
               <Detail label="Valor autorizado / hora">
                 {money(order.authorizedHourlyValue)}
@@ -552,6 +733,7 @@ export function TechnicalSections({
                     }, 0),
                 )}
               </Detail>
+              {finance && data.finance.filter(f => f.type === "client_invoice" && f.orderId === order.id).map(f => <Detail key={f.id} label={"Factura " + f.reference}>{money(f.amount)} · {labels[f.status]}</Detail>)}
               <Detail label="Contacto">{order.contact}</Detail>
             </dl>
             <p className="technical-prose">{order.notes}</p>
@@ -568,14 +750,17 @@ export function TechnicalSections({
         distribuirse en varios meses.
       </Empty>
     );
-  if (section === "budget")
+  if (section === "budget") {
     return (
       <>
-        <div className="technical-notice">
-          Presupuesto operativo: los importes se registran explícitamente. Los
-          porcentajes comerciales y de imprevistos de la reunión siguen
-          pendientes de confirmar.
-        </div>
+        {canManageTechnical(actor) && (
+          <Gps009BudgetGeneratorBar
+            data={data}
+            actor={actor}
+            busy={busy}
+            onCommand={onCommand}
+          />
+        )}
         <div className="technical-metrics">
           <div>
             <small>Recurso autorizado</small>
@@ -595,7 +780,7 @@ export function TechnicalSections({
             <strong>{money(summary.fixed)}</strong>
           </div>
           <div>
-            <small>Reserva registrada</small>
+            <small>Reserva registrada (Imprevisto)</small>
             <strong>{money(summary.reserve)}</strong>
           </div>
         </div>
@@ -603,281 +788,209 @@ export function TechnicalSections({
           <div className="technical-card-list">
             {[...visiblePeriods]
               .sort((a, b) => a.month.localeCompare(b.month))
-              .map((period) => {
-                const assignments = data.assignments.filter((item) =>
-                    data.activities.some(
-                      (activity) =>
-                        activity.id === item.activityId &&
-                        activity.month === period.month,
-                    ),
-                  ),
-                  planned = assignments.reduce(
-                    (sum, item) =>
-                      sum +
-                      technicalAllocationHours(data, item) *
-                        (item.hourlyPay ?? 0),
-                    0,
-                  ),
-                  total = planned + period.fixedCosts + period.reserveAmount;
-                return (
-                  <article key={period.id} className="technical-surface">
-                    <header>
-                      <h3>{period.month}</h3>
-                      <TechnicalStatus
-                        value={period.approved ? "approved" : "draft"}
-                      />
-                    </header>
-                    <dl>
-                      <Detail label="Recurso del mes">
-                        {money(period.authorizedAmount)}
-                      </Detail>
-                      <Detail label="Asignaciones previstas">
-                        {money(planned)}
-                      </Detail>
-                      <Detail label="Reserva">
-                        {money(period.reserveAmount)}
-                      </Detail>
-                      <Detail label="Fijos">{money(period.fixedCosts)}</Detail>
-                      <Detail label="Disponible sin comprometer">
-                        {period.authorizedAmount === null
-                          ? "Pendiente"
-                          : money(period.authorizedAmount - total)}
-                      </Detail>
-                    </dl>
-                    {period.authorizedAmount !== null &&
-                      period.authorizedAmount > 0 && (
-                        <>
-                          <progress
-                            aria-label={`Planeación del recurso de ${period.month}`}
-                            max={period.authorizedAmount}
-                            value={Math.min(total, period.authorizedAmount)}
-                          />
-                          <small>
-                            {money(total)} previsto de{" "}
-                            {money(period.authorizedAmount)}
-                          </small>
-                        </>
-                      )}
-                    <p className="technical-prose">{period.notes}</p>
-                    {editButton(
-                      "period",
-                      period,
-                      manage && (!period.approved || finance),
-                    )}
-                  </article>
-                );
-              })}
+              .map((period) => (
+                <Gps009PeriodInlineRow
+                  key={period.id}
+                  period={period}
+                  data={data}
+                  manage={manage}
+                  finance={finance}
+                  busy={busy}
+                  onCommand={onCommand}
+                  onEditModal={() => edit("period", period)}
+                />
+              ))}
           </div>
         ) : (
           <Empty>
-            Añade los períodos del proyecto y su recurso de intervención. Los
-            importes vacíos se mantienen pendientes.
+            Usa el botón superior «Generar / actualizar los meses del proyecto»
+            con el modelo GPS-FOR-009 o añade un período manualmente.
           </Empty>
         )}
       </>
     );
-  if (section === "plan")
-    return visibleActivities.length ? (
-      <div className="technical-card-list">
-        {[...visibleActivities]
-          .sort((a, b) => a.month.localeCompare(b.month))
-          .map((activity) => (
-            <article key={activity.id} className="technical-surface">
-              <header>
-                <div>
-                  <small>
-                    {activity.parentId
-                      ? `PDT · ${activityName(activity.parentId)} · `
-                      : "Actividad general · "}
-                    {activity.month} · {labels[activity.hourType]} ·{" "}
-                    {activity.billable
-                      ? "Facturable"
-                      : "Seguimiento no facturable"}
-                  </small>
-                  <h3>{activity.title}</h3>
-                </div>
-                <TechnicalStatus value={activity.status} />
-              </header>
-              <p className="technical-prose">{activity.description}</p>
-              <dl>
-                <Detail label="Horas planificadas">
-                  {activity.plannedHours}
-                </Detail>
-                <Detail label="Orden">
-                  {
-                    data.orders.find((item) => item.id === activity.orderId)
-                      ?.reference
-                  }
-                </Detail>
-                <Detail label="Requisito">{activity.requirement}</Detail>
-                <Detail label="Hallazgo">{activity.finding}</Detail>
-                <Detail label="Acción">{activity.action}</Detail>
-                <Detail label="Entregables y aceptación">
-                  {activity.deliverables}
-                </Detail>
-                <Detail label="Entrega">{activity.dueDate}</Detail>
-              </dl>
-              {activity.verifiedProgress !== null &&
-              activity.verifiedProgress !== undefined ? (
-                <div className="technical-activity-progress">
-                  <span>
-                    Avance técnico verificado por el director:{" "}
-                    {activity.verifiedProgress}%
-                  </span>
-                  <progress
-                    max={100}
-                    value={activity.verifiedProgress}
-                    aria-label={`Avance verificado de ${activity.title}`}
-                  />
-                  <p className="technical-muted">
-                    {activity.progressReviewNotes}
-                  </p>
-                </div>
-              ) : (
-                <p className="technical-muted">
-                  Avance técnico pendiente de verificación; no se calcula a
-                  partir de horas de reloj.
-                </p>
-              )}
-              {review && (
-                <button
-                  type="button"
-                  onClick={() => onReview("activity", activity.id)}
-                >
-                  Verificar avance real
-                </button>
-              )}
-              {activity.reason && <p>{activity.reason}</p>}
-              {editButton("activity", activity)}
-            </article>
-          ))}
-      </div>
-    ) : (
-      <Empty>
-        Desglosa el alcance en actividades, meses y entregables. Los requisitos
-        y hallazgos se registran desde el diagnóstico real.
-      </Empty>
+  }
+  if (section === "plan") {
+    return (
+      <>
+        {review && clientReviewsEnabled && data.activities.length > 0 && <section className="technical-surface"><h3>Revisión del cliente · Gestión de actividades (011)</h3><TechnicalClientReviewLink workspaceId={data.core.id} documentId={data.core.id} sourceKind="activities" recipientEmail={data.core.contactEmail} disabled={busy} /></section>}
+        <Gps003And011PdtHeaderWorkbench
+          actor={actor}
+          data={data}
+          people={people}
+          manage={manage}
+          busy={busy}
+          onCommand={onCommand}
+        />
+        {visibleActivities.length ? (
+          <div className="technical-card-list">
+            {[...visibleActivities]
+              .sort((a, b) => a.month.localeCompare(b.month))
+              .map((activity) => (
+                <GpsPdtActivityInlineCard
+                  key={activity.id}
+                  activity={activity}
+                  data={data}
+                  people={people}
+                  manage={manage}
+                  review={review}
+                  busy={busy}
+                  onCommand={onCommand}
+                  onEditModal={() => edit("activity", activity)}
+                  onReviewActivity={() => onReview("activity", activity.id)}
+                />
+              ))}
+          </div>
+        ) : (
+          <Empty>
+            Diligencia la información previa y registra las actividades reales del proyecto: requisito, hallazgo, acción, procesos participantes, horas, entregable y fechas. Puedes asignar el consultor al crear cada actividad.
+          </Empty>
+        )}
+      </>
     );
+  }
   if (section === "assignments")
-    return visibleAssignments.length ? (
-      <div className="technical-card-list">
-        {visibleAssignments.map((assignment) => (
-          <article key={assignment.id} className="technical-surface">
-            <header>
-              <div>
-                <small>{activityName(assignment.activityId)}</small>
-                <h3>{assignment.personName}</h3>
-              </div>
-              <TechnicalStatus value={assignment.status} />
-            </header>
-            <dl>
-              <Detail label="Horas asignadas">{assignment.hours}</Detail>
-              {canManageTechnical(actor) && (
-                <>
-                  <Detail label="Pago pactado / hora">
-                    {money(assignment.hourlyPay)}
-                  </Detail>
-                  <Detail label="Total previsto">
-                    {assignment.hourlyPay === null
-                      ? "Pendiente"
-                      : money(assignment.hours * assignment.hourlyPay)}
-                  </Detail>
-                  <Detail label="Horas reconocidas">
-                    {data.executions
-                      .filter(
-                        (exec) =>
-                          exec.assignmentId === assignment.id &&
-                          exec.review === "approved" &&
-                          exec.outcome !== "cancelled",
-                      )
-                      .reduce(
-                        (sum, exec) => sum + (exec.recognizedHours ?? 0),
-                        0,
-                      )}
-                  </Detail>
-                  <Detail label="Devengado aprobado">
-                    {assignment.hourlyPay === null
-                      ? "Pendiente"
-                      : money(
-                          data.executions
+    return (
+      <>
+        <Gps009QuickAssignmentBar
+          data={data}
+          people={people}
+          manage={manage}
+          busy={busy}
+          onCommand={onCommand}
+          onOpenModal={onEdit}
+        />
+        {visibleAssignments.length ? (
+          <div className="technical-card-list">
+            {visibleAssignments.map((assignment) => (
+              <article key={assignment.id} className="technical-surface">
+                <header>
+                  <div>
+                    <small>{activityName(assignment.activityId)}</small>
+                    <h3>{assignment.personName}</h3>
+                  </div>
+                  <TechnicalStatus value={assignment.status} />
+                </header>
+                <dl>
+                  <Detail label="Horas asignadas">{assignment.hours}</Detail>
+                  {canManageTechnical(actor) && (
+                    <>
+                      <Detail label="Pago pactado / hora">
+                        {money(assignment.hourlyPay)}
+                      </Detail>
+                      <Detail label="Total previsto">
+                        {assignment.hourlyPay === null
+                          ? "Pendiente"
+                          : money(assignment.hours * assignment.hourlyPay)}
+                      </Detail>
+                      <Detail label="Horas reconocidas">
+                        {data.executions
+                          .filter(
+                            (exec) =>
+                              exec.assignmentId === assignment.id &&
+                              exec.review === "approved" &&
+                              exec.outcome !== "cancelled",
+                          )
+                          .reduce(
+                            (sum, exec) => sum + (exec.recognizedHours ?? 0),
+                            0,
+                          )}
+                      </Detail>
+                      <Detail label="Devengado aprobado">
+                        {assignment.hourlyPay === null
+                          ? "Pendiente"
+                          : money(
+                              data.executions
+                                .filter(
+                                  (exec) =>
+                                    exec.assignmentId === assignment.id &&
+                                    exec.review === "approved" &&
+                                    exec.outcome !== "cancelled",
+                                )
+                                .reduce(
+                                  (sum, exec) =>
+                                    sum +
+                                    (exec.recognizedHours ?? 0) *
+                                      (assignment.hourlyPay ?? 0),
+                                  0,
+                                ),
+                            )}
+                      </Detail>
+                      <Detail label="Pagado en finanzas">
+                        {money(
+                          data.finance
                             .filter(
-                              (exec) =>
-                                exec.assignmentId === assignment.id &&
-                                exec.review === "approved" &&
-                                exec.outcome !== "cancelled",
+                              (mov) =>
+                                mov.type === "consultant_payment" &&
+                                mov.status === "paid" &&
+                                mov.assignmentId === assignment.id,
                             )
-                            .reduce(
-                              (sum, exec) =>
-                                sum +
-                                (exec.recognizedHours ?? 0) *
-                                  (assignment.hourlyPay ?? 0),
-                              0,
-                            ),
+                            .reduce((sum, mov) => sum + mov.amount, 0),
                         )}
+                      </Detail>
+                    </>
+                  )}
+                  <Detail label="Inicio (Bogotá)">
+                    {assignment.start
+                      ? new Date(assignment.start).toLocaleString("es-CO", {
+                          timeZone: "America/Bogota",
+                        })
+                      : "Sin agendar"}
                   </Detail>
-                  <Detail label="Pagado en finanzas">
-                    {money(
-                      data.finance
-                        .filter(
-                          (mov) =>
-                            mov.type === "consultant_payment" &&
-                            mov.status === "paid" &&
-                            mov.assignmentId === assignment.id,
-                        )
-                        .reduce((sum, mov) => sum + mov.amount, 0),
-                    )}
+                  <Detail label="Fin (Bogotá)">
+                    {assignment.end
+                      ? new Date(assignment.end).toLocaleString("es-CO", {
+                          timeZone: "America/Bogota",
+                        })
+                      : "Sin agendar"}
                   </Detail>
-                </>
-              )}
-              <Detail label="Inicio (Bogotá)">
-                {assignment.start
-                  ? new Date(assignment.start).toLocaleString("es-CO", {
-                      timeZone: "America/Bogota",
-                    })
-                  : "Sin agendar"}
-              </Detail>
-              <Detail label="Fin (Bogotá)">
-                {assignment.end
-                  ? new Date(assignment.end).toLocaleString("es-CO", {
-                      timeZone: "America/Bogota",
-                    })
-                  : "Sin agendar"}
-              </Detail>
-              <Detail label="Ubicación">
-                {assignment.location?.label ||
-                  assignment.location?.municipality}
-              </Detail>
-            </dl>
-            <p>{assignment.notes}</p>
-            {assignment.reason && <p>Motivo: {assignment.reason}</p>}
-            <div className="technical-actions">
-              {editButton("assignment", assignment)}
-              {assignment.start && onOpenCalendar && (
-                <button
-                  type="button"
-                  onClick={() => onOpenCalendar(assignment.id)}
-                >
-                  Ver en agenda →
-                </button>
-              )}
-              {assignment.location && (
-                <a
-                  href={`https://www.openstreetmap.org/?mlat=${assignment.location.latitude}&mlon=${assignment.location.longitude}#map=17/${assignment.location.latitude}/${assignment.location.longitude}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Abrir ubicación ↗
-                </a>
-              )}
-            </div>
-          </article>
-        ))}
-      </div>
-    ) : (
-      <Empty>
-        Asigna personas del directorio real. Cada visita puede tener horario y
-        coordenadas, vinculados al calendario compartido.
-      </Empty>
+                  <Detail label="Ubicación">
+                    {assignment.location?.label ||
+                      assignment.location?.municipality}
+                  </Detail>
+                </dl>
+                <p>{assignment.notes}</p>
+                {assignment.reason && <p>Motivo: {assignment.reason}</p>}
+                <div className="technical-actions">
+                  {editButton("assignment", assignment)}
+                  {assignment.start && onOpenCalendar && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenCalendar(assignment.id)}
+                    >
+                      Ver en agenda →
+                    </button>
+                  )}
+                  {assignment.location && (
+                    <a
+                      href={`https://www.openstreetmap.org/?mlat=${assignment.location.latitude}&mlon=${assignment.location.longitude}#map=17/${assignment.location.latitude}/${assignment.location.longitude}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Abrir ubicación ↗
+                    </a>
+                  )}
+                </div>
+                <GpsAssignmentInlineActions
+                  assignment={assignment}
+                  data={data}
+                  people={people}
+                  actor={actor}
+                  manage={manage}
+                  busy={busy}
+                  onCommand={onCommand}
+                  onOpenModal={onEdit}
+                />
+              </article>
+            ))}
+          </div>
+        ) : (
+          <Empty>
+            Usa la barra superior de asignación rápida para asignar un consultor
+            con sus horas y tarifa en 1 clic.
+          </Empty>
+        )}
+      </>
     );
   if (section === "execution")
     return visibleExecutions.length ? (
@@ -957,6 +1070,15 @@ export function TechnicalSections({
                 </button>
               )}
             </div>
+            <GpsExecutionQuickApproveRow
+              execution={execution}
+              data={data}
+              actor={actor}
+              review={review}
+              busy={busy}
+              onCommand={onCommand}
+              onOpenModal={onEdit}
+            />
           </article>
         ))}
       </div>
@@ -967,9 +1089,20 @@ export function TechnicalSections({
       </Empty>
     );
   if (section === "documents")
-    return visibleDocuments.length ? (
-      <div className="technical-card-list">
-        {visibleDocuments.map((document) => (
+    return (
+      <>
+        {data.state !== "closed" && (
+          <GpsDocumentsLauncherBar
+            onSection={onSection}
+            data={data}
+            actor={actor}
+            busy={busy}
+            onOpenModal={onEdit}
+          />
+        )}
+        {visibleDocuments.length ? (
+          <div className="technical-card-list">
+            {visibleDocuments.map((document) => (
           <article key={document.id} className="technical-surface">
             <header>
               <div>
@@ -995,6 +1128,19 @@ export function TechnicalSections({
                 Formato registrado: {document.templateName || "Sin identificar"}
               </p>
             )}
+            {(document.type === "visit_record" || document.type === "weekly_report") && <TechnicalOperationalRecordView kind={document.type} data={data} values={document.recordData} rows={document.recordRows} />}
+            {manage && document.status === "approved" && ["clientCommitments","companyCommitments","risks","commitments"].flatMap(key =>
+              (document.recordRows?.[key] || []).map((row,i) => {
+                if (!row.description) return null;
+                const sourceRow = key + "/" + i;
+                const tracked = data.issues.find(issue => issue.sourceDocumentId === document.id && issue.sourceRow === sourceRow);
+                return <button type="button" key={sourceRow} onClick={() => tracked ? onSection("issues") : edit("issue", {
+                  ...emptyTechnicalItem("issue", data, actor), sourceDocumentId: document.id, sourceRow, activityId: document.activityId,
+                  title: String(row.description).slice(0,200), description: row.description, owner: row.owner || "", dueDate: row.dueDate || "",
+                  type: key === "risks" ? "risk" : "commitment", responsibleParty: key === "clientCommitments" ? "client" : "solprosig",
+                  immediateAction: row.solution || ""
+                })}>{tracked ? "Ver seguimiento" : "Abrir seguimiento"} · {row.description}</button>;
+              }))}
             <p className="technical-prose">{document.summary}</p>
             <p className="technical-prose">{document.results}</p>
             <p className="technical-prose">{document.commitments}</p>
@@ -1032,6 +1178,14 @@ export function TechnicalSections({
               </p>
             )}
             <div className="technical-actions">
+              {document.type !== "arl_attachment" && <TechnicalExportMenu
+                label={`Exportar formato oficial (${(document.templateName || "GPS-FOR-001").split("·")[0].trim()})`}
+                onExport={(format) => exportTechnicalDocumentOfficial(data, document, format)}
+              />}
+              {review && document.status === "approved" && !document.officialTemplatePending && (
+                clientReviewsEnabled ? <TechnicalClientReviewLink workspaceId={data.core.id} documentId={document.id} recipientEmail={data.core.contactEmail} disabled={busy} />
+                : <small className="technical-muted">Sincroniza el proyecto para compartir una revisión con el cliente.</small>
+              )}
               {editButton(
                 "document",
                 document,
@@ -1073,9 +1227,12 @@ export function TechnicalSections({
       </div>
     ) : (
       <Empty>
-        Relaciona actas, reportes semanales y entregables con su actividad.
-        Puedes trabajar el contenido mientras llegan los formatos oficiales.
+        Registra Actas de Servicios (GPS-FOR-001 V004), Reportes Semanales In
+        Situ (GPS-FOR-004 V003), Gestión de Actividades (GPS-FOR-011 V002) o
+        Soportes de Cronograma PDT (GPS-FOR-003 V003).
       </Empty>
+    )}
+    </>
     );
   if (section === "issues")
     return visibleIssues.length ? (
@@ -1133,12 +1290,8 @@ export function TechnicalSections({
             <p className="technical-prose">{report.scope}</p>
             <p className="technical-prose">{report.results}</p>
             <p className="technical-prose">{report.obstacles}</p>
-            <button
-              type="button"
-              onClick={() => exportTechnicalReport(data, report)}
-            >
-              Exportar informe de trabajo
-            </button>
+            <TechnicalOperationalRecordView kind="progress_report" data={data} values={report.reportData} rows={report.reportRows} />
+            <TechnicalExportMenu label={report.cadence === "final" ? "Exportar informe final gerencial" : "Exportar informe de avance (GPS-FOR-005)"} onExport={(format) => exportTechnicalReport(data, report, format)} />
             <h4>Aportes del período</h4>
             {report.contributors.length ? (
               report.contributors.map((person) => (
@@ -1197,10 +1350,9 @@ export function TechnicalSections({
                 </button>
               )}
             </div>
-            <small>
-              El informe consolidado conserva los aportes. No se ha enviado al
-              cliente automáticamente.
-            </small>
+            {review && report.status === "approved" && (clientReviewsEnabled
+              ? <TechnicalClientReviewLink workspaceId={data.core.id} documentId={report.id} sourceKind="report" recipientEmail={data.core.contactEmail} disabled={busy} />
+              : <small>Sincroniza el proyecto para compartir el informe aprobado.</small>)}
           </article>
         ))}
       </div>
@@ -1210,7 +1362,10 @@ export function TechnicalSections({
         habilita al recibirlos y requiere al director.
       </Empty>
     );
-  if (section === "finance")
+  if (section === "finance") {
+    const balance = technicalMonthlyBalance(data);
+    const hasResult = balance.length > 0 && balance.every(r => r.operatingResult !== null);
+    const operatingResult = balance.reduce((sum,r) => sum + (r.operatingResult ?? 0),0);
     return (
       <>
         <div className="technical-metrics">
@@ -1232,6 +1387,10 @@ export function TechnicalSections({
             <small>Pendiente por pagar (aprobado)</small>
             <strong>{money(summary.consultantPendingPay)}</strong>
           </div>
+          {summary.unallocatedConsultantPayments > 0 && <div>
+            <small>Pagos históricos por vincular a un consultor</small>
+            <strong>{money(summary.unallocatedConsultantPayments)}</strong>
+          </div>}
           <div>
             <small>Gastos operativos pagados</small>
             <strong>{money(summary.operatingExpenses)}</strong>
@@ -1256,6 +1415,27 @@ export function TechnicalSections({
           previstas y los gastos/pagos realizados se muestran por separado para
           evitar sumarlos dos veces.
         </p>
+        {finance && (
+          <div className="technical-actions" style={{ marginBottom: 12 }}>
+            <TechnicalExportMenu label="Exportar Control Financiero (GPS-FOR-009 V002)" onExport={(format) => exportTechnicalFinancialControlGps009(data, undefined, format)} />
+            <button
+              type="button"
+              onClick={() => exportTechnicalCompliance(data)}
+            >
+              Exportar CSV de Cumplimiento y Horas
+            </button>
+          </div>
+        )}
+        {finance && <section className="technical-surface">
+          <h3>Liquidación por mes</h3>
+          <div className="technical-table-scroll"><table className="technical-matrix-table">
+            <thead><tr>{["Mes", "Recurso autorizado", "Adicionales recibidos", "Gastos y pagos", "Saldo del mes", "Saldo acumulado", "Facturas cobradas", "Resultado operativo"].map(label => <th key={label}>{label}</th>)}</tr></thead>
+            <tbody>{balance.map(row => <tr key={row.month}><td>{row.month}</td>{[row.resource, row.additional, row.expenses, row.balance, row.cumulative, row.collected, row.operatingResult].map((v,i) => <td key={i}>{money(v)}</td>)}</tr>)}</tbody>
+          </table></div>
+          <p><strong>{hasResult ? (operatingResult < 0 ? "Pérdida operativa registrada: " : "Resultado operativo registrado: ") + money(operatingResult) : "Resultado operativo pendiente de bases netas o tarifas"}</strong></p>
+          <p>El resultado usa las facturas sin impuestos, los gastos netos y los honorarios por horas reconocidas. Los recursos adicionales cuentan como ingreso cuando se facturan.</p>
+          <p>Resultado de caja por facturas cobradas menos gastos y pagos registrados: <strong>{money(summary.collectedFromClient - summary.expenses)}</strong></p>
+        </section>}
         {technicalConsultantEconomics(data).length > 0 && (
           <section className="technical-surface">
             <h3>Liquidación económica por consultor</h3>
@@ -1353,6 +1533,7 @@ export function TechnicalSections({
         </section>
       </>
     );
+  }
   return visibleHistory.length ? (
     <ol className="technical-history">
       {[...visibleHistory].reverse().map((item) => (
@@ -1383,6 +1564,7 @@ export function TechnicalSections({
                 review_activity: "Verificación de avance técnico",
                 calendar_change: "Reprogramación en agenda",
                 finance: "Movimiento económico",
+                project_data: "Datos operativos del proyecto",
                 activate: "Activación del proyecto",
                 close: "Liquidación y cierre",
               } as Record<string, string>

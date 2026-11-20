@@ -21,8 +21,12 @@ const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 
 const VerifyPilaSchema = z.object({
   facilitador_id: z.string().uuid(),
-  periodo_mes_anio: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
-  numero_planilla_pila: z.string().min(4).max(50),
+  periodo_mes_anio: z
+    .string()
+    .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+    .optional()
+    .or(z.literal("")),
+  numero_planilla_pila: z.string().max(50).optional().or(z.literal("")),
   operador_pila: z.enum(["SOI", "MI_PLANILLA", "APORTES_EN_LINEA", "ASOPAGOS"]).optional(),
   eps_afiliada: z.string().max(100).optional(),
   arl_afiliada: z.string().max(100).optional(),
@@ -72,6 +76,115 @@ serve(async (req: Request) => {
     await assertFacilitator(accessContext, input.facilitador_id);
     const supabase = accessContext.admin;
 
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota", year: "numeric", month: "2-digit" }).formatToParts(new Date());
+    const currentPeriod = `${parts.find(part => part.type === "year")?.value}-${parts.find(part => part.type === "month")?.value}`;
+
+    // Regla de seguridad: Un facilitador externo solo puede cargar soporte (queda en espera de Coordinación de Operaciones)
+    const esCoordinacionOperacionesODireccionGeneral =
+      accessContext.role === "admin_operaciones" ||
+      accessContext.role === "gerencia_general";
+    const aprobadoEfectivo = esCoordinacionOperacionesODireccionGeneral ? input.aprobar_por_operaciones : false;
+    const isExplicitRevocation =
+      esCoordinacionOperacionesODireccionGeneral &&
+      input.aprobar_por_operaciones === false &&
+      !input.archivo_base64;
+
+    const targetPeriod = /^\d{4}-(0[1-9]|1[0-2])$/.test(input.periodo_mes_anio || "")
+      ? (input.periodo_mes_anio as string)
+      : currentPeriod;
+
+    if (isExplicitRevocation) {
+      const revocationNote =
+        input.observaciones_auditoria?.trim() ||
+        "Bloqueo / revocación manual por Coordinación de Operaciones o Dirección.";
+
+      const { data: existingRow, error: existingError } = await supabase
+        .from("validaciones_seguridad_social")
+        .select("id, numero_planilla_pila, soporte_pago_url")
+        .eq("facilitador_id", input.facilitador_id)
+        .eq("periodo_mes_anio", targetPeriod)
+        .maybeSingle();
+
+      if (existingError) {
+        throw new Error(`No se pudo consultar la validación PILA actual: ${existingError.message}`);
+      }
+
+      let revokedRecord: any = null;
+      if (existingRow?.id) {
+        const { data: updatedRow, error: updateErr } = await supabase
+          .from("validaciones_seguridad_social")
+          .update({
+            verificado_por_operaciones: false,
+            verificado_por_usuario: null,
+            fecha_verificacion: null,
+            bloqueado_para_servicio: true,
+            observaciones_auditoria: revocationNote,
+          })
+          .eq("id", existingRow.id)
+          .select("*, facilitadores(nombre_completo, documento_identidad, linea_operativa)")
+          .single();
+        if (updateErr) {
+          throw new Error(`No se pudo bloquear al facilitador: ${updateErr.message}`);
+        }
+        revokedRecord = updatedRow;
+      } else {
+        const { data: insertedRow, error: insertErr } = await supabase
+          .from("validaciones_seguridad_social")
+          .upsert(
+            {
+              facilitador_id: input.facilitador_id,
+              periodo_mes_anio: targetPeriod,
+              numero_planilla_pila: (input.numero_planilla_pila || "").trim() || "BLOQUEO-OPS",
+              operador_pila: input.operador_pila || null,
+              eps_afiliada: input.eps_afiliada?.trim() || null,
+              arl_afiliada: input.arl_afiliada?.trim() || null,
+              ibc_reportado: input.ibc_reportado ?? null,
+              soporte_pago_url: input.soporte_pago_url?.trim() || "bloqueo-manual://operaciones",
+              verificado_por_operaciones: false,
+              verificado_por_usuario: null,
+              fecha_verificacion: null,
+              bloqueado_para_servicio: true,
+              observaciones_auditoria: revocationNote,
+            },
+            { onConflict: "facilitador_id,periodo_mes_anio" },
+          )
+          .select("*, facilitadores(nombre_completo, documento_identidad, linea_operativa)")
+          .single();
+        if (insertErr) {
+          throw new Error(`No se pudo registrar el bloqueo del facilitador: ${insertErr.message}`);
+        }
+        revokedRecord = insertedRow;
+      }
+
+      if (targetPeriod !== currentPeriod) {
+        await supabase
+          .from("validaciones_seguridad_social")
+          .update({
+            verificado_por_operaciones: false,
+            verificado_por_usuario: null,
+            fecha_verificacion: null,
+            bloqueado_para_servicio: true,
+            observaciones_auditoria: revocationNote,
+          })
+          .eq("facilitador_id", input.facilitador_id)
+          .eq("periodo_mes_anio", currentPeriod);
+      }
+
+      return jsonResponse({
+        status: "FACILITADOR_BLOQUEADO_OPERACIONES",
+        ocr_audit: { ocrExecuted: false },
+        validacion: revokedRecord,
+      });
+    }
+
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.periodo_mes_anio || "")) {
+      throw new Error("Indica un período PILA válido (AAAA-MM).");
+    }
+    const cleanPlanilla = (input.numero_planilla_pila || "").trim();
+    if (cleanPlanilla.length < 4) {
+      throw new Error("El número de planilla PILA debe tener al menos 4 caracteres.");
+    }
+
     let finalSoporteUrl = input.soporte_pago_url?.trim() || "";
     let ocrResult: Awaited<ReturnType<typeof runGeminiPilaOcr>> = {
       ocrExecuted: false,
@@ -92,7 +205,7 @@ serve(async (req: Request) => {
       if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error("El soporte debe tener entre 1 byte y 10 MB.");
       if (!finalSoporteUrl) {
         const ext = input.archivo_mime_type === "application/pdf" ? "pdf" : input.archivo_mime_type === "image/jpeg" ? "jpg" : "png";
-        const storagePath = `${accessContext.user.id}/${input.periodo_mes_anio}/${input.facilitador_id}_${crypto.randomUUID()}.${ext}`;
+        const storagePath = `${accessContext.user.id}/${targetPeriod}/${input.facilitador_id}_${crypto.randomUUID()}.${ext}`;
 
         const { error: uploadError } = await supabase.storage
           .from("auditoria-operaciones")
@@ -121,24 +234,17 @@ serve(async (req: Request) => {
     if (proofError || !proof?.signedUrl) throw new Error("El soporte no existe o no tienes permiso para utilizarlo.");
     finalSoporteUrl = `storage://auditoria-operaciones/${objectPath}`;
 
-    // Regla de seguridad: Un facilitador externo solo puede cargar soporte (queda en espera de Coordinación de Operaciones)
-    const esCoordinacionOperacionesODireccionGeneral =
-      accessContext.role === "admin_operaciones" ||
-      accessContext.role === "gerencia_general";
-    const aprobadoEfectivo = esCoordinacionOperacionesODireccionGeneral ? input.aprobar_por_operaciones : false;
-    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota", year: "numeric", month: "2-digit" }).formatToParts(new Date());
-    const currentPeriod = `${parts.find(part => part.type === "year")?.value}-${parts.find(part => part.type === "month")?.value}`;
-    if (aprobadoEfectivo && input.periodo_mes_anio !== currentPeriod) throw new Error("Solo se puede habilitar una planilla del período actual.");
-    if (aprobadoEfectivo && ocrResult.ocrExecuted && (ocrResult.estadoPagoDetectado !== "PAGADA" || ocrResult.periodoDetectado !== input.periodo_mes_anio)) throw new Error("El soporte analizado no confirma el pago y período indicados. Revisa la planilla antes de habilitarla.");
+    if (aprobadoEfectivo && targetPeriod !== currentPeriod) throw new Error("Solo se puede habilitar una planilla del período actual.");
+    if (aprobadoEfectivo && ocrResult.ocrExecuted && (ocrResult.estadoPagoDetectado !== "PAGADA" || ocrResult.periodoDetectado !== targetPeriod)) throw new Error("El soporte analizado no confirma el pago y período indicados. Revisa la planilla antes de habilitarla.");
 
     const { data: record, error } = await supabase
       .from("validaciones_seguridad_social")
       .upsert(
         {
           facilitador_id: input.facilitador_id,
-          periodo_mes_anio: input.periodo_mes_anio,
+          periodo_mes_anio: targetPeriod,
           numero_planilla_pila:
-            ocrResult.numeroPlanillaDetectado || input.numero_planilla_pila,
+            ocrResult.numeroPlanillaDetectado || cleanPlanilla,
           operador_pila: input.operador_pila || null,
           eps_afiliada: input.eps_afiliada?.trim() || null,
           arl_afiliada: ocrResult.arlDetectada || input.arl_afiliada?.trim() || null,

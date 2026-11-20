@@ -77,6 +77,7 @@ interface CotizadorTriPanelProps {
   currentRole: RolSistema;
   consecutivoActual: string;
   cotizacionesGuardadas: CotizacionGuardadaRecord[];
+  catalogoDinamicas?: DinamicaRagItem[];
   onLoadSavedQuote: (cot: CotizacionGuardadaRecord) => void;
 
   canal: CanalCliente;
@@ -168,6 +169,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   currentRole,
   consecutivoActual,
   cotizacionesGuardadas,
+  catalogoDinamicas = [],
   onLoadSavedQuote,
 
   canal,
@@ -284,6 +286,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   }, [isRunningPipeline]);
   const enfoque = generationOptions.approach ?? "operativo";
   const customPrompt = generationOptions.instructions ?? "";
+  const [quickUpdateText, setQuickUpdateText] = useState("");
   const setCustomPrompt = (instructions: string) => onChangeGenerationOptions({ ...generationOptions, instructions });
   const objectiveText = matchedDinamica.objetivo_pedagogico;
   const setObjectiveText = onUpdateObjective;
@@ -690,7 +693,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   </div> : null;
 
   const handleRunPipelineWithMobileSwitch = () => {
-    handleGenerateQuote({ approach: enfoque, instructions: customPrompt });
+    handleGenerateQuote({ ...generationOptions, approach: enfoque, instructions: customPrompt });
     if (typeof window !== "undefined" && window.innerWidth <= 900) {
       setMobileCol(2);
     }
@@ -1054,8 +1057,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 onChange={(e) => {
                   const next = e.target.value as TipoActividad;
                   setTipoActividad(next);
-                  if (next === "LUDICA") setTematicaSst(tematicasChips[0]);
-                  else if (next === "NO_LUDICA") setTematicaSst(tematicasChips[3] || "Consultoría Técnica SG-SST");
+                  if (!tematicaSst.trim() || tematicasChips.includes(tematicaSst)) {
+                    if (next === "LUDICA") setTematicaSst(tematicasChips[0]);
+                    else if (next === "NO_LUDICA") setTematicaSst(tematicasChips[3] || "Consultoría Técnica SG-SST");
+                  }
                 }}
                 style={{ fontWeight: 600, width: "100%" }}
               >
@@ -1065,34 +1070,56 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               </select>
             </div>
 
-            {/* 4. TEMÁTICA SST (LISTA DESPLEGABLE CON MODO ESCRITURA, SIN TARJETAS DUPLICADAS) */}
+            {/* 4. TEMÁTICA SST (LIBRE O SUGERIDA — SIN BLOQUEOS PARA QUE LA IA PUEDA DEFINIRLA) */}
             <div className="field-group">
               <div className="field-label" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span>4. Temática SST</span>
+                <span>4. Temática SST (opcional si la define Gemini)</span>
                 <button
                   type="button"
                   className="auth-inline-link"
                   style={{ fontSize: 11, fontWeight: 700, padding: 0 }}
                   onClick={() => setIsCustomTematica(!isCustomTematica)}
-                  title="Alternar entre lista desplegable y escritura libre"
+                  title="Alternar entre escritura libre con sugerencias y selector cerrado"
                 >
-                  {isCustomTematica ? "Elegir del catálogo" : "Escribir temática personalizada"}
+                  {isCustomTematica ? "Ver catálogo completo" : "Escribir libre o dejar a IA"}
                 </button>
               </div>
 
-              {isCustomTematica ? (
+              {!isCustomTematica && tematicasChips.includes(tematicaSst) ? (
+                <div style={{ display: "flex", gap: 8 }}>
+                  <select
+                    className="input-clean"
+                    value={tematicaSst}
+                    onChange={(e) => {
+                      if (e.target.value === "__CUSTOM__") {
+                        setIsCustomTematica(true);
+                        setTematicaSst("");
+                      } else {
+                        setTematicaSst(e.target.value);
+                        handleTextAdaptiveCheck(e.target.value);
+                      }
+                    }}
+                    style={{ fontWeight: 600, flex: 1 }}
+                  >
+                    <option value="">Definida por la IA según instrucciones...</option>
+                    {tematicasChips.map((tema) => (
+                      <option key={tema} value={tema}>{tema}</option>
+                    ))}
+                    <option value="__CUSTOM__">Escribir temática libre...</option>
+                  </select>
+                </div>
+              ) : (
                 <div style={{ display: "flex", gap: 8 }}>
                   <input
                     type="text"
                     list="tematicas-sst-datalist"
                     className="input-clean"
                     value={tematicaSst}
-                    autoFocus
                     onChange={(e) => {
                       setTematicaSst(e.target.value);
                       handleTextAdaptiveCheck(e.target.value);
                     }}
-                    placeholder="Escribe la temática personalizada aquí..."
+                    placeholder="Escribe la temática o déjalo vacío para que Gemini la proponga..."
                     style={{ fontWeight: 600, flex: 1 }}
                   />
                   <datalist id="tematicas-sst-datalist">
@@ -1100,42 +1127,18 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       <option key={tema} value={tema} />
                     ))}
                   </datalist>
-                  <button
-                    type="button"
-                    className="action-btn-outline"
-                    onClick={() => {
-                      setIsCustomTematica(false);
-                      if (!tematicasChips.includes(tematicaSst)) {
-                        setTematicaSst(tematicasChips[0]);
-                      }
-                    }}
-                    title="Volver a la lista desplegable"
-                    style={{ fontSize: 12, padding: "0 12px", whiteSpace: "nowrap", height: 40 }}
-                  >
-                    Ver lista
-                  </button>
+                  {tematicaSst.trim() && (
+                    <button
+                      type="button"
+                      className="action-btn-outline"
+                      onClick={() => setTematicaSst("")}
+                      title="Dejar que la IA proponga la temática"
+                      style={{ fontSize: 11.5, padding: "0 10px", whiteSpace: "nowrap", height: 40 }}
+                    >
+                      Dejar a IA
+                    </button>
+                  )}
                 </div>
-              ) : (
-                <select
-                  className="input-clean"
-                  value={tematicasChips.includes(tematicaSst) ? tematicaSst : "__CUSTOM__"}
-                  onChange={(e) => {
-                    if (e.target.value === "__CUSTOM__") {
-                      setIsCustomTematica(true);
-                      setTematicaSst("");
-                    } else {
-                      setTematicaSst(e.target.value);
-                      handleTextAdaptiveCheck(e.target.value);
-                    }
-                  }}
-                  style={{ fontWeight: 600, width: "100%" }}
-                >
-                  <option value="" disabled>Selecciona una temática del catálogo...</option>
-                  {tematicasChips.map((tema) => (
-                    <option key={tema} value={tema}>{tema}</option>
-                  ))}
-                  <option value="__CUSTOM__">Escribir otra temática personalizada...</option>
-                </select>
               )}
             </div>
 
@@ -1873,6 +1876,91 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 </div>
               </div>
 
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 10 }}>
+                <div>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: "var(--ink-secondary)", display: "block", marginBottom: 4 }}>
+                    Base de creación
+                  </span>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {[
+                      { id: "nuevo", label: "Crear nueva" },
+                      { id: "catalogo_existente", label: "Basar en existente" },
+                      { id: "mejorar_actual", label: "Modificar actual" },
+                    ].map((opt) => {
+                      const active = (generationOptions.sourceMode ?? "nuevo") === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={active ? "action-btn-primary" : "action-btn-outline"}
+                          style={{ fontSize: 11.5, padding: "5px 10px", height: "auto" }}
+                          onClick={() =>
+                            onChangeGenerationOptions({
+                              ...generationOptions,
+                              sourceMode: opt.id as "nuevo" | "catalogo_existente" | "mejorar_actual",
+                            })
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {(generationOptions.sourceMode ?? "nuevo") === "catalogo_existente" && catalogoDinamicas.length > 0 && (
+                  <label style={{ fontSize: 11.5, fontWeight: 600, display: "flex", flexDirection: "column", gap: 4 }}>
+                    <span>Actividad o servicio del catálogo a tomar como base</span>
+                    <select
+                      className="input-clean"
+                      value={generationOptions.baseDinamicaId || matchedDinamica.id}
+                      onChange={(e) =>
+                        onChangeGenerationOptions({
+                          ...generationOptions,
+                          baseDinamicaId: e.target.value,
+                        })
+                      }
+                    >
+                      {catalogoDinamicas.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.codigo_dinamica} · {item.titulo}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                <div>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: "var(--ink-secondary)", display: "block", marginBottom: 4 }}>
+                    Control de parámetros del Panel 1
+                  </span>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {[
+                      { id: "ai_flexible", label: "IA libre (puede ajustar todo)" },
+                      { id: "strict_params", label: "Estricto a mis parámetros" },
+                    ].map((opt) => {
+                      const active = (generationOptions.strictness ?? "ai_flexible") === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={active ? "action-btn-primary" : "action-btn-outline"}
+                          style={{ fontSize: 11.5, padding: "5px 10px", height: "auto" }}
+                          onClick={() =>
+                            onChangeGenerationOptions({
+                              ...generationOptions,
+                              strictness: opt.id as "ai_flexible" | "strict_params",
+                            })
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
               <div className="quote-prompt-field">
                 <label htmlFor="quote-custom-prompt">Instrucciones para la propuesta</label>
                 <textarea
@@ -1884,7 +1972,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     setCustomPrompt(e.target.value);
                     handleTextAdaptiveCheck(e.target.value);
                   }}
-                  placeholder="Describe qué quieres lograr, con quiénes, las actividades que imaginas y tus restricciones. Ej.: 17 supervisores, 2 horas, liderazgo preventivo, sin diapositivas; apertura, reto por equipos y cierre con compromisos."
+                  placeholder="Describe qué quieres lograr, si la IA debe definir la temática, cambiar duración/aforo o modificar la propuesta actual."
                   aria-describedby="quote-prompt-hint"
                   onKeyDown={(e) => {
                     if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !isRunningPipeline) {
@@ -1903,7 +1991,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       title="Analiza el texto y ajusta duración, aforo o espacio si no los has bloqueado en el menú"
                       style={{ height: 32, padding: "0 10px", fontSize: 11, fontWeight: 700 }}
                     >
-                      ✨ Extraer parámetros
+                      Extraer parámetros
                     </button>
                     <button
                       type="button"
@@ -1946,6 +2034,30 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             </div>
 
             <ProposalSummary draft={proposalDraft} />
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+              <button
+                type="button"
+                className="action-btn-outline"
+                style={{ fontSize: 12, padding: "6px 12px", flex: 1 }}
+                onClick={() => setEditingAll(true)}
+              >
+                Editar contenido manual
+              </button>
+              <button
+                type="button"
+                className="action-btn-outline"
+                style={{ fontSize: 12, padding: "6px 12px", flex: 1 }}
+                onClick={() => {
+                  onChangeGenerationOptions({
+                    ...generationOptions,
+                    sourceMode: "mejorar_actual",
+                  });
+                  document.getElementById("quote-custom-prompt")?.focus();
+                }}
+              >
+                Refinar actual con IA
+              </button>
+            </div>
             </>
             )}
 
@@ -2051,6 +2163,65 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
           </div>
 
           <div className="panel-body">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!quickUpdateText.trim() || isRunningPipeline) return;
+                onChangeGenerationOptions({
+                  ...generationOptions,
+                  sourceMode: "mejorar_actual",
+                  instructions: quickUpdateText.trim(),
+                });
+                handleGenerateQuote({
+                  ...generationOptions,
+                  approach: enfoque,
+                  sourceMode: "mejorar_actual",
+                  instructions: quickUpdateText.trim(),
+                });
+                setQuickUpdateText("");
+              }}
+              style={{
+                display: "flex",
+                gap: 8,
+                flexWrap: "wrap",
+                alignItems: "center",
+                padding: "10px 12px",
+                borderRadius: 8,
+                background: "var(--bg-surface-subtle)",
+                border: "1px solid var(--border-hairline)",
+                marginBottom: 12,
+              }}
+            >
+              <input
+                type="text"
+                className="input-clean"
+                value={quickUpdateText}
+                onChange={(e) => setQuickUpdateText(e.target.value)}
+                maxLength={FIELD_LIMITS.instructions}
+                placeholder="Actualización rápida con IA: ej. 'hazla de 3 horas enfocada en riesgos en altura'..."
+                style={{ flex: 1, minWidth: 220, height: 36, fontSize: 12.5 }}
+              />
+              <button
+                type="submit"
+                className="action-btn-primary"
+                disabled={isRunningPipeline || !quickUpdateText.trim()}
+                style={{ height: 36, padding: "0 14px", fontSize: 12, whiteSpace: "nowrap" }}
+              >
+                {isRunningPipeline ? "Actualizando..." : "Actualizar con IA"}
+              </button>
+              <button
+                type="button"
+                className="action-btn-outline"
+                style={{ height: 36, padding: "0 12px", fontSize: 12, whiteSpace: "nowrap" }}
+                onClick={() => {
+                  setEditingAll(true);
+                  setMobileCol(2);
+                }}
+              >
+                Editar manual
+              </button>
+            </form>
+
             <div className="doc-variant-tabs" role="tablist" aria-label="Variantes Documentales">
               <button
                 type="button"

@@ -11,6 +11,7 @@
 // ========================================================================================
 
 import React, { useState, useEffect, useRef, FC } from "react";
+import { appStorage as localStorage } from "../lib/accountStorage";
 import { RolSistema } from "../types/enterprise";
 import { canAccessModule, normalizeRole } from "../../supabase/functions/_shared/accessControl.ts";
 
@@ -27,6 +28,35 @@ export type ProcesoSolprosigId =
   | "RESULTADOS"
   | "SATISFACCION";
 
+export interface MapaProcesosMetrics {
+  lineaACount: number;
+  lineaBCount: number;
+  arlCount: number;
+  particularCount: number;
+  arlDistintasCount: number;
+  pdfsGeneradosCount: number;
+  despachadasCount: number;
+  aprobadasCount: number;
+  facilitadoresTotal: number;
+  facilitadoresHabilitados: number;
+  zonasTransporteCount: number;
+  catalogoInsumosCount: number;
+  actividadesAgendadasCount: number;
+  actividadesCompletadasCount: number;
+  paquetesRadicadosCount: number;
+  catalogoServiciosCount: number;
+  distanciaMediaLevenshtein: number | null;
+}
+
+interface ProcessObjective {
+  id: string;
+  texto: string;
+  meta: string;
+  cumplido: boolean;
+}
+
+const OBJECTIVES_STORAGE_KEY = "siggy_process_objectives_v1";
+
 interface MapaProcesosSolprosigProps {
   onNavigateToModule: (moduleKey: string) => void;
   cotizacionesCount: number;
@@ -34,6 +64,7 @@ interface MapaProcesosSolprosigProps {
   ordenesLogisticaCount: number;
   trainingDiffsCount: number;
   currentRole: RolSistema;
+  metrics?: MapaProcesosMetrics;
 }
 
 interface ProcessDetailInfo {
@@ -56,11 +87,77 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
   ordenesLogisticaCount,
   trainingDiffsCount,
   currentRole,
+  metrics,
 }) => {
   const normalizedRole = normalizeRole(currentRole) ?? "ludica_vivencial";
+  const canEditObjectives =
+    normalizedRole === "gerencia_general" ||
+    normalizedRole === "admin_operaciones";
   const [selectedProcess, setSelectedProcess] = useState<ProcesoSolprosigId | null>(null);
+  const [objectivesByProcess, setObjectivesByProcess] = useState<
+    Record<string, ProcessObjective[]>
+  >(() => {
+    try {
+      const raw = localStorage.getItem(OBJECTIVES_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [newObjectiveText, setNewObjectiveText] = useState("");
+  const [newObjectiveMeta, setNewObjectiveMeta] = useState("");
   const drawerRef = useRef<HTMLElement>(null);
   const isDrawerOpen = selectedProcess !== null;
+
+  useEffect(() => {
+    setNewObjectiveText("");
+    setNewObjectiveMeta("");
+  }, [selectedProcess]);
+
+  const persistObjectives = (next: Record<string, ProcessObjective[]>) => {
+    setObjectivesByProcess(next);
+    try {
+      localStorage.setItem(OBJECTIVES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Storage quota errors fall back to current session state
+    }
+  };
+
+  const handleAddObjective = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProcess || !newObjectiveText.trim()) return;
+    const current = objectivesByProcess[selectedProcess] || [];
+    const created: ProcessObjective = {
+      id: crypto.randomUUID(),
+      texto: newObjectiveText.trim(),
+      meta: newObjectiveMeta.trim(),
+      cumplido: false,
+    };
+    persistObjectives({
+      ...objectivesByProcess,
+      [selectedProcess]: [...current, created],
+    });
+    setNewObjectiveText("");
+    setNewObjectiveMeta("");
+  };
+
+  const handleToggleObjective = (processId: ProcesoSolprosigId, id: string) => {
+    const current = objectivesByProcess[processId] || [];
+    persistObjectives({
+      ...objectivesByProcess,
+      [processId]: current.map((obj) =>
+        obj.id === id ? { ...obj, cumplido: !obj.cumplido } : obj,
+      ),
+    });
+  };
+
+  const handleDeleteObjective = (processId: ProcesoSolprosigId, id: string) => {
+    const current = objectivesByProcess[processId] || [];
+    persistObjectives({
+      ...objectivesByProcess,
+      [processId]: current.filter((obj) => obj.id !== id),
+    });
+  };
 
   useEffect(() => {
     if (!isDrawerOpen) return;
@@ -103,25 +200,49 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
+  const m: MapaProcesosMetrics = metrics ?? {
+    lineaACount: 0,
+    lineaBCount: 0,
+    arlCount: 0,
+    particularCount: 0,
+    arlDistintasCount: 0,
+    pdfsGeneradosCount: 0,
+    despachadasCount: 0,
+    aprobadasCount: 0,
+    facilitadoresTotal: facilitadoresBloqueadosCount,
+    facilitadoresHabilitados: 0,
+    zonasTransporteCount: 0,
+    catalogoInsumosCount: 0,
+    actividadesAgendadasCount: 0,
+    actividadesCompletadasCount: 0,
+    paquetesRadicadosCount: 0,
+    catalogoServiciosCount: 0,
+    distanciaMediaLevenshtein: null,
+  };
+  const approvalRatePct =
+    cotizacionesCount > 0
+      ? `${Math.round((m.aprobadasCount / cotizacionesCount) * 100)}% (${m.aprobadasCount}/${cotizacionesCount})`
+      : "0% (0/0)";
+
   const processDetails: Record<ProcesoSolprosigId, ProcessDetailInfo> = {
     ESTRATEGICA_COMERCIAL: {
       id: "ESTRATEGICA_COMERCIAL",
       categoria: "ESTRATEGICO",
       titulo: "Gestión Estratégica y Comercial",
-      subtitulo: "Dirección, Acuerdos ARL SURA, Regla Fiscal y Firewall Comercial",
-      lider: "Dirección General & Estratégica (CTO)",
-      normativa: "ISO 9001:2015 Numeral 5 y 8.2 / Acuerdos Marco ARL SURA",
+      subtitulo: "Dirección, Convenios Multi-ARL, Regla Fiscal y Firewall Comercial",
+      lider: "Dirección General & Estratégica",
+      normativa: "ISO 9001:2015 Numeral 5 y 8.2 / Acuerdos Multi-ARL",
       descripcion:
-        "Define el direccionamiento estratégico, convenios comerciales y supervisión de rentabilidad. Garantiza el Firewall Comercial Cero-Precios para proteger las relaciones con ARL SURA y la aplicación estricta del 0% IVA en contratos de intermediación frente al 19% en clientes particulares.",
+        "Define el direccionamiento estratégico, convenios con ARL (SURA y otras aseguradoras configurables) y clientes particulares. Garantiza el Firewall Comercial Cero-Precios en Salida 1A y la regla fiscal del 0% IVA en intermediación ARL frente al 19% en particulares.",
       kpis: [
         { etiqueta: "Cotizaciones Emitidas", valor: `${cotizacionesCount} vigentes`, tono: "blue" },
-        { etiqueta: "Firewall Cero-Precios", valor: "Sin medición", tono: "safe" },
-        { etiqueta: "Regla Fiscal ARL", valor: "Sin medición", tono: "safe" },
+        { etiqueta: "Convenios ARL vs Particular", valor: `${m.arlCount} ARL · ${m.particularCount} Part.`, tono: "safe" },
+        { etiqueta: "PDFs Listos (1A + 1B)", valor: `${m.pdfsGeneradosCount} de ${cotizacionesCount}`, tono: m.pdfsGeneradosCount > 0 ? "safe" : "warning" },
       ],
       actividadesClave: [
-        "Planificación estratégica anual y fijación de objetivos SST.",
+        "Planificación estratégica anual y fijación de objetivos por proceso.",
         "Aprobación de tarifas paramétricas y zonas de transporte.",
-        "Auditoría comercial de propuestas emitidas por el equipo.",
+        "Auditoría comercial de propuestas emitidas y despacho dual.",
         "Gobernanza del modelo de IA Google Gemini y base de conocimiento.",
       ],
       acciones: [
@@ -147,17 +268,21 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
       lider: "Equipo Directivo / Agente Google Gemini",
       normativa: "ISO 9001:2015 Numeral 10 / ISO 45001 Numeral 10 (Mejora Continua)",
       descripcion:
-        "Monitorea las oportunidades de mejora a través de la retroalimentación de clientes, auditorías SURA y la distancia de Levenshtein entre borradores generados por la IA y las versiones corregidas por las direcciones técnicas y pedagógicas.",
+        "Monitorea las oportunidades de mejora a través de la retroalimentación de clientes, auditorías y la distancia de Levenshtein entre borradores generados por la IA y las versiones ajustadas por el equipo.",
       kpis: [
         { etiqueta: "Ajustes de Aprendizaje (Diffs)", valor: `${trainingDiffsCount} registros`, tono: "safe" },
-        { etiqueta: "Distancia Media Levenshtein", valor: "Sin medición", tono: "blue" },
-        { etiqueta: "Tasa de Aprobación SURA", valor: "Sin medición", tono: "safe" },
+        {
+          etiqueta: "Distancia Media Levenshtein",
+          valor: m.distanciaMediaLevenshtein !== null ? `${m.distanciaMediaLevenshtein.toFixed(1)} chars` : "0 ajustes",
+          tono: "blue",
+        },
+        { etiqueta: "Tasa de Aprobación", valor: approvalRatePct, tono: "safe" },
       ],
       actividadesClave: [
         "Análisis de desviaciones y lecciones aprendidas en campo.",
         "Bucle de reentrenamiento continuo Few-Shot para el modelo de IA.",
-        "Cierre de hallazgos de auditoría y solicitudes de acción correctiva (SAC).",
-        "Encuestas de satisfacción post-servicio y métricas NPS.",
+        "Cierre de hallazgos de auditoría y acciones correctivas.",
+        "Seguimiento a propuestas aprobadas y despachadas.",
       ],
       acciones: [
         {
@@ -173,21 +298,21 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
       id: "PRESTACION_SERVICIOS",
       categoria: "MISIONAL",
       titulo: "Prestación de Servicios",
-      subtitulo: "Línea A (Lúdica Vivencial) & Línea B (Técnica & Higiene)",
+      subtitulo: "Línea A (Lúdica Vivencial) y Línea B (Operación Técnica y Económica)",
       lider: "Líder Pedagógico Vivencial & Dirección Técnica SST",
-      normativa: "Decreto 1072 de 2015 / Res. 0312 de 2019 / Res. 2400 de 1979 / Res. 2764 de 2022",
+      normativa: "Decreto 1072 de 2015 / Res. 0312 de 2019 / Flujo Proyecto -> Presupuesto -> Pago",
       descripcion:
-        "El núcleo operativo de SOLPROSIG. Comprende dos líneas misionales aisladas: Línea A (dinámicas lúdicas vivenciales, gamificación y retos de alto impacto para cambio de comportamiento) y Línea B (consultoría formal en SG-SST, mediciones de higiene industrial acreditadas ONAC y aplicación de la batería de riesgo psicosocial).",
+        "El núcleo operativo de SOLPROSIG: las propuestas aceptadas pasan a proyectos con presupuesto operativo, asignación de facilitadores o consultores con su tarifa pactada, control de ejecución y liquidación económica completa.",
       kpis: [
-        { etiqueta: "Línea A", valor: "Sin medición", tono: "safe" },
-        { etiqueta: "Línea B", valor: "Sin medición", tono: "blue" },
-        { etiqueta: "Motor RAG", valor: "Sin medición", tono: "safe" },
+        { etiqueta: "Línea A (Lúdica)", valor: `${m.lineaACount} cotizaciones`, tono: "safe" },
+        { etiqueta: "Línea B (Técnica)", valor: `${m.lineaBCount} cotizaciones`, tono: "blue" },
+        { etiqueta: "Catálogo Base (RAG)", valor: `${m.catalogoServiciosCount} experiencias`, tono: "safe" },
       ],
       actividadesClave: [
-        "Emparejamiento semántico de dinámicas y servicios técnicos con Google Gemini.",
+        "Propuesta -> Aceptación -> Proyecto -> Presupuesto -> Compras, pagos y operación.",
         "Estructuración de cronogramas minuto a minuto y material pedagógico.",
-        "Ejecución en campo por facilitadores calificados con kits homologados.",
-        "Generación dual de documentos: Salida 1A (Usuaria) y Salida 1B (Gestor).",
+        "Asignación de consultores/facilitadores con tarifa por hora y seguimiento de ejecución.",
+        "Generación dual de documentos: Salida 1A (Empresa) y Salida 1B (ARL / Económica).",
       ],
       acciones: [
         {
@@ -202,7 +327,7 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
           targetModule: "LUDICA_ESTUDIO_PEDAGOGICO",
         },
         {
-          label: "Consultoría Técnica Línea B (Higiene)",
+          label: "Operación Técnica y Económica (Línea B)",
           action: () => onNavigateToModule("TECNICA_CONSULTORIA_SST"),
           targetModule: "TECNICA_CONSULTORIA_SST",
         },
@@ -218,21 +343,21 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
       id: "ADMINISTRATIVA",
       categoria: "APOYO",
       titulo: "Gestión Administrativa",
-      subtitulo: "Logística Domicilio, Proveedores, Facturación y Transporte Paramétrico",
+      subtitulo: "Logística Domicilio, Bodega, Compras, Transporte y Auditoría",
       lider: "Coordinación de Operaciones & Logística",
       normativa: "ISO 9001 Numeral 7.1.3 (Infraestructura) y 8.4 (Control de Proveedores)",
       descripcion:
-        "Garantiza el suministro 'Cero Problema del Balde' enviando kits homologados directamente a las sedes de los clientes antes de cada intervención. Controla la matriz paramétrica fija de transporte por municipio y gestiona la bandeja centralizada de correo y paquetes para ARL SURA.",
+        "Controla el presupuesto de compras e insumos, el inventario tecnológico, las tarifas paramétricas de transporte por municipio y la auditoría de cuentas de cobro y paquetes documentales.",
       kpis: [
-        { etiqueta: "Órdenes de Insumos", valor: `${ordenesLogisticaCount} despachos`, tono: "blue" },
-        { etiqueta: "Tarifas Transporte", valor: "Sin medición", tono: "safe" },
-        { etiqueta: "Kits a Domicilio", valor: "Sin medición", tono: "safe" },
+        { etiqueta: "Órdenes Logísticas", valor: `${ordenesLogisticaCount} registradas`, tono: "blue" },
+        { etiqueta: "Zonas de Transporte", valor: `${m.zonasTransporteCount} configuradas`, tono: "safe" },
+        { etiqueta: "Insumos en Bodega", valor: `${m.catalogoInsumosCount} referencias`, tono: "safe" },
       ],
       actividadesClave: [
         "Asignación automática de tarifas de transporte fijo por municipio.",
-        "Embalaje y despacho anticipado de insumos mediante transportadoras aliadas.",
-        "Consolidación de paquetes de auditoría técnica y actas para radicación ante SURA.",
-        "Gestión de facturación electrónica y seguimiento de cartera.",
+        "Planeación de compras con IA, despacho de insumos y control de inventario.",
+        "Auditoría de cuentas de cobro y consolidación de paquetes documentales.",
+        "Seguimiento a pagos y conciliación presupuestal por proyecto.",
       ],
       acciones: [
         {
@@ -242,7 +367,7 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
           targetModule: "OPERACIONES_PILA_AUDITORIA",
         },
         {
-          label: "Ver Logística & Transporte Domiciliario",
+          label: "Ver Logística, Bodega & Transporte",
           action: () => onNavigateToModule("LOGISTICA_TRANSPORTE"),
           targetModule: "LOGISTICA_TRANSPORTE",
         },
@@ -253,25 +378,33 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
       id: "HUMANA",
       categoria: "APOYO",
       titulo: "Gestión Humana",
-      subtitulo: "Facilitadores de Campo, Verificación PILA y Competencias SST",
+      subtitulo: "Facilitadores, Consultores, Verificación PILA y Accesos",
       lider: "Mesa de Control & Coordinación de Talento",
       normativa: "Decreto 1072 de 2015 Art. 2.2.4.6.8 / Ley 1562 de 2012 (Seguridad Social)",
       descripcion:
-        "Administra el censo de facilitadores externos y especialistas SST. Ejecuta la regla de bloqueo preventivo: ningún facilitador es habilitado para campo si su planilla PILA del mes no ha sido verificada con EPS activa y ARL en clase de riesgo III a V.",
+        "Administra el talento operativo y técnico, sus cuentas de acceso y el candado preventivo de seguridad social: ningún facilitador es habilitado para campo sin planilla PILA vigente verificada.",
       kpis: [
         {
-          etiqueta: "Facilitadores Bloqueados",
-          valor: facilitadoresBloqueadosCount > 0 ? `${facilitadoresBloqueadosCount} SIN PILA` : "0 (Todos OK)",
+          etiqueta: "Pendientes de PILA",
+          valor: facilitadoresBloqueadosCount > 0 ? `${facilitadoresBloqueadosCount} bloqueado(s)` : "0 bloqueados",
           tono: facilitadoresBloqueadosCount > 0 ? "danger" : "safe",
         },
-        { etiqueta: "Nivel de Riesgo Mínimo", valor: "Sin medición", tono: "safe" },
-        { etiqueta: "Validación OCR PILA", valor: "Sin medición", tono: "blue" },
+        {
+          etiqueta: "Talento Habilitado",
+          valor: `${m.facilitadoresHabilitados} de ${m.facilitadoresTotal}`,
+          tono: m.facilitadoresHabilitados > 0 ? "safe" : "warning",
+        },
+        {
+          etiqueta: "Actividades Agendadas",
+          valor: `${m.actividadesAgendadasCount} activas`,
+          tono: "blue",
+        },
       ],
       actividadesClave: [
         "Recepción y validación OCR de planillas integradas de liquidación (PILA).",
-        "Control del candado de habilitación de facilitadores en la base de datos.",
-        "Asignación de órdenes de servicio según competencias y municipio base.",
-        "Recepción de actas de asistencia firmadas y fotografías de evidencia post-evento.",
+        "Control del candado de habilitación antes de agendar actividades.",
+        "Administración de cuentas, roles y vinculación de perfiles.",
+        "Recepción de actas firmadas, evidencias y radicación de cuentas de cobro.",
       ],
       acciones: [
         {
@@ -285,6 +418,11 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
           action: () => onNavigateToModule("OPERACIONES_PILA_AUDITORIA"),
           targetModule: "OPERACIONES_PILA_AUDITORIA",
         },
+        {
+          label: "Administrar Usuarios y Accesos",
+          action: () => onNavigateToModule("USUARIOS_ACCESOS"),
+          targetModule: "USUARIOS_ACCESOS",
+        },
       ],
     },
 
@@ -296,14 +434,14 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
       lider: "Gerencia y Asesoría Jurídica SST",
       normativa: "ISO 9001:2015 Numeral 4.1 / Decreto 1072 / Res. 0312",
       descripcion:
-        "Comprensión del entorno industrial, requisitos legales cambiantes del Ministerio del Trabajo y políticas de prevención del riesgo de aseguradoras como ARL SURA.",
+        "Comprensión del entorno industrial, requisitos legales cambiantes del Ministerio del Trabajo y políticas de prevención del riesgo de múltiples ARL y empresas clientes.",
       kpis: [
-        { etiqueta: "Normativas Monitoreadas", valor: "Sin medición", tono: "safe" },
-        { etiqueta: "Sectores Atendidos", valor: "Sin medición", tono: "blue" },
+        { etiqueta: "ARL / Canales Activos", valor: `${m.arlDistintasCount} registrados`, tono: "safe" },
+        { etiqueta: "Catálogo Vigente", valor: `${m.catalogoServiciosCount} servicios`, tono: "blue" },
       ],
       actividadesClave: [
         "Monitoreo de actualizaciones regulatorias en riesgos laborales.",
-        "Evaluación de tendencias de accidentalidad en empresas afiliadas a SURA.",
+        "Adaptación de propuestas a requisitos normativos de cada ARL y empresa.",
       ],
       acciones: [
         { label: "Ir a Prestación de Servicios", action: () => setSelectedProcess("PRESTACION_SERVICIOS"), isPrimary: true },
@@ -315,20 +453,20 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
       categoria: "ENTRADA",
       titulo: "Requisitos del Cliente y del Servicio",
       subtitulo: "Pliegos Técnicos, Aforos, Espacios y Necesidades de Prevención",
-      lider: "Gestores ARL SURA / Empresas Usuarias",
+      lider: "Gestores ARL / Empresas Usuarias",
       normativa: "ISO 9001:2015 Numeral 8.2",
       descripcion:
-        "Captura formal de requerimientos específicos de las empresas usuarias y órdenes de servicio emitidas por los gestores de ARL SURA (temáticas, aforo, fechas, horarios y ubicación).",
+        "Captura formal de requerimientos específicos de las empresas usuarias y órdenes de servicio emitidas por gestores ARL o clientes directos (temáticas, aforo, fechas, horarios y ubicación).",
       kpis: [
-        { etiqueta: "Canales de Entrada", valor: "Sin medición", tono: "blue" },
-        { etiqueta: "Tiempo Respuesta", valor: "Sin medición", tono: "safe" },
+        { etiqueta: "Solicitudes Registradas", valor: `${cotizacionesCount} propuestas`, tono: "blue" },
+        { etiqueta: "Por Convenio ARL", valor: `${m.arlCount} ARL · ${m.particularCount} Part.`, tono: "safe" },
       ],
       actividadesClave: [
-        "Recepción de solicitudes vía bandeja centralizada o importación por lotes.",
-        "Validación de aforos, disponibilidad de espacios y logística requerida.",
+        "Recepción de solicitudes individuales en Cotizador o importación masiva por lotes ARL.",
+        "Validación de aforos, disponibilidad de espacios, ubicación y logística requerida.",
       ],
       acciones: [
-        { label: "Cargar Lote de Requisitos SURA", action: () => onNavigateToModule("BATCH_MASIVO_SURA"), isPrimary: true, targetModule: "BATCH_MASIVO_SURA" },
+        { label: "Cargar Lote de Requisitos ARL", action: () => onNavigateToModule("BATCH_MASIVO_SURA"), isPrimary: true, targetModule: "BATCH_MASIVO_SURA" },
         { label: "Cotizar Requisito Nuevo", action: () => onNavigateToModule("COTIZADOR_TRI_PANEL"), targetModule: "COTIZADOR_TRI_PANEL" },
       ],
     },
@@ -337,18 +475,18 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
       id: "PARTES_INTERESADAS",
       categoria: "ENTRADA",
       titulo: "Requisitos y Necesidades de Partes Interesadas",
-      subtitulo: "ARL SURA, Empresas Usuarias, Facilitadores, Proveedores y MinTrabajo",
+      subtitulo: "ARL Convenio, Empresas Usuarias, Facilitadores, Consultores y Proveedores",
       lider: "Gerencia y Calidad",
       normativa: "ISO 9001 Numeral 4.2 / ISO 45001 Numeral 4.2",
       descripcion:
-        "Mapeo de expectativas y acuerdos de nivel de servicio con cada actor de la cadena de valor: ARL SURA busca Cero Precios en empresas usuarias y paquetes auditables sin glosas; las empresas buscan aprendizaje práctico.",
+        "Mapeo de expectativas y acuerdos con cada actor de la cadena de valor: separación de precios en entregas ARL, pagos claros a consultores y facilitadores, y trazabilidad ante auditorías.",
       kpis: [
-        { etiqueta: "Partes Mapeadas", valor: "Sin medición", tono: "safe" },
-        { etiqueta: "Cumplimiento Acuerdos", valor: "Sin medición", tono: "safe" },
+        { etiqueta: "Talento Registrado", valor: `${m.facilitadoresTotal} personas`, tono: "safe" },
+        { etiqueta: "Habilitados al Día", valor: `${m.facilitadoresHabilitados} activos`, tono: m.facilitadoresHabilitados > 0 ? "safe" : "warning" },
       ],
       actividadesClave: [
-        "Alineación con protocolos de confidencialidad y marca ARL SURA.",
-        "Garantía de pagos justos y puntualidad con facilitadores y proveedores.",
+        "Alineación con protocolos de confidencialidad y separación técnica/económica.",
+        "Garantía de liquidación clara y puntualidad de pagos con consultores y facilitadores.",
       ],
       acciones: [
         { label: "Revisar Auditoría Operativa", action: () => onNavigateToModule("OPERACIONES_PILA_AUDITORIA"), isPrimary: true, targetModule: "OPERACIONES_PILA_AUDITORIA" },
@@ -359,22 +497,24 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
       id: "PRODUCTOS_SERVICIOS",
       categoria: "SALIDA",
       titulo: "Productos y Servicios Entregados",
-      subtitulo: "Intervenciones Vivenciales, Informes Técnicos y Kits a Domicilio",
+      subtitulo: "Documentos 1A / 1B, Proyectos Técnicos, Ejecuciones y Kits",
       lider: "Dirección Técnica, Pedagógica y Operaciones",
       normativa: "ISO 9001 Numeral 8.5 (Producción y Provisión del Servicio)",
       descripcion:
-        "Entregables tangibles de alto impacto: talleres lúdicos ejecutados, informes técnicos con firma de especialista SST, memorias pedagógicas, actas de asistencia y dosimetrías con calibración ONAC.",
+        "Entregables formales de cada ciclo: propuestas PDF (Salida 1A metodológica sin precios y Salida 1B económica), proyectos activos con presupuesto, actividades ejecutadas en agenda y kits despachados.",
       kpis: [
-        { etiqueta: "Salida 1A (Usuaria)", valor: "Sin medición", tono: "safe" },
-        { etiqueta: "Salida 1B (SURA)", valor: "Sin medición", tono: "blue" },
-        { etiqueta: "Kits Físicos", valor: "Sin medición", tono: "safe" },
+        { etiqueta: "PDFs Listos (1A + 1B)", valor: `${m.pdfsGeneradosCount} de ${cotizacionesCount}`, tono: m.pdfsGeneradosCount > 0 ? "safe" : "warning" },
+        { etiqueta: "Propuestas Despachadas", valor: `${m.despachadasCount} enviadas`, tono: "blue" },
+        { etiqueta: "Órdenes de Insumos", valor: `${ordenesLogisticaCount} órdenes`, tono: "safe" },
       ],
       actividadesClave: [
-        "Emisión de documentos PDF oficiales bajo estándar ISO 32000-1.",
-        "Cargue de actas firmadas y fotografías de evidencia de campo.",
+        "Emisión y guardado de documentos PDF oficiales (Salida 1A y Salida 1B).",
+        "Conversión de propuestas aceptadas en proyectos con presupuesto, compras y pagos.",
       ],
       acciones: [
-        { label: "Ver Propuestas Generadas", action: () => onNavigateToModule("COTIZADOR_TRI_PANEL"), isPrimary: true, targetModule: "COTIZADOR_TRI_PANEL" },
+        { label: "Abrir Cotizador y PDFs", action: () => onNavigateToModule("COTIZADOR_TRI_PANEL"), isPrimary: true, targetModule: "COTIZADOR_TRI_PANEL" },
+        { label: "Ir a Proyectos Técnicos", action: () => onNavigateToModule("TECNICA_CONSULTORIA_SST"), targetModule: "TECNICA_CONSULTORIA_SST" },
+        { label: "Ver Agenda de Actividades", action: () => onNavigateToModule("LUDICA_ESTUDIO_PEDAGOGICO"), targetModule: "LUDICA_ESTUDIO_PEDAGOGICO" },
       ],
     },
 
@@ -382,21 +522,22 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
       id: "RESULTADOS",
       categoria: "SALIDA",
       titulo: "Resultados y Desempeño SST",
-      subtitulo: "Indicadores de Cobertura, Eficacia y Reducción de Riesgos",
+      subtitulo: "Indicadores Reales de Ejecución, Despacho y Radicación",
       lider: "Dirección Técnica y Operaciones",
       normativa: "ISO 9001 Numeral 9.1 / Decreto 1072 Art. 2.2.4.6.19",
       descripcion:
-        "Medición cuantitativa del impacto de los servicios prestados: porcentaje de cobertura de trabajadores intervenidos, reducción de actos inseguros y aprobación de paquetes de cobro ante SURA.",
+        "Medición cuantitativa de lo ejecutado frente a lo planeado: actividades agendadas y completadas en campo, paquetes radicados y propuestas aprobadas.",
       kpis: [
-        { etiqueta: "Trabajadores Intervenidos", valor: "Sin medición", tono: "safe" },
-        { etiqueta: "Índice de Aprobación", valor: "Sin medición", tono: "safe" },
+        { etiqueta: "Actividades Agendadas", valor: `${m.actividadesAgendadasCount} activas`, tono: "blue" },
+        { etiqueta: "Completadas en Campo", valor: `${m.actividadesCompletadasCount} cerradas`, tono: "safe" },
+        { etiqueta: "Paquetes Radicados", valor: `${m.paquetesRadicadosCount} registros`, tono: "safe" },
       ],
       actividadesClave: [
-        "Consolidación mensual de horas de facilitación ejecutadas.",
-        "Reportes epidemiológicos de batería psicosocial e higiene.",
+        "Consolidación de horas planificadas, ejecutadas y aprobadas por consultor.",
+        "Seguimiento a paquetes de cobro, evidencias y liquidación financiera.",
       ],
       acciones: [
-        { label: "Ver Bandeja de Radicación SURA", action: () => onNavigateToModule("OPERACIONES_PILA_AUDITORIA"), isPrimary: true, targetModule: "OPERACIONES_PILA_AUDITORIA" },
+        { label: "Ver Bandeja de Operaciones y Auditoría", action: () => onNavigateToModule("OPERACIONES_PILA_AUDITORIA"), isPrimary: true, targetModule: "OPERACIONES_PILA_AUDITORIA" },
       ],
     },
 
@@ -404,18 +545,18 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
       id: "SATISFACCION",
       categoria: "SALIDA",
       titulo: "Satisfacción de Partes Interesadas",
-      subtitulo: "Empresas Usuarias Felices, Gestores SURA Satisfechos y Cero Glosas",
+      subtitulo: "Cumplimiento Comercial, Operativo y Cero Glosas",
       lider: "Gerencia y Dirección Pedagógica",
       normativa: "ISO 9001 Numeral 9.1.2 (Satisfacción del Cliente)",
       descripcion:
-        "El resultado cumbre de la arquitectura SOLPROSIG: trabajadores motivados y sensibilizados en autocuidado, gestores de prevención con auditorías impecables y cero reclamos comerciales.",
+        "Refleja el cierre exitoso de la cadena: propuestas aceptadas y despachadas a tiempo, entregables aprobados por el cliente y pagos oportunos sin glosas.",
       kpis: [
-        { etiqueta: "Satisfacción Neta (CSAT)", valor: "Sin medición", tono: "safe" },
-        { etiqueta: "Tasa de Recompra / Re-asignación", valor: "Sin medición", tono: "safe" },
+        { etiqueta: "Tasa de Aprobación", valor: approvalRatePct, tono: "safe" },
+        { etiqueta: "Propuestas Despachadas", valor: `${m.despachadasCount} enviadas`, tono: "blue" },
       ],
       actividadesClave: [
-        "Evaluación de la calidad percibida en cada sesión.",
-        "Reuniones de seguimiento y balance con gerencias de ARL SURA.",
+        "Seguimiento a la aprobación de entregables y propuestas enviadas.",
+        "Revisión de oportunidades de mejora registradas por el equipo.",
       ],
       acciones: [
         { label: "Gestionar Oportunidades de Mejora", action: () => setSelectedProcess("MEJORA_CONTINUA"), isPrimary: true },
@@ -582,7 +723,7 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
               </div>
               <span className="process-category">Misional</span>
               <h2 className="clean-process-title">Prestación de servicios</h2>
-              <span className="process-description">Línea A · Lúdica vivencial / Línea B · Técnica e higiene</span>
+              <span className="process-description">Línea A · Lúdica vivencial / Línea B · Consultoría técnica</span>
             </div>
 
             {/* FLECHAS ENTRE MISIONAL Y APOYO */}
@@ -781,6 +922,116 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
                   </li>
                 ))}
               </ul>
+            </div>
+
+            <div className="drawer-section">
+              <h4 className="drawer-section-title">Objetivos del Proceso</h4>
+              {(() => {
+                const list = objectivesByProcess[activeProcessData.id] || [];
+                return (
+                  <>
+                    {list.length > 0 ? (
+                      <ul className="drawer-clean-list" style={{ marginBottom: 10 }}>
+                        {list.map((obj) => (
+                          <li
+                            key={obj.id}
+                            style={{
+                              display: "flex",
+                              alignItems: "flex-start",
+                              justifyContent: "space-between",
+                              gap: 8,
+                            }}
+                          >
+                            <label
+                              style={{
+                                display: "flex",
+                                alignItems: "flex-start",
+                                gap: 8,
+                                cursor: canEditObjectives ? "pointer" : "default",
+                                flex: 1,
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={obj.cumplido}
+                                disabled={!canEditObjectives}
+                                onChange={() =>
+                                  handleToggleObjective(activeProcessData.id, obj.id)
+                                }
+                                style={{ marginTop: 3 }}
+                              />
+                              <span
+                                style={{
+                                  textDecoration: obj.cumplido
+                                    ? "line-through"
+                                    : "none",
+                                  opacity: obj.cumplido ? 0.65 : 1,
+                                }}
+                              >
+                                {obj.texto}
+                                {obj.meta ? ` (Meta: ${obj.meta})` : ""}
+                              </span>
+                            </label>
+                            {canEditObjectives && (
+                              <button
+                                type="button"
+                                className="action-btn-outline"
+                                style={{ padding: "2px 8px", fontSize: 11 }}
+                                onClick={() =>
+                                  handleDeleteObjective(activeProcessData.id, obj.id)
+                                }
+                              >
+                                Quitar
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p
+                        className="drawer-section-text"
+                        style={{ marginBottom: 10, fontSize: 12.5 }}
+                      >
+                        Aún no hay objetivos redactados para este proceso.
+                      </p>
+                    )}
+                    {canEditObjectives && (
+                      <form
+                        onSubmit={handleAddObjective}
+                        style={{ display: "flex", flexDirection: "column", gap: 6 }}
+                      >
+                        <input
+                          type="text"
+                          className="input-text"
+                          maxLength={240}
+                          placeholder="Escribe un objetivo del proceso..."
+                          value={newObjectiveText}
+                          onChange={(e) => setNewObjectiveText(e.target.value)}
+                        />
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <input
+                            type="text"
+                            className="input-text"
+                            maxLength={120}
+                            placeholder="Meta / indicador (opcional)"
+                            value={newObjectiveMeta}
+                            onChange={(e) => setNewObjectiveMeta(e.target.value)}
+                            style={{ flex: 1 }}
+                          />
+                          <button
+                            type="submit"
+                            className="action-btn-outline"
+                            disabled={!newObjectiveText.trim()}
+                            style={{ whiteSpace: "nowrap" }}
+                          >
+                            + Añadir objetivo
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </>
+                );
+              })()}
             </div>
 
             <div className="drawer-actions-container">
