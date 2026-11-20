@@ -28,7 +28,7 @@ La comprobación visual fue excluida por el usuario.
 
 ## Tutorial y preparación de pruebas del 20 de noviembre
 
-Mi cuenta contiene el apartado Tutorial con acceso al manual integrado. Dispone de 24 capítulos, 134 pasos, búsqueda por texto, filtro por perfil, índice y navegación al módulo autorizado. Incluye ingreso, mapa de procesos, catálogo lúdico, cotizador, lotes, agenda, recorrido técnico completo, portal de campo, PILA, cobros, logística, usuarios, conocimiento y un recorrido de prueba integral.
+Mi cuenta contiene el apartado Tutorial con acceso al manual integrado. Dispone de 25 capítulos, 142 pasos, búsqueda por texto, filtro por perfil, índice y navegación al módulo autorizado. Incluye ingreso, mapa de procesos, catálogo lúdico, cotizador, lotes, agenda, recorrido técnico completo, portal de campo, PILA, cobros, logística, usuarios, conocimiento y un recorrido de prueba integral. Siete capturas de referencia de la web ilustran los capítulos relacionados, con texto alternativo, pie explicativo y ampliación. La portada destaca el funcionamiento conjunto con la app Flutter de calendario y un capítulo propio explica entorno, acceso, planificación, visitas, ejecución, soportes, revisión, cobro y recuperación entre dispositivos.
 
 La comprobación local se amplió a propuestas, calendario, conexión de calendario, imágenes y cuentas de cobro. La base de datos aislada ejecutó las nueve migraciones técnicas y los contratos de pagos. El tutorial se renderizó para los cinco perfiles y el escaneo del código fuente terminó sin hallazgos de credenciales. La compilación mantiene avisos de tamaño de algunos paquetes e importaciones compartidas.
 
