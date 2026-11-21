@@ -85,16 +85,8 @@ export const ModuloInventarioTecnologico: React.FC = () => {
   };
 
   const handleRetornarBodega = async (disp: DispositivoTecnologico) => {
-    const updated: DispositivoTecnologico = {
-      ...disp,
-      estado_operativo: "DISPONIBLE",
-      custodio_actual_id: null,
-      custodio_actual_nombre: null,
-      ubicacion_actual: "Sede El Nuevo Bosque (Bodega Tech)",
-      ultimo_check_in: new Date().toISOString(),
-    };
-    await InventarioTechService.saveDispositivo(updated);
-    loadData();
+    await InventarioTechService.retornarDispositivoABodega(disp);
+    await loadData();
   };
 
   const filteredDispositivos = dispositivos.filter((d) => {

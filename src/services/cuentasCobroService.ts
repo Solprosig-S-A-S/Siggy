@@ -554,6 +554,9 @@ export const CuentasCobroService = {
   async getNotificaciones(
     facilitadorId?: string,
   ): Promise<NotificacionFacilitador[]> {
+    const guard = captureAccountGuard();
+    let linkedPersonId: string | null = null;
+    let linkedUserId: string | null = null;
     let notifs: NotificacionFacilitador[] = [];
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.NOTIFICACIONES);
@@ -578,9 +581,27 @@ export const CuentasCobroService = {
             .select("*")
             .order("creado_en", { ascending: false });
           if (facilitadorId) {
-            query = query.eq("facilitador_id", facilitadorId);
+            try {
+              const { data: person } = await client
+                .from("facilitadores")
+                .select("id,user_id")
+                .or(`id.eq.${facilitadorId},user_id.eq.${facilitadorId}`)
+                .maybeSingle();
+              linkedPersonId = person?.id || null;
+              linkedUserId = person?.user_id || null;
+            } catch {
+              // Continuar con el facilitadorId directo si no se pudo resolver
+            }
+            const filterParts = new Set<string>([`facilitador_id.eq.${facilitadorId}`]);
+            if (linkedPersonId) filterParts.add(`facilitador_id.eq.${linkedPersonId}`);
+            if (linkedUserId) {
+              filterParts.add(`facilitador_id.eq.${linkedUserId}`);
+              filterParts.add(`user_id.eq.${linkedUserId}`);
+            }
+            query = query.or([...filterParts].join(","));
           }
           const { data, error } = await query;
+          guard();
           if (!error && data && data.length > 0) {
             const remote: NotificacionFacilitador[] = data
               .filter((row: any) => !isDemoRecord(row))
@@ -601,12 +622,19 @@ export const CuentasCobroService = {
           }
         }
       } catch {
+        guard();
         // Fallback local
       }
     }
 
+    guard();
     if (facilitadorId) {
-      return notifs.filter((n) => n.facilitador_id === facilitadorId);
+      return notifs.filter(
+        (n) =>
+          n.facilitador_id === facilitadorId ||
+          (linkedPersonId && n.facilitador_id === linkedPersonId) ||
+          (linkedUserId && n.facilitador_id === linkedUserId),
+      );
     }
     return notifs;
   },
