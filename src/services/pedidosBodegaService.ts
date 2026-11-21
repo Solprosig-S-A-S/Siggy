@@ -175,8 +175,18 @@ export const PedidosBodegaService = {
 
           const { data, error } = await query;
           if (!error && data) {
-            localStorage.setItem(STORAGE_KEYS.PEDIDOS, JSON.stringify(data));
-            return data as PedidoBodegaRecord[];
+            const remoteRows = data as PedidoBodegaRecord[];
+            const mergedCache = eventId
+              ? [
+                  ...remoteRows,
+                  ...local.filter((p) => p.event_id !== eventId),
+                ]
+              : remoteRows;
+            localStorage.setItem(
+              STORAGE_KEYS.PEDIDOS,
+              JSON.stringify(mergedCache),
+            );
+            return remoteRows;
           }
         }
       } catch (err) {
@@ -288,7 +298,15 @@ export const PedidosBodegaService = {
   async despacharPedido(pedidoId: string, responsableBodega?: string): Promise<boolean> {
     const pedidos = await this.getPedidosBodega();
     const pedido = pedidos.find((p) => p.id === pedidoId || p.numero_pedido === pedidoId);
-    if (!pedido) return false;
+    if (
+      !pedido ||
+      pedido.estado_pedido === "DESPACHADO_BODEGA" ||
+      pedido.estado_pedido === "EN_CAMPO" ||
+      pedido.estado_pedido === "DEVUELTO_COMPLETO" ||
+      pedido.estado_pedido === "NOVEDAD_PENDIENTE"
+    ) {
+      return false;
+    }
 
     pedido.estado_pedido = "DESPACHADO_BODEGA";
     pedido.fecha_despacho = new Date().toISOString();
@@ -296,6 +314,23 @@ export const PedidosBodegaService = {
     if (responsableBodega) pedido.responsable_bodega = responsableBodega;
 
     localStorage.setItem(STORAGE_KEYS.PEDIDOS, JSON.stringify(pedidos));
+
+    // Descontar stock_actual de los elementos despachados en el catálogo de bodega
+    try {
+      const catalogo = await this.getCatalogoInsumos();
+      for (const item of pedido.items_pedido) {
+        const catItem = catalogo.find((c) => c.sku === item.sku);
+        if (catItem) {
+          const nuevoStock = Math.max(
+            0,
+            (Number(catItem.stock_actual) || 0) - (Number(item.cantidad_solicitada) || 0),
+          );
+          await this.saveInsumo({ ...catItem, stock_actual: nuevoStock });
+        }
+      }
+    } catch (err) {
+      console.warn("[PedidosBodegaService] No se pudo descontar stock al despachar:", err);
+    }
 
     if (isLiveSupabaseConfigured()) {
       try {
@@ -343,7 +378,13 @@ export const PedidosBodegaService = {
   ): Promise<boolean> {
     const pedidos = await this.getPedidosBodega();
     const pedido = pedidos.find((p) => p.id === pedidoId || p.numero_pedido === pedidoId);
-    if (!pedido) return false;
+    if (
+      !pedido ||
+      pedido.estado_pedido === "DEVUELTO_COMPLETO" ||
+      pedido.estado_pedido === "CANCELADO"
+    ) {
+      return false;
+    }
 
     let totalDevueltos = 0;
     let hayNovedad = false;
@@ -363,6 +404,23 @@ export const PedidosBodegaService = {
     }
 
     localStorage.setItem(STORAGE_KEYS.PEDIDOS, JSON.stringify(pedidos));
+
+    // Reintegrar al stock_actual los elementos retornables devueltos en buen estado
+    try {
+      const catalogo = await this.getCatalogoInsumos();
+      for (const ret of itemsDevueltos) {
+        const cant = Number(ret.cantidadDevuelta) || 0;
+        if (cant <= 0) continue;
+        if (ret.condicion === "damaged" || ret.condicion === "lost") continue;
+        const catItem = catalogo.find((c) => c.sku === ret.sku);
+        if (catItem && catItem.es_retornable !== false) {
+          const nuevoStock = (Number(catItem.stock_actual) || 0) + cant;
+          await this.saveInsumo({ ...catItem, stock_actual: nuevoStock });
+        }
+      }
+    } catch (err) {
+      console.warn("[PedidosBodegaService] No se pudo reintegrar stock en devolución:", err);
+    }
 
     if (isLiveSupabaseConfigured()) {
       try {

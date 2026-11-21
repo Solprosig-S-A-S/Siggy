@@ -95,47 +95,131 @@ export const InventarioTechService = {
     const idx = list.findIndex((d) => d.id === dispositivo.id || d.codigo_activo === dispositivo.codigo_activo);
     let updated: DispositivoTecnologico[];
 
+    let confirmedDispositivo: DispositivoTecnologico = {
+      ...dispositivo,
+      actualizado_en: new Date().toISOString(),
+    };
+
+    if (isLiveSupabaseConfigured()) {
+      try {
+        const client = getSupabaseClient();
+        if (client) {
+          const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(dispositivo.id);
+          const { data: savedRow } = await client
+            .from("inventario_tecnologico")
+            .upsert(
+              {
+                id: isUuid ? dispositivo.id : undefined,
+                codigo_activo: dispositivo.codigo_activo,
+                nombre_dispositivo: dispositivo.nombre_dispositivo,
+                tipo_tecnologia: dispositivo.tipo_tecnologia,
+                marca_modelo: dispositivo.marca_modelo,
+                serial: dispositivo.serial,
+                codigo_qr: dispositivo.codigo_qr,
+                estado_operativo: dispositivo.estado_operativo,
+                nivel_bateria_pct: dispositivo.nivel_bateria_pct,
+                custodio_actual_id: dispositivo.custodio_actual_id,
+                custodio_actual_nombre: dispositivo.custodio_actual_nombre,
+                ubicacion_actual: dispositivo.ubicacion_actual,
+                especificaciones: dispositivo.especificaciones || {},
+                foto_activo_url: dispositivo.foto_activo_url,
+                actualizado_en: confirmedDispositivo.actualizado_en,
+              },
+              { onConflict: "codigo_activo" },
+            )
+            .select("id")
+            .maybeSingle();
+          if (savedRow?.id) {
+            confirmedDispositivo = { ...confirmedDispositivo, id: savedRow.id };
+          }
+        }
+      } catch {}
+    }
+
     if (idx >= 0) {
       updated = [...list];
-      updated[idx] = { ...dispositivo, actualizado_en: new Date().toISOString() };
+      updated[idx] = confirmedDispositivo;
     } else {
-      updated = [dispositivo, ...list];
+      updated = [confirmedDispositivo, ...list];
     }
 
     try {
       localStorage.setItem(STORAGE_KEYS.INVENTARIO, JSON.stringify(updated));
     } catch {}
 
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("siggy_inventario_tech_updated", { detail: updated }));
+    }
+
+    return confirmedDispositivo;
+  },
+
+  // Retornar un dispositivo a bodega cerrando también cualquier préstamo activo en custodia_dispositivos
+  async retornarDispositivoABodega(
+    disp: DispositivoTecnologico,
+  ): Promise<DispositivoTecnologico> {
+    const nowIso = new Date().toISOString();
+    const custodias = await this.getCustodias();
+    const activeStates = new Set<EstadoCustodiaPrestamo>([
+      "RESERVADO",
+      "DESPACHADO",
+      "EN_USO",
+    ]);
+    const updatedCustodias = custodias.map((c) =>
+      c.dispositivo_id === disp.id && activeStates.has(c.estado_prestamo)
+        ? {
+            ...c,
+            estado_prestamo: "RETORNADO" as EstadoCustodiaPrestamo,
+            fecha_devolucion_real: nowIso,
+            bateria_retorno_pct: disp.nivel_bateria_pct,
+            observaciones_retorno:
+              c.observaciones_retorno ||
+              "Retorno a bodega registrado desde SIGGY Web.",
+            actualizado_en: nowIso,
+          }
+        : c,
+    );
+    try {
+      localStorage.setItem(
+        STORAGE_KEYS.CUSTODIAS,
+        JSON.stringify(updatedCustodias),
+      );
+    } catch {}
+
     if (isLiveSupabaseConfigured()) {
       try {
         const client = getSupabaseClient();
-        if (client) {
-          await client.from("inventario_tecnologico").upsert({
-            id: dispositivo.id.includes("-") && dispositivo.id.length === 36 ? dispositivo.id : undefined,
-            codigo_activo: dispositivo.codigo_activo,
-            nombre_dispositivo: dispositivo.nombre_dispositivo,
-            tipo_tecnologia: dispositivo.tipo_tecnologia,
-            marca_modelo: dispositivo.marca_modelo,
-            serial: dispositivo.serial,
-            codigo_qr: dispositivo.codigo_qr,
-            estado_operativo: dispositivo.estado_operativo,
-            nivel_bateria_pct: dispositivo.nivel_bateria_pct,
-            custodio_actual_id: dispositivo.custodio_actual_id,
-            custodio_actual_nombre: dispositivo.custodio_actual_nombre,
-            ubicacion_actual: dispositivo.ubicacion_actual,
-            especificaciones: dispositivo.especificaciones || {},
-            foto_activo_url: dispositivo.foto_activo_url,
-            actualizado_en: new Date().toISOString(),
-          }, { onConflict: "codigo_activo" });
+        if (client && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(disp.id)) {
+          await client
+            .from("custodia_dispositivos")
+            .update({
+              estado_prestamo: "RETORNADO",
+              fecha_devolucion_real: nowIso,
+              bateria_retorno_pct: disp.nivel_bateria_pct,
+              observaciones_retorno:
+                "Retorno a bodega registrado desde SIGGY Web.",
+              actualizado_en: nowIso,
+            })
+            .eq("dispositivo_id", disp.id)
+            .in("estado_prestamo", ["RESERVADO", "DESPACHADO", "EN_USO"]);
         }
       } catch {}
     }
 
     if (typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent("siggy_inventario_tech_updated", { detail: updated }));
+      window.dispatchEvent(
+        new CustomEvent("siggy_custodias_updated", { detail: updatedCustodias }),
+      );
     }
 
-    return dispositivo;
+    return this.saveDispositivo({
+      ...disp,
+      estado_operativo: "DISPONIBLE",
+      custodio_actual_id: null,
+      custodio_actual_nombre: null,
+      ubicacion_actual: "Sede El Nuevo Bosque (Bodega Tech)",
+      ultimo_check_in: nowIso,
+    });
   },
 
   // Obtener historial de custodias y préstamos

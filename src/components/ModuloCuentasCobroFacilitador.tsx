@@ -10,7 +10,8 @@ import { appStorage as localStorage } from "../lib/accountStorage";
 // ========================================================================================
 
 import React, { useEffect, useState } from "react";
-import { formatCOPCurrency } from "../lib/supabase";
+import { formatCOPCurrency, isLiveSupabaseConfigured } from "../lib/supabase";
+import { resolveStoredFileUrl } from "../services/fileUploadService";
 import {
   CuentaCobroFacilitador,
   EstadoCuentaCobro,
@@ -101,6 +102,35 @@ export const ModuloCuentasCobroFacilitador: React.FC<
     s.url.toLowerCase().includes(".pdf") ||
     s.url.toLowerCase().startsWith("data:application/pdf") ||
     s.nombre.toLowerCase().endsWith(".pdf");
+
+  const handleOpenSupportUrl = async (
+    rawUrl: string | undefined,
+    nombre: string,
+    tipo: string,
+    action: "preview" | "tab",
+  ) => {
+    if (!rawUrl) return;
+    try {
+      const resolvedUrl = await resolveStoredFileUrl(rawUrl);
+      if (action === "preview") {
+        setPreviewSupport({
+          url: resolvedUrl,
+          nombre,
+          tipo,
+          zoom: 1,
+          rotation: 0,
+        });
+      } else if (typeof window !== "undefined") {
+        window.open(resolvedUrl, "_blank", "noopener,noreferrer");
+      }
+    } catch (error) {
+      setFeedbackMsg(
+        error instanceof Error
+          ? error.message
+          : "No se pudo abrir el archivo de soporte.",
+      );
+    }
+  };
 
   // Estados para Balance Tributario y Retenciones de Ley (ReteFuente & ReteICA)
   const [tarifaReteFuente, setTarifaReteFuente] = useState<number>(10); // 0%, 4%, 10%, 11%
@@ -232,17 +262,18 @@ export const ModuloCuentasCobroFacilitador: React.FC<
 
       // Subir archivo explicativo a Supabase Storage si se adjuntó
       if (archivoDevolucion) {
-        try {
-          const uploadRes =
-            await SupabaseEnterpriseRepository.uploadFileToSupabaseBucket(
-              "auditoria-operaciones",
-              `devoluciones/${selectedCuenta.numero_consecutivo}_${archivoDevolucion.name}`,
-              archivoDevolucion,
-            );
-          archivoObservacionUrl = uploadRes.url;
-        } catch {
-          // Si falla, se continúa con la observación de texto
+        const uploadRes =
+          await SupabaseEnterpriseRepository.uploadFileToSupabaseBucket(
+            "auditoria-operaciones",
+            `devoluciones/${selectedCuenta.numero_consecutivo}_${archivoDevolucion.name}`,
+            archivoDevolucion,
+          );
+        if (isLiveSupabaseConfigured() && !uploadRes.uploadedToCloud) {
+          throw new Error(
+            "No se pudo subir el archivo de soporte de devolución a Supabase Storage. Verifica tu conexión o permisos.",
+          );
         }
+        archivoObservacionUrl = uploadRes.url;
       }
 
       const nuevoEstado: EstadoCuentaCobro =
@@ -683,14 +714,16 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                       {eventosPeriodo.map((ev) => {
                         const start = new Date(ev.start_time);
                         const end = new Date(ev.end_time);
-                        const diffHours = Math.max(
-                          1,
-                          Math.round(
-                            ((end.getTime() - start.getTime()) /
-                              (1000 * 60 * 60)) *
-                              10,
-                          ) / 10,
-                        );
+                        const rawHours =
+                          (end.getTime() - start.getTime()) / (1000 * 60 * 60);
+                        const diffHours =
+                          Number.isFinite(rawHours) && rawHours > 0
+                            ? Math.round(rawHours * 10) / 10
+                            : 0.5;
+                        const effectiveRate = draftTarifa.trim()
+                          ? Number(draftTarifa)
+                          : facilitadorActual?.tarifa_hora || 0;
+                        const isTechnical = Boolean(ev.technical_workspace_id);
                         return (
                           <tr key={ev.id}>
                             <td>
@@ -746,11 +779,13 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                                   fontWeight: 700,
                                 }}
                               >
-                                {facilitadorActual?.tarifa_hora > 0
-                                  ? formatCOPCurrency(
-                                      diffHours * facilitadorActual.tarifa_hora,
-                                    )
-                                  : "Tarifa por definir"}
+                                {isTechnical
+                                  ? "Según tarifa técnica y horas reconocidas"
+                                  : ev.status !== "completed"
+                                    ? "Pendiente de ejecutar"
+                                    : effectiveRate > 0
+                                      ? formatCOPCurrency(diffHours * effectiveRate)
+                                      : "Tarifa por definir"}
                               </span>
                             </td>
                             <td>
@@ -1056,17 +1091,28 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                             Purgado (&gt;90d)
                           </span>
                         ) : c.soporte_cuenta_cobro_url ? (
-                          <a
-                            href={c.soporte_cuenta_cobro_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                          <button
+                            type="button"
                             className="status-pill"
                             data-tone="safe"
-                            style={{ fontSize: 10, textDecoration: "none" }}
+                            style={{
+                              fontSize: 10,
+                              textDecoration: "none",
+                              border: "none",
+                              cursor: "pointer",
+                            }}
                             title="Abrir PDF de cuenta de cobro"
+                            onClick={() =>
+                              void handleOpenSupportUrl(
+                                c.soporte_cuenta_cobro_url,
+                                `Cuenta_Cobro_${c.numero_consecutivo || c.id}.pdf`,
+                                "CUENTA_COBRO",
+                                "tab",
+                              )
+                            }
                           >
                             PDF Adjunto ↗
-                          </a>
+                          </button>
                         ) : (
                           <span
                             className="text-muted"
@@ -1363,30 +1409,35 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                             cursor: "pointer",
                           }}
                           onClick={() =>
-                            setPreviewSupport({
-                              url: selectedCuenta.soporte_cuenta_cobro_url!,
-                              nombre: `Cuenta de Cobro - ${selectedCuenta.numero_consecutivo || selectedCuenta.id}.pdf`,
-                              tipo: "CUENTA_COBRO",
-                              zoom: 1,
-                              rotation: 0,
-                            })
+                            void handleOpenSupportUrl(
+                              selectedCuenta.soporte_cuenta_cobro_url,
+                              `Cuenta de Cobro - ${selectedCuenta.numero_consecutivo || selectedCuenta.id}.pdf`,
+                              "CUENTA_COBRO",
+                              "preview",
+                            )
                           }
                         >
                           Vista Rápida
                         </button>
-                        <a
-                          href={selectedCuenta.soporte_cuenta_cobro_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <button
+                          type="button"
                           className="action-btn-primary"
                           style={{
                             fontSize: 10.5,
                             padding: "4px 8px",
-                            textDecoration: "none",
+                            cursor: "pointer",
                           }}
+                          onClick={() =>
+                            void handleOpenSupportUrl(
+                              selectedCuenta.soporte_cuenta_cobro_url,
+                              `Cuenta de Cobro - ${selectedCuenta.numero_consecutivo || selectedCuenta.id}.pdf`,
+                              "CUENTA_COBRO",
+                              "tab",
+                            )
+                          }
                         >
                           Abrir PDF ↗
-                        </a>
+                        </button>
                       </div>
                     </div>
                   )}
@@ -1436,30 +1487,35 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                               cursor: "pointer",
                             }}
                             onClick={() =>
-                              setPreviewSupport({
-                                url: selectedCuenta.soporte_pila_url!,
-                                nombre: `Soporte PILA - ${selectedCuenta.soporte_pila_numero || selectedCuenta.numero_consecutivo || selectedCuenta.id}`,
-                                tipo: "PILA",
-                                zoom: 1,
-                                rotation: 0,
-                              })
+                              void handleOpenSupportUrl(
+                                selectedCuenta.soporte_pila_url,
+                                `Soporte PILA - ${selectedCuenta.soporte_pila_numero || selectedCuenta.numero_consecutivo || selectedCuenta.id}`,
+                                "PILA",
+                                "preview",
+                              )
                             }
                           >
                             Vista Rápida
                           </button>
-                          <a
-                            href={selectedCuenta.soporte_pila_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                          <button
+                            type="button"
                             className="action-btn-outline"
                             style={{
                               fontSize: 10.5,
                               padding: "4px 8px",
-                              textDecoration: "none",
+                              cursor: "pointer",
                             }}
+                            onClick={() =>
+                              void handleOpenSupportUrl(
+                                selectedCuenta.soporte_pila_url,
+                                `Soporte PILA - ${selectedCuenta.soporte_pila_numero || selectedCuenta.numero_consecutivo || selectedCuenta.id}`,
+                                "PILA",
+                                "tab",
+                              )
+                            }
                           >
                             Ver PILA ↗
-                          </a>
+                          </button>
                         </div>
                       ) : (
                         <span
@@ -1535,30 +1591,35 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                                 cursor: "pointer",
                               }}
                               onClick={() =>
-                                setPreviewSupport({
-                                  url: arch.url,
-                                  nombre: arch.nombre,
-                                  tipo: arch.tipo,
-                                  zoom: 1,
-                                  rotation: 0,
-                                })
+                                void handleOpenSupportUrl(
+                                  arch.url,
+                                  arch.nombre,
+                                  arch.tipo,
+                                  "preview",
+                                )
                               }
                             >
                               Vista Rápida
                             </button>
-                            <a
-                              href={arch.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
+                            <button
+                              type="button"
                               className="action-btn-outline"
                               style={{
                                 fontSize: 10.5,
                                 padding: "4px 8px",
-                                textDecoration: "none",
+                                cursor: "pointer",
                               }}
+                              onClick={() =>
+                                void handleOpenSupportUrl(
+                                  arch.url,
+                                  arch.nombre,
+                                  arch.tipo,
+                                  "tab",
+                                )
+                              }
                             >
                               Ver ↗
-                            </a>
+                            </button>
                           </div>
                         )}
                       </div>
@@ -1613,31 +1674,36 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                           cursor: "pointer",
                         }}
                         onClick={() =>
-                          setPreviewSupport({
-                            url: selectedCuenta.soporte_observacion_url!,
-                            nombre: `Soporte_Devolucion_${selectedCuenta.numero_consecutivo || selectedCuenta.id}`,
-                            tipo: "DEVOLUCION_OBSERVACION",
-                            zoom: 1,
-                            rotation: 0,
-                          })
+                          void handleOpenSupportUrl(
+                            selectedCuenta.soporte_observacion_url,
+                            `Soporte_Devolucion_${selectedCuenta.numero_consecutivo || selectedCuenta.id}`,
+                            "DEVOLUCION_OBSERVACION",
+                            "preview",
+                          )
                         }
                       >
                         Vista Rápida
                       </button>
-                      <a
-                        href={selectedCuenta.soporte_observacion_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        type="button"
                         className="action-btn-outline"
                         style={{
                           fontSize: 11,
                           padding: "3px 8px",
                           background: "#fff",
-                          textDecoration: "none",
+                          cursor: "pointer",
                         }}
+                        onClick={() =>
+                          void handleOpenSupportUrl(
+                            selectedCuenta.soporte_observacion_url,
+                            `Soporte_Devolucion_${selectedCuenta.numero_consecutivo || selectedCuenta.id}`,
+                            "DEVOLUCION_OBSERVACION",
+                            "tab",
+                          )
+                        }
                       >
                         Ver archivo soporte en nueva pestaña ↗
-                      </a>
+                      </button>
                     </div>
                   )}
 
@@ -1721,15 +1787,25 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                             }}
                           >
                             {item.acta_asistencia_url ? (
-                              <a
-                                href={item.acta_asistencia_url}
-                                target="_blank"
-                                rel="noreferrer"
+                              <button
+                                type="button"
                                 className="action-btn-outline"
-                                style={{ fontSize: 10, padding: "2px 6px" }}
+                                style={{
+                                  fontSize: 10,
+                                  padding: "2px 6px",
+                                  cursor: "pointer",
+                                }}
+                                onClick={() =>
+                                  void handleOpenSupportUrl(
+                                    item.acta_asistencia_url,
+                                    `Acta_${item.consecutivo_siggy || item.id}.pdf`,
+                                    "ACTA_ASISTENCIA",
+                                    "tab",
+                                  )
+                                }
                               >
                                 Ver Acta ↗
-                              </a>
+                              </button>
                             ) : (
                               <span
                                 style={{
@@ -1741,15 +1817,25 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                               </span>
                             )}
                             {item.foto_evidencia_url && (
-                              <a
-                                href={item.foto_evidencia_url}
-                                target="_blank"
-                                rel="noreferrer"
+                              <button
+                                type="button"
                                 className="action-btn-outline"
-                                style={{ fontSize: 10, padding: "2px 6px" }}
+                                style={{
+                                  fontSize: 10,
+                                  padding: "2px 6px",
+                                  cursor: "pointer",
+                                }}
+                                onClick={() =>
+                                  void handleOpenSupportUrl(
+                                    item.foto_evidencia_url,
+                                    `Foto_${item.consecutivo_siggy || item.id}`,
+                                    "FOTO_CAMPO",
+                                    "tab",
+                                  )
+                                }
                               >
                                 Foto ↗
-                              </a>
+                              </button>
                             )}
                           </div>
                         </td>
