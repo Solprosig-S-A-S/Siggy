@@ -15,7 +15,15 @@ self.addEventListener("fetch", event => {
       const request = tx.objectStore("records").get(`${parts[3]}|file:${parts[4]}`);
       request.onsuccess = () => {
         const record = request.result;
-        resolve(record?.file ? new Response(record.file, { headers: { "Content-Type": record.file.type || "application/octet-stream", "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store" } }) : new Response("Archivo no disponible en este navegador.", { status: 404 }));
+        const type = record?.file?.type || "application/octet-stream";
+        const safeInline = /^(application\/pdf|image\/(png|jpeg|gif|webp)|text\/plain)$/.test(type);
+        resolve(record?.file ? new Response(record.file, { headers: {
+          "Content-Type": type,
+          "Content-Disposition": safeInline ? "inline" : "attachment",
+          "Content-Security-Policy": "sandbox; default-src 'none'; frame-ancestors 'self'",
+          "Referrer-Policy": "no-referrer",
+          "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
+        } }) : new Response("Archivo no disponible en este navegador.", { status: 404 }));
       };
       request.onerror = () => resolve(new Response("No se pudo leer el archivo.", { status: 500 }));
       tx.oncomplete = () => db.close();

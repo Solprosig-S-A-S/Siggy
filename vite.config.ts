@@ -40,7 +40,7 @@ export default defineConfig(({ mode }) => {
   server: {
     port: 5173,
     strictPort: true,
-    host: true,
+    host: "127.0.0.1",
     watch: {
       ignored: ["**/Linea tecnica docs/**", "**/docs/**", "**/tmp/**"],
     },

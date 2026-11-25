@@ -1,8 +1,9 @@
+import { readRequestText } from "../_shared/requestBody.ts";
 import { technicalActivitySection, technicalReportSections } from "../_shared/technicalReportSections.ts";
 import { technicalListQuery } from "../_shared/technicalCollections.ts";
 import { technicalRecordSections } from "../_shared/technicalRecordData.ts";
 import { requireAccess, AccessError } from "../_shared/authorization.ts";
-import { corsHeaders, jsonResponse } from "../_shared/cors.ts";
+import { corsHeaders, handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
 import {
   applyTechnicalCommand,
   planningSteps,
@@ -28,7 +29,8 @@ import type {
 
 Deno.serve(async (req) => {
   const cors = corsHeaders;
-  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  const preflight = handleCorsPreflight(req);
+  if (preflight) return preflight;
   try {
     if (req.method !== "POST")
       throw new AccessError("Método no permitido.", 405);
@@ -49,7 +51,7 @@ Deno.serve(async (req) => {
       role: context.role as TechnicalActor["role"],
       facilitatorId: fac?.id || null,
     };
-    const raw = await req.text();
+    const raw = await readRequestText(req, 2_000_000);
     if (raw.length > 2_000_000)
       throw new AccessError("La solicitud supera el límite admitido.", 413);
     const input = JSON.parse(raw);

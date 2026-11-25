@@ -1,3 +1,4 @@
+import { readRequestText } from "../_shared/requestBody.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
 import { emailError } from "../_shared/inputConstraints.ts";
@@ -7,7 +8,7 @@ Deno.serve(async req => {
   const preflight = handleCorsPreflight(req); if (preflight) return preflight;
   if (req.method !== "POST") return jsonResponse({ message: "Método no permitido." }, 405);
   try {
-    const raw = await req.text(); if (raw.length > 8000) return jsonResponse({ message: "La solicitud es demasiado extensa." }, 413);
+    const raw = await readRequestText(req, 8000); if (raw.length > 8000) return jsonResponse({ message: "La solicitud es demasiado extensa." }, 413);
     const input = JSON.parse(raw), email = String(input.email || "").trim(), name = String(input.display_name || "").trim(), reason = String(input.reason || "").trim(), role = normalizeRole(input.requested_role);
     const format = emailError(email, true);
     if (format || !name || name.length > 150 || !reason || reason.length > 1000 || !role || role === "gerencia_general") return jsonResponse({ message: format || "Completa nombre, área y motivo de la solicitud dentro de los límites indicados." }, 400);

@@ -1,3 +1,4 @@
+import { readRequestText } from "../_shared/requestBody.ts";
 import { requireAccess, assertFacilitator, AccessError } from "../_shared/authorization.ts";
 import { executeGemini } from "../_shared/geminiGateway.ts";
 import { parseStorageReference } from "../_shared/storageReferences.ts";
@@ -72,7 +73,7 @@ serve(async (req: Request) => {
 
   try {
     const accessContext = await requireAccess(req, ["gerencia_general", "admin_operaciones", "facilitador_externo"]);
-    const input = VerifyPilaSchema.parse(await req.json());
+    const input = VerifyPilaSchema.parse(JSON.parse(await readRequestText(req, 2_000_000)));
     await assertFacilitator(accessContext, input.facilitador_id);
     const supabase = accessContext.admin;
 

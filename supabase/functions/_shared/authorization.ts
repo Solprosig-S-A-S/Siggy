@@ -15,6 +15,13 @@ export async function requireAccess(req: Request, roles?: readonly AppRole[]) {
   const role = normalizeRole(access?.role);
   if (!access?.active || !role) throw new AccessError("Esta cuenta no tiene acceso activo a la aplicación.");
   if (roles && !roles.includes(role)) throw new AccessError("Tu cuenta no tiene permiso para esta operación.");
+  const operation = new URL(req.url).pathname.split("/").filter(Boolean).pop() || "unknown";
+  const limit = ["gemini-gateway", "generate-quote", "batch-quote-sura"].includes(operation) ? 10 : 120;
+  const { data: allowed, error: limitError } = await admin.rpc("consume_security_request", {
+    p_user: data.user.id, p_operation: operation, p_limit: limit,
+  });
+  if (limitError) throw new AccessError("El control de solicitudes no está disponible.", 503);
+  if (allowed !== true) throw new AccessError("Demasiadas solicitudes. Intenta de nuevo en un minuto.", 429);
   return { user: data.user, role, client, admin };
 }
 export function assertLine(role: AppRole, line: string): void {
