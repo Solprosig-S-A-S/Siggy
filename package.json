@@ -13,8 +13,11 @@
     "test:technical": "node scripts/check-technical-workflow.cjs",
     "test:billing": "node scripts/check-cuentas-cobro-logic.cjs",
     "test:images": "node scripts/check-document-images.cjs",
+    "test:security": "node scripts/check-security.cjs",
     "preview": "vite preview",
     "deploy:supabase": "node scripts/deploy-supabase.mjs",
+    "deploy:cloudflare": "node scripts/deploy-cloudflare.mjs",
+    "check:cloudflare": "node scripts/deploy-cloudflare.mjs --check",
     "check:deployment": "node scripts/deploy-supabase.mjs --check",
     "check:types": "tsc --noEmit && tsc --project supabase/functions/tsconfig.json --noEmit",
     "check:secrets": "python scripts/check-source-secrets.py",
@@ -36,6 +39,7 @@
     "@vitejs/plugin-react": "^5.2.0",
     "esbuild": "^0.25.12",
     "typescript": "^5.5.4",
-    "vite": "^7.3.7"
+    "vite": "^7.3.7",
+    "wrangler": "^4.168.0"
   }
 }

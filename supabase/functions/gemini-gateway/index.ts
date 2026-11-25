@@ -1,3 +1,4 @@
+import { readRequestText } from "../_shared/requestBody.ts";
 import { requireAccess, AccessError } from "../_shared/authorization.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
@@ -10,7 +11,7 @@ Deno.serve(async req => {
   try {
     await requireAccess(req);
     if (req.method === "GET") return jsonResponse({ geminiConfigured: !!Deno.env.get("GEMINI_API_KEY"), mailConfigured: !!(Deno.env.get("RESEND_API_KEY") && Deno.env.get("RESEND_FROM")) });
-    const raw = await req.text();
+    const raw = await readRequestText(req, 16 * 1024 * 1024);
     if (raw.length > 16 * 1024 * 1024) return jsonResponse({ message: "El archivo es demasiado grande. Máximo 10 MB." }, 413);
     return jsonResponse(await executeGemini(JSON.parse(raw), Deno.env.get("GEMINI_API_KEY") || "", req.signal));
   } catch (error) {

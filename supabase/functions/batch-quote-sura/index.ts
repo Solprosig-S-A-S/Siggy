@@ -1,3 +1,4 @@
+import { readRequestText } from "../_shared/requestBody.ts";
 import { canSeeEconomics } from "../_shared/accessControl.ts";
 import { requireAccess, assertLine, AccessError } from "../_shared/authorization.ts";
 // ========================================================================================
@@ -32,7 +33,7 @@ serve(async (req: Request) => {
 
   try {
     const accessContext = await requireAccess(req, ["gerencia_general", "admin_operaciones", "ludica_vivencial", "tecnica_higiene"]);
-    const batch = BatchRequestSchema.parse(await req.json());
+    const batch = BatchRequestSchema.parse(JSON.parse(await readRequestText(req, 2_000_000)));
     for (const item of batch.items) assertLine(accessContext.role, item.parametros_evento.tipo_actividad === "LUDICA" ? "LUDICA_VIVENCIAL" : item.parametros_evento.tipo_actividad === "NO_LUDICA" ? "TECNICA_HIGIENE" : "MIXTA");
     const supabase = accessContext.admin;
 

@@ -1,5 +1,7 @@
 # SIGGY SST
 
+Publicación en Cloudflare Workers: [configuración y activación de seguridad](docs/security-hardening-2026-11-25.md#publicación-en-el-worker-existente). `npm run check:cloudflare` verifica la configuración pública y `npm run deploy:cloudflare` compila y publica el Worker `siggy` con las cabeceras de seguridad.
+
 Aplicación de gestión de servicios SST con React, TypeScript y Supabase. Incluye cotizaciones, propuestas y documentos, planificación técnica, calendario operativo, facilitadores, inventario, custodia y cuentas de cobro.
 
 ## Desarrollo local

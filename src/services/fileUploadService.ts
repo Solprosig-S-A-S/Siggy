@@ -45,6 +45,14 @@ export async function storeAndUploadFile(bucket: string, path: string, file: Fil
 export async function resolveStoredFileUrl(url: string): Promise<string> {
   const assertAccount = captureAccountGuard();
   if (!url) return url;
+  if (!url.startsWith("storage://")) {
+    let target: URL;
+    try { target = new URL(url, location.origin); }
+    catch { throw new Error("La dirección del archivo no es válida."); }
+    if (!["https:", "http:", "blob:"].includes(target.protocol) || target.username || target.password) {
+      throw new Error("La dirección del archivo no está permitida.");
+    }
+  }
   const match = url.match(/\/_siggy\/files\/([^/]+)\/([\w-]+)/);
   if (match) {
     if (match[1] !== getAccountStorageScope()) throw new Error("El archivo local pertenece a otra cuenta o perfil.");

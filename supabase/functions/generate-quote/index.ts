@@ -1,3 +1,4 @@
+import { readRequestText } from "../_shared/requestBody.ts";
 import { canSeeEconomics } from "../_shared/accessControl.ts";
 import { requireAccess, assertLine, assertFacilitator, AccessError } from "../_shared/authorization.ts";
 import { executeGemini } from "../_shared/geminiGateway.ts";
@@ -50,7 +51,7 @@ serve(async (req: Request) => {
 
   try {
     const accessContext = await requireAccess(req, ["gerencia_general", "admin_operaciones", "ludica_vivencial", "tecnica_higiene"]);
-    const rawBody = await req.json();
+    const rawBody = JSON.parse(await readRequestText(req, 2_000_000));
     const parsedInput = QuoteInputMatrixSchema.safeParse(rawBody);
 
     if (!parsedInput.success) {

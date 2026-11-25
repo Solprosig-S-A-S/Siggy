@@ -1,3 +1,4 @@
+import { readRequestText } from "../_shared/requestBody.ts";
 import { requireAccess, assertLine, assertFacilitator, AccessError } from "../_shared/authorization.ts";
 import { executeGemini } from "../_shared/geminiGateway.ts";
 ﻿// ========================================================================================
@@ -60,7 +61,7 @@ serve(async (req: Request) => {
 
   try {
     const accessContext = await requireAccess(req, ["gerencia_general", "ludica_vivencial", "tecnica_higiene"]);
-    const input = IngestDinamicaSchema.parse(await req.json());
+    const input = IngestDinamicaSchema.parse(JSON.parse(await readRequestText(req, 2_000_000)));
     assertLine(accessContext.role, input.linea);
     const supabase = accessContext.admin;
 

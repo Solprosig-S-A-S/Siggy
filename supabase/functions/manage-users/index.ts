@@ -1,3 +1,4 @@
+import { readRequestText } from "../_shared/requestBody.ts";
 import { requireAccess, AccessError } from "../_shared/authorization.ts";
 import { normalizeRole, ACCESS_REQUEST_LEASE_MS } from "../_shared/accessControl.ts";
 import { emailError } from "../_shared/inputConstraints.ts";
@@ -24,7 +25,7 @@ Deno.serve(async req => {
   try {
     const context = await requireAccess(req, ["gerencia_general"]);
     administrativeClient = context.admin;
-    const input = await req.json();
+    const input = JSON.parse(await readRequestText(req, 2_000_000));
     if (input.action === "list") {
       const { data: records, error } = await context.admin.from("app_user_access").select("*").order("created_at", { ascending: false });
       if (error) throw new Error("No se pudo consultar la lista de accesos.");

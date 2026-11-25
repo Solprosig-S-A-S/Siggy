@@ -1,3 +1,4 @@
+import { readRequestText } from "../_shared/requestBody.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
 import {
@@ -11,7 +12,7 @@ Deno.serve(async (req) => {
   if (req.method !== "POST")
     return jsonResponse({ message: "Método no permitido." }, 405);
   try {
-    const raw = await req.text();
+    const raw = await readRequestText(req, 15000);
     if (raw.length > 15000)
       throw new Error("La solicitud supera el límite de contenido.");
     const input = JSON.parse(raw);

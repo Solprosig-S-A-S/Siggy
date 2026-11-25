@@ -1,3 +1,4 @@
+import { readRequestText } from "../_shared/requestBody.ts";
 import { requireAccess, assertLine, assertFacilitator, AccessError } from "../_shared/authorization.ts";
 // ========================================================================================
 // EDGE FUNCTION 4: harvest-training-diff
@@ -58,7 +59,7 @@ serve(async (req: Request) => {
 
   try {
     const accessContext = await requireAccess(req, ["gerencia_general", "admin_operaciones", "ludica_vivencial", "tecnica_higiene"]);
-    const input = HarvestDiffSchema.parse(await req.json());
+    const input = HarvestDiffSchema.parse(JSON.parse(await readRequestText(req, 2_000_000)));
     const supabase = accessContext.admin;
 
     const { data: authorizedQuote, error: quoteAccessError } = await supabase.from("cotizaciones").select("linea_operativa").eq("id", input.cotizacion_id).single();

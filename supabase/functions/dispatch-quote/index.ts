@@ -1,3 +1,4 @@
+import { readRequestText } from "../_shared/requestBody.ts";
 import { hasCoordinates } from "../_shared/location.ts";
 import { requireAccess, assertLine, assertFacilitator, AccessError } from "../_shared/authorization.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
@@ -15,7 +16,7 @@ Deno.serve(async req => {
   const dispatches: Array<{ recipient: string; role: string; documentType: string; providerId: string }> = [];
   try {
     const accessContext = await requireAccess(req, ["gerencia_general", "admin_operaciones"]);
-    const input = await req.json();
+    const input = JSON.parse(await readRequestText(req, 2_000_000));
     const client = accessContext.admin;
     const { data: quote, error } = await client.from("cotizaciones").select("*, empresas(*)").eq("id", input.cotizacion_id).single();
     if (error || !quote) return jsonResponse({ message: "No se encontró la cotización guardada." }, 404);

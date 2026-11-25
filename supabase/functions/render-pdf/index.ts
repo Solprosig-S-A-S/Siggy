@@ -1,3 +1,4 @@
+import { readRequestText } from "../_shared/requestBody.ts";
 import { hasCoordinates, normalizeMapLocation } from "../_shared/location.ts";
 import { requireAccess, assertLine, AccessError } from "../_shared/authorization.ts";
 import { handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
@@ -10,7 +11,7 @@ Deno.serve(async req => {
   if (req.method !== "POST") return jsonResponse({ message: "Método no permitido." }, 405);
   try {
     const accessContext = await requireAccess(req, ["gerencia_general", "admin_operaciones", "ludica_vivencial", "tecnica_higiene"]);
-    const body = await req.json();
+    const body = JSON.parse(await readRequestText(req, 8000));
     if (!/^[\da-f-]{36}$/i.test(body.cotizacion_id || "")) return jsonResponse({ message: "Identificador de propuesta no válido." }, 400);
     const client = accessContext.admin;
     const { data: quote, error } = await client.from("cotizaciones").select("*, empresas(*), facilitadores(*)").eq("id", body.cotizacion_id).single();
