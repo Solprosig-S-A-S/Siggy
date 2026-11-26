@@ -22,12 +22,14 @@
   --technical-soft: #faf5eb;
 }
 .technical-workspace :is(button, input, select, textarea),
-.technical-line-nav button {
+.technical-line-nav button,
+.technical-tutorial-banner button {
   font: inherit;
 }
 .technical-workspace button,
 .technical-workspace a,
-.technical-line-nav button {
+.technical-line-nav button,
+.technical-tutorial-banner button {
   border: 1px solid var(--technical-line);
   border-radius: 7px;
   background: var(--bg-surface, #fff);
@@ -39,7 +41,8 @@
   line-height: 1.5;
 }
 .technical-workspace button:hover,
-.technical-line-nav button:hover {
+.technical-line-nav button:hover,
+.technical-tutorial-banner button:hover {
   border-color: var(--technical-accent);
   background: var(--technical-soft);
 }
@@ -85,41 +88,100 @@
   border: 1px solid var(--technical-line);
   border-left: 4px solid var(--technical-accent);
   border-radius: 10px;
-  padding: 16px 20px;
-  margin-bottom: 20px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  min-width: 0;
 }
 .technical-tutorial-header {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 .technical-tutorial-header h3 {
   margin: 2px 0 0;
   font-size: 15px;
   color: var(--technical-ink);
 }
+.technical-tutorial-header p {
+  margin: 5px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-secondary, #647586);
+}
 .technical-tutorial-steps {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px 16px;
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  position: relative;
   list-style: none;
   padding: 0;
-  margin: 0 0 14px;
+  margin: 0 0 10px;
   font-size: 13px;
 }
 .technical-tutorial-steps li {
+  flex: 0 0 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  scroll-snap-align: start;
   background: var(--bg-surface, #fff);
   border: 1px solid var(--technical-line);
   border-radius: 8px;
   padding: 10px 12px;
 }
+.technical-tutorial-steps h4 {
+  margin: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--technical-line);
+  color: var(--technical-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.technical-tutorial-step-body {
+  max-height: 116px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior-y: contain;
+}
+.technical-tutorial-step-body p {
+  margin: 8px 0;
+  line-height: 1.65;
+}
+.technical-tutorial-banner button {
+  min-height: 32px;
+}
+.technical-tutorial-step-body button {
+  margin-bottom: 4px;
+  text-align: left;
+}
 .technical-tutorial-actions {
   display: flex;
   gap: 8px;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
   flex-wrap: wrap;
+}
+.technical-tutorial-pagination {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+.technical-tutorial-pagination button {
+  min-width: 36px;
+}
+.technical-tutorial-pagination button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.technical-tutorial-steps:focus-visible,
+.technical-tutorial-banner button:focus-visible {
+  outline: 2px solid var(--technical-accent);
+  outline-offset: 2px;
 }
 .technical-tutorial-dismiss {
   color: var(--technical-accent);
