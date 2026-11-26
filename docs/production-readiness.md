@@ -24,9 +24,9 @@ El editor por páginas comparte las medidas y posiciones del PDF. Permite mover 
 
 El correo requiere `RESEND_API_KEY` y `RESEND_FROM`, con un remitente verificado en Resend. Cada entrega se guarda en `cotizaciones.dispatch_receipts`, separada de la aprobación del cliente. Los reintentos de la misma versión no repiten destinatarios confirmados. Un envío parcial se comunica como parcial.
 
-## Despliegue pendiente de credenciales
+## Estado del despliegue
 
-No hay credenciales de administración en este entorno. No se aplicaron cambios a la base remota ni se enviaron correos. Configura las variables privadas de `.env.example` y ejecuta:
+La [verificación del 26 de noviembre de 2026](verification-2026-11-26.md) confirma 43 migraciones remotas de las 44 locales y 12 funciones activas en su versión anterior. Falta aplicar la migración de seguridad 20261125000001 y desplegar después las funciones actualizadas. La configuración privada de despliegue está presente. Quedan pendientes el flujo autorizado de bodega/custodia para facilitadores, la publicación del frontend revisado, la alineación de Auth, el correo y las pruebas con los demás perfiles y Flutter. No se hicieron cambios remotos ni se enviaron correos durante esa revisión. Para despliegues posteriores, configura las variables privadas de `.env.example` y ejecuta:
 
 ```text
 npm run deploy:supabase
@@ -44,7 +44,7 @@ Las migraciones `20261030000002_verified_users_and_access.sql` y `20261030000003
 
 `20261030000005_coordinate_locations.sql` conecta el punto seleccionado en el mapa con la propuesta, la solicitud por agendar y el calendario. Después de programar, los cambios de lugar se realizan desde la agenda y actualizan la propuesta. Consulta [Ubicaciones de actividades](map-locations.md) para los proveedores, las coordenadas y el funcionamiento de las sugerencias.
 
-`20261030000006_mobile_calendar_enums.sql` y `20261030000007_shared_flutter_calendar.sql` alinean el calendario Flutter con esta misma tabla y registro de usuarios: identidad Auth separada de ficha/PILA, coordenadas y propuesta conservadas, estado `on_site`, políticas compartidas y Realtime. Requieren publicar también la app Flutter actualizada. La integración está preparada en código; todavía no está aplicada ni verificada entre dispositivos en el servidor remoto. Véase el contrato y los pasos de activación en [Calendario Flutter compartido](map-locations.md#calendario-flutter-compartido).
+`20261030000006_mobile_calendar_enums.sql` y `20261030000007_shared_flutter_calendar.sql` alinean el calendario Flutter con esta misma tabla y registro de usuarios: identidad Auth separada de ficha/PILA, coordenadas y propuesta conservadas, estado `on_site`, políticas compartidas y Realtime. Estas migraciones figuran en el historial remoto. Falta confirmar la distribución actualizada de Flutter y verificar la integración entre dispositivos en el servidor real. Véase el contrato y los pasos de activación en [Calendario Flutter compartido](map-locations.md#calendario-flutter-compartido).
 
 Los cambios de logística y tarifas solo se muestran como confirmados después de una escritura remota que devuelve el registro actualizado. Si otra persona cambió el mismo dato, se pide actualizar antes de sobrescribirlo. El formulario conserva la tarifa escrita cuando falla su guardado. La reindexación solo cuenta fichas cuya escritura fue confirmada por Supabase.
 

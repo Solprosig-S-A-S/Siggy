@@ -57,7 +57,13 @@ export function TechnicalQuickGuide({ onNavigate, onClose, onDismiss }: {
       <div><h3>Guía rápida del proyecto</h3><p>Desliza para cambiar de paso. El tutorial completo está en Mi cuenta.</p></div>
       <button type="button" onClick={onClose} aria-label="Cerrar guía rápida">×</button>
     </header>
-    <ol ref={track} className="technical-tutorial-steps" tabIndex={0} aria-label="Pasos del proyecto, desliza horizontalmente" onScroll={() => {
+    <ol ref={track} className="technical-tutorial-steps" tabIndex={0} aria-label="Pasos del proyecto, desliza horizontalmente" onKeyDown={(event) => {
+      if (event.target !== event.currentTarget) return;
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        goTo(Math.max(0, Math.min(steps.length - 1, active + (event.key === "ArrowRight" ? 1 : -1))));
+      }
+    }} onScroll={() => {
       const list = track.current;
       if (!list) return;
       const first = list.firstElementChild as HTMLElement;
