@@ -144,7 +144,7 @@ function FacilitatorRegistration({ busy, onCreate }: { busy: boolean; onCreate: 
     especialidad: "",
     municipio_base: "",
     licencia_sst_numero: "",
-    linea_operativa: "LUDICA_VIVENCIAL",
+    linea_operativa: "MIXTA",
     tarifa_hora: 0,
   });
   return (
@@ -184,18 +184,7 @@ function FacilitatorRegistration({ busy, onCreate }: { busy: boolean; onCreate: 
           value={values.email}
           onChange={email => setValues(previous => ({ ...previous, email }))}
         />
-        <label>
-          Línea de servicio
-          <select
-            className="input-clean"
-            value={values.linea_operativa}
-            onChange={event => setValues(previous => ({ ...previous, linea_operativa: event.target.value }))}
-          >
-            <option value="LUDICA_VIVENCIAL">Lúdica</option>
-            <option value="TECNICA_HIGIENE">Técnica</option>
-            <option value="MIXTA">Mixta</option>
-          </select>
-        </label>
+        <p className="text-muted">Cada profesional se identifica por su especialidad. La línea del servicio se define en la cotización o el proyecto.</p>
         <label>
           Tarifa por hora registrada (COP)
           <input

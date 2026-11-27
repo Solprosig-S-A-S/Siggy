@@ -3,7 +3,7 @@
 // ========================================================================================
 
 import React, { useState, useRef } from "react";
-import { FacilitadorConPila, TipoLineaMisional } from "../types/enterprise";
+import { FacilitadorConPila } from "../types/enterprise";
 import {
   BandejaCorreoOperacionesRecord,
   PaqueteAuditoriaSuraRecord,
@@ -39,7 +39,6 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
   const [showRegisterModal, setShowRegisterModal] = useState<boolean>(false);
   const [formNombre, setFormNombre] = useState<string>("");
   const [formDoc, setFormDoc] = useState<string>("");
-  const [formLinea, setFormLinea] = useState<TipoLineaMisional>("LUDICA_VIVENCIAL");
   const [formEspecialidad, setFormEspecialidad] = useState<string>("");
   const [formLicencia, setFormLicencia] = useState<string>("");
   const [formTelefono, setFormTelefono] = useState<string>("");
@@ -51,13 +50,13 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
 
   const handleCrearFacilitador = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formNombre.trim() || !formDoc.trim()) return;
+    if (!formNombre.trim() || !formDoc.trim() || !formEspecialidad.trim()) return;
     const nuevo: FacilitadorConPila = {
       id: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : "fac-" + Date.now().toString(36),
       nombre_completo: formNombre.trim(),
       documento_identidad: formDoc.trim(),
-      linea_operativa: formLinea,
-      especialidad: formEspecialidad.trim() || "Facilitador SST",
+      linea_operativa: "MIXTA",
+      especialidad: formEspecialidad.trim(),
       licencia_sst_numero: formLicencia.trim() || "En verificación",
       telefono: formTelefono.trim(),
       email: formEmail.trim(),
@@ -342,7 +341,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
               <thead>
                 <tr>
                   <th>Facilitador / Consultor</th>
-                  <th>Línea Operativa</th>
+                  <th>Especialidad</th>
                   <th>Licencia SST</th>
                   <th>Periodo PILA</th>
                   <th>Planilla / ARL / Soporte Storage</th>
@@ -377,7 +376,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                       </div>
                     </td>
                     <td>
-                      <span className="mono-code">{f.linea_operativa}</span>
+                      <span>{f.especialidad || "Especialidad pendiente"}</span>
                     </td>
                     <td className="mono-code">{f.licencia_sst_numero}</td>
                     <td className="mono-code">{f.pila_periodo}</td>
@@ -461,19 +460,10 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
 
               <div className="grid-two-columns">
                 <div className="field-group">
-                  <label className="field-label">Línea Operativa</label>
-                  <select
-                    className="input-clean"
-                    value={formLinea}
-                    onChange={(e) => setFormLinea(e.target.value as TipoLineaMisional)}
-                  >
-                    <option value="LUDICA_VIVENCIAL">Línea A · Lúdica y Vivencial</option>
-                    <option value="TECNICA_HIGIENE">Línea B · Técnica y Consultoría</option>
-                  </select>
-                </div>
-                <div className="field-group">
-                  <label className="field-label">Especialidad</label>
+                  <label className="field-label">Especialidad <span style={{ color: "#b42318" }} aria-label="obligatorio">*</span></label>
                   <input
+                    required
+                    maxLength={150}
                     type="text"
                     className="input-clean"
                     value={formEspecialidad}
