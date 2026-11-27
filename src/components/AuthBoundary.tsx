@@ -173,7 +173,7 @@ export function AuthBoundary() {
       <main className="auth-page">
         <section className="auth-access-card auth-loading-card" role="status">
           <div className="auth-brand">
-            <span className="auth-brand-badge">SG</span>
+            <span className="auth-brand-badge"><img className="solprosig-brand-image" src="/solprosig-logo.svg" alt="SOLPROSIG" width="28" height="28" /></span>
             <span>SOLPROSIG · SST ENTERPRISE</span>
           </div>
           <h1>Comprobando tu sesión…</h1>
@@ -195,7 +195,7 @@ export function AuthBoundary() {
       <main className="auth-page">
         <section className="auth-access-card">
           <div className="auth-brand">
-            <span className="auth-brand-badge">SG</span>
+            <span className="auth-brand-badge"><img className="solprosig-brand-image" src="/solprosig-logo.svg" alt="SOLPROSIG" width="28" height="28" /></span>
             <span>SOLPROSIG · ACTIVACIÓN DE CREDENCIALES</span>
           </div>
           <h1>Establece tu contraseña personal</h1>
