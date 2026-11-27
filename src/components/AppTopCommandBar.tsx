@@ -58,7 +58,7 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
   return (
     <header className="top-command-bar">
       <div className="brand-cluster">
-        <div className="brand-emblem">SG</div>
+        <div className="brand-emblem"><img className="solprosig-brand-image" src="/solprosig-logo.svg" alt="SOLPROSIG" width="32" height="32" /></div>
         <div className="brand-titles">
           <h1>
             SOLPROSIG <span className="brand-tag">v4.5 Enterprise</span>

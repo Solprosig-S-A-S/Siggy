@@ -96,7 +96,7 @@ export class AppErrorBoundary extends React.Component<
       <main className="auth-page" role="alert" aria-live="assertive">
         <section className="auth-access-card" style={{ maxWidth: 560 }}>
           <div className="auth-brand">
-            <span className="auth-brand-badge">SG</span>
+            <span className="auth-brand-badge"><img className="solprosig-brand-image" src="/solprosig-logo.svg" alt="SOLPROSIG" width="28" height="28" /></span>
             <span>SOLPROSIG · SISTEMA DE PROTECCIÓN Y DIAGNÓSTICO</span>
           </div>
 

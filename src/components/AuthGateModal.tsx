@@ -177,7 +177,7 @@ export const AuthGateModal: React.FC<Props> = ({
         <header className="auth-account-header">
           <div>
             <div className="auth-brand">
-              <span className="auth-brand-badge">SG</span>
+              <span className="auth-brand-badge"><img className="solprosig-brand-image" src="/solprosig-logo.svg" alt="SOLPROSIG" width="28" height="28" /></span>
               <span>SOLPROSIG · SESIÓN VERIFICADA</span>
             </div>
             <h1>{identity.displayName}</h1>
@@ -324,7 +324,7 @@ export const AuthGateModal: React.FC<Props> = ({
       {/* Encabezado flotante minimalista (estilo GitHub) */}
       <header className="auth-minimal-header">
         <div className="auth-minimal-monogram" aria-hidden="true">
-          <span>SG</span>
+          <img className="solprosig-brand-image" src="/solprosig-logo.svg" alt="" width="40" height="40" />
         </div>
         <span className="auth-minimal-kicker">SOLPROSIG · CARTAGENA</span>
         <h1>
