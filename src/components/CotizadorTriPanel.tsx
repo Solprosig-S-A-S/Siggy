@@ -3,7 +3,7 @@ import { canUseLine, hasPermission, normalizeRole } from "../../supabase/functio
 import { QuoteBudgetPlanner } from "./QuoteBudgetPlanner";
 import type { QuoteBudget, budgetHistory } from "../services/quoteBudget";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
-import type { ProposalGenerationFeedback } from "../types/proposal";
+import type { ProposalEditorTarget, ProposalGenerationFeedback } from "../types/proposal";
 import { DocumentLayoutEditor } from "./DocumentLayoutEditor";
 import type { DualDocumentCompilerInput } from "../../supabase/functions/_shared/pdfCompiler.ts";
 import { normalizeDocumentLayout } from "../../supabase/functions/_shared/documentLayout.ts";
@@ -292,6 +292,13 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const [mobileCol, setMobileCol] = useState<1 | 2 | 3>(1);
   const [isCol1Collapsed, setIsCol1Collapsed] = useState<boolean>(false);
   const [editingAll, setEditingAll] = useState(false);
+  const lastGeneration = useRef<{ code: string; options: ProposalGenerationOptions } | null>(null);
+  const [editorTarget, setEditorTarget] = useState<ProposalEditorTarget | null>(null);
+  useEffect(() => {
+    if (!editingAll || !editorTarget) return;
+    document.getElementById(editorTarget)?.focus();
+    setEditorTarget(null);
+  }, [editingAll, editorTarget]);
   const [showDrafts, setShowDrafts] = useState(false);
   const [deletingDraft, setDeletingDraft] = useState("");
   const drafts = visibleCotizaciones.filter(quote => quote.estado === "BORRADOR_IA");
@@ -705,22 +712,43 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
     }
   };
 
-  const generationNotice = generationFeedback ? <div className="gemini-generation-feedback" data-state={generationFeedback.state} role={generationFeedback.state === "error" ? "alert" : "status"} aria-live="polite">
-    <p>{generationFeedback.message}</p>
-    {generationFeedback.state === "loading" && <small>{generationSeconds} s transcurridos · El documento se actualizará cuando la respuesta esté completa y validada.</small>}
-    {generationFeedback.state === "error" && onOpenGeminiSettings && <button type="button" onClick={onOpenGeminiSettings}>Revisar conexión de Gemini</button>}
-    {generationFeedback.state === "success" && <button type="button" onClick={handleViewDocument}>Ver documento generado ↓</button>}
-  </div> : null;
-
   const generationBlocked = !budgetConfirmed || quoteArchived || isRunningPipeline;
   const exportBlocked = !budgetConfirmed && !quoteArchived;
-  const handleRunPipelineWithMobileSwitch = () => {
+  const submitGeneration = (options: ProposalGenerationOptions) => {
     if (generationBlocked) return;
-    handleGenerateQuote({ ...generationOptions, approach: enfoque, instructions: customPrompt });
+    lastGeneration.current = { code: consecutivoActual, options };
+    handleGenerateQuote(options);
     if (typeof window !== "undefined" && window.innerWidth <= 900) {
       setMobileCol(2);
     }
   };
+
+  const handleRunPipelineWithMobileSwitch = () => submitGeneration({ ...generationOptions, approach: enfoque, instructions: customPrompt });
+  const retryGeneration = () => {
+    const last = lastGeneration.current;
+    if (last?.code === consecutivoActual) submitGeneration(last.options);
+    else handleRunPipelineWithMobileSwitch();
+  };
+
+  const generationNotice = generationFeedback ? <div className="gemini-generation-feedback" data-state={generationFeedback.state} role={generationFeedback.state === "error" ? "alert" : "status"}>
+    <p>{generationFeedback.message}</p>
+    {generationFeedback.state === "loading" && <small>{generationSeconds} s transcurridos · El documento se actualizará cuando la respuesta esté completa y validada.</small>}
+    {generationFeedback.state === "error" && <>
+      <small>Tu propuesta actual se conserva.</small>
+      <div className="gemini-feedback-actions">
+        {(generationFeedback.reason === "incomplete" || generationFeedback.reason === "connection") &&
+          <button type="button" disabled={generationBlocked} onClick={retryGeneration}>Volver a intentar</button>}
+        {generationFeedback.reason === "incomplete" && !quoteArchived && <button type="button" onClick={() => {
+          setMobileCol(2);
+          setEditingAll(true);
+          setEditorTarget(generationFeedback.editorTarget ?? "draft-title");
+        }}>{generationFeedback.editorTarget === "draft-timeline" ? "Editar cronograma" : "Editar propuesta"}</button>}
+        {generationFeedback.reason === "connection" && onOpenGeminiSettings &&
+          <button type="button" onClick={onOpenGeminiSettings}>Revisar conexión de Gemini</button>}
+      </div>
+    </>}
+    {generationFeedback.state === "success" && <button type="button" onClick={handleViewDocument}>Ver documento generado ↓</button>}
+  </div> : null;
 
   return (
     <>
@@ -2243,12 +2271,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!quickUpdateText.trim() || generationBlocked) return;
-                onChangeGenerationOptions({
-                  ...generationOptions,
-                  sourceMode: "mejorar_actual",
-                  instructions: quickUpdateText.trim(),
-                });
-                handleGenerateQuote({
+                submitGeneration({
                   ...generationOptions,
                   approach: enfoque,
                   sourceMode: "mejorar_actual",

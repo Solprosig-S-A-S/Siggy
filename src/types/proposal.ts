@@ -4,7 +4,12 @@ import type { DocumentLayout } from "./documentLayout";
 export type ProposalApproach = "operativo" | "liderazgo" | "gamificacion" | "normativo" | "personalizado";
 export type ProposalSourceMode = "nuevo" | "catalogo_existente" | "mejorar_actual";
 export type ProposalStrictness = "strict_params" | "ai_flexible";
-export interface ProposalGenerationFeedback { state: "loading" | "success" | "error"; message: string; }
+export type ProposalEditorTarget = "draft-title" | "draft-objective" | "draft-objectives" | "draft-methodology" |
+  "draft-impact" | "draft-legal" | "draft-requirements" | "draft-timeline";
+
+export type ProposalGenerationFeedback =
+  | { state: "loading" | "success"; message: string }
+  | { state: "error"; message: string; reason?: "incomplete" | "connection" | "quota"; editorTarget?: ProposalEditorTarget };
 
 export type DocumentImageAnchor = "header" | "objective" | "methodology" | "timeline" | "logistics" | "compliance" | "appendix";
 export interface DocumentImage {
