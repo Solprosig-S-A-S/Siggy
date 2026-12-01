@@ -50,6 +50,13 @@ function load(relative) {
 (async () => {
   const { setAccountScope, appStorage } = load("src/lib/accountStorage.ts");
   setAccountScope("test-account", "admin_operaciones");
+  const { moduleFromSearch, modulePath } = load("src/lib/moduleNavigation.ts");
+  assert.equal(moduleFromSearch("?modulo=ludica", "tecnica_higiene"), "LUDICA_ESTUDIO_PEDAGOGICO");
+  assert.equal(moduleFromSearch("?modulo=usuarios", "admin_operaciones"), "MAPA_PROCESOS");
+  assert.equal(moduleFromSearch("?modulo=tecnica", "facilitador_externo"), "FACILITADOR_PORTAL");
+  assert.equal(moduleFromSearch("?modulo=tutorial", "facilitador_externo"), "TUTORIAL");
+  assert.equal(moduleFromSearch("?modulo=constructor", "gerencia_general"), "MAPA_PROCESOS");
+  assert.equal(modulePath("LOGISTICA_TRANSPORTE", new URL("https://example.test/?modulo=ludica&vista=mes")), "/?modulo=logistica&vista=mes");
   const cleanup = load("src/lib/demoDataCleanup.ts");
   const bridge = load("src/services/calendarBridgeService.ts");
   const service = load("src/services/ludicaCalendarService.ts");
@@ -114,15 +121,19 @@ function load(relative) {
   assert.ok(service.getActualLocalEvents().some(row => row.id === technical.id));
   storage.clear(); cloud = false;
   const { enqueueSchedulingRequest, loadSchedulingRequests } = load("src/services/schedulingRequestService.ts");
-  const { updateQuoteProposal, saveQuoteLocally, mergeSavedQuotes, markQuoteSynced } = load("src/services/quoteDraftService.ts");
+  const { updateQuoteProposal, saveQuoteLocally, mergeSavedQuotes, markQuoteSynced, listPendingQuotes } = load("src/services/quoteDraftService.ts");
   const baseQuote = { id: "quote-id", codigo_consecutivo: "QUOTE-REAL-TEST", empresa_nombre: "Empresa de prueba", propuesta_tecnica_payload: { ficha_metodologica: {} }, duracion_horas: 2 };
   const draft = { title: "Título editado para la actividad", objective: "Practicar la coordinación", specificObjectives: ["Acordar acciones"], methodology: "Práctica por equipos según las instrucciones", expectedImpact: "Compromisos observables", legalReference: "Referencia registrada", requirements: ["Espacio definido"], phases: [{ minuto_inicio: 0, minuto_fin: 120, fase: "Taller", objetivo_momento: "Coordinar", descripcion_vivencial: "Resolver el reto en equipo" }] };
   const editedQuote = updateQuoteProposal(baseQuote, draft);
   assert.deepEqual(updateQuoteProposal(editedQuote, draft), editedQuote);
   saveQuoteLocally(editedQuote);
+  assert.deepEqual(listPendingQuotes(), JSON.parse(JSON.stringify([editedQuote])));
+  markQuoteSynced(baseQuote.codigo_consecutivo, baseQuote);
+  assert.deepEqual(listPendingQuotes(), JSON.parse(JSON.stringify([editedQuote])));
   assert.equal((await repo.loadInitialEnterpriseState()).cotizaciones[0].propuesta_tecnica_payload.ficha_metodologica.titulo_intervencion, draft.title);
   assert.equal(mergeSavedQuotes([editedQuote], [baseQuote])[0].propuesta_tecnica_payload.titulo, draft.title, "An unsynced draft must survive a cloud refresh");
   markQuoteSynced(baseQuote.codigo_consecutivo);
+  assert.deepEqual(listPendingQuotes(), []);
   assert.equal(mergeSavedQuotes([editedQuote], [baseQuote])[0], baseQuote);
   const input = { consecutivo: baseQuote.codigo_consecutivo, empresaNombre: "Empresa de prueba", municipioZona: "Ubicación indicada", activityLocation: actual.activity_location, tematicaSst: "Coordinación", duracionHoras: 2, canal: "PARTICULAR", tipoActividad: "LUDICA", facilitadorId: "real-person", facilitadorNombre: "Persona registrada", tituloActividad: draft.title, descripcion: draft.methodology };
   const { card } = await enqueueSchedulingRequest(input);

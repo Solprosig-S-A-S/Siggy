@@ -87,19 +87,8 @@ import { enqueueSchedulingRequest } from "./services/schedulingRequestService";
 import { isDispatchedBudgetQuote, mergeSavedQuotes, saveQuoteLocally } from "./services/quoteDraftService";
 import { ConnectionStatusPanel } from "./components/ConnectionStatusPanel";
 
-type ActiveModule =
-  | "MAPA_PROCESOS"
-  | "COTIZADOR_TRI_PANEL"
-  | "BATCH_MASIVO_SURA"
-  | "LUDICA_ESTUDIO_PEDAGOGICO"
-  | "TECNICA_CONSULTORIA_SST"
-  | "OPERACIONES_PILA_AUDITORIA"
-  | "LOGISTICA_TRANSPORTE"
-  | "CALENDARIO_OPERATIVO"
-  | "FACILITADOR_PORTAL"
-  | "DIRECCION_GOBERNANZA_RAG"
-  | "USUARIOS_ACCESOS"
-  | "TUTORIAL";
+import { moduleFromSearch, modulePath, type ActiveModule } from "./lib/moduleNavigation";
+import { useTechnicalDialog } from "./components/technical/useTechnicalDialog";
 
 const TEMATICAS_SST_CHIPS = [
   "Trabajo en Equipo y Prevención de Accidentes",
@@ -124,16 +113,41 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const authenticatedEmail = identity.email;
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
 
-  const [activeModule, updateActiveModule] = useState<ActiveModule>(identity.role === "facilitador_externo" ? "FACILITADOR_PORTAL" : "MAPA_PROCESOS");
-  const [isMobileSheetOpen, setIsMobileSheetOpen] = useState<boolean>(false);
+  const [activeModule, updateActiveModule] = useState<ActiveModule>(() => moduleFromSearch(window.location.search, currentRole));
+  const [isMobileSheetOpen, setIsMobileSheetOpen] = useState(false);
+  const navigationDialog = useTechnicalDialog(() => setIsMobileSheetOpen(false), isMobileSheetOpen);
+  const [offline, setOffline] = useState(() => !navigator.onLine);
+  useEffect(() => {
+    const restoreModule = () => {
+      updateActiveModule(moduleFromSearch(window.location.search, currentRole));
+      setIsMobileSheetOpen(false);
+    };
+    const updateConnection = () => setOffline(!navigator.onLine);
+    window.addEventListener("popstate", restoreModule);
+    window.addEventListener("online", updateConnection);
+    window.addEventListener("offline", updateConnection);
+    return () => {
+      window.removeEventListener("popstate", restoreModule);
+      window.removeEventListener("online", updateConnection);
+      window.removeEventListener("offline", updateConnection);
+    };
+  }, [currentRole]);
   const [agendaRequestCode, setAgendaRequestCode] = useState<string | null>(null);
   const [technicalFocus,setTechnicalFocus]=useState<{id:string;request:string;tab?:"operation"|"observations";quoteId?:string;observationId?:string;assignmentId?:string;reviewSection?:"execution"|"documents"}|null>(null);
   const [agendaFocusId, setAgendaFocusId] = useState<string | null>(null);
   const [scheduledActivities, setScheduledActivities] = useState<LudicaCalendarEvent[]>(getActualLocalEvents);
 
   const setActiveModule = (module: ActiveModule) => {
-    if (canAccessModule(currentRole, module)) updateActiveModule(module);
-    else setOperationBanner({ tone: "warning", text: "Tu perfil no tiene acceso a este módulo." });
+    if (!canAccessModule(currentRole, module)) {
+      setOperationBanner({ tone: "warning", text: "Tu perfil no tiene acceso a este módulo." });
+      return;
+    }
+    const path = modulePath(module, new URL(window.location.href));
+    if (path !== window.location.pathname + window.location.search + window.location.hash) {
+      window.history.pushState(window.history.state, "", path);
+    }
+    updateActiveModule(module);
+    if (module !== activeModule) window.scrollTo(0, 0);
   };
   const requirePermission = (permission: Permission) => {
     assertAccount();
@@ -315,14 +329,11 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
   useEffect(() => {
     const cfg = getRuntimeConfig();
-    if (new URLSearchParams(window.location.search).get("modulo") === "ludica") setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
     setCfgSupabaseUrl(cfg.supabaseUrl);
     setCfgSupabaseKey(cfg.supabaseAnonKey);
 
     void refreshEnterpriseState().catch(error => setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "No se pudieron cargar los datos de tu cuenta." }));
   }, []);
-
-  useEffect(() => { if (activeModule === "CALENDARIO_OPERATIVO") setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO"); }, [activeModule]);
 
   useEffect(() => {
     let stopped = false;
@@ -393,9 +404,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
   // Sincronización estricta de aislamiento y línea operativa según el Rol RBAC activo
   useEffect(() => {
-    if (currentRole === "facilitador_externo") {
-      setActiveModule("FACILITADOR_PORTAL");
-    } else if (currentRole === "ludica_vivencial") {
+    if (currentRole === "ludica_vivencial") {
       setTipoActividad("LUDICA");
       setPreviewTab((prev) =>
         prev === "SALIDA_1B_FINANCIERA" ? "SALIDA_1A_SIN_PRECIOS" : prev,
@@ -1886,6 +1895,11 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
       <ModuleHeading module={activeModule} currentRole={currentRole} onNavigateToMap={canAccessModule(currentRole, "MAPA_PROCESOS") ? () => setActiveModule("MAPA_PROCESOS") : undefined} />
 
+      {offline && <div className="site-offline-banner" role="status">
+        <span>Sin conexión. Los servicios en línea volverán a estar disponibles cuando se restablezca.</span>
+        <button type="button" className="action-btn-outline" onClick={() => setShowCloudModal(true)}>Ver sincronización</button>
+      </div>}
+
       {/* 2. CONSOLA DESPLEGABLE DE CONEXIÓN EN VIVO A GEMINI Y SUPABASE */}
       {showCloudModal && (
         <div
@@ -1895,7 +1909,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             padding: "16px 24px",
           }}
         >
-          <form
+          {currentRole === "gerencia_general" && <form
             onSubmit={handleSaveCloudCredentials}
             style={{
               maxWidth: 1300,
@@ -1935,16 +1949,9 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
               <button type="submit" className="action-btn-primary">
                 Activar Conexión en Vivo
               </button>
-              <button
-                type="button"
-                className="action-btn-outline"
-                onClick={() => setShowCloudModal(false)}
-              >
-                Cerrar
-              </button>
             </div>
-          </form>
-          <ConnectionStatusPanel />
+          </form>}
+          <ConnectionStatusPanel offline={offline} onClose={() => setShowCloudModal(false)} />
         </div>
       )}
 
@@ -2409,10 +2416,10 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       {activeModule === "USUARIOS_ACCESOS" && canAccessModule(currentRole, "USUARIOS_ACCESOS") && <UserAccessPanel identity={identity} />}
       {activeModule === "TUTORIAL" && <React.Suspense fallback={<p role="status">Cargando tutorial…</p>}><AppTutorial role={currentRole} onNavigate={module => setActiveModule(module as ActiveModule)} /></React.Suspense>}
       <nav className="mobile-bottom-nav" aria-label="Navegacion principal">
-        {([ ["MAPA_PROCESOS", "Mapa"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["LUDICA_ESTUDIO_PEDAGOGICO", "Agenda"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones"], ["FACILITADOR_PORTAL", "Mi agenda"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).slice(0, 4).map(([module, label]) => <button type="button" key={module} className={`m-nav-item ${activeModule === module ? "active" : ""}`} onClick={() => setActiveModule(module)}>{label}</button>)}
-        <button className="m-nav-item" type="button" onClick={() => setIsMobileSheetOpen(true)}>Menu</button>
+        {([ ["MAPA_PROCESOS", "Mapa"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["LUDICA_ESTUDIO_PEDAGOGICO", "Agenda"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones"], ["FACILITADOR_PORTAL", "Mi agenda"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).slice(0, 4).map(([module, label]) => <button type="button" key={module} className={`m-nav-item ${activeModule === module ? "active" : ""}`} aria-current={activeModule === module ? "page" : undefined} onClick={() => setActiveModule(module)}>{label}</button>)}
+        <button className="m-nav-item" type="button" onClick={() => setIsMobileSheetOpen(true)}>Menú</button>
       </nav>
-      {isMobileSheetOpen && <div className="account-navigation-overlay" onClick={() => setIsMobileSheetOpen(false)}><section className="account-navigation-sheet" role="dialog" aria-modal="true" aria-label="Mi cuenta y navegación" onClick={event => event.stopPropagation()}><header><div><strong>{identity.displayName}</strong><p>{ROLE_LABELS[currentRole]}</p></div><button type="button" aria-label="Cerrar menú" onClick={() => setIsMobileSheetOpen(false)}>X</button></header><nav>{([ ["MAPA_PROCESOS", "Mapa de procesos"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["BATCH_MASIVO_SURA", "Lotes"], ["LUDICA_ESTUDIO_PEDAGOGICO", currentRole === "tecnica_higiene" ? "Agenda · Línea B" : "Agenda y lúdica"], ["TECNICA_CONSULTORIA_SST", "Consultoría técnica"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones y PILA"], ["LOGISTICA_TRANSPORTE", "Logística"], ["FACILITADOR_PORTAL", "Portal del facilitador"], ["DIRECCION_GOBERNANZA_RAG", "Gobernanza"], ["USUARIOS_ACCESOS", "Usuarios y accesos"], ["TUTORIAL", "Tutorial"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).map(([module, label]) => <button type="button" key={module} onClick={() => { setActiveModule(module); setIsMobileSheetOpen(false); }}>{label}</button>)}</nav><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowAuthModal(true); }}>Mi cuenta</button><button className="action-btn-outline" type="button" onClick={onSignOut}>Cerrar sesión</button></section></div>}
+      {isMobileSheetOpen && <div className="account-navigation-overlay" onClick={() => setIsMobileSheetOpen(false)}><div ref={navigationDialog} className="account-navigation-sheet" role="dialog" aria-modal="true" aria-label="Mi cuenta y navegación" onClick={event => event.stopPropagation()}><header><div><strong>{identity.displayName}</strong><p>{ROLE_LABELS[currentRole]}</p></div><button type="button" aria-label="Cerrar menú" onClick={() => setIsMobileSheetOpen(false)}>X</button></header><nav>{([ ["MAPA_PROCESOS", "Mapa de procesos"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["BATCH_MASIVO_SURA", "Lotes"], ["LUDICA_ESTUDIO_PEDAGOGICO", currentRole === "tecnica_higiene" ? "Agenda · Línea B" : "Agenda y lúdica"], ["TECNICA_CONSULTORIA_SST", "Consultoría técnica"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones y PILA"], ["LOGISTICA_TRANSPORTE", "Logística"], ["FACILITADOR_PORTAL", "Portal del facilitador"], ["DIRECCION_GOBERNANZA_RAG", "Gobernanza"], ["USUARIOS_ACCESOS", "Usuarios y accesos"], ["TUTORIAL", "Tutorial"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).map(([module, label]) => <button type="button" key={module} aria-current={activeModule === module ? "page" : undefined} onClick={() => { setActiveModule(module); setIsMobileSheetOpen(false); }}>{label}</button>)}</nav><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowCloudModal(true); window.scrollTo(0, 0); }}>Sincronización</button><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowAuthModal(true); }}>Mi cuenta</button><button className="action-btn-outline" type="button" onClick={onSignOut}>Cerrar sesión</button></div></div>}
     </div>
   );
 }
