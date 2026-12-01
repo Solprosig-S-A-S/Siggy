@@ -7,6 +7,7 @@ import {
   writeLocalRecord,
 } from "./localPersistence";
 import { resolveStoredFileUrl, retryPendingFiles } from "./fileUploadService";
+import { listPendingQuotes } from "./quoteDraftService";
 import { getSupabaseClient } from "../lib/supabase";
 
 export interface PendingAction {
@@ -22,7 +23,21 @@ export async function queuePendingAction(action: PendingAction) {
   window.dispatchEvent(new Event("siggy_pending_files_updated"));
 }
 
+let synchronizationInProgress = false;
+
 export async function synchronizePendingChanges(): Promise<string> {
+  if (synchronizationInProgress) throw new Error("Ya hay una sincronización en curso.");
+  if (!navigator.onLine) throw new Error("Restablece la conexión para sincronizar los cambios pendientes.");
+  synchronizationInProgress = true;
+  try {
+    return await synchronizeAccountChanges();
+  } finally {
+    synchronizationInProgress = false;
+    window.dispatchEvent(new Event("siggy_pending_files_updated"));
+  }
+}
+
+async function synchronizeAccountChanges(): Promise<string> {
   const assertAccount = captureAccountGuard();
   const client = getSupabaseClient();
   if (!client) throw new Error("Configura Supabase antes de sincronizar.");
@@ -40,17 +55,16 @@ export async function synchronizePendingChanges(): Promise<string> {
   );
   assertAccount();
   let records = 0;
-  const pending = JSON.parse(
-    localStorage.getItem("siggy_quote_pending_sync") || "{}",
-  );
-  const quotes = JSON.parse(
-    localStorage.getItem("siggy_v45_cotizaciones") || "[]",
-  );
-  for (const quote of quotes.filter(
-    (row: any) => pending[row.codigo_consecutivo],
-  )) {
+  const quoteCodes = listPendingQuotes().map(quote => quote.codigo_consecutivo);
+  for (const code of quoteCodes) {
+    assertAccount();
+    const quote = listPendingQuotes().find(row => row.codigo_consecutivo === code);
+    if (!quote) continue;
     try {
-      if ((await repository.saveCurrentQuote(quote)).savedInCloud) records++;
+      const saved = await repository.saveCurrentQuote(quote);
+      assertAccount();
+      if (!saved.savedInCloud) throw new Error("Supabase no confirmó la propuesta " + code + ".");
+      records++;
     } catch (error) {
       assertAccount();
       errors.push(
@@ -218,6 +232,7 @@ export async function synchronizePendingChanges(): Promise<string> {
       );
     }
   }
+  assertAccount();
   window.dispatchEvent(new Event("siggy_files_synced"));
   if (errors.length)
     return `${files.uploaded} archivo(s) y ${records} registro(s) sincronizados. Pendientes: ${errors.join(" ")}`;

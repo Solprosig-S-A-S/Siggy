@@ -59,6 +59,9 @@ export function useTechnicalCollection<T>(
     ++serial.current;
     setLoading(true);
     setCursor(null);
+    setRows([]);
+    setError("");
+    setWarning("");
     const timer = setTimeout(() => void refresh(), 250);
     return () => {
       clearTimeout(timer);

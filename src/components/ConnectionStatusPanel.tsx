@@ -1,53 +1,132 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { getRuntimeConfig, getSupabaseClient } from "../lib/supabase";
 import { listPendingFiles, readLocalRecords } from "../services/localPersistence";
 import { synchronizePendingChanges } from "../services/pendingChangesService";
+import { listPendingQuotes } from "../services/quoteDraftService";
 
-export const ConnectionStatusPanel: React.FC = () => {
-  const [status, setStatus] = useState("Las conexiones todavía no se han comprobado.");
-  const [checks, setChecks] = useState<Array<{ name: string; ok: boolean; message: string }>>([]);
-  const [pending, setPending] = useState(0);
-  const [busy, setBusy] = useState(false);
+interface ServiceCheck {
+  name: string;
+  ok: boolean;
+  message: string;
+}
+
+const sharedTables = [
+  ["Usuarios y permisos", "app_user_access", "user_id,role,active"],
+  ["Propuestas y documentos", "cotizaciones", "id,document_images,dispatch_receipts"],
+  ["Agenda compartida", "calendar_events", "id,start_time,end_time"],
+  ["Solicitudes por agendar", "activity_scheduling_requests", "id,state"],
+  ["Historial de movimientos", "event_reschedule_logs", "id,action_type,details"],
+] as const;
+
+async function checkAiAndMail(accessToken: string): Promise<ServiceCheck[]> {
+  try {
+    const config = getRuntimeConfig();
+    const local = import.meta.env.DEV || import.meta.env.MODE === "review";
+    const response = await fetch(local ? "/api/gemini" : config.supabaseUrl.replace(/\/$/, "") + "/functions/v1/gemini-gateway", {
+      headers: local ? { "x-siggy-session": accessToken } : { apikey: config.supabaseAnonKey, Authorization: "Bearer " + accessToken },
+      signal: AbortSignal.timeout(12000),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data?.message || "El servidor de Gemini no está disponible.");
+    return [
+      { name: "Gemini", ok: !!data.geminiConfigured, message: data.geminiConfigured ? "Configurado en el servidor." : "Gemini requiere configuración en el servidor." },
+      { name: "Correo", ok: !!data.mailConfigured, message: data.mailConfigured ? "Proveedor y remitente configurados." : "El servidor requiere un proveedor y un remitente." },
+    ];
+  } catch (error) {
+    return [{ name: "Gemini y correo", ok: false, message: error instanceof Error ? error.message : "El servidor no respondió." }];
+  }
+}
+
+export function ConnectionStatusPanel({ offline, onClose }: { offline: boolean; onClose: () => void }) {
+  const [status, setStatus] = useState<{ message: string; failed?: boolean } | null>(null);
+  const [checks, setChecks] = useState<ServiceCheck[]>([]);
+  const [pending, setPending] = useState<{ files: number; records: number; quotes: number } | null>(null);
+  const [pendingError, setPendingError] = useState(false);
+  const [busy, setBusy] = useState<"check" | "sync" | null>(null);
+  const inProgress = useRef(false);
+
   useEffect(() => {
-    const refresh = () => { void Promise.all([listPendingFiles(), readLocalRecords("action:")]).then(([files, actions]) => setPending(files.length + actions.length)).catch(() => setStatus("No se pudo consultar el almacenamiento local.")); };
-    refresh(); window.addEventListener("siggy_pending_files_updated", refresh);
-    return () => window.removeEventListener("siggy_pending_files_updated", refresh);
+    let active = true;
+    let revision = 0;
+    const refresh = async () => {
+      const request = ++revision;
+      try {
+        const [files, records] = await Promise.all([listPendingFiles(), readLocalRecords("action:")]);
+        if (!active || request !== revision) return;
+        setPending({ files: files.length, records: records.length, quotes: listPendingQuotes().length });
+        setPendingError(false);
+      } catch {
+        if (!active || request !== revision) return;
+        setPending(null);
+        setPendingError(true);
+      }
+    };
+    void refresh();
+    window.addEventListener("siggy_pending_files_updated", refresh);
+    window.addEventListener("storage", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("siggy_pending_files_updated", refresh);
+      window.removeEventListener("storage", refresh);
+    };
   }, []);
-  const check = async () => {
-    setBusy(true); setStatus("Consultando servicios…");
-    const results: typeof checks = [];
+
+  const run = async (operation: "check" | "sync") => {
+    if (inProgress.current || offline) return;
+    inProgress.current = true;
+    setBusy(operation);
+    setStatus(null);
     try {
-      const client = getSupabaseClient(), config = getRuntimeConfig();
-      let response: Response;
-      if (import.meta.env.DEV || import.meta.env.MODE === "review") {
-        const { data } = await client!.auth.getSession();
-        response = await fetch("/api/gemini", { headers: { "x-siggy-session": data?.session?.access_token || "" }, signal: AbortSignal.timeout(15000) });
+      if (operation === "sync") {
+        setStatus({ message: await synchronizePendingChanges() });
+        return;
       }
-      else {
-        const { data } = await client!.auth.getSession();
-        response = await fetch(`${config.supabaseUrl}/functions/v1/gemini-gateway`, { headers: { apikey: config.supabaseAnonKey, Authorization: `Bearer ${data?.session?.access_token || config.supabaseAnonKey}` }, signal: AbortSignal.timeout(10000) });
-      }
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || "El gateway no está disponible.");
-      results.push({ name: "Gemini", ok: !!data.geminiConfigured, message: data.geminiConfigured ? "Clave configurada en el servidor. La generación confirma la respuesta de Google." : "Falta GEMINI_API_KEY en el servidor." });
-      results.push({ name: "Correo", ok: !!data.mailConfigured, message: data.mailConfigured ? "Proveedor y remitente configurados." : "Faltan RESEND_API_KEY o RESEND_FROM en el servidor." });
-    } catch (error) { results.push({ name: "Servidor de IA", ok: false, message: error instanceof Error ? error.message : "Sin respuesta." }); }
-    const client = getSupabaseClient();
-    if (client) {
-      for (const [name, table, columns] of [
-        ["Usuarios y permisos", "app_user_access", "user_id,role,active"],
-        ["Propuestas y documentos", "cotizaciones", "id,document_images,dispatch_receipts"],
-        ["Agenda compartida", "calendar_events", "id,start_time,end_time"],
-        ["Solicitudes por agendar", "activity_scheduling_requests", "id,state"],
-        ["Historial de movimientos", "event_reschedule_logs", "id,action_type,details"],
-      ]) {
-        try {
-          const { error } = await client.from(table).select(columns).limit(0).abortSignal(AbortSignal.timeout(10000));
-          results.push({ name, ok: !error, message: error ? `No disponible: ${error.message}` : "Estructura disponible en Supabase." });
-        } catch { results.push({ name, ok: false, message: "No se pudo consultar Supabase." }); }
-      }
-    } else results.push({ name: "Supabase", ok: false, message: "Configura la URL y la clave pública para compartir los registros." });
-    setChecks(results); setStatus("Comprobación terminada. No se generaron propuestas ni se enviaron correos."); setBusy(false);
+      setChecks([]);
+      const client = getSupabaseClient();
+      if (!client) throw new Error("Supabase requiere configuración para comprobar los servicios.");
+      const { data } = await client.auth.getSession();
+      if (!data?.session?.access_token) throw new Error("Inicia sesión de nuevo para comprobar los servicios.");
+      const [remote, shared] = await Promise.all([
+        checkAiAndMail(data.session.access_token),
+        Promise.all(sharedTables.map(async ([name, table, columns]): Promise<ServiceCheck> => {
+          try {
+            const { error } = await client.from(table).select(columns).limit(0).abortSignal(AbortSignal.timeout(10000));
+            return { name, ok: !error, message: error ? "No disponible para esta sesión." : "Disponible en Supabase." };
+          } catch {
+            return { name, ok: false, message: "Supabase no respondió." };
+          }
+        })),
+      ]);
+      const results = [...remote, ...shared];
+      setChecks(results);
+      setStatus({ message: results.every(row => row.ok) ? "Servicios disponibles." : "Revisa los servicios marcados como no disponibles." });
+    } catch (error) {
+      setStatus({ message: error instanceof Error ? error.message : "No se pudo completar la operación.", failed: true });
+    } finally {
+      setBusy(null);
+      inProgress.current = false;
+    }
   };
-  return <section className="connection-status-panel" aria-label="Estado de conexiones y sincronización"><header><div><strong>Servicios y datos compartidos</strong><p>{pending ? `${pending} archivo(s) o registro(s) pendientes de sincronizar` : "Borradores locales y servicios del servidor"}</p></div><div><button type="button" className="action-btn-outline" disabled={busy} onClick={check}>Comprobar conexiones</button><button type="button" className="action-btn-primary" disabled={busy} onClick={async () => { setBusy(true); try { setStatus(await synchronizePendingChanges()); } catch (error) { setStatus(error instanceof Error ? error.message : "No se pudo sincronizar."); } finally { setBusy(false); } }}>Sincronizar pendientes</button></div></header><p role="status">{busy ? "Procesando…" : status}</p>{checks.length > 0 && <ul>{checks.map(row => <li key={row.name} data-ok={row.ok}><strong>{row.name}</strong><span>{row.message}</span></li>)}</ul>}</section>;
-};
+
+  const count = pending ? pending.files + pending.records + pending.quotes : 0;
+  return (
+    <section className="connection-status-panel" aria-label="Estado de conexiones y sincronización">
+      <header>
+        <div>
+          <strong>Sincronización y servicios</strong>
+          <p role="status">{pendingError ? "No se pudo consultar el almacenamiento local."
+            : !pending ? "Consultando cambios locales…"
+            : count ? pending.files + " archivos · " + pending.quotes + " cotizaciones · " + pending.records + " registros pendientes"
+            : "Sin archivos, cotizaciones ni registros en espera en este navegador."}</p>
+        </div>
+        <div>
+          <button type="button" className="action-btn-outline" disabled={!!busy || offline} onClick={() => void run("check")}>Comprobar servicios</button>
+          <button type="button" className="action-btn-primary" disabled={!!busy || offline} onClick={() => void run("sync")}>Sincronizar pendientes</button>
+          <button type="button" className="action-btn-outline" onClick={onClose}>Cerrar</button>
+        </div>
+      </header>
+      <p role="status" data-status={status?.failed ? "error" : undefined}>{busy === "check" ? "Comprobando servicios…" : busy === "sync" ? "Sincronizando cambios…" : offline ? "La sincronización estará disponible cuando vuelva la conexión." : status?.message}</p>
+      {checks.length > 0 && <ul>{checks.map(row => <li key={row.name} data-ok={row.ok}><strong>{row.name}</strong><span>{row.message}</span></li>)}</ul>}
+    </section>
+  );
+}

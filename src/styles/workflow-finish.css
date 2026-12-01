@@ -25,6 +25,24 @@
 .module-workspace dialog { max-width:min(760px,calc(100vw - 32px)); max-height:calc(100dvh - 40px); overflow-y:auto; overscroll-behavior:contain; }
 .connection-server-note { min-width:0; padding:12px 14px; border-left:3px solid var(--area-color,var(--sura-blue)); background:var(--bg-surface-subtle); font-size:13px; line-height:1.6; border-radius:6px; }
 .connection-server-note p { margin:5px 0 0; color:var(--ink-muted); }
+.site-offline-banner {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px 16px;
+  margin:12px auto;
+  width:calc(100% - 32px);
+  max-width:1300px;
+  padding:10px 14px;
+  background:var(--bg-surface);
+  border:1px solid var(--border-strong);
+  border-left:3px solid var(--state-danger);
+  border-radius:8px;
+  color:var(--ink-primary);
+  font-size:.875rem;
+}
+.connection-status-panel [data-status="error"] { color:var(--state-danger-ink); }
 .connection-status-panel { max-width:1300px; margin:20px auto 0; padding:20px; border:1px solid var(--border-strong); border-radius:10px; background:var(--bg-surface); }
 .connection-status-panel header { display:flex; flex-wrap:wrap; gap:16px; justify-content:space-between; align-items:center; }
 .connection-status-panel header > div:last-child { display:flex; flex-wrap:wrap; gap:10px; }
@@ -50,7 +68,7 @@
   .connection-status-panel button { flex:1; }
 }
 @media print {
-  .enterprise-shell.module-workspace :is(.top-command-bar,.mobile-bottom-nav,.module-heading,.quote-toolbar,.operation-banner,.connection-status-panel,.document-image-toolbar,.quote-actions,.doc-variant-tabs) { display:none !important; }
+  .enterprise-shell.module-workspace :is(.top-command-bar,.mobile-bottom-nav,.module-heading,.quote-toolbar,.operation-banner,.site-offline-banner,.connection-status-panel,.document-image-toolbar,.quote-actions,.doc-variant-tabs) { display:none !important; }
   .enterprise-shell.module-workspace .tri-panel-workspace > .work-panel:not(.quote-document-panel) { display:none !important; }
   .enterprise-shell.module-workspace .quote-document-panel > .panel-header { display:none !important; }
   .enterprise-shell.module-workspace :is(.tri-panel-workspace,.quote-document-panel,.quote-document-panel > .panel-body) { display:block !important; padding:0 !important; border:0 !important; box-shadow:none !important; max-height:none !important; overflow:visible !important; }

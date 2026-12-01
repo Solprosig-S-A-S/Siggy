@@ -58,22 +58,32 @@ export function forgetQuotationDrafts(codes: string[]): void {
   codes.forEach(code => markQuoteSynced(code));
 }
 
+export function listPendingQuotes(): CotizacionGuardadaRecord[] {
+  const pending = JSON.parse(localStorage.getItem("siggy_quote_pending_sync") || "{}");
+  const quotes: CotizacionGuardadaRecord[] = JSON.parse(localStorage.getItem("siggy_v45_cotizaciones") || "[]");
+  return quotes.filter(quote => pending[quote.codigo_consecutivo] === true);
+}
+
 export function saveQuoteLocally(quote: CotizacionGuardadaRecord): void {
   if (deletedDraftCodes().has(quote.codigo_consecutivo)) throw new Error("Este borrador fue eliminado.");
   const raw = localStorage.getItem("siggy_v45_cotizaciones");
   const current = raw ? JSON.parse(raw) as CotizacionGuardadaRecord[] : [];
   localStorage.setItem("siggy_v45_cotizaciones", JSON.stringify([quote, ...current.filter(row => row.codigo_consecutivo !== quote.codigo_consecutivo)]));
   const pending = JSON.parse(localStorage.getItem("siggy_quote_pending_sync") || "{}");
+  if (pending[quote.codigo_consecutivo] === true) return;
   pending[quote.codigo_consecutivo] = true;
   localStorage.setItem("siggy_quote_pending_sync", JSON.stringify(pending));
+  globalThis.window?.dispatchEvent(new Event("siggy_pending_files_updated"));
 }
 
 export function markQuoteSynced(code: string, expected?: CotizacionGuardadaRecord): void {
   const current = JSON.parse(localStorage.getItem("siggy_v45_cotizaciones") || "[]").find((row: CotizacionGuardadaRecord) => row.codigo_consecutivo === code);
   if (expected && JSON.stringify(current) !== JSON.stringify(expected)) return;
   const pending = JSON.parse(localStorage.getItem("siggy_quote_pending_sync") || "{}");
+  if (!Object.hasOwn(pending, code)) return;
   delete pending[code];
   localStorage.setItem("siggy_quote_pending_sync", JSON.stringify(pending));
+  globalThis.window?.dispatchEvent(new Event("siggy_pending_files_updated"));
 }
 
 export function mergeSavedQuotes(local: CotizacionGuardadaRecord[], remote: CotizacionGuardadaRecord[]): CotizacionGuardadaRecord[] {
