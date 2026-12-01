@@ -107,6 +107,36 @@ module.exports = async function checkFacilitatorCalendar(
         period,
       ])
     ).rows[0].items;
+  await assert.rejects(db.query("SELECT public.technical_review_settings()"), /denegado/);
+  await session(admin, "authenticated");
+  await db.query("SELECT public.technical_review_settings($1::jsonb)", [JSON.stringify({ billing: admin })]);
+  const reviewBilling = async (approve, expected = null) => (await db.query(
+    "SELECT public.technical_billing_review($1,$2,$3,$4,$5) AS result",
+    [project, first, approve, "Acta validada para cobro", expected],
+  )).rows[0].result;
+  assert.equal((await reviewBilling(false)).fingerprint, null, "An approved support is required for billing");
+  await session(worker, "authenticated");
+  assert.equal((await items()).length, 1, "Only ordinary work is billable before technical approval");
+  await assert.rejects(reviewBilling(true), /denegado/);
+  await session(admin, "authenticated");
+  const reviewedDocument = { id: uuid(), assignmentId: visit, authorId: worker, status: "approved", title: "Test field report",
+    attachments: [{ name: "support.pdf", url: "storage://auditoria-operaciones/test" }] };
+  await db.query("UPDATE public.technical_workspaces SET payload=jsonb_set(payload,'{documents}',$2::jsonb) WHERE id=$1", [
+    project, JSON.stringify([reviewedDocument]),
+  ]);
+  const reviewBefore = await reviewBilling(false);
+  assert.ok(reviewBefore.fingerprint);
+  await assert.rejects(reviewBilling(true, "stale-checksum"), /cambiaron/);
+  assert.ok((await reviewBilling(true, reviewBefore.fingerprint)).approvedAt);
+  await session(worker, "authenticated");
+  assert.deepEqual((await items()).filter(row => row.technical_execution_id).map(row => row.technical_execution_id), [first]);
+  await session(admin, "authenticated");
+  await db.query("UPDATE public.technical_workspaces SET payload=jsonb_set(payload,'{documents}',$2::jsonb) WHERE id=$1", [
+    project, JSON.stringify([{ ...reviewedDocument, attachments: [{ name: "changed.pdf", url: "storage://auditoria-operaciones/other" }] }]),
+  ]);
+  assert.equal((await reviewBilling(false)).approvedAt, null, "A changed support invalidates the prior billing review");
+  await db.query("SELECT public.technical_review_settings('{}'::jsonb)");
+  await session(worker, "authenticated");
   let candidates = await items();
   assert.equal(
     candidates.length,
@@ -233,10 +263,38 @@ module.exports = async function checkFacilitatorCalendar(
     "UPDATE public.cuentas_cobro_facilitadores SET estado='APROBADA' WHERE id=$1",
     [saved.id],
   );
+  const acknowledgment = async (accept = false, version = null) =>
+    (await db.query("SELECT public.billing_acknowledgment($1,$2,$3) AS status", [saved.id, accept, version])).rows[0].status;
+  const forOperations = await acknowledgment();
+  assert.equal(forOperations.mayAccept, false);
+  await assert.rejects(acknowledgment(true, forOperations.version), /Solo el titular/);
+  await session(worker, "authenticated");
+  const beforeAcceptance = await acknowledgment();
+  assert.equal(beforeAcceptance.mayAccept, true);
+  assert.equal(beforeAcceptance.acceptedAt, null);
+  await assert.rejects(acknowledgment(true, "old version"), /cambió/);
+  const acceptedClaim = await acknowledgment(true, beforeAcceptance.version);
+  assert.ok(acceptedClaim.acceptedAt);
+  assert.equal((await acknowledgment(true, beforeAcceptance.version)).acceptedAt, acceptedClaim.acceptedAt);
+  const archiveState = async () => (await db.query("SELECT public.billing_archive_status($1,$2) AS state",
+    [saved.id, acceptedClaim.version])).rows[0].state;
+  assert.equal((await archiveState()).state, "queued");
+  await session(admin, "service_role");
+  const job = (await db.query("SELECT public.claim_billing_archive() AS job")).rows[0].job;
+  assert.equal(job.claim_id, saved.id);
+  assert.equal((await db.query("SELECT public.claim_billing_archive() AS job")).rows[0].job, null);
+  assert.equal((await db.query("SELECT public.finish_billing_archive($1,$2,$3,'archived') AS saved",
+    [saved.id, acceptedClaim.version, uuid()])).rows[0].saved, false);
+  assert.equal((await db.query("SELECT public.finish_billing_archive($1,$2,$3,'archived') AS saved",
+    [saved.id, acceptedClaim.version, job.lease_id])).rows[0].saved, true);
+  await session(worker, "authenticated");
+  assert.equal((await archiveState()).state, "archived");
+  await session(admin, "authenticated");
   await db.query(
     "UPDATE public.cuentas_cobro_facilitadores SET estado='PAGADA' WHERE id=$1",
     [saved.id],
   );
+  assert.equal((await acknowledgment()).acceptedAt, acceptedClaim.acceptedAt);
   await assert.rejects(
     db.query(
       "UPDATE public.cuentas_cobro_facilitadores SET estado='RECHAZADA' WHERE id=$1",

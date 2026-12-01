@@ -4,42 +4,56 @@ import type { DualDocumentCompilerInput } from "../../supabase/functions/_shared
 import { canSeeEconomics } from "../../supabase/functions/_shared/accessControl.ts";
 import { updateQuoteProposal } from "./quoteDraftService";
 
+import { budgetCosts, readQuoteBudget, type QuoteBudget } from "./quoteBudget";
+
 export interface QuotationSnapshotContext {
   input: DualDocumentCompilerInput;
+  budget?: QuoteBudget | null;
   role: RolSistema;
   line: TipoLineaMisional;
   topic: string;
-  supplies: Array<InsumoHomologado & { cantidad: number; subtotal: number }>;
+  supplies: Array<Pick<InsumoHomologado, "sku" | "nombre_insumo" | "costo_unitario" | "proveedor_principal"> & { cantidad: number; subtotal: number }>;
 }
+export function budgetGenerationKey(plan: QuoteBudget, input: DualDocumentCompilerInput, topic: string, line: TipoLineaMisional): string {
+  const fields = [plan.rows.map(row => [row.kind, row.description, row.category, row.quantity, row.unitCost, row.group, row.shift, row.level]),
+    input.canal, input.empresaNombre, input.empresaNit, topic, line, input.aforo, input.duracionHoras, input.espacio, input.municipioDestino,
+    input.activityLocation?.latitude, input.activityLocation?.longitude];
+  return JSON.stringify(plan.experience ? [...fields, plan.experience] : fields);
+}
+
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 /** Pure composition. Storage, access checks and user notifications stay at their boundaries. */
 export function composeQuotationSnapshot(stored: CotizacionGuardadaRecord, draft: StructuredProposalDraft, context: QuotationSnapshotContext): CotizacionGuardadaRecord {
+  const storedBudget = readQuoteBudget(stored.propuesta_economica_payload.matriz_presupuesto);
+  const planningDraft = stored.propuesta_tecnica_payload.flujo_presupuesto === true;
+  if ((storedBudget || planningDraft) && (stored.estado === "DESPACHADO" || stored.estado === "EJECUTADO_AUDITADO")) return stored;
   const updated = updateQuoteProposal(stored, draft), { input, role, line, topic, supplies } = context;
   const technical = updated.propuesta_tecnica_payload, economic = updated.propuesta_economica_payload, financial = input.liquidacion;
   const resolvedArl = input.canal === "ARL_SURA" ? (input.nombreArl || stored.nombre_arl || "ARL SURA") : undefined;
-  const canRecalculate = Boolean(input.dinamica.id && input.zonaTransporte.id && financial.tarifaHora > 0 && Number.isFinite(financial.totalPropuesta));
+  const budget = canSeeEconomics(role, line) ? context.budget : null;
+  const canRecalculate = budget ? true : !storedBudget && !planningDraft && Boolean(input.dinamica.id && input.zonaTransporte.id && financial.tarifaHora > 0 && Number.isFinite(financial.totalPropuesta));
   return {
     ...updated, activity_location: input.activityLocation, empresa_nombre: input.empresaNombre, empresa_nit: input.empresaNit,
     contacto_email: input.contactoEmail, gestor_sura_email: input.gestorSuraEmail,
     nombre_arl: resolvedArl,
     canal: input.canal, tematica: topic,
     espacio: input.espacio as TipoEspacio, aforo: input.aforo, duracion_horas: input.duracionHoras, municipio_destino: input.municipioDestino,
-    facilitador_id: input.facilitador.id, facilitador_nombre: input.facilitador.nombre_completo,
-    propuesta_tecnica_payload: { ...technical, nombre_arl: resolvedArl, ubicacion_actividad: input.activityLocation, dinamica_origen_id: input.dinamica.id,
+    facilitador_id: planningDraft ? "" : input.facilitador.id, facilitador_nombre: planningDraft ? "" : input.facilitador.nombre_completo,
+    propuesta_tecnica_payload: { ...technical, ...(budget ? { equipo_previsto: input.equipoPrevisto ?? [] } : {}), nombre_arl: resolvedArl, ubicacion_actividad: input.activityLocation, dinamica_origen_id: input.dinamica.id,
       empresa_usuaria: { ...record(technical.empresa_usuaria), razon_social: input.empresaNombre, nit: input.empresaNit, municipio_ejecucion: input.municipioDestino,
         espacio_intervenido: input.espacio, aforo_estimado: input.aforo, duracion_total_horas: input.duracionHoras } },
     ...(canRecalculate ? {
-      requires_financial_review: !canSeeEconomics(role, line),
-      propuesta_economica_payload: { ...economic, ...financial, canal_comercial: input.canal, nombre_arl: resolvedArl,
+      requires_financial_review: budget ? !budget.reviewed || !budgetCosts(budget, input.canal).valid || economic.matriz_generada !== budgetGenerationKey(budget, input, topic, line) : !canSeeEconomics(role, line),
+      propuesta_economica_payload: { ...economic, ...financial, ...(budget ? { matriz_presupuesto: budget } : {}), canal_comercial: input.canal, nombre_arl: resolvedArl,
         desglose_honorarios: { ...record(economic.desglose_honorarios), horas_cotizadas: input.duracionHoras, tarifa_hora_aplicada: financial.tarifaHora, factor_aforo_aplicado: financial.factorAforo, subtotal_honorarios: financial.subtotalHonorarios },
-        desglose_insumos_domicilio: { ...record(economic.desglose_insumos_domicilio), items_valorizados: supplies.map(item => ({ sku: item.sku, nombre_insumo: item.nombre_insumo, cantidad: item.cantidad, costo_unitario: item.costo_unitario, subtotal_item: item.subtotal })), subtotal_insumos: financial.subtotalInsumos },
+        desglose_insumos_domicilio: { ...record(economic.desglose_insumos_domicilio), items_valorizados: supplies.map(item => ({ sku: item.sku, nombre_insumo: item.nombre_insumo, cantidad: item.cantidad, costo_unitario: item.costo_unitario, subtotal_item: item.subtotal, proveedor_principal: item.proveedor_principal })), subtotal_insumos: financial.subtotalInsumos },
         desglose_transporte_parametrico: { ...record(economic.desglose_transporte_parametrico), municipio_destino: input.municipioDestino, codigo_zona: input.zonaTransporte.codigo_zona, proveedor_transporte: input.zonaTransporte.proveedor_transporte_nombre, costo_total_transporte: financial.costoTransporte },
         liquidacion_final: { subtotal_operativo: financial.subtotalOperativo, margen_comercial_porcentaje: financial.margenPorcentaje, valor_margen_comercial: financial.valorMargen, base_gravable: financial.baseGravable, iva_porcentaje: financial.ivaPorcentaje, valor_iva: financial.valorIva, total_neto_pagar: financial.totalPropuesta },
       },
       subtotal_honorarios: financial.subtotalHonorarios, subtotal_insumos: financial.subtotalInsumos, costo_transporte: financial.costoTransporte,
       iva_porcentaje: financial.ivaPorcentaje, total_propuesta: financial.totalPropuesta,
-    } : {}),
+    } : planningDraft ? { requires_financial_review: true } : {}),
   };
 }

@@ -1,3 +1,7 @@
+import { TechnicalBillingApproval } from "./TechnicalReviewControls";
+import { canReviewTechnicalItem } from "../../../supabase/functions/_shared/technicalReviewRouting.ts";
+import { TechnicalSupportReview } from "./TechnicalSupportReview";
+import { TechnicalSatisfaction } from "./TechnicalSatisfaction";
 import {
   exportTechnicalReport,
   exportTechnicalCompliance,
@@ -22,6 +26,7 @@ import {
   technicalConsultantEconomics,
   technicalMonthlyBalance,
   technicalOrderControl,
+  technicalAssignmentOrder,
   technicalSummary,
   technicalAllocationHours,
 } from "../../services/technicalWorkflowService";
@@ -98,6 +103,8 @@ interface Props {
   onSection: (section: TechnicalSection) => void;
   onOpenCalendar?: (id: string) => void;
   clientReviewsEnabled?: boolean;
+  reviewRevision?: number;
+  focusAssignment?: { id: string; request: string };
 }
 function ContributionEditor({
   data,
@@ -205,6 +212,8 @@ export function TechnicalSections({
   onSection,
   onOpenCalendar,
   clientReviewsEnabled = false,
+  reviewRevision,
+  focusAssignment,
 }: Props) {
   const manage = canManageTechnical(actor) && data.state !== "closed",
     review = canReviewTechnical(actor, data) && data.state !== "closed",
@@ -385,6 +394,13 @@ export function TechnicalSections({
           <section className="technical-surface">
             <h3>Alcance y condiciones</h3>
             {data.core.sourceTechnical?.operatingAmount !== undefined && <Detail label="Recurso operativo de la cotización aprobada">{money(data.core.sourceTechnical.operatingAmount)}</Detail>}
+            {data.core.sourceTechnical?.operatingItems?.length ? <details>
+              <summary>Partidas del presupuesto aprobado</summary>
+              <ul>{data.core.sourceTechnical.operatingItems.map((item, index) => <li key={index}>
+                <strong>{item.description}</strong> · {item.quantity} × {money(item.unitCost)} · {money(item.quantity * item.unitCost)}
+                {[item.category, item.level, item.group, item.shift].filter(Boolean).length > 0 && <div>{[item.category, item.level, item.group, item.shift].filter(Boolean).join(" · ")}</div>}
+              </li>)}</ul>
+            </details> : null}
             {data.core.sourceTechnical && (
               <details>
                 <summary>Referencia de la propuesta aprobada</summary>
@@ -740,6 +756,12 @@ export function TechnicalSections({
             {order.reason && (
               <p className="technical-muted">Motivo: {order.reason}</p>
             )}
+            {order.status === "provisional" && review && (
+              <button type="button" className="action-btn-outline" disabled={busy}
+                onClick={() => edit("order", { ...order, reference: "", status: "active", reason: "" })}>
+                Registrar orden en firme
+              </button>
+            )}
             {editButton("order", order)}
           </article>
         ))}
@@ -852,6 +874,8 @@ export function TechnicalSections({
   if (section === "assignments")
     return (
       <>
+        <TechnicalSatisfaction key={`${data.core.id}/${focusAssignment?.request ?? ""}`} data={data}
+          internal={canManageTechnical(actor)} focusAssignment={focusAssignment?.id} />
         <Gps009QuickAssignmentBar
           data={data}
           people={people}
@@ -873,6 +897,13 @@ export function TechnicalSections({
                 </header>
                 <dl>
                   <Detail label="Horas asignadas">{assignment.hours}</Detail>
+                  {canManageTechnical(actor) && (() => {
+                    const order = technicalAssignmentOrder(data, assignment);
+                    if (order?.status === "active") return <Detail label="Orden en firme">{order.reference}</Detail>;
+                    if (order?.status === "provisional") return <Detail label="Orden provisional">{order.reference}</Detail>;
+                    if (!order && (data.core.origin === "arl" || data.core.origin === "provisional")) return <Detail label="Orden">Pendiente de registrar</Detail>;
+                    return null;
+                  })()}
                   {canManageTechnical(actor) && (
                     <>
                       <Detail label="Pago pactado / hora">
@@ -1060,7 +1091,7 @@ export function TechnicalSections({
                   execution.review !== "approved" &&
                   data.state !== "closed",
               )}
-              {review && execution.review !== "approved" && (
+              {data.state !== "closed" && canReviewTechnicalItem(actor, data, execution) && execution.review === "pending" && (
                 <button
                   type="button"
                   disabled={busy}
@@ -1070,11 +1101,14 @@ export function TechnicalSections({
                 </button>
               )}
             </div>
+            {clientReviewsEnabled && canManageTechnical(actor) && actor.reviewSettings?.billing &&
+              execution.review === "approved" && Number(execution.recognizedHours) > 0 && <TechnicalBillingApproval
+                key={execution.id + "/" + reviewRevision} workspaceId={data.core.id} executionId={execution.id} />}
             <GpsExecutionQuickApproveRow
               execution={execution}
               data={data}
               actor={actor}
-              review={review}
+              review={data.state !== "closed" && canReviewTechnicalItem(actor, data, execution)}
               busy={busy}
               onCommand={onCommand}
               onOpenModal={onEdit}
@@ -1172,6 +1206,9 @@ export function TechnicalSections({
                 </button>
               ))}
             </div>
+            {data.state !== "closed" && canReviewTechnicalItem(actor, data, document) && clientReviewsEnabled && document.status === "submitted" && (
+              <TechnicalSupportReview workspaceId={data.core.id} document={document} />
+            )}
             {document.reviewNotes && (
               <p className="technical-review-note">
                 Revisión: {document.reviewNotes}
@@ -1193,7 +1230,7 @@ export function TechnicalSections({
                   document.status !== "approved" &&
                   data.state !== "closed",
               )}
-              {review && document.status === "submitted" && (
+              {data.state !== "closed" && canReviewTechnicalItem(actor, data, document) && document.status === "submitted" && (
                 <button
                   type="button"
                   disabled={busy}
@@ -1550,6 +1587,7 @@ export function TechnicalSections({
                 create: "Creación del servicio/proyecto",
                 details: "Actualización de datos",
                 order: "Registro o cambio de orden",
+                order_formalized: "Orden formalizada",
                 period: "Presupuesto mensual",
                 activity: "Planeación de actividad",
                 assignment: "Asignación / cambio de consultor",
@@ -1570,7 +1608,7 @@ export function TechnicalSections({
               } as Record<string, string>
             )[item.action] || item.action}
           </span>
-          <small>{item.itemId}</small>
+          <small>{item.detail || item.itemId}</small>
         </li>
       ))}
     </ol>

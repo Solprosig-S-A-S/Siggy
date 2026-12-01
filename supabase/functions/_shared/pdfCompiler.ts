@@ -41,6 +41,8 @@ export interface DualDocumentCompilerInput {
   }>;
   zonaTransporte: ZonaTransporte;
   facilitador: FacilitadorConPila;
+  quoteFromBudget?: boolean;
+  equipoPrevisto?: string[];
   sha256Hash?: string;
   orientation?: "portrait" | "landscape";
   images?: DocumentImage[];
@@ -189,17 +191,22 @@ function renderDocumentPdf(input: DualDocumentCompilerInput, variant: "technical
   scene.images.forEach(image => {
     pages[image.page].push(`q ${image.width.toFixed(3)} 0 0 ${image.height.toFixed(3)} ${image.x.toFixed(3)} ${(scene.height-image.y-image.height).toFixed(3)} cm /Im${image.index+1} Do Q`);
   });
-  return buildIso32000BinaryPdf(pages.map(page => page.join("\n")), input.orientation ?? normalizeDocumentLayout(input.layout).orientation, input.images || []);
+  return buildIso32000BinaryPdf(pages.map(page => page.join("\n")), input.orientation ?? normalizeDocumentLayout(input.layout).orientation, scene.images.length ? input.images || [] : []);
 }
 
 export function generateBinaryPdfSalida1A(input: DualDocumentCompilerInput): Uint8Array {
-  const scan = scanPayloadForMonetaryLeakage({
+  const technical = normalizeDocumentLayout(input.layout).technical;
+  const scan = scanPayloadForMonetaryLeakage(technical.detail === "summary" ? {
+    alcance: technical.publicScope || "", empresa: input.empresaNombre, lugar: input.activityLocation?.label || "",
+  } : {
     titulo: input.dinamica.titulo, objetivo: input.dinamica.objetivo_pedagogico,
     notas: input.notasMetodologicas, objetivos: (input.objetivosEspecificos || []).join(" | "),
     impacto: input.impactoEsperado || "", marco: input.dinamica.normativa_sst_referencia || "",
     cronograma: input.cronogramaEscalado.map(phase => `${phase.fase} ${phase.objetivo_momento} ${phase.descripcion_vivencial}`).join(" | "),
     requerimientos: (input.dinamica.requerimientos_empresa || []).join(" | "),
     textos_adicionales: documentCustomText(input.layout),
+    materiales: input.insumosIncluidos.map(row => row.nombre_insumo).join(" | "),
+    equipo: input.equipoPrevisto?.join(" | ") ?? "",
   });
   if (!scan.passed) throw new Error("La propuesta metodológica contiene importes o precios. Revisa también los cuadros de texto añadidos antes de emitirla.");
   return renderDocumentPdf(input,"technical");

@@ -3,6 +3,8 @@ import { hasCoordinates, MapLocation, normalizeMapLocation } from "../../supabas
 // User-triggered suggestions are debounced by the picker, cached and serialized here.
 // A configurable Photon instance can replace the public demo.
 const endpoint = import.meta.env?.VITE_PHOTON_URL || "https://photon.komoot.io";
+export type SearchArea = [west: number, south: number, east: number, north: number];
+export const cartagenaSearchArea: SearchArea = [-76.20, 9.37, -75.28, 10.71];
 const cache = new Map<string, MapLocation[]>();
 let nextRequest = 0;
 let queue = Promise.resolve();
@@ -61,10 +63,17 @@ async function request(path: string, params: URLSearchParams, signal: AbortSigna
   } finally { signal.removeEventListener("abort", cancel); timeout.removeEventListener("abort", cancel); release(); }
 }
 
-export function searchPlaces(query: string, signal: AbortSignal): Promise<MapLocation[]> {
+export async function searchPlaces(query: string, signal: AbortSignal, area?: SearchArea): Promise<MapLocation[]> {
   const q = query.trim();
   if (q.length < 3 || q.length > 200) throw new Error("Escribe entre 3 y 200 caracteres para buscar un lugar.");
-  return request("/api/", new URLSearchParams({ q, limit: "5" }), signal);
+  const params = new URLSearchParams({ q, limit: "5" });
+  if (!area) return request("/api/", params, signal);
+  const [west, south, east, north] = area;
+  params.set("bbox", area.join(","));
+  params.set("lon", String((west + east) / 2));
+  params.set("lat", String((south + north) / 2));
+  const places = await request("/api/", params, signal);
+  return places.filter(({ latitude, longitude }) => longitude >= west && longitude <= east && latitude >= south && latitude <= north);
 }
 
 export function describePoint(point: MapLocation, signal: AbortSignal): Promise<MapLocation[]> {

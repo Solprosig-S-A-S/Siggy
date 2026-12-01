@@ -38,6 +38,8 @@ export function normalizeDocumentLayout(raw: unknown): DocumentLayout {
   result.orientation = input.orientation === "landscape" ? "landscape" : "portrait";
   for (const variant of ["technical", "commercial"] as const) {
     const data = input[variant]; if (!data || typeof data !== "object") continue;
+    if (data.detail === "summary") result[variant].detail = "summary";
+    if (typeof data.publicScope === "string" && data.publicScope.trim()) result[variant].publicScope = data.publicScope.trim().slice(0, 1200);
     const entries = Object.entries(data.blocks || {});
     if (entries.length > 600 || (data.customTexts?.length || 0) > 40) throw new Error("El documento admite hasta 600 ajustes y 40 cuadros de texto adicionales por versión.");
     for (const [id, style] of entries) if (/^[\w.:-]{1,120}$/.test(id) && !["__proto__", "constructor", "prototype"].includes(id)) result[variant].blocks[id] = cleanStyle(style);
@@ -150,12 +152,27 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
     estimate(`phase-${index}-title`, phase.fase, 11, true, 5) +
     (phase.objetivo_momento ? estimate(`phase-${index}-objective`, phase.objetivo_momento, 9.5, false, 5) : 0) +
     estimate(`phase-${index}-description`, phase.descripcion_vivencial, 10, false, landscape ? 12 : 17);
-  add("title", variant === "technical" ? input.dinamica.titulo : "Propuesta económica", { fontSize: 23, lineHeight: 1.17, bold: true, color: DOCUMENT_BLUE, gap: 14, kind: "title", label: "Título del documento", editKey: variant === "technical" ? "title" : undefined });
+  add("title", variant === "technical" ? (settings.detail === "summary" ? "Propuesta de servicios SST" : input.dinamica.titulo) : "Propuesta económica", { fontSize: 23, lineHeight: 1.17, bold: true, color: DOCUMENT_BLUE, gap: 14, kind: "title", label: "Título del documento", editKey: variant === "technical" ? "title" : undefined });
   add("company", input.empresaNombre || "Empresa por completar", { fontSize: 12, bold: true, gap: 4, label: "Empresa" });
   add("company-details", `NIT ${input.empresaNit || "por completar"}  |  ${input.municipioDestino || "Municipio por completar"}`, { fontSize: 9, color: DOCUMENT_MUTED, gap: 14, kind: "meta", label: "Identificación de la empresa" });
   add("service-details", `${input.aforo} participantes    /    ${input.duracionHoras} horas    /    Espacio ${input.espacio.toLowerCase()}`, { fontSize: 10, bold: true, color: DOCUMENT_BLUE, gap: 10, kind: "meta", label: "Condiciones del servicio" });
   if (hasCoordinates(input.activityLocation)) {
-    add("venue", `${input.activityLocation.label || "Ubicación de la actividad"}\n${input.activityLocation.latitude.toFixed(7)}, ${input.activityLocation.longitude.toFixed(7)}`, { fontSize: 9, color: DOCUMENT_MUTED, gap: 10, label: "Lugar y coordenadas" });
+    const venue = input.activityLocation.label?.trim() || input.empresaNombre?.trim();
+    if (venue) add("venue", venue, { fontSize: 9, color: DOCUMENT_MUTED, gap: 10, label: "Lugar de la actividad" });
+  }
+  if (settings.detail === "summary") {
+    if (settings.publicScope) {
+      section("scope", "Alcance del servicio", "01");
+      add("scope-summary", settings.publicScope, { label: "Alcance visible para el cliente" });
+    }
+    if (variant === "commercial") {
+      section("financial", "Resumen económico", settings.publicScope ? "02" : "01");
+      const money = (value: number) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(value);
+      add("tax-base", "Base gravable " + money(input.liquidacion.baseGravable), { label: "Base gravable" });
+      add("tax", "IVA (" + input.liquidacion.ivaPorcentaje + "%) " + money(input.liquidacion.valorIva), { label: "IVA" });
+      add("grand-total", "Total " + money(input.liquidacion.totalPropuesta), { fontSize: 15, bold: true, color: DOCUMENT_BLUE, label: "Total" });
+    }
+    return { width, height, pageCount: page + 1, blocks, images, variant, reference: input.consecutivo };
   }
   if (variant === "technical") {
     section("objective", "Objetivo de la intervención", "01");
@@ -181,20 +198,24 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
     if (input.insumosIncluidos.length) input.insumosIncluidos.forEach((item, index) => add(`supply-${index}`, `${item.cantidad} × ${item.nombre_insumo}`, { fontSize: 10, gap: 5, label: `Recurso ${index + 1}` }));
     else add("supplies-empty", "Sin insumos físicos adicionales registrados.", { fontSize: 10, color: DOCUMENT_MUTED, label: "Recursos" });
     (input.dinamica.requerimientos_empresa || []).forEach((text, index) => add(`requirement-${index}`, `- ${text}`, { editKey: `requirement-${index}`, fontSize: 10, gap: 5, label: `Requerimiento ${index + 1}` }));
-    const complianceHeight = estimate("facilitator", input.facilitador.nombre_completo || "Facilitador por asignar", 10.5, true, 4) +
-      (input.facilitador.licencia_sst_numero ? estimate("license", `Licencia SST: ${input.facilitador.licencia_sst_numero}`, 9, false, 4) : 0) +
-      estimate("compliance", `PILA: ${input.facilitador.numero_planilla_pila || "Por verificar"}  |  Periodo: ${input.facilitador.pila_periodo || "Por verificar"}`, 9, false, 10);
-    section("compliance", "Responsable y soportes", "05", Math.min(complianceHeight, height - TOP - BOTTOM - 40));
-    add("facilitator", input.facilitador.nombre_completo || "Facilitador por asignar", { bold: true, gap: 4, label: "Facilitador" });
-    if (input.facilitador.licencia_sst_numero) add("license", `Licencia SST: ${input.facilitador.licencia_sst_numero}`, { fontSize: 9, color: DOCUMENT_MUTED, gap: 4, label: "Licencia SST" });
-    add("compliance", `PILA: ${input.facilitador.numero_planilla_pila || "Por verificar"}  |  Periodo: ${input.facilitador.pila_periodo || "Por verificar"}`, { fontSize: 9, color: DOCUMENT_MUTED, label: "Seguridad social" });
+    if (input.quoteFromBudget) {
+      (input.equipoPrevisto ?? []).forEach((text, index) => add("team-" + index, text, { fontSize: 10, gap: 5, label: "Personal previsto" }));
+    } else {
+      const complianceHeight = estimate("facilitator", input.facilitador.nombre_completo || "Facilitador por asignar", 10.5, true, 4) +
+        (input.facilitador.licencia_sst_numero ? estimate("license", `Licencia SST: ${input.facilitador.licencia_sst_numero}`, 9, false, 4) : 0) +
+        estimate("compliance", `PILA: ${input.facilitador.numero_planilla_pila || "Por verificar"}  |  Periodo: ${input.facilitador.pila_periodo || "Por verificar"}`, 9, false, 10);
+      section("compliance", "Responsable y soportes", "05", Math.min(complianceHeight, height - TOP - BOTTOM - 40));
+      add("facilitator", input.facilitador.nombre_completo || "Facilitador por asignar", { bold: true, gap: 4, label: "Facilitador" });
+      if (input.facilitador.licencia_sst_numero) add("license", `Licencia SST: ${input.facilitador.licencia_sst_numero}`, { fontSize: 9, color: DOCUMENT_MUTED, gap: 4, label: "Licencia SST" });
+      add("compliance", `PILA: ${input.facilitador.numero_planilla_pila || "Por verificar"}  |  Periodo: ${input.facilitador.pila_periodo || "Por verificar"}`, { fontSize: 9, color: DOCUMENT_MUTED, label: "Seguridad social" });
+    }
   } else {
     section("financial", "Detalle de la propuesta", "01");
     const money = (value: number) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(value);
     if (input.canal === "ARL_SURA") add("commercial-recipient", `Documento de gestión dirigido al gestor del convenio ${input.nombreArl || "ARL"}.`, { fontSize: 8.5, color: DOCUMENT_MUTED, label: "Destinatario de la propuesta económica" });
-    add("financial-basis", `Honorarios: ${input.duracionHoras} horas × ${money(input.liquidacion.tarifaHora)} × factor de aforo ${input.liquidacion.factorAforo}.`, { fontSize: 9, color: DOCUMENT_MUTED, label: "Cálculo de honorarios" });
+    if (!input.quoteFromBudget) add("financial-basis", `Honorarios: ${input.duracionHoras} horas × ${money(input.liquidacion.tarifaHora)} × factor de aforo ${input.liquidacion.factorAforo}.`, { fontSize: 9, color: DOCUMENT_MUTED, label: "Cálculo de honorarios" });
     const rows: Array<[string, string]> = [
-      ["Honorarios profesionales", money(input.liquidacion.subtotalHonorarios)], ["Insumos y materiales", money(input.liquidacion.subtotalInsumos)],
+      ["Honorarios profesionales", money(input.liquidacion.subtotalHonorarios)], [input.quoteFromBudget ? "Insumos y otros recursos" : "Insumos y materiales", money(input.liquidacion.subtotalInsumos)],
       ["Transporte", money(input.liquidacion.costoTransporte)], ["Subtotal operativo", money(input.liquidacion.subtotalOperativo)],
       [`Administración (${input.liquidacion.margenPorcentaje}%)`, money(input.liquidacion.valorMargen)], ["Base gravable", money(input.liquidacion.baseGravable)],
       [`IVA (${input.liquidacion.ivaPorcentaje}%)`, money(input.liquidacion.valorIva)], ["Total de la propuesta", money(input.liquidacion.totalPropuesta)],
@@ -209,9 +230,11 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
     });
     section("logistics", "Alcance y coordinación", "02");
     add("commercial-activity", input.dinamica.titulo, { bold: true, label: "Servicio cotizado" });
-    add("commercial-facilitator", `Facilitador: ${input.facilitador.nombre_completo || "Por asignar"}`, { label: "Facilitador" });
+    if (input.quoteFromBudget) {
+      (input.equipoPrevisto ?? []).forEach((text, index) => add("commercial-team-" + index, text, { fontSize: 10, gap: 5, label: "Personal previsto" }));
+    } else add("commercial-facilitator", `Facilitador: ${input.facilitador.nombre_completo || "Por asignar"}`, { label: "Facilitador" });
     add("commercial-transport", `Transporte: ${input.zonaTransporte.nombre_zona || input.municipioDestino}. ${input.zonaTransporte.proveedor_transporte_nombre || "Proveedor por asignar"}`, { label: "Coordinación de transporte" });
-    input.insumosIncluidos.forEach((item, index) => add(`commercial-supply-${index}`, `${item.cantidad} × ${item.nombre_insumo} (${item.sku})  /  ${money(item.subtotal)}${item.proveedor_principal ? `\nProveedor: ${item.proveedor_principal}` : ""}`, { fontSize: 9.5, gap: 6, label: `Material ${index + 1}` }));
+    input.insumosIncluidos.forEach((item, index) => add(`commercial-supply-${index}`, `${item.cantidad} × ${item.nombre_insumo}${item.sku ? " (" + item.sku + ")" : ""}  /  ${money(item.subtotal)}${item.proveedor_principal ? `\nProveedor: ${item.proveedor_principal}` : ""}`, { fontSize: 9.5, gap: 6, label: `Material ${index + 1}` }));
   }
   anchors.appendix = { page, y: y + 12 };
   for (const item of settings.customTexts) add(`custom:${item.id}`, item.text, { label: "Texto adicional", editKey: `custom:${item.id}`, style: { page: page, y, width: contentWidth, ...item.style } });

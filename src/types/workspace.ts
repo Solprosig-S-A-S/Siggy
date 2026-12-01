@@ -2,10 +2,12 @@ import type { CanalCliente, FaseCronograma, TipoActividad, TipoEspacio } from ".
 import type { DocumentImage, ProposalGenerationOptions } from "./proposal";
 import type { DocumentLayout } from "./documentLayout";
 import type { MapLocation } from "../../supabase/functions/_shared/location.ts";
+import type { QuoteBudget } from "../services/quoteBudget";
 export interface WorkspaceParameters {
   canal: CanalCliente; nombreArl?: string; empresaNombre: string; empresaNit: string; contactoEmail: string; gestorSuraEmail: string;
   tipoActividad: TipoActividad; tematicaSst: string; aforoPersonas: number; espacio: TipoEspacio; municipioZona: string;
   activityLocation: MapLocation | null; costoTransporteCustom: number | null; duracionHoras: number; requiereInsumos: boolean;
+  quoteBudget?: QuoteBudget | null;
   selectedFacilitadorId: string; consecutivoActual: string; generationOptions: ProposalGenerationOptions;
 }
 export interface WorkspaceProposal {

@@ -1,0 +1,58 @@
+.quote-budget {
+  display: grid;
+  gap: .65rem;
+  margin: 0 0 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line, #8492a6);
+  border-radius: .75rem;
+  color: var(--ink-primary);
+}
+.quote-budget h2,
+.quote-budget p {
+  margin: 0;
+}
+.quote-budget fieldset {
+  min-inline-size: 0;
+  margin: 0;
+}
+.quote-budget > fieldset {
+  display: grid;
+  gap: .75rem;
+  border: 0;
+  padding: 0;
+}
+.quote-budget label {
+  display: grid;
+  gap: .3rem;
+  max-width: 26rem;
+}
+.quote-budget-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: .75rem;
+}
+.quote-budget-options article {
+  padding: .75rem;
+  border: 1px solid var(--border-hairline);
+  border-radius: .5rem;
+}
+.quote-budget-options h3 { margin: 0 0 .4rem; }
+.quote-budget-scroll { overflow: auto; min-width: 0; }
+.quote-budget-table { width: 100%; border-collapse: collapse; }
+.quote-budget-table th,
+.quote-budget-table td {
+  text-align: left;
+  padding: .45rem;
+  border-bottom: 1px solid var(--border-hairline);
+  vertical-align: top;
+}
+.quote-budget-table input,
+.quote-budget-table select { width: 100%; min-width: 6rem; }
+.quote-budget-table td:nth-child(2) input { min-width: 12rem; }
+.quote-budget-table td:nth-child(9) { white-space: nowrap; }
+.quote-budget-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .65rem;
+}

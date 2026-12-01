@@ -11,6 +11,8 @@ export interface DocumentCustomText {
 }
 export interface DocumentImagePosition { x: number; y: number; page: number; width: number; locked?: boolean; }
 export interface DocumentVariantLayout {
+  detail?: "detailed" | "summary";
+  publicScope?: string;
   blocks: Record<string, DocumentTextStyle>;
   customTexts: DocumentCustomText[];
   images: Record<string, DocumentImagePosition>;

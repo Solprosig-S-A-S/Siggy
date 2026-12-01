@@ -1,3 +1,4 @@
+import { BillingAcknowledgment } from "./BillingAcknowledgment";
 import { appStorage as localStorage } from "../lib/accountStorage";
 // ========================================================================================
 // MÓDULO DE GESTIÓN Y LIQUIDACIÓN DE CUENTAS DE COBRO DE FACILITADORES (SIGGY CLOUD)
@@ -10,7 +11,8 @@ import { appStorage as localStorage } from "../lib/accountStorage";
 // ========================================================================================
 
 import React, { useEffect, useState } from "react";
-import { formatCOPCurrency, isLiveSupabaseConfigured } from "../lib/supabase";
+import { formatCOPCurrency, getSupabaseClient, isLiveSupabaseConfigured } from "../lib/supabase";
+import { captureAccountGuard, getAccountScope } from "../lib/accountStorage";
 import { resolveStoredFileUrl } from "../services/fileUploadService";
 import {
   CuentaCobroFacilitador,
@@ -76,6 +78,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
   const [draftTarifa, setDraftTarifa] = useState("");
   const [draftViaticos, setDraftViaticos] = useState<number>(0);
   const [draftObservaciones, setDraftObservaciones] = useState<string>("");
+  const [claimPdf, setClaimPdf] = useState<File | null>(null);
 
   // Estados para Modal de Purga y Ciclo de Vida de Storage
   const [isPurgaModalOpen, setIsPurgaModalOpen] = useState<boolean>(false);
@@ -326,6 +329,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
         draftViaticos,
       );
       setSelectedCuenta(borrador);
+      setClaimPdf(null);
       setIsCreatingDraft(true);
     } catch (error) {
       setFeedbackMsg(
@@ -338,14 +342,34 @@ export const ModuloCuentasCobroFacilitador: React.FC<
     }
   };
 
+  const uploadClaimPdf = async (file: File, claimCode: string) => {
+    const guard = captureAccountGuard();
+    if (file.size > 8 * 1024 * 1024 || await file.slice(0, 5).text() !== "%PDF-") {
+      throw new Error("Selecciona un PDF válido de hasta 8 MB.");
+    }
+    guard();
+    const client = getSupabaseClient();
+    if (!client) throw new Error("Conecta SIGGY para guardar el PDF antes de radicar.");
+    const safeCode = claimCode.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const path = `${getAccountScope()}/cuentas_cobro/${safeCode}/${crypto.randomUUID()}_cuenta.pdf`;
+    const result = await client.storage.from("documentos-firmados").upload(path, file, {
+      contentType: "application/pdf", upsert: false,
+    });
+    guard();
+    if (result.error) throw new Error("No se pudo guardar el PDF de la cuenta de cobro.");
+    return "storage://documentos-firmados/" + path;
+  };
+
   const handleRadicarCuentaCobro = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCuenta) return;
 
     setIsProcessingAction(true);
     try {
+      const support = claimPdf ? await uploadClaimPdf(claimPdf, selectedCuenta.numero_consecutivo) : selectedCuenta.soporte_cuenta_cobro_url;
       const cuentaFinal: CuentaCobroFacilitador = {
         ...selectedCuenta,
+        soporte_cuenta_cobro_url: support,
         banco_nombre: draftBanco,
         tipo_cuenta: draftTipoCuenta,
         numero_cuenta: draftNumeroCuenta,
@@ -2241,6 +2265,8 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 );
               })()}
 
+              {["APROBADA", "PAGADA"].includes(selectedCuenta.estado) && <BillingAcknowledgment
+                key={selectedCuenta.id} id={selectedCuenta.id} state={selectedCuenta.estado} />}
               {/* ACCIONES DE OPERACIONES: APROBAR, DEVOLVER CON ARCHIVO, RECHAZAR */}
               {mode === "OPERACIONES" && selectedCuenta.estado !== "PAGADA" && (
                 <div
@@ -2420,6 +2446,13 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     onChange={(e) => setDraftViaticos(Number(e.target.value))}
                   />
                 </div>
+              </div>
+
+              <div className="field-group" style={{ marginBottom: 14 }}>
+                <label className="field-label">PDF de la cuenta para el archivo de Contabilidad
+                  <input type="file" accept=".pdf,application/pdf" className="input-clean"
+                    disabled={isProcessingAction} onChange={event => setClaimPdf(event.target.files?.[0] || null)} />
+                </label>
               </div>
 
               <div className="field-group" style={{ marginBottom: 14 }}>

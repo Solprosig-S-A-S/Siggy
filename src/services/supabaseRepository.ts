@@ -11,7 +11,7 @@ import { isLocalFileUrl } from "./localPersistence";
 import { deleteLocalRecord } from "./localPersistence";
 import { queuePendingAction } from "./pendingChangesService";
 import { requestGeminiJson } from "./geminiClient";
-import { markQuoteSynced, mergeSavedQuotes, saveQuoteLocally } from "./quoteDraftService";
+import { isDispatchedBudgetQuote, markQuoteSynced, mergeSavedQuotes, saveQuoteLocally } from "./quoteDraftService";
 import { bogotaDate } from "./ludicaCalendarService";
 import { isDemoRecord } from "../lib/demoDataCleanup";
 // ========================================================================================
@@ -122,6 +122,33 @@ const DEFAULT_PAQUETES_SURA_SEED: PaqueteAuditoriaSuraRecord[] = [];
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const SupabaseEnterpriseRepository = {
+  async recoverDispatchedBudgetQuote(code: string): Promise<CotizacionGuardadaRecord | null> {
+    const assertAccount = captureAccountGuard();
+    const client = getSupabaseClient();
+    if (!client) return null;
+    const { data, error } = await client.rpc("open_quotation_version", { p_code: code });
+    assertAccount();
+    if (error || !data || !isDispatchedBudgetQuote(data)) return null;
+    saveQuoteLocally(data);
+    markQuoteSynced(code, data);
+    return data;
+  },
+
+  async openDispatchedBudgetPdf(code: string, variant: "1A" | "1B", download: boolean): Promise<string> {
+    const assertAccount = captureAccountGuard();
+    const client = getSupabaseClient();
+    if (!client) throw new Error("Conecta SIGGY a Supabase para abrir el PDF archivado.");
+    const { data: row, error } = await client.from("cotizaciones").select("id").eq("codigo_consecutivo", code).maybeSingle();
+    assertAccount();
+    if (error || !row?.id) throw new Error("No se encontró la versión despachada.");
+    const result = await client.functions.invoke("render-pdf", { body: { cotizacion_id: row.id, variant, download } });
+    assertAccount();
+    if (result.error || result.data?.status !== "ARCHIVED_PDF" || typeof result.data.url !== "string") {
+      throw new Error(await edgeErrorMessage(result.error, result.data?.message || "No se pudo abrir el PDF archivado."));
+    }
+    return result.data.url;
+  },
+
   async saveCurrentQuote(quote: CotizacionGuardadaRecord): Promise<{ savedInCloud: boolean }> {
     const assertAccount = captureAccountGuard();
     saveQuoteLocally(quote);
@@ -443,6 +470,7 @@ export const SupabaseEnterpriseRepository = {
     contactoEmail: string;
     gestorSuraEmail: string;
     despachadoPor: string;
+    submittedQuote?: CotizacionGuardadaRecord;
   }): Promise<{
     dispatchedInCloud: boolean;
     nuevoRegistroBandeja: BandejaCorreoOperacionesRecord;
@@ -461,7 +489,9 @@ export const SupabaseEnterpriseRepository = {
     assertAccount();
     if (pdfError || rendered?.status !== "BINARY_PDF_RENDERED") throw new Error(await edgeErrorMessage(pdfError, rendered?.message || "No se pudo preparar el documento para el envío."));
     const { data: dispatch, error: dispatchError } = await client.functions.invoke("dispatch-quote", {
-      body: { cotizacion_id: cotRow.id, despachado_por: params.despachadoPor, gestor_sura_email_override: params.canal === "ARL_SURA" ? params.gestorSuraEmail : undefined },
+      body: { cotizacion_id: cotRow.id, despachado_por: params.despachadoPor,
+        snapshot_version: rendered.snapshot_version, pdf_tecnico_url: rendered.pdf_tecnico_url, pdf_economico_url: rendered.pdf_economico_url,
+        gestor_sura_email_override: params.canal === "ARL_SURA" ? params.gestorSuraEmail : undefined },
     });
     assertAccount();
     if (dispatchError || dispatch?.status !== "DISPATCHED" || !dispatch?.dispatches?.length) throw new Error(await edgeErrorMessage(dispatchError, dispatch?.message || "El proveedor no confirmó el despacho del correo."));
@@ -489,19 +519,22 @@ export const SupabaseEnterpriseRepository = {
       STORAGE_KEYS.BANDEJA_OPERACIONES,
       DEFAULT_BANDEJA_OPERACIONES_SEED,
     );
-    const bandejaActualizada = [nuevoRegistroBandeja, ...currentBandeja];
+    const bandejaActualizada = [nuevoRegistroBandeja, ...currentBandeja.filter(row => row.consecutivo_cotizacion !== params.consecutivo)];
     writeLocal(STORAGE_KEYS.BANDEJA_OPERACIONES, bandejaActualizada);
 
     const currentQuotes = readLocal<CotizacionGuardadaRecord[]>(
       STORAGE_KEYS.COTIZACIONES,
       DEFAULT_COTIZACIONES_SEED,
     );
-    const cotizacionesActualizadas = currentQuotes.map((c) =>
-      c.codigo_consecutivo === params.consecutivo
-        ? { ...c, estado: "DESPACHADO" as const }
-        : c,
-    );
+    const submitted = params.submittedQuote?.codigo_consecutivo === params.consecutivo
+      ? params.submittedQuote
+      : currentQuotes.find(row => row.codigo_consecutivo === params.consecutivo);
+    const dispatchedQuote = submitted ? { ...submitted, estado: "DESPACHADO" as const } : null;
+    const cotizacionesActualizadas = dispatchedQuote
+      ? [dispatchedQuote, ...currentQuotes.filter(row => row.codigo_consecutivo !== params.consecutivo)]
+      : currentQuotes;
     writeLocal(STORAGE_KEYS.COTIZACIONES, cotizacionesActualizadas);
+    if (dispatchedQuote) markQuoteSynced(params.consecutivo, dispatchedQuote);
 
     const dispatchedInCloud = true;
 

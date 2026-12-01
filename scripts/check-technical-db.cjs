@@ -60,12 +60,43 @@ const uuid = () => crypto.randomUUID();
       .readdirSync("supabase/migrations")
       .filter((name) => /^\d{14}_technical.*\.sql$/.test(name))
       .sort();
-    assert.equal(migrations.length, 9);
+    assert.equal(migrations.length, 11);
     for (const name of migrations) {
       await db.exec(
         fs.readFileSync(path.join("supabase/migrations", name), "utf8"),
       );
     }
+    await db.exec(fs.readFileSync("supabase/migrations/20261130000001_guard_budget_quote_intake.sql", "utf8"));
+    // The test harness uses a minimal quote table and a stand-in for the existing commercial save RPC.
+    await db.exec(`
+      ALTER TABLE public.cotizaciones ADD COLUMN propuesta_economica_payload jsonb,
+        ADD COLUMN canal text DEFAULT 'PARTICULAR',
+        ADD COLUMN actualizado_en timestamptz DEFAULT now(),
+        ADD COLUMN municipio_destino text,
+        ADD COLUMN pdf_tecnico_url text,
+        ADD COLUMN pdf_economico_url text,
+        ADD COLUMN dispatch_receipts jsonb DEFAULT '{}',
+        ADD COLUMN despachado_por text,
+        ADD COLUMN fecha_despacho timestamptz;
+      ALTER TABLE public.empresas ADD COLUMN gestor_sura_email text;
+      CREATE FUNCTION public.is_admin_operaciones() RETURNS boolean LANGUAGE sql STABLE AS $$
+        SELECT COALESCE(public.current_app_role() IN ('admin_operaciones','gerencia_general'),false)
+      $$;
+      CREATE FUNCTION public.save_app_quotation(p_quote jsonb) RETURNS uuid LANGUAGE sql AS $$
+        INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,requires_financial_review,tematica,propuesta_tecnica_payload,propuesta_economica_payload)
+        VALUES (gen_random_uuid(),p_quote->>'codigo_consecutivo',p_quote->>'estado',p_quote->>'linea_operativa',
+          (p_quote->>'requires_financial_review')::boolean,p_quote->>'tematica',p_quote->'propuesta_tecnica_payload',p_quote->'propuesta_economica_payload')
+        RETURNING id
+      $$;
+    `);
+    await db.exec(fs.readFileSync("supabase/migrations/20261130000002_quotation_versions.sql", "utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261130000003_quotation_acceptance.sql", "utf8"));
+    await db.exec("CREATE TRIGGER sync_calendar_location_to_quotation AFTER INSERT OR UPDATE OF activity_location ON public.calendar_events FOR EACH ROW EXECUTE FUNCTION public.sync_calendar_location_to_quotation()");
+    await db.exec(fs.readFileSync("supabase/migrations/20261201000001_quotation_logistics.sql", "utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261201000003_quotation_logistics_mail.sql", "utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261201000004_quotation_access_mail.sql", "utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261201000005_billing_acknowledgment.sql", "utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261201000007_billing_archive.sql", "utf8"));
     const admin = uuid(),
       tech = uuid(),
       worker = uuid(),
@@ -374,6 +405,152 @@ const uuid = () => crypto.randomUUID();
       ).rows[0].count,
       1,
     );
+    const awaitingAcceptance = uuid();
+    await db.query(
+      "INSERT INTO public.cotizaciones(id,estado,linea_operativa,requires_financial_review,codigo_consecutivo,propuesta_tecnica_payload) VALUES($1,'BORRADOR_IA','TECNICA_HIGIENE',false,'ISOLATED-MATRIX',$2::jsonb)",
+      [awaitingAcceptance, JSON.stringify({ flujo_presupuesto: true })],
+    );
+    await db.query("UPDATE public.cotizaciones SET estado='DESPACHADO' WHERE id=$1", [awaitingAcceptance]);
+    assert.deepEqual((await db.query("SELECT quote_id FROM public.technical_notifications WHERE quote_id=$1", [awaitingAcceptance])).rows, []);
+    const eligibleEntries = (await db.query("SELECT id FROM public.query_technical_collection($1,'entries')", [tech])).rows;
+    assert.ok(eligibleEntries.some(item => item.id === quote));
+    assert.ok(!eligibleEntries.some(item => item.id === awaitingAcceptance));
+    await assert.rejects(db.query("UPDATE public.cotizaciones SET tematica='Changed after dispatch' WHERE id=$1", [awaitingAcceptance]), /ya está cerrada/);
+    await assert.rejects(db.query("UPDATE public.cotizaciones SET estado='BORRADOR_IA' WHERE id=$1", [awaitingAcceptance]), /ya está cerrada/);
+    await db.query("UPDATE public.cotizaciones SET estado='EJECUTADO_AUDITADO' WHERE id=$1", [awaitingAcceptance]);
+    const versionRoot = uuid();
+    await db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,requires_financial_review,propuesta_tecnica_payload,propuesta_economica_payload) VALUES ($1,'VERSION-ROOT','DESPACHADO','TECNICA_HIGIENE',false,$2::jsonb,$3::jsonb)", [
+      versionRoot, JSON.stringify({ flujo_presupuesto: true }), JSON.stringify({ matriz_presupuesto: { reviewed: true }, matriz_generada: "original" }),
+    ]);
+    const rpcVersion = code => db.query("SELECT public.create_quotation_version($1) AS value", [code]).then(result => result.rows[0].value);
+    await session(worker, "authenticated");
+    await assert.rejects(rpcVersion("VERSION-ROOT"), /Solo Operaciones/);
+    await session(admin, "authenticated");
+    const second = await rpcVersion("VERSION-ROOT");
+    assert.equal(second.estado, "BORRADOR_IA");
+    assert.equal(second.requires_financial_review, true);
+    assert.equal(second.propuesta_economica_payload.matriz_presupuesto.reviewed, false);
+    assert.equal(second.propuesta_economica_payload.matriz_generada, undefined);
+    assert.equal((await rpcVersion("VERSION-ROOT")).id, second.id);
+    await db.query("UPDATE public.cotizaciones SET estado='DESPACHADO' WHERE id=$1", [second.id]);
+    const third = await rpcVersion(second.codigo_consecutivo);
+    const versions = (await db.query("SELECT code,version_number,status FROM public.quotation_version_history($1)", [third.codigo_consecutivo])).rows;
+    assert.deepEqual(versions.map(v => v.version_number), [3, 2, 1]);
+    assert.equal(versions[2].status, "DESPACHADO");
+    assert.equal((await db.query("SELECT propuesta_economica_payload FROM public.cotizaciones WHERE id=$1", [versionRoot])).rows[0].propuesta_economica_payload.matriz_generada, "original");
+    const dual = uuid();
+    const links = [
+      { kind: "empresa", email: "empresa@example.com", hash: "a".repeat(64) },
+      { kind: "arl", email: "arl@example.com", hash: "b".repeat(64) },
+    ];
+    const insertedDual = await db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,canal,requires_financial_review,propuesta_tecnica_payload) VALUES ($1,'DUAL','BORRADOR_IA','LUDICA_VIVENCIAL','ARL_SURA',false,$2::jsonb) RETURNING actualizado_en", [
+      dual, JSON.stringify({ flujo_presupuesto: true, empresa_usuaria: { razon_social: "Empresa de prueba" } }),
+    ]);
+    const updated = insertedDual.rows[0].actualizado_en;
+    await db.query("UPDATE public.cotizaciones SET pdf_tecnico_url='https://example.com/first-1a',pdf_economico_url='https://example.com/first-1b' WHERE id=$1", [dual]);
+    const rpc = (name, values) => db.query("SELECT public." + name + "(" + values.map((_, i) => "$" + (i+1)).join(",") + ") AS result", values).then(result => result.rows[0].result);
+    await assert.rejects(rpc("record_quotation_acceptance", ["VERSION-ROOT", "empresa", "Versión antigua"]), /no está disponible/);
+    await assert.rejects(rpc("prepare_quotation_acceptance", [dual, updated, "dispatch-1", JSON.stringify([links[0], { ...links[1], email: links[0].email }])]), /Destinatarios/);
+    const originalPdfs = await rpc("prepare_quotation_acceptance", [dual, updated, "dispatch-1", JSON.stringify(links)]);
+    await db.query("UPDATE public.cotizaciones SET pdf_tecnico_url='https://example.com/second-1a' WHERE id=$1", [dual]);
+    assert.deepEqual(await rpc("prepare_quotation_acceptance", [dual, updated, "dispatch-1", JSON.stringify(links)]), originalPdfs);
+    assert.equal(originalPdfs.technical, "https://example.com/first-1a");
+    await assert.rejects(db.query("UPDATE public.cotizaciones SET tematica='Racing update' WHERE id=$1", [dual]), /despacho está en curso/);
+    assert.equal(await rpc("quotation_link_access", [links[0].hash, true]), null);
+    await rpc("record_quotation_delivery", [dual, dual+"-dispatch-1-SALIDA_1A", JSON.stringify({ providerId: "provider-one", recipient: links[0].email })]);
+    await assert.rejects(rpc("finish_quotation_dispatch", [dual, "dispatch-1", "operator"]), /no está disponible/);
+    await rpc("record_quotation_delivery", [dual, dual+"-dispatch-1-SALIDA_1B", JSON.stringify({ providerId: "provider-two", recipient: links[0].email })]);
+    await assert.rejects(rpc("finish_quotation_dispatch", [dual, "dispatch-1", "operator"]), /no está disponible/);
+    await rpc("record_quotation_delivery", [dual, dual+"-dispatch-1-SALIDA_1B", JSON.stringify({ providerId: "provider-two", recipient: links[1].email })]);
+    await rpc("finish_quotation_dispatch", [dual, "dispatch-1", "operator"]);
+    const companyReview = await rpc("quotation_link_access", [links[0].hash, false]);
+    const arlReview = await rpc("quotation_link_access", [links[1].hash, false]);
+    assert.equal(companyReview.accepted, false);
+    assert.equal(companyReview.technical, originalPdfs.technical);
+    assert.equal(companyReview.economic, null);
+    assert.equal(arlReview.technical, null);
+    assert.equal(arlReview.economic, originalPdfs.economic);
+    const moved = { latitude: 10.4, longitude: -75.5, municipality: "Cartagena", label: "Nueva sede", source: "map" };
+    const movedEvent = uuid();
+    await db.query("INSERT INTO public.calendar_events(id,consecutivo_siggy,status,activity_location) VALUES ($1,'DUAL','confirmed',$2::jsonb)", [movedEvent, JSON.stringify(moved)]);
+    assert.deepEqual((await db.query("SELECT activity_location FROM public.calendar_events WHERE id=$1", [movedEvent])).rows[0].activity_location, moved);
+    assert.equal((await db.query("SELECT activity_location FROM public.cotizaciones WHERE id=$1", [dual])).rows[0].activity_location, null);
+    assert.equal((await rpc("quotation_link_access", [links[0].hash, true])).accepted, true);
+    assert.equal(await rpc("quotation_accepted", [dual]), false);
+    assert.equal((await db.query("SELECT id FROM public.query_technical_collection($1,'entries') WHERE id=$2", [tech, dual])).rows.length, 0);
+    await session(worker, "authenticated");
+    await assert.rejects(rpc("record_quotation_acceptance", ["DUAL", "arl", "Orden 100"]), /Acceso denegado/);
+    await session(admin, "authenticated");
+    await assert.rejects(rpc("record_quotation_acceptance", ["DUAL", "arl", " "]), /referencia/);
+    await rpc("record_quotation_acceptance", ["DUAL", "arl", "Orden 100"]);
+    assert.equal(await rpc("quotation_accepted", [dual]), true);
+    const acceptedEntry = (await db.query("SELECT payload FROM public.query_technical_collection($1,'entries') WHERE id=$2", [tech, dual])).rows[0].payload;
+    assert.equal(acceptedEntry.aceptacion_confirmada, true);
+    assert.equal(acceptedEntry.linea_operativa, "LUDICA_VIVENCIAL");
+    assert.equal(acceptedEntry.propuesta_economica_payload, undefined);
+    assert.equal((await db.query("SELECT has_function_privilege('anon','public.quotation_link_access(text,boolean)','EXECUTE') AS allowed")).rows[0].allowed, false);
+    assert.equal((await db.query("SELECT has_column_privilege('service_role','public.quotation_acceptance_links','technical_pdf_url','SELECT') AS allowed")).rows[0].allowed,true);
+    assert.equal((await db.query("SELECT has_column_privilege('authenticated','public.quotation_acceptance_links','technical_pdf_url','SELECT') AS allowed")).rows[0].allowed,false);
+    assert.equal((await db.query("SELECT id FROM public.technical_notifications WHERE quote_id=$1 AND recipient_user_id=$2", [dual, tech])).rows.length, 1);
+    await rpc("record_quotation_acceptance", ["DUAL", "arl", "Duplicada"]);
+    const recorded = await rpc("quotation_acceptance_history", ["DUAL"]);
+    assert.equal(recorded.responses.find(x => x.recipient_kind === "arl").evidence, "Orden 100");
+    assert.deepEqual(recorded.responses.map(x => x.method).sort(), ["enlace", "interno"]);
+    await assert.rejects(rpcVersion("DUAL"), /ya tiene una versión aceptada/);
+    await db.query("UPDATE public.quotation_acceptance_links SET expires_at=now()-interval '1 minute' WHERE quote_id=$1", [dual]);
+    assert.equal(await rpc("quotation_link_access", [links[0].hash, false]), null);
+
+    const individual = uuid();
+    await db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,requires_financial_review,propuesta_tecnica_payload) VALUES ($1,'DIRECT','DESPACHADO','TECNICA_HIGIENE',false,$2::jsonb)", [
+      individual, JSON.stringify({ flujo_presupuesto: true }),
+    ]);
+    await assert.rejects(rpc("record_quotation_acceptance", ["DIRECT", "arl", "No corresponde"]), /no corresponde/);
+    await rpc("record_quotation_acceptance", ["DIRECT", "empresa", "Correo recibido"]);
+    assert.equal(await rpc("quotation_accepted", [individual]), true);
+    const preparations = await rpc("quotation_logistics_inbox", []);
+    assert.ok(preparations.some(row => row.id === dual));
+    assert.ok(!preparations.some(row => row.id === awaitingAcceptance));
+    assert.equal(await rpc("claim_quotation_logistics_mail", [awaitingAcceptance]), null);
+    const claimedMail = await rpc("claim_quotation_logistics_mail", [dual]);
+    assert.ok(claimedMail.code);
+    assert.equal(await rpc("claim_quotation_logistics_mail", [dual]), null);
+    await rpc("finish_quotation_logistics_mail", [dual, "mock-mail-receipt"]);
+    await db.query("UPDATE public.quotation_logistics_mail SET last_attempt=now()-interval '1 minute' WHERE quote_id=$1", [dual]);
+    assert.equal(await rpc("claim_quotation_logistics_mail", [dual]), null);
+    const blank = await rpc("open_quotation_logistics", [dual]);
+    assert.equal(blank.revision, 0);
+    const preparation = { materials: [{ id: "test", name: "Insumo", needed: 10, stock: null, unitCost: 1000 }],
+      commitments: [], access: { affiliation: true, requirements: "Test authorized entry requirements" } };
+    const saveLogistics = (revision, payload, action, reference = "") =>
+      rpc("save_quotation_logistics", [dual, revision, JSON.stringify(payload), action, reference]);
+    const unsupplied = await saveLogistics(0, preparation, "save");
+    await assert.rejects(saveLogistics(0, preparation, "save"), /Otro usuario/);
+    await assert.rejects(saveLogistics(unsupplied.revision, preparation, "request"), /existencia verificada/);
+    preparation.materials[0].stock = 3;
+    const supplied = await saveLogistics(unsupplied.revision, preparation, "save");
+    const pendingPurchase = await saveLogistics(supplied.revision, preparation, "request");
+    assert.equal(pendingPurchase.purchase_status, "requested");
+    await assert.rejects(saveLogistics(pendingPurchase.revision, preparation, "pay", "123"), /estado/);
+    await assert.rejects(saveLogistics(pendingPurchase.revision, { ...preparation, materials: [] }, "save"), /quedan fijados/);
+    await session(tech, "authenticated");
+    await assert.rejects(rpc("open_quotation_logistics", [dual]), /no está disponible/);
+    await session(admin, "authenticated");
+    const approvedPurchase = await saveLogistics(pendingPurchase.revision, preparation, "approve");
+    const paid = await saveLogistics(approvedPurchase.revision, preparation, "pay", "Comprobante 100");
+    assert.equal(paid.purchase_status, "paid");
+    assert.equal(paid.payment_reference, "Comprobante 100");
+    assert.equal(paid.approved_by, admin);
+    const packet = await rpc("quotation_access_packet", [dual, paid.revision]);
+    assert.ok(packet.email);
+    assert.equal(packet.access.requirements, "Test authorized entry requirements");
+    assert.equal(await rpc("quotation_access_packet", [dual, pendingPurchase.revision]), null);
+    const claimAccess = (digest) => rpc("claim_quotation_access_mail", [dual, paid.revision, admin, digest]);
+    const packetHash = "c".repeat(64);
+    assert.equal(await claimAccess(packetHash), "claimed");
+    assert.equal(await claimAccess(packetHash), "pending");
+    assert.equal(await claimAccess("d".repeat(64)), "different");
+    await rpc("finish_quotation_access_mail", [dual, paid.revision, "mock-access-receipt"]);
+    assert.equal(await claimAccess(packetHash), "recorded");
     const observation = uuid();
     await db.query(
       "SELECT public.save_technical_observation($1,$2,0,$3::jsonb)",
@@ -442,7 +619,10 @@ const uuid = () => crypto.randomUUID();
       1,
       "Consultants may only list assigned projects",
     );
-    assert.equal((await page(null, null, "entries")).rows.length, 1);
+    assert.deepEqual(
+      (await page(null, null, "entries")).rows.map(item => item.id).sort(),
+      [quote, dual, individual].sort(),
+    );
     await assert.rejects(page(null, null, "entries", "", worker), /coordinaci/);
     await require("./check-facilitator-calendar-db.cjs")(db, {
       session,
@@ -452,18 +632,51 @@ const uuid = () => crypto.randomUUID();
       data,
       event,
     });
+    const surveyHash = "a".repeat(64), newSurveyHash = "b".repeat(64);
+    const survey = (action, value = "") => rpc("manage_technical_satisfaction", [project, visit, action, value]);
+    await session(worker);
+    await db.query("UPDATE public.technical_workspaces SET payload=jsonb_set(payload,'{executions}','[]') WHERE id=$1", [project]);
+    await assert.rejects(survey("issue", surveyHash), /ejecución/);
+    await db.query("UPDATE public.technical_workspaces SET payload=jsonb_set(payload,'{executions}',$2::jsonb) WHERE id=$1", [
+      project, JSON.stringify([{ assignmentId: visit, outcome: "completed" }]),
+    ]);
+    await assert.rejects(rpc("manage_technical_satisfaction", [project, uuid(), "view", ""]), /denegado/);
+    await survey("issue", surveyHash);
+    await survey("issue", newSurveyHash);
+    assert.equal(await rpc("technical_satisfaction_link", [surveyHash, null]), null);
+    assert.deepEqual(await rpc("technical_satisfaction_link", [newSurveyHash, null]), { company: "Test only", title: "Isolated project", answered: false });
+    await assert.rejects(rpc("technical_satisfaction_link", [newSurveyHash, JSON.stringify({ quality: 5, usefulness: 4, complaint: true, comment: " " })]), /calificaciones/);
+    const answer = { quality: 2, usefulness: 3, complaint: true, comment: " Test complaint " };
+    await rpc("technical_satisfaction_link", [newSurveyHash, JSON.stringify(answer)]);
+    await rpc("technical_satisfaction_link", [newSurveyHash, JSON.stringify({ ...answer, quality: 5 })]);
+    const result = await survey("view");
+    assert.deepEqual(result.response, { ...answer, comment: "Test complaint" });
+    assert.ok(!("token_hash" in result));
+    await assert.rejects(survey("issue", surveyHash), /respondida/);
+    await assert.rejects(survey("resolve", "Test response"), /resolver/);
+    const complaint = await db.query("SELECT recipient_user_id FROM public.technical_notifications WHERE kind='satisfaction_complaint' AND subject_id=$1", [visit]);
+    assert.ok(complaint.rows.some(row => row.recipient_user_id === worker));
+    assert.ok(complaint.rows.some(row => row.recipient_user_id === admin));
+    await assert.rejects(rpc("technical_satisfaction_summary", [project]), /denegado/);
+    await session(admin);
+    assert.deepEqual(await rpc("technical_satisfaction_summary", [project]), {
+      issued: 1, responses: 1, quality: 2, usefulness: 3, openComplaints: 1,
+    });
+    assert.equal((await survey("resolve", "Test response")).resolution, "Test response");
+    assert.equal((await rpc("technical_satisfaction_summary", [project])).openComplaints, 0);
+    await session(tech);
     await db.query(
       "UPDATE public.app_user_access SET active=false WHERE user_id=$1",
       [tech],
     );
     await assert.rejects(page(), /activo/);
     console.log(
-      "Technical SQL runtime passed: nine migrations, cursor pagination/search/privacy, calendar/project atomic rollback, conflict protection, shared movements, retained calendar status/cancellation reason, review deadlines from dispatch, explicit rejection, approved reports, versioned 011 plans and deduplicated overdue notices. Isolated dependency schema and selected policy composition; real Supabase Auth/Storage APIs, complete legacy policies, email and device synchronization not exercised.",
+      "Technical SQL runtime passed: quotation revision history, mixed acceptance with ARL, technical handoff, cursor pagination/search/privacy, calendar/project atomic rollback, conflict protection, shared movements, retained calendar status/cancellation reason, review deadlines from dispatch, explicit rejection, approved reports, versioned 011 plans and deduplicated overdue notices. Isolated dependency schema and selected policy composition; real Supabase Auth/Storage APIs, complete legacy policies, email and device synchronization not exercised.",
     );
   } finally {
     await db.close();
   }
 })().catch((error) => {
-  console.error(error.message);
+  console.error(error.stack || error.message);
   process.exitCode = 1;
 });

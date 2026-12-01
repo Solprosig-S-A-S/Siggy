@@ -4,7 +4,7 @@ import { useTechnicalDialog } from "./useTechnicalDialog";
 import { TechnicalRequiredMark } from "./TechnicalRequiredMark";
 import { TechnicalOperationalRecordEditor } from "./TechnicalOperationalRecordEditor";
 import type { TechnicalRecordValues, TechnicalRecordRows } from "../../../supabase/functions/_shared/technicalRecordData";
-import { technicalQuotationSource } from "../../../supabase/functions/_shared/technicalQuotationSource.ts";
+import { canReceiveTechnicalQuote, technicalQuotationSource } from "../../../supabase/functions/_shared/technicalQuotationSource.ts";
 import React, { useEffect, useRef, useState } from "react";
 import { CoordinateLocationPicker } from "../CoordinateLocationPicker";
 import { formatCOPCurrency } from "../../lib/supabase";
@@ -391,12 +391,7 @@ export function TechnicalRecordForm({
                 >
                   <option value="">Seleccionar cotización aprobada</option>
                   {quotes
-                    .filter(
-                      (row) =>
-                        row.linea_operativa === "TECNICA_HIGIENE" &&
-                        ["APROBADO_LIDER", "DESPACHADO"].includes(row.estado) &&
-                        row.requires_financial_review !== true,
-                    )
+                    .filter(canReceiveTechnicalQuote)
                     .map((row) => (
                       <option key={row.id} value={row.id}>
                         {row.codigo_consecutivo} · {row.empresa_nombre}
@@ -415,6 +410,7 @@ export function TechnicalRecordForm({
                   (field.type === "select" && !field.nullable && !["directorId", "category"].includes(field.key)) ||
                   ((kind === "create" || kind === "details") && field.key === "arl" && item.origin === "arl") ||
                   (kind === "document" && field.key === "activityId" && actor.role === "facilitador_externo") ||
+                  (kind === "order" && field.key === "authorizedHours" && item.status === "active" && data?.orders.some(order => order.id === item.id && order.status === "provisional")) ||
                   (kind === "assignment" && field.key === "hours") ||
                   (kind === "finance" && field.key === "assignmentId" && item.type === "consultant_payment" && item.status !== "cancelled")),
                 disabled = (kind === "report" && existing && ["from", "to"].includes(field.key) &&

@@ -58,6 +58,7 @@ export {
   technicalSummary,
   technicalMonthlyBalance,
   technicalOrderControl,
+  technicalAssignmentOrder,
   technicalReportTeam,
   weeklyVisits,
   technicalConsultantEconomics,
@@ -324,7 +325,7 @@ export async function getTechnicalWorkspace(
   );
   return merged.rows[0];
 }
-export type TechnicalQuotationEntry = Pick<
+export type TechnicalQuotationEntry = { aceptacion_confirmada?: boolean } & Pick<
   CotizacionGuardadaRecord,
   | "id"
   | "codigo_consecutivo"

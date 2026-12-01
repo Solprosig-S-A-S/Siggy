@@ -72,6 +72,34 @@ function load(relative) {
   );
   return compiled.exports;
 }
+
+
+const scanFile = "supabase/functions/_shared/supportScanChecks.ts";
+const { parseSupportChecks } = load(scanFile);
+const exampleScan = {
+  legibility: { status: "check", note: " El encabezado tiene reflejos. Escanear de nuevo. ", pages: [3, 1, 3, -4, "2", 1.5] },
+  completeness: { status: "check", note: "La hoja aparece girada.", pages: [2] },
+  alterations: { status: "invalid", note: "Esto no es un resultado válido.", pages: [3] },
+};
+const pdfScan = parseSupportChecks(exampleScan, true);
+assert.deepEqual(pdfScan.legibility, { status: "check", note: "El encabezado tiene reflejos. Escanear de nuevo.", pages: [1, 3] });
+assert.deepEqual(pdfScan.completeness.pages, [2]);
+assert.equal(pdfScan.alterations.status, "unknown");
+assert.equal(pdfScan.company.status, "unknown");
+assert.deepEqual(parseSupportChecks(exampleScan, false).legibility.pages, []);
+console.log("Scan review checks passed: partial results, scan completeness, evidence pages and invalid output.");
+const { canReviewTechnicalItem } = load("supabase/functions/_shared/technicalReviewRouting.ts");
+const reviewProject = { core: { directorId: "director" },
+  activities: [{ id: "course", category: "capacitacion" }, { id: "consulting", reviewTrack: "consulting" }],
+  assignments: [{ id: "visit", activityId: "course" }], executions: [{ id: "execution", assignmentId: "visit" }] };
+const routedReviewer = { role: "tecnica_higiene", reviewSettings: { training: "training", consulting: "consulting" } };
+assert.equal(canReviewTechnicalItem({ ...routedReviewer, id: "training" }, reviewProject, { assignmentId: "visit" }), true);
+assert.equal(canReviewTechnicalItem({ ...routedReviewer, id: "director" }, reviewProject, { assignmentId: "visit" }), false);
+assert.equal(canReviewTechnicalItem({ ...routedReviewer, id: "consulting" }, reviewProject, { type: "deliverable", executionId: null, activityId: "consulting" }), true);
+assert.equal(canReviewTechnicalItem({ ...routedReviewer, id: "training" }, reviewProject, { type: "deliverable", executionId: "execution", activityId: null }), true);
+assert.equal(canReviewTechnicalItem({ ...routedReviewer, role: "facilitador_externo", id: "training" }, reviewProject, { assignmentId: "visit" }), false);
+console.log("Reviewer routing checks passed: training, consulting, linked support and role permissions.");
+
 (async () => {
   const {
     applyTechnicalCommand: apply,
@@ -651,9 +679,20 @@ function load(relative) {
     permissions.canSeeEconomics("gerencia_general", "TECNICA_HIGIENE"),
     true,
   );
-  const source = load(
-    "supabase/functions/_shared/technicalQuotationSource.ts",
-  ).technicalQuotationSource(
+  const { technicalQuotationSource, canReceiveTechnicalQuote } = load("supabase/functions/_shared/technicalQuotationSource.ts");
+  const acceptedEntry = { propuesta_tecnica_payload: { flujo_presupuesto: true }, estado: "DESPACHADO", linea_operativa: "LUDICA_VIVENCIAL" };
+  assert.equal(canReceiveTechnicalQuote(acceptedEntry), false);
+  assert.equal(canReceiveTechnicalQuote({ ...acceptedEntry, aceptacion_confirmada: true }), true);
+  assert.equal(canReceiveTechnicalQuote({ ...acceptedEntry, aceptacion_confirmada: true, requires_financial_review: true }), false);
+  const imported = technicalQuotationSource({}, 2, null, 84000, {
+    rows: [{ kind: "material", description: "Insumo", quantity: 2, unitCost: 42000, category: "Viaje", commercialAmount: 189000 }],
+  });
+  assert.equal(imported.operatingItems[0].unitCost, 42000);
+  const projectWithBudget = { ...data, core: { ...data.core, sourceTechnical: imported } };
+  assert.equal(projectTechnicalWorkspace(projectWithBudget, worker).core.sourceTechnical.operatingItems, undefined);
+  assert.equal(projectTechnicalWorkspace(projectWithBudget, coordinator).core.sourceTechnical.operatingItems.length, 1);
+  assert.ok(!JSON.stringify(imported).includes("189000"));
+  const source = technicalQuotationSource(
     {
       titulo: "Source title",
       objetivo: "Recorded objective",
@@ -702,6 +741,28 @@ function load(relative) {
     admin,
     now,
   );
+  const provisional = { ...order, id: uuid(), reference: "TEMP-123", status: "provisional", reason: "Pendiente de la ARL" };
+  let formalization = apply(hierarchy, { type: "order", item: provisional }, admin, now);
+  const retainedActivity = { ...activity, id: uuid(), orderId: provisional.id };
+  formalization = apply(formalization, { type: "activity", item: retainedActivity }, admin, now);
+  const retainedAssignment = { ...assignment, id: uuid(), activityId: retainedActivity.id };
+  formalization = apply(formalization, { type: "assignment", item: retainedAssignment }, admin, now);
+  const savedAssignment = formalization.assignments.find(row => row.id === retainedAssignment.id);
+  const formalOrder = { ...provisional, reference: "ARL-987", status: "active", reason: "" };
+  const formalize = (item, actor = admin) => apply(formalization, { type: "order", item }, actor, now);
+  assert.throws(() => formalize(formalOrder, coordinator), /formalizar/);
+  assert.throws(() => formalize({ ...formalOrder, reference: provisional.reference }), /número definitivo/);
+  assert.throws(() => formalize({ ...formalOrder, authorizedHours: null }), /horas autorizadas/);
+  formalization = formalize(formalOrder);
+  assert.deepEqual(formalization.assignments.find(row => row.id === retainedAssignment.id), savedAssignment);
+  assert.equal(formalization.activities[0].orderId, formalOrder.id);
+  assert.equal(formalization.history.at(-1).action, "order_formalized");
+  assert.equal(formalization.history.at(-1).detail, "TEMP-123 ? ARL-987");
+  assert.throws(() => formalize(provisional), /volver a ser provisional/);
+  assert.throws(() => formalize({ ...formalOrder, authorizedHours: 20 }, coordinator), /ampliar/);
+  assert.throws(() => formalize({ ...formalOrder, authorizedHours: null }, coordinator), /ampliar/);
+  const expandedOrder = formalize({ ...formalOrder, authorizedHours: 20 }).orders.find(row => row.id === formalOrder.id);
+  assert.equal(expandedOrder.authorizedHours, 20);
   const parent = { ...activity, id: uuid(), plannedHours: 10 };
   hierarchy = apply(hierarchy, { type: "activity", item: parent }, admin, now);
   const child = {

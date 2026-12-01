@@ -4,11 +4,18 @@ import { CotizacionGuardadaRecord, scanPayloadForMonetaryLeakage } from "../type
 import { StructuredProposalDraft } from "../types/proposal";
 import { MapLocation } from "../../supabase/functions/_shared/location.ts";
 
+export function isDispatchedBudgetQuote(quote: CotizacionGuardadaRecord | undefined): boolean {
+  return quote?.propuesta_tecnica_payload.flujo_presupuesto === true &&
+    (quote.estado === "DESPACHADO" || quote.estado === "EJECUTADO_AUDITADO");
+}
+
 export function syncQuoteLocationFromCalendar(code: string, point: MapLocation): void {
   let cacheError = false;
   try {
     const quotes: CotizacionGuardadaRecord[] = JSON.parse(localStorage.getItem("siggy_v45_cotizaciones") || "[]");
-    if (quotes.some(quote => quote.codigo_consecutivo === code)) localStorage.setItem("siggy_v45_cotizaciones", JSON.stringify(quotes.map(quote => quote.codigo_consecutivo === code ? {
+    const quote = quotes.find(quote => quote.codigo_consecutivo === code);
+    if (isDispatchedBudgetQuote(quote)) return;
+    if (quote) localStorage.setItem("siggy_v45_cotizaciones", JSON.stringify(quotes.map(quote => quote.codigo_consecutivo === code ? {
       ...quote, activity_location: point, municipio_destino: point.municipality, requires_financial_review: true,
       propuesta_tecnica_payload: { ...quote.propuesta_tecnica_payload, ubicacion_actividad: point },
     } : quote)));
@@ -24,7 +31,7 @@ export function updateQuoteProposal(quote: CotizacionGuardadaRecord, draft: Stru
     ...quote, document_images: draft.images ?? quote.document_images ?? [], firewall_precios_verificado: scan.passed, hash_integridad_firewall: scan.integrityHash,
     propuesta_economica_payload: { ...quote.propuesta_economica_payload, document_layout_commercial: layout.commercial },
     propuesta_tecnica_payload: {
-      ...previous, document_layout: { ...layout, commercial: { ...layout.commercial, customTexts: [] } }, titulo: draft.title, objetivo: draft.objective, metodologia: draft.methodology,
+      ...previous, document_layout: { ...layout, commercial: { ...layout.commercial, publicScope: undefined, customTexts: [] } }, titulo: draft.title, objetivo: draft.objective, metodologia: draft.methodology,
       cronograma: draft.phases, cronograma_minutos: draft.phases, requerimientos_empresa: draft.requirements,
       logistica_sin_compras_manuales: { ...previous.logistica_sin_compras_manuales, requerimientos_locativos_empresa_usuaria: draft.requirements },
       ficha_metodologica: {
@@ -56,6 +63,7 @@ export function markQuoteSynced(code: string, expected?: CotizacionGuardadaRecor
 
 export function mergeSavedQuotes(local: CotizacionGuardadaRecord[], remote: CotizacionGuardadaRecord[]): CotizacionGuardadaRecord[] {
   const pending = JSON.parse(localStorage.getItem("siggy_quote_pending_sync") || "{}");
-  return [...remote.map(row => pending[row.codigo_consecutivo] ? local.find(item => item.codigo_consecutivo === row.codigo_consecutivo) ?? row : row),
+  return [...remote.map(row => !isDispatchedBudgetQuote(row) && pending[row.codigo_consecutivo]
+    ? local.find(item => item.codigo_consecutivo === row.codigo_consecutivo) ?? row : row),
   ...local.filter(row => !remote.some(item => item.codigo_consecutivo === row.codigo_consecutivo))];
 }
