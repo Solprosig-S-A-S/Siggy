@@ -6,7 +6,7 @@ import { parseStorageReference } from "./storageReferences.ts";
 import { canReviewTechnicalItem } from "./technicalReviewRouting.ts";
 import type { TechnicalActor, TechnicalWorkspace } from "./technicalWorkflow.ts";
 
-import { parseSupportChecks } from "./supportScanChecks.ts";
+import { parseSupportChecks, supportScanSchema } from "./supportScanChecks.ts";
 export async function reviewTechnicalSupport(
   context: Awaited<ReturnType<typeof requireAccess>>,
   actor: TechnicalActor,
@@ -57,16 +57,22 @@ export async function reviewTechnicalSupport(
         "En alterations señala indicios visibles de tachones o enmiendas. En company y template compara el nombre y el formato con los valores esperados. Usa unknown si la referencia falta o el texto es ilegible.",
         "Describe solo lo visible, sin copiar identificaciones, teléfonos ni firmas. El resultado es preliminar: evita certificar autenticidad, emitir aprobaciones o sacar conclusiones legales.",
       ].join(" "),
+      schema: supportScanSchema,
       parts: [
         { text: JSON.stringify({ expectedCompany: project.core.company, expectedTemplate: document.templateName || document.arlFormat || "" }) },
         { inlineData: { mimeType, data: btoa(binary) } },
       ],
-    }, key, signal);
+    }, key, signal, "support-scan");
     if (!("text" in result) || !result.text) throw new Error("Respuesta incompleta");
     const checks = parseSupportChecks(JSON.parse(result.text), mimeType === "application/pdf");
     return jsonResponse({ checks });
   } catch (error) {
     const status = error instanceof GeminiGatewayError ? error.status : 502;
-    throw new AccessError("No se pudo completar el chequeo automático. El documento sigue disponible para revisión manual.", status);
+    const reason = status === 504 ? "Gemini no respondió a tiempo."
+      : status === 429 ? "Gemini alcanzó su cuota de solicitudes."
+      : status === 401 || status === 403 ? "Google rechazó el acceso de SIGGY a Gemini."
+      : status === 503 ? "Gemini no está disponible en este momento."
+      : "Gemini no pudo completar el chequeo.";
+    throw new AccessError(reason + " El documento sigue disponible para revisión manual.", status);
   }
 }

@@ -6,6 +6,22 @@ export const supportCriteria = {
   template: "Formato u homologación visible",
 } as const;
 
+const findings = {
+  type: "object",
+  properties: {
+    status: { type: "string", enum: ["clear", "check", "unknown"] },
+    note: { type: "string" },
+    pages: { type: "array", items: { type: "integer" } },
+  },
+  required: ["status", "note", "pages"],
+};
+
+export const supportScanSchema = {
+  type: "object",
+  properties: Object.fromEntries(Object.keys(supportCriteria).map(key => [key, findings])),
+  required: Object.keys(supportCriteria),
+};
+
 export type SupportCheck = {
   status: "clear" | "check" | "unknown";
   note: string;
