@@ -1,0 +1,81 @@
+import React, { useEffect, useState } from "react";
+import { canAccessModule, canManageCalendarCategory, type AppRole } from "../../supabase/functions/_shared/accessControl.ts";
+import type { TechnicalNotification } from "../services/technicalWorkflowService";
+import type { ActiveModule } from "../lib/moduleNavigation";
+import type { FacilitadorConPila, OrdenLogisticaRecord } from "../types/enterprise";
+
+type HomeSection = "PILA_OCR" | "CUENTAS_COBRO" | "TECHNICAL_PROJECTS";
+export type HomeSectionRequest = { section: HomeSection };
+interface Props {
+  role: AppRole;
+  identityId: string;
+  facilitatorId?: string | null;
+  facilitators: FacilitadorConPila[];
+  orders: OrdenLogisticaRecord[];
+  enterpriseLoaded: boolean;
+  onOpen: (module: ActiveModule, section?: HomeSection, notification?: TechnicalNotification) => void;
+}
+type Counts = { scheduling?: number; billing?: number; technical?: number; firstTechnical?: TechnicalNotification };
+
+export function WebHomeQueue({ role, identityId, facilitatorId, facilitators, orders, enterpriseLoaded, onOpen }: Props) {
+  const external = role === "facilitador_externo";
+  const operations = canAccessModule(role, "OPERACIONES_PILA_AUDITORIA");
+  const technical = canAccessModule(role, "TECNICA_CONSULTORIA_SST") || external;
+  const [remote, setRemote] = useState<{ counts: Counts; failure: boolean } | null>(null);
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const tasks: Array<Promise<Counts>> = [];
+    if (!external) tasks.push(import("../services/schedulingRequestService").then(async ({ loadSchedulingRequests }) => {
+      const result = await loadSchedulingRequests();
+      if (result.error) throw new Error(result.error);
+      return { scheduling: result.orders.filter(row => canManageCalendarCategory(role, row.category)).length };
+    }));
+    if (operations || external) tasks.push(import("../services/cuentasCobroService").then(async ({ CuentasCobroService }) => {
+      const claims = await CuentasCobroService.getCuentasCobro(external ? facilitatorId || identityId : undefined);
+      const statuses = external ? ["DEVUELTA", "REQUIERE_DETALLES"] : ["RADICADA", "EN_REVISION"];
+      return { billing: claims.filter(row => statuses.includes(row.estado)).length };
+    }));
+    if (technical) tasks.push(import("../services/technicalWorkflowService").then(async ({ loadTechnicalNotifications }) => {
+      const { notifications } = await loadTechnicalNotifications();
+      const deliverables = notifications.filter(row => !row.read_at && /document|deliver|report|entregable|support/.test(row.kind));
+      return { technical: deliverables.length, firstTechnical: deliverables[0] };
+    }));
+    void Promise.allSettled(tasks).then(outcomes => {
+      if (!active) return;
+      const counts = Object.assign({}, ...outcomes.flatMap(item => item.status === "fulfilled" ? [item.value] : [])) as Counts;
+      setRemote({ counts, failure: outcomes.some(item => item.status === "rejected") });
+    });
+    return () => { active = false; };
+  }, [external, operations, technical, role, identityId, facilitatorId, revision]);
+
+  const cards: Array<{ label: string; count?: number; module: ActiveModule; section?: HomeSection; notification?: TechnicalNotification }> = [];
+  if (!external) cards.push({ label: "Solicitudes por agendar", count: remote?.counts.scheduling, module: "LUDICA_ESTUDIO_PEDAGOGICO" });
+  if (operations || external) {
+    const pila = external ? facilitators.filter(person => person.id === facilitatorId || person.user_id === identityId) : facilitators;
+    cards.push({ label: external ? "Soportes PILA por actualizar o validar" : "Soportes PILA por revisar",
+      count: enterpriseLoaded ? pila.filter(person => external ? person.bloqueado_para_servicio || !person.verificado_por_operaciones
+        : Boolean(person.soporte_pago_url && !person.verificado_por_operaciones)).length : undefined,
+      module: external ? "FACILITADOR_PORTAL" : "OPERACIONES_PILA_AUDITORIA", section: "PILA_OCR" });
+    cards.push({ label: external ? "Cuentas por corregir" : "Cuentas por revisar", count: remote?.counts.billing,
+      module: external ? "FACILITADOR_PORTAL" : "OPERACIONES_PILA_AUDITORIA", section: "CUENTAS_COBRO" });
+  }
+  if (technical) cards.push({ label: "Avisos de entregables por leer", count: remote?.counts.technical,
+    module: external ? "FACILITADOR_PORTAL" : "TECNICA_CONSULTORIA_SST", section: "TECHNICAL_PROJECTS", notification: remote?.counts.firstTechnical });
+  if (canAccessModule(role, "LOGISTICA_TRANSPORTE")) cards.push({
+    label: "Despachos por completar", count: enterpriseLoaded ? orders.filter(order => order.estado_logistica !== "ENTREGADO_EN_PLANTA").length : undefined,
+    module: "LOGISTICA_TRANSPORTE",
+  });
+
+  return <section className="home-work-queue" aria-label="Pendientes de tu perfil">
+    <header><h2>Pendientes de tu perfil</h2>
+      <button type="button" className="action-btn-outline" disabled={!remote} onClick={() => { setRemote(null); setRevision(value => value + 1); }}>Actualizar</button>
+    </header>
+    <div className="home-work-queue-grid">{cards.map(card => <button key={card.label} type="button" onClick={() => onOpen(card.module, card.section, card.notification)}>
+      <span>{card.label}</span>
+      <strong>{card.count ?? (remote ? "Sin datos" : "…")}</strong>
+    </button>)}</div>
+    {remote?.failure && <p role="status">Algunos pendientes todavía no se pudieron consultar.</p>}
+  </section>;
+}

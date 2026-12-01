@@ -6,7 +6,7 @@ import { supportCriteria, type SupportCheck } from "../../supabase/functions/_sh
 const criteria = ["legibility", "completeness", "alterations"] as const;
 type Finding = { id: string; name: string; state: "queued" | "processing" | "complete" | "manual";
   checks: Record<typeof criteria[number], SupportCheck> | null; issue: string | null };
-const labels = { clear: "Sin observaciones visibles", check: "Revisar", unknown: "Sin confirmar" };
+import { ScanObservation } from "./ScanObservation";
 
 export function BillingScanSummary({ claimId }: { claimId: string }) {
   const [findings, setFindings] = useState<Finding[]>([]);
@@ -44,10 +44,9 @@ export function BillingScanSummary({ claimId }: { claimId: string }) {
         ? Object.values(file.checks || {}).some(check => check.status !== "clear") ? "Con puntos por revisar" : "Sin observaciones visibles"
         : file.state === "manual" ? "Revisión manual" : "Análisis pendiente"}</summary>
       {file.state === "manual" && <p>{file.issue}</p>}
-      {file.checks && <dl>{criteria.map(key => <React.Fragment key={key}>
+      {file.checks && <dl className="scan-findings">{criteria.map(key => <React.Fragment key={key}>
         <dt>{supportCriteria[key]}</dt>
-        <dd>{labels[file.checks![key].status]}. {file.checks![key].note}
-          {file.checks![key].pages.length > 0 && ` · Páginas: ${file.checks![key].pages.join(", ")}`}</dd>
+        <dd><ScanObservation check={file.checks?.[key]} /></dd>
       </React.Fragment>)}</dl>}
     </details>)}
   </section>;

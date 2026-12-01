@@ -9,6 +9,7 @@ import {
   InsumoHomologado,
   TipoEspacio,
   RolSistema,
+  type OrdenLogisticaRecord,
 } from "../types/enterprise";
 import {
   generateRealOrDeterministicEmbedding768,
@@ -31,6 +32,7 @@ interface LineaLudicaStudioProps {
   actorName?: string | null;
   requestQuote?: string | null;
   focusActivityId?: string | null;
+  logisticsOrders?: ReadonlyArray<Pick<OrdenLogisticaRecord, "cotizacion_codigo" | "estado_logistica">>;
   onOpenQuote?: (code: string) => void;
   onOpenTechnical?: (workspaceId: string, assignmentId: string) => void;
   catalogoDinamicas: DinamicaRagItem[];
@@ -51,6 +53,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
   actorName,
   requestQuote,
   focusActivityId,
+  logisticsOrders,
   onOpenQuote,
   onOpenTechnical,
 }) => {
@@ -239,6 +242,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
           actorName={actorName}
           requestQuote={requestQuote}
           focusActivityId={focusActivityId}
+          logisticsOrders={logisticsOrders}
           onOpenQuote={onOpenQuote}
           onOpenTechnical={onOpenTechnical}
           catalogoDinamicas={catalogoDinamicas}

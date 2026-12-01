@@ -3,9 +3,6 @@ import { proposalFingerprint } from "./services/proposalDocumentService";
 import { hasCoordinates, MapLocation, normalizeMapLocation } from "../supabase/functions/_shared/location.ts";
 import type { FacilitatorAgendaItem } from "./types/enterprise";
 import { AuthenticatedIdentity } from "./services/authService";
-import { QuoteLogistics } from "./components/QuoteLogistics";
-import { QuoteVersionHistory } from "./components/QuoteVersionHistory";
-import { UserAccessPanel } from "./components/UserAccessPanel";
 import { canAccessModule, canUseLine, canSeeEconomics, hasPermission, normalizeRole, ROLE_LABELS, Permission } from "../supabase/functions/_shared/accessControl.ts";
 import { appStorage as localStorage, getAccountScope, captureAccountGuard } from "./lib/accountStorage";
 import { assertQuoteFields } from "../supabase/functions/_shared/inputConstraints.ts";
@@ -64,20 +61,13 @@ import { normalizeDocumentLayout, documentCustomText } from "../supabase/functio
 import { DocumentImage, ProposalGenerationFeedback, ProposalGenerationOptions, StructuredProposalDraft } from "./types/proposal";
 import { normalizeProposalTimeline, totalProposalMinutes } from "./services/proposalStructure";
 import { AuthGateModal } from "./components/AuthGateModal";
-import { MapaProcesosSolprosig } from "./components/MapaProcesosSolprosig";
 import { ModuleQuickGuideBanner } from "./components/ModuleQuickGuideBanner";
-import { CotizadorTriPanel } from "./components/CotizadorTriPanel";
-import { BatchRowItem, ModuloBatchSura } from "./components/ModuloBatchSura";
-import { LineaLudicaStudio } from "./components/LineaLudicaStudio";
+import type { BatchRowItem } from "./components/ModuloBatchSura";
 import type { ServicioTecnicoHigiene } from "./components/LineaTecnicaHigiene";
-import { ModuloOperacionesAuditoria } from "./components/ModuloOperacionesAuditoria";
-import { ModuloLogisticaTransporte } from "./components/ModuloLogisticaTransporte";
-import { PortalFacilitadorExterno } from "./components/PortalFacilitadorExterno";
 const AppTutorial = React.lazy(() => import("./components/AppTutorial").then(module => ({ default: module.AppTutorial })));
 const TechnicalLineModule=React.lazy(()=>import("./components/technical/TechnicalLineModule").then(module=>({default:module.TechnicalLineModule})));
 const TechnicalConsultantArea=React.lazy(()=>import("./components/technical/TechnicalConsultantArea").then(module=>({default:module.TechnicalConsultantArea})));
 const TechnicalInbox=React.lazy(()=>import("./components/technical/TechnicalInbox").then(module=>({default:module.TechnicalInbox})));
-import { ModuloGobernanzaRag } from "./components/ModuloGobernanzaRag";
 import { bogotaDate, bogotaTime, getActualLocalEvents, loadLudicaCalendar, LudicaCalendarEvent } from "./services/ludicaCalendarService";
 import { budgetCosts, budgetHistory, readQuoteBudget, type QuoteBudget } from "./services/quoteBudget";
 import { GeminiRequestError } from "./services/geminiClient";
@@ -89,6 +79,22 @@ import { ConnectionStatusPanel } from "./components/ConnectionStatusPanel";
 
 import { moduleFromSearch, modulePath, type ActiveModule } from "./lib/moduleNavigation";
 import { useTechnicalDialog } from "./components/technical/useTechnicalDialog";
+
+import type { TechnicalNotification } from "./services/technicalWorkflowService";
+import type { HomeSectionRequest } from "./components/WebHomeQueue";
+
+const QuoteLogistics = React.lazy(() => import("./components/QuoteLogistics").then(module => ({ default: module.QuoteLogistics })));
+const QuoteVersionHistory = React.lazy(() => import("./components/QuoteVersionHistory").then(module => ({ default: module.QuoteVersionHistory })));
+const UserAccessPanel = React.lazy(() => import("./components/UserAccessPanel").then(module => ({ default: module.UserAccessPanel })));
+const MapaProcesosSolprosig = React.lazy(() => import("./components/MapaProcesosSolprosig").then(module => ({ default: module.MapaProcesosSolprosig })));
+const CotizadorTriPanel = React.lazy(() => import("./components/CotizadorTriPanel").then(module => ({ default: module.CotizadorTriPanel })));
+const ModuloBatchSura = React.lazy(() => import("./components/ModuloBatchSura").then(module => ({ default: module.ModuloBatchSura })));
+const LineaLudicaStudio = React.lazy(() => import("./components/LineaLudicaStudio").then(module => ({ default: module.LineaLudicaStudio })));
+const ModuloOperacionesAuditoria = React.lazy(() => import("./components/ModuloOperacionesAuditoria").then(module => ({ default: module.ModuloOperacionesAuditoria })));
+const ModuloLogisticaTransporte = React.lazy(() => import("./components/ModuloLogisticaTransporte").then(module => ({ default: module.ModuloLogisticaTransporte })));
+const PortalFacilitadorExterno = React.lazy(() => import("./components/PortalFacilitadorExterno").then(module => ({ default: module.PortalFacilitadorExterno })));
+const ModuloGobernanzaRag = React.lazy(() => import("./components/ModuloGobernanzaRag").then(module => ({ default: module.ModuloGobernanzaRag })));
+const WebHomeQueue = React.lazy(() => import("./components/WebHomeQueue").then(module => ({ default: module.WebHomeQueue })));
 
 const TEMATICAS_SST_CHIPS = [
   "Trabajo en Equipo y Prevención de Accidentes",
@@ -132,6 +138,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       window.removeEventListener("offline", updateConnection);
     };
   }, [currentRole]);
+  const [homeSection, setHomeSection] = useState<HomeSectionRequest>();
+  const [enterpriseLoaded, setEnterpriseLoaded] = useState(false);
   const [agendaRequestCode, setAgendaRequestCode] = useState<string | null>(null);
   const [technicalFocus,setTechnicalFocus]=useState<{id:string;request:string;tab?:"operation"|"observations";quoteId?:string;observationId?:string;assignmentId?:string;reviewSection?:"execution"|"documents"}|null>(null);
   const [agendaFocusId, setAgendaFocusId] = useState<string | null>(null);
@@ -324,6 +332,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       setBandejaOperaciones(state.bandejaOperaciones);
       setPaquetesRadicadosSura(state.paquetesSura);
       setTrainingDiffs(state.trainingDiffs);
+      setEnterpriseLoaded(true);
       void LogisticaInsumosAiService.purgarPlanesDemo(state.cotizaciones.map((c) => c.codigo_consecutivo));
   };
 
@@ -1868,6 +1877,25 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     location.reload();
   };
 
+  const openTechnicalNotification = (notification: TechnicalNotification) => {
+    if (notification.kind.startsWith("logistics_") && notification.quote_id && canAccessModule(currentRole, "LOGISTICA_TRANSPORTE")) {
+      setLogisticsFocus({ id: notification.quote_id, request: crypto.randomUUID() });
+      setActiveModule("LOGISTICA_TRANSPORTE");
+      return;
+    }
+    setTechnicalFocus({
+      id: notification.workspace_id || "",
+      request: crypto.randomUUID(),
+      assignmentId: notification.kind === "satisfaction_complaint" ? notification.subject_id : undefined,
+      reviewSection: notification.kind === "document_track_review" ? "documents"
+        : ["execution_track_review", "execution_billing_review"].includes(notification.kind) ? "execution" : undefined,
+      tab: notification.kind.startsWith("standalone") ? "observations" : "operation",
+      quoteId: notification.quote_id || undefined,
+      observationId: notification.kind.startsWith("standalone") ? notification.subject_id : undefined,
+    });
+    setActiveModule(currentRole === "facilitador_externo" ? "FACILITADOR_PORTAL" : "TECNICA_CONSULTORIA_SST");
+  };
+
   return (
     <div className={`enterprise-shell${activeModule === "MAPA_PROCESOS" ? "" : " module-workspace"}`} data-theme={themeMode} data-module={activeModule}>
       {/* 1. BARRA SUPERIOR DE COMANDO Y NAVEGACIÓN DE MACROPROCESOS */}
@@ -1883,13 +1911,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         onToggleTheme={handleToggleTheme}
         onOpenAuthModal={() => setShowAuthModal(true)}
         onOpenCloudModal={() => setShowCloudModal(!showCloudModal)}
-        extraActions={currentRole!=="ludica_vivencial"?<React.Suspense fallback={null}><TechnicalInbox identity={identity} onOpen={notification=>{
-          if (notification.kind.startsWith("logistics_") && notification.quote_id && canAccessModule(currentRole, "LOGISTICA_TRANSPORTE")) {
-            setLogisticsFocus({ id: notification.quote_id, request: crypto.randomUUID() });
-            setActiveModule("LOGISTICA_TRANSPORTE");
-            return;
-          }
-          setTechnicalFocus({id:notification.workspace_id||"",request:crypto.randomUUID(),assignmentId:notification.kind==="satisfaction_complaint"?notification.subject_id:undefined,reviewSection:notification.kind==="document_track_review"?"documents":["execution_track_review","execution_billing_review"].includes(notification.kind)?"execution":undefined,tab:notification.kind.startsWith("standalone")?"observations":"operation",quoteId:notification.quote_id||undefined,observationId:notification.kind.startsWith("standalone")?notification.subject_id:undefined});setActiveModule(currentRole==="facilitador_externo"?"FACILITADOR_PORTAL":"TECNICA_CONSULTORIA_SST");}}/></React.Suspense>:null}
+        extraActions={currentRole!=="ludica_vivencial"?<React.Suspense fallback={null}><TechnicalInbox identity={identity} onOpen={openTechnicalNotification}/></React.Suspense>:null}
         onOpenMobileSheet={() => setIsMobileSheetOpen(true)}
       />
 
@@ -2014,8 +2036,18 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       {/* 4. MODAL DE AUTENTICACIÓN SUPABASE AUTH */}
       {showAuthModal && <AuthGateModal identity={identity} onSignOut={onSignOut} onClose={() => setShowAuthModal(false)} onOpenTutorial={() => { setShowAuthModal(false); setActiveModule("TUTORIAL"); }} />}
 
+      <React.Suspense fallback={<p className="module-container" role="status">Cargando módulo…</p>}>
       {/* 5. VISTAS MODULARES DE LA PLATAFORMA */}
       <ModuleQuickGuideBanner moduleKey={activeModule} identityId={identity.id} />
+      {(activeModule === "MAPA_PROCESOS" || (activeModule === "FACILITADOR_PORTAL" && currentRole === "facilitador_externo")) && (
+        <WebHomeQueue role={currentRole} identityId={identity.id} facilitatorId={identity.facilitatorId}
+          facilitators={facilitadores} orders={ordenesLogistica} enterpriseLoaded={enterpriseLoaded}
+          onOpen={(module, section, notification) => {
+            setHomeSection(section ? { section } : undefined);
+            if (notification) openTechnicalNotification(notification);
+            else setActiveModule(module);
+          }} />
+      )}
       {activeModule === "MAPA_PROCESOS" && canAccessModule(currentRole, "MAPA_PROCESOS") && (
         <main className="module-container">
           <MapaProcesosSolprosig
@@ -2227,6 +2259,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             actorName={authenticatedEmail}
             requestQuote={agendaRequestCode}
             focusActivityId={agendaFocusId}
+            logisticsOrders={ordenesLogistica}
             onOpenTechnical={(id,assignmentId)=>{if(canAccessModule(currentRole,"TECNICA_CONSULTORIA_SST")){setTechnicalFocus({id,request:crypto.randomUUID(),assignmentId});setActiveModule("TECNICA_CONSULTORIA_SST");}}}
 
             onOpenQuote={(code) => {
@@ -2277,7 +2310,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
       {activeModule === "OPERACIONES_PILA_AUDITORIA" && canAccessModule(currentRole, "OPERACIONES_PILA_AUDITORIA") && (
         <main className="module-container">
-          <ModuloOperacionesAuditoria
+          <ModuloOperacionesAuditoria homeSection={homeSection}
             consecutivoActual={consecutivoActual}
             facilitadores={currentRole === "facilitador_externo" ? facilitadores.filter(row => row.id === identity.facilitatorId) : facilitadores}
             bandejaOperaciones={bandejaOperaciones}
@@ -2306,7 +2339,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
       {activeModule === "FACILITADOR_PORTAL" && canAccessModule(currentRole, "FACILITADOR_PORTAL") && (
         <main className="module-container">
-          <PortalFacilitadorExterno
+          <PortalFacilitadorExterno homeSection={homeSection}
             technicalFocusKey={technicalFocus?.request}
             technicalProjects={<React.Suspense fallback={<p role="status">Cargando proyectos…</p>}><TechnicalConsultantArea focusWorkspace={technicalFocus} identity={identity} facilitators={facilitadores} /></React.Suspense>}
             facilitadores={currentRole === "facilitador_externo" ? facilitadores.filter(row => row.id === identity.facilitatorId) : facilitadores}
@@ -2415,6 +2448,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
       {activeModule === "USUARIOS_ACCESOS" && canAccessModule(currentRole, "USUARIOS_ACCESOS") && <UserAccessPanel identity={identity} />}
       {activeModule === "TUTORIAL" && <React.Suspense fallback={<p role="status">Cargando tutorial…</p>}><AppTutorial role={currentRole} onNavigate={module => setActiveModule(module as ActiveModule)} /></React.Suspense>}
+      </React.Suspense>
       <nav className="mobile-bottom-nav" aria-label="Navegacion principal">
         {([ ["MAPA_PROCESOS", "Mapa"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["LUDICA_ESTUDIO_PEDAGOGICO", "Agenda"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones"], ["FACILITADOR_PORTAL", "Mi agenda"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).slice(0, 4).map(([module, label]) => <button type="button" key={module} className={`m-nav-item ${activeModule === module ? "active" : ""}`} aria-current={activeModule === module ? "page" : undefined} onClick={() => setActiveModule(module)}>{label}</button>)}
         <button className="m-nav-item" type="button" onClick={() => setIsMobileSheetOpen(true)}>Menú</button>

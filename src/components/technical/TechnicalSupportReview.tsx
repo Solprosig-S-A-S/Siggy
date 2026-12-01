@@ -4,7 +4,7 @@ import { getSupabaseClient } from "../../lib/supabase";
 import type { TechnicalDocument } from "../../services/technicalWorkflowService";
 
 import { supportCriteria, type SupportChecks } from "../../../supabase/functions/_shared/supportScanChecks.ts";
-const statuses: Record<string, string> = { clear: "Sin observaciones visibles", check: "Revisar", unknown: "Sin confirmar" };
+import { ScanObservation } from "../ScanObservation";
 
 export function TechnicalSupportReview({ workspaceId, document, readOnly }: {
   workspaceId: string; document: TechnicalDocument; readOnly: boolean;
@@ -66,15 +66,10 @@ export function TechnicalSupportReview({ workspaceId, document, readOnly }: {
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
     {analyzedAt && <p>Analizado el {new Date(analyzedAt).toLocaleString("es-CO", { timeZone: "America/Bogota" })}</p>}
-    {checks && <dl aria-live="polite">{(Object.keys(supportCriteria) as Array<keyof SupportChecks>).map(key => {
-      const check = checks[key];
-      const pages = check?.pages ?? [];
-      return <React.Fragment key={key}>
+    {checks && <dl className="scan-findings" aria-live="polite">{(Object.keys(supportCriteria) as Array<keyof SupportChecks>).map(key =>
+      <React.Fragment key={key}>
         <dt>{supportCriteria[key]}</dt>
-        <dd>{statuses[check?.status] || statuses.unknown}. {check?.note}
-          {pages.length > 0 && <small> · {pages.length === 1 ? "Página indicada" : "Páginas indicadas"} {pages.join(", ")}</small>}
-        </dd>
-      </React.Fragment>;
-    })}</dl>}
+        <dd><ScanObservation check={checks[key]} /></dd>
+      </React.Fragment>)}</dl>}
   </div>;
 }
