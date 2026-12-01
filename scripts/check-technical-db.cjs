@@ -97,6 +97,13 @@ const uuid = () => crypto.randomUUID();
     await db.exec(fs.readFileSync("supabase/migrations/20261201000004_quotation_access_mail.sql", "utf8"));
     await db.exec(fs.readFileSync("supabase/migrations/20261201000005_billing_acknowledgment.sql", "utf8"));
     await db.exec(fs.readFileSync("supabase/migrations/20261201000007_billing_archive.sql", "utf8"));
+    await db.exec(`
+      ALTER TABLE public.calendar_events ADD COLUMN IF NOT EXISTS cotizacion_id uuid;
+      CREATE FUNCTION public.app_can_use_line(p_line text) RETURNS boolean LANGUAGE sql AS $$
+        SELECT public.is_admin_operaciones() OR (public.current_app_role()='tecnica_higiene' AND p_line='TECNICA_HIGIENE')
+      $$;
+    `);
+    await db.exec(fs.readFileSync("supabase/migrations/20261201000008_delete_quotation_drafts.sql", "utf8"));
     const admin = uuid(),
       tech = uuid(),
       worker = uuid(),
@@ -551,6 +558,23 @@ const uuid = () => crypto.randomUUID();
     assert.equal(await claimAccess("d".repeat(64)), "different");
     await rpc("finish_quotation_access_mail", [dual, paid.revision, "mock-access-receipt"]);
     assert.equal(await claimAccess(packetHash), "recorded");
+    await assert.rejects(rpc("delete_quotation_draft", ["DUAL"]), /Solo se pueden eliminar borradores/);
+    const disposable = uuid();
+    const insertDisposable = () => db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa) VALUES ($1,'DELETE-DRAFT','BORRADOR_IA','LUDICA_VIVENCIAL')", [disposable]);
+    await insertDisposable();
+    await session(tech, "authenticated");
+    await assert.rejects(rpc("delete_quotation_draft", ["DELETE-DRAFT"]), /esta línea/);
+    await session(admin, "authenticated");
+    assert.equal(await rpc("delete_quotation_draft", ["DELETE-DRAFT"]), true);
+    assert.equal(await rpc("delete_quotation_draft", ["DELETE-DRAFT"]), false);
+    assert.deepEqual(await rpc("find_deleted_quotation_drafts", [["DELETE-DRAFT","DUAL"]]), ["DELETE-DRAFT"]);
+    await assert.rejects(insertDisposable(), /fue eliminado/);
+    const disposableVersion = await rpc("create_quotation_version", ["VERSION-ROOT"]);
+    assert.equal(disposableVersion.estado, "BORRADOR_IA");
+    assert.equal(await rpc("delete_quotation_draft", [disposableVersion.codigo_consecutivo]), true);
+    const remainingVersions = (await db.query("SELECT code,status FROM public.quotation_version_history('VERSION-ROOT')")).rows;
+    assert.ok(remainingVersions.some(row => row.code === "VERSION-ROOT" && row.status === "DESPACHADO"));
+    assert.ok(!remainingVersions.some(row => row.code === disposableVersion.codigo_consecutivo));
     const observation = uuid();
     await db.query(
       "SELECT public.save_technical_observation($1,$2,0,$3::jsonb)",

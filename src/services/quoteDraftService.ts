@@ -44,7 +44,22 @@ export function updateQuoteProposal(quote: CotizacionGuardadaRecord, draft: Stru
   };
 }
 
+function deletedDraftCodes(): Set<string> {
+  return new Set(JSON.parse(localStorage.getItem("siggy_deleted_quotation_drafts") || "[]"));
+}
+
+export function forgetQuotationDrafts(codes: string[]): void {
+  if (!codes.length) return;
+  const deleted = deletedDraftCodes();
+  codes.forEach(code => deleted.add(code));
+  localStorage.setItem("siggy_deleted_quotation_drafts", JSON.stringify([...deleted]));
+  const quotes: CotizacionGuardadaRecord[] = JSON.parse(localStorage.getItem("siggy_v45_cotizaciones") || "[]");
+  localStorage.setItem("siggy_v45_cotizaciones", JSON.stringify(quotes.filter(row => !deleted.has(row.codigo_consecutivo))));
+  codes.forEach(code => markQuoteSynced(code));
+}
+
 export function saveQuoteLocally(quote: CotizacionGuardadaRecord): void {
+  if (deletedDraftCodes().has(quote.codigo_consecutivo)) throw new Error("Este borrador fue eliminado.");
   const raw = localStorage.getItem("siggy_v45_cotizaciones");
   const current = raw ? JSON.parse(raw) as CotizacionGuardadaRecord[] : [];
   localStorage.setItem("siggy_v45_cotizaciones", JSON.stringify([quote, ...current.filter(row => row.codigo_consecutivo !== quote.codigo_consecutivo)]));
@@ -63,7 +78,9 @@ export function markQuoteSynced(code: string, expected?: CotizacionGuardadaRecor
 
 export function mergeSavedQuotes(local: CotizacionGuardadaRecord[], remote: CotizacionGuardadaRecord[]): CotizacionGuardadaRecord[] {
   const pending = JSON.parse(localStorage.getItem("siggy_quote_pending_sync") || "{}");
+  const deleted = deletedDraftCodes();
   return [...remote.map(row => !isDispatchedBudgetQuote(row) && pending[row.codigo_consecutivo]
     ? local.find(item => item.codigo_consecutivo === row.codigo_consecutivo) ?? row : row),
-  ...local.filter(row => !remote.some(item => item.codigo_consecutivo === row.codigo_consecutivo))];
+  ...local.filter(row => !remote.some(item => item.codigo_consecutivo === row.codigo_consecutivo))]
+    .filter(row => !deleted.has(row.codigo_consecutivo));
 }

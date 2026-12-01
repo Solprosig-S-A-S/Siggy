@@ -13,10 +13,11 @@ const statusLabels: Record<Version["status"], string> = {
   EJECUTADO_AUDITADO: "Ejecutada",
 };
 
-export function QuoteVersionHistory({ quote, disabled, onOpen }: {
+export function QuoteVersionHistory({ quote, disabled, onOpen, onDeleteDraft }: {
   quote: CotizacionGuardadaRecord;
   disabled: boolean;
   onOpen: (quote: CotizacionGuardadaRecord) => void;
+  onDeleteDraft: (code: string) => Promise<boolean>;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [versions, setVersions] = useState<Version[]>([]);
@@ -63,6 +64,13 @@ export function QuoteVersionHistory({ quote, disabled, onOpen }: {
         <strong>Versión {version.version_number}</strong> · {statusLabels[version.status]} · {new Date(version.created_at).toLocaleDateString("es-CO", { timeZone: "America/Bogota" })}
         {version.code !== quote.codigo_consecutivo && <button type="button" className="action-btn-outline"
           disabled={disabled || pending} onClick={() => void run("open_quotation_version", version.code)}>Abrir versión {version.version_number}</button>}
+        {version.status === "BORRADOR_IA" && <button type="button" className="action-btn-outline"
+          disabled={disabled || pending} onClick={async () => {
+            setPending(true);
+            try {
+              if (await onDeleteDraft(version.code)) setVersions(rows => rows.filter(row => row.code !== version.code));
+            } finally { setPending(false); }
+          }}>Eliminar borrador de la versión {version.version_number}</button>}
       </li>)}
       {!versions.length && !pending && !error && <li>Guarda la cotización en Supabase para ver su historial.</li>}
     </ul>}

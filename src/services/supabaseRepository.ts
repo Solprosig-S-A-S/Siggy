@@ -11,7 +11,7 @@ import { isLocalFileUrl } from "./localPersistence";
 import { deleteLocalRecord } from "./localPersistence";
 import { queuePendingAction } from "./pendingChangesService";
 import { requestGeminiJson } from "./geminiClient";
-import { isDispatchedBudgetQuote, markQuoteSynced, mergeSavedQuotes, saveQuoteLocally } from "./quoteDraftService";
+import { forgetQuotationDrafts, isDispatchedBudgetQuote, markQuoteSynced, mergeSavedQuotes, saveQuoteLocally } from "./quoteDraftService";
 import { bogotaDate } from "./ludicaCalendarService";
 import { isDemoRecord } from "../lib/demoDataCleanup";
 // ========================================================================================
@@ -122,6 +122,17 @@ const DEFAULT_PAQUETES_SURA_SEED: PaqueteAuditoriaSuraRecord[] = [];
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const SupabaseEnterpriseRepository = {
+  async deleteQuotationDraft(code: string): Promise<void> {
+    const guard = captureAccountGuard();
+    const client = getSupabaseClient();
+    if (client) {
+      const { error } = await client.rpc("delete_quotation_draft", { p_code: code });
+      guard();
+      if (error) throw new Error(error.message);
+    }
+    forgetQuotationDrafts([code]);
+  },
+
   async recoverDispatchedBudgetQuote(code: string): Promise<CotizacionGuardadaRecord | null> {
     const assertAccount = captureAccountGuard();
     const client = getSupabaseClient();
@@ -329,6 +340,13 @@ export const SupabaseEnterpriseRepository = {
         catch { assertAccount(); record.actaAsistenciaUrl = undefined; }
       }));
       assertAccount();
+      if (localState.cotizaciones.length) {
+        const { data: deleted } = await supabase.rpc("find_deleted_quotation_drafts", {
+          p_codes: localState.cotizaciones.map(quote => quote.codigo_consecutivo),
+        });
+        assertAccount();
+        if (Array.isArray(deleted)) forgetQuotationDrafts(deleted);
+      }
       const state = {
         ...localState,
         bancoRag: merge(localState.bancoRag, [...dynamics, ...technical]),

@@ -696,6 +696,25 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   );
 
   // Cargar / Reabrir cualquier cotización histórica o de lote en el Cotizador Tri-Panel
+  const deletingQuote = useRef(false);
+  const deleteQuotationDraft = async (code: string): Promise<boolean> => {
+    if (isRunningPipeline || deletingQuote.current) return false;
+    if (!window.confirm(`¿Eliminar el borrador ${code}? Esta acción es definitiva.`)) return false;
+    deletingQuote.current = true;
+    const guard = captureAccountGuard();
+    try {
+      await SupabaseEnterpriseRepository.deleteQuotationDraft(code);
+      guard();
+      if (consecutivoActual === code) startNewQuote();
+      setCotizacionesGuardadas(previous => previous.filter(quote => quote.codigo_consecutivo !== code));
+      setOperationBanner({ tone: "safe", text: "Borrador eliminado." });
+      return true;
+    } catch (failure) {
+      setOperationBanner({ tone: "danger", text: failure instanceof Error ? failure.message : "No se pudo eliminar el borrador." });
+      return false;
+    } finally { deletingQuote.current = false; }
+  };
+
   const startNewQuote = () => {
     if (isRunningPipeline) return;
     quoteImageContext.current = {};
@@ -2014,6 +2033,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           cotizacionesGuardadas={cotizacionesGuardadas}
           catalogoDinamicas={bancoRag}
           onLoadSavedQuote={handleLoadSavedQuoteIntoTriPanel}
+          onDeleteDraft={deleteQuotationDraft}
           canal={canal}
           setCanal={value => {
             setCanal(value);
@@ -2073,7 +2093,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           onNewQuote={startNewQuote}
           quoteVersions={canSeeFinancials && storedActiveQuote?.propuesta_tecnica_payload.flujo_presupuesto === true
             ? <QuoteVersionHistory key={storedActiveQuote.codigo_consecutivo} quote={storedActiveQuote}
-                disabled={isRunningPipeline} onOpen={quote => {
+                disabled={isRunningPipeline} onDeleteDraft={deleteQuotationDraft} onOpen={quote => {
                   const localDraft = cotizacionesGuardadas.filter(row => row.codigo_consecutivo === quote.codigo_consecutivo && row.estado === "BORRADOR_IA");
                   const selected = quote.estado === "BORRADOR_IA" ? mergeSavedQuotes(localDraft, [quote])[0] : quote;
                   setCotizacionesGuardadas(previous => [selected, ...previous.filter(row => row.codigo_consecutivo !== selected.codigo_consecutivo)]);
