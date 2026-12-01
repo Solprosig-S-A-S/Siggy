@@ -29,6 +29,13 @@ export function planningFields({
           reunion_coordinacion: "Coordinación y seguimiento",
         }),
       },
+      {
+        key: "reviewTrack",
+        label: "Ruta de revisión",
+        type: "select",
+        nullable: true,
+        options: choices({ consulting: "Asesoría" }),
+      },
       { key: "title", label: "Actividad general", required: true },
       { key: "description", label: "Descripción", type: "textarea" },
       { key: "processes", label: "Procesos participantes (gestión de actividades)", type: "textarea" },

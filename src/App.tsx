@@ -1,15 +1,18 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { proposalFingerprint } from "./services/proposalDocumentService";
 import { hasCoordinates, MapLocation, normalizeMapLocation } from "../supabase/functions/_shared/location.ts";
 import type { FacilitatorAgendaItem } from "./types/enterprise";
 import { AuthenticatedIdentity } from "./services/authService";
+import { QuoteLogistics } from "./components/QuoteLogistics";
+import { QuoteVersionHistory } from "./components/QuoteVersionHistory";
 import { UserAccessPanel } from "./components/UserAccessPanel";
 import { canAccessModule, canUseLine, canSeeEconomics, hasPermission, normalizeRole, ROLE_LABELS, Permission } from "../supabase/functions/_shared/accessControl.ts";
 import { appStorage as localStorage, getAccountScope, captureAccountGuard } from "./lib/accountStorage";
 import { assertQuoteFields } from "../supabase/functions/_shared/inputConstraints.ts";
 import type { WorkspaceDraft } from "./types/workspace";
 import { useWorkspaceDraft } from "./hooks/useWorkspaceDraft";
-import { composeQuotationSnapshot } from "./services/quotationSnapshotService";
+import { budgetGenerationKey, composeQuotationSnapshot } from "./services/quotationSnapshotService";
+import { prepareCatalogDocumentImage } from "./services/documentImageService";
 import { exportQuotationDocument } from "./services/documentExportService";
 import {
   AiTrainingDiffRecord,
@@ -76,10 +79,11 @@ const TechnicalConsultantArea=React.lazy(()=>import("./components/technical/Tech
 const TechnicalInbox=React.lazy(()=>import("./components/technical/TechnicalInbox").then(module=>({default:module.TechnicalInbox})));
 import { ModuloGobernanzaRag } from "./components/ModuloGobernanzaRag";
 import { bogotaDate, bogotaTime, getActualLocalEvents, loadLudicaCalendar, LudicaCalendarEvent } from "./services/ludicaCalendarService";
+import { budgetCosts, budgetHistory, readQuoteBudget, type QuoteBudget } from "./services/quoteBudget";
 import { generateMethodologicalDraft } from "./services/geminiProposalService";
 import { batchRowToQuote } from "./services/batchQuoteRecordService";
 import { enqueueSchedulingRequest } from "./services/schedulingRequestService";
-import { saveQuoteLocally } from "./services/quoteDraftService";
+import { isDispatchedBudgetQuote, mergeSavedQuotes, saveQuoteLocally } from "./services/quoteDraftService";
 import { ConnectionStatusPanel } from "./components/ConnectionStatusPanel";
 
 type ActiveModule =
@@ -122,7 +126,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const [activeModule, updateActiveModule] = useState<ActiveModule>(identity.role === "facilitador_externo" ? "FACILITADOR_PORTAL" : "MAPA_PROCESOS");
   const [isMobileSheetOpen, setIsMobileSheetOpen] = useState<boolean>(false);
   const [agendaRequestCode, setAgendaRequestCode] = useState<string | null>(null);
-  const [technicalFocus,setTechnicalFocus]=useState<{id:string;request:string;tab?:"operation"|"observations";quoteId?:string;observationId?:string;assignmentId?:string}|null>(null);
+  const [technicalFocus,setTechnicalFocus]=useState<{id:string;request:string;tab?:"operation"|"observations";quoteId?:string;observationId?:string;assignmentId?:string;reviewSection?:"execution"|"documents"}|null>(null);
   const [agendaFocusId, setAgendaFocusId] = useState<string | null>(null);
   const [scheduledActivities, setScheduledActivities] = useState<LudicaCalendarEvent[]>(getActualLocalEvents);
 
@@ -192,6 +196,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const [espacio, setEspacio] = useState<TipoEspacio>("ABIERTO");
   const [municipioZona, setMunicipioZona] = useState<string>("");
   const [activityLocation, setActivityLocation] = useState<MapLocation | null>(null);
+  const [quoteBudget, setQuoteBudget] = useState<QuoteBudget | null>(null);
   const [costoTransporteCustom, setCostoTransporteCustom] = useState<number | null>(null);
   const [duracionHoras, setDuracionHoras] = useState<number>(2);
   const [requiereInsumos, setRequiereInsumos] = useState<boolean>(true);
@@ -219,6 +224,9 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     null,
   );
   const [proposalImages, setProposalImages] = useState<DocumentImage[]>([]);
+  const [logisticsFocus, setLogisticsFocus] = useState<{ id: string; request: string } | null>(null);
+  const [catalogImagesLoading, setCatalogImagesLoading] = useState(false);
+  const quoteImageContext = useRef({});
   const [documentLayout, setDocumentLayout] = useState<DocumentLayout>(() => normalizeDocumentLayout(null));
   const [proposalSpecificObjectives, setProposalSpecificObjectives] = useState<string[]>([]);
   const [proposalImpact, setProposalImpact] = useState("");
@@ -259,7 +267,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const [isEditingTimelinePhases, setIsEditingTimelinePhases] = useState<boolean>(false);
   const workspaceSnapshot: WorkspaceDraft = { version: 1, savedAt: "", parameters: {
     canal, nombreArl, empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, tipoActividad, tematicaSst, aforoPersonas, espacio,
-    municipioZona, activityLocation, costoTransporteCustom, duracionHoras, requiereInsumos, selectedFacilitadorId, consecutivoActual, generationOptions,
+    municipioZona, activityLocation, costoTransporteCustom, duracionHoras, requiereInsumos, selectedFacilitadorId, consecutivoActual, generationOptions, quoteBudget,
   }, proposal: { aiSynthesizedDinamicaId, aiSynthesizedTitle, aiSynthesizedObjective, aiSynthesizedTimeline, proposalImages, documentLayout,
     proposalSpecificObjectives, proposalImpact, proposalLegalReference, proposalRequirements, customMethodologicalNotes } };
   const { ready: workspaceReady, status: draftSaveStatus } = useWorkspaceDraft(workspaceSnapshot, saved => {
@@ -269,6 +277,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         setTipoActividad(p.tipoActividad); setTematicaSst(p.tematicaSst); setAforoPersonas(p.aforoPersonas);
         setEspacio(p.espacio); setMunicipioZona(p.municipioZona); setActivityLocation(normalizeMapLocation(p.activityLocation)); setCostoTransporteCustom(p.costoTransporteCustom);
         setDuracionHoras(p.duracionHoras); setRequiereInsumos(p.requiereInsumos); setSelectedFacilitadorId(p.selectedFacilitadorId);
+        if (canSeeEconomics(currentRole, currentLine)) setQuoteBudget(p.quoteBudget ?? null);
         setConsecutivoActual(p.consecutivoActual); setGenerationOptions(p.generationOptions);
         setAiSynthesizedDinamicaId(d.aiSynthesizedDinamicaId); setAiSynthesizedTitle(d.aiSynthesizedTitle);
         setAiSynthesizedObjective(d.aiSynthesizedObjective); setAiSynthesizedTimeline(d.aiSynthesizedTimeline);
@@ -368,17 +377,18 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     };
   }, [identity.id]);
 
+  const activeQuoteHasFinalLocation = isDispatchedBudgetQuote(cotizacionesGuardadas.find(quote => quote.codigo_consecutivo === consecutivoActual));
   useEffect(() => {
     const updateLocation = (event: Event) => {
       assertAccount();
       const { code, point, cacheError } = (event as CustomEvent<{ code: string; point: MapLocation; cacheError: boolean }>).detail;
-      setCotizacionesGuardadas(previous => previous.map(quote => quote.codigo_consecutivo === code ? { ...quote, activity_location: point, municipio_destino: point.municipality, requires_financial_review: true, propuesta_tecnica_payload: { ...quote.propuesta_tecnica_payload, ubicacion_actividad: point } } : quote));
-      if (consecutivoActual === code) { setActivityLocation(point); setMunicipioZona(point.municipality); }
+      setCotizacionesGuardadas(previous => previous.map(quote => quote.codigo_consecutivo === code && !isDispatchedBudgetQuote(quote) ? { ...quote, activity_location: point, municipio_destino: point.municipality, requires_financial_review: true, propuesta_tecnica_payload: { ...quote.propuesta_tecnica_payload, ubicacion_actividad: point } } : quote));
+      if (consecutivoActual === code && !activeQuoteHasFinalLocation) { setActivityLocation(point); setMunicipioZona(point.municipality); }
       if (cacheError) setOperationBanner({ tone: "warning", text: "El punto se conservó en la agenda, pero no se pudo actualizar la copia local de la propuesta. Revisa el almacenamiento del navegador." });
     };
     window.addEventListener("siggy_quote_location_updated", updateLocation);
     return () => window.removeEventListener("siggy_quote_location_updated", updateLocation);
-  }, [consecutivoActual]);
+  }, [consecutivoActual, activeQuoteHasFinalLocation]);
 
   // Sincronización estricta de aislamiento y línea operativa según el Rol RBAC activo
   useEffect(() => {
@@ -433,6 +443,13 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     proposalLegalReference,
     proposalRequirements,
   ]);
+
+  const catalogBase = bancoRag.find(row => row.id === generationOptions.baseDinamicaId && row.linea === currentLine) ??
+    bancoRag.find(row => row.id === matchedDinamica.id && row.linea === currentLine &&
+      (row.tematica_sst ?? row.tematica ?? "").trim().toLowerCase() === tematicaSst.trim().toLowerCase());
+  const catalogImageUrls = [...new Set(catalogBase?.fotos_referencia_urls ?? [])].filter(url => url.startsWith("https://")).slice(0, 3);
+  const imageContext = useMemo(() => ({}), [consecutivoActual, empresaNit, tematicaSst, catalogBase?.id]);
+  quoteImageContext.current = imageContext;
 
   const matchedZonaTransporte = useMemo(() => {
     const cleanMun = municipioZona.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -496,7 +513,24 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     [facilitadores, selectedFacilitadorId],
   );
 
-  const financialBreakdown = useMemo(() => {
+  const canSeeFinancials = canSeeEconomics(currentRole, currentLine);
+  const storedActiveQuote = cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual);
+  const budgetFlow = Boolean(quoteBudget || !storedActiveQuote || storedActiveQuote.propuesta_tecnica_payload.flujo_presupuesto === true);
+  const lockedBudget = Boolean(budgetFlow && (storedActiveQuote?.estado === "DESPACHADO" || storedActiveQuote?.estado === "EJECUTADO_AUDITADO"));
+  const budgetCategories = [...new Set(cotizacionesGuardadas
+    .filter(row => row.linea_operativa === currentLine && row.tematica.trim().toLowerCase() === tematicaSst.trim().toLowerCase())
+    .flatMap(row => readQuoteBudget(row.propuesta_economica_payload.matriz_presupuesto)?.rows.map(item => item.category.trim()).filter(Boolean) ?? []))].sort();
+  const budgetExamples = useMemo(() => canSeeFinancials ? budgetHistory(cotizacionesGuardadas, {
+    topic: tematicaSst, channel: canal, line: currentLine, participants: aforoPersonas, activeCode: consecutivoActual,
+  }) : [], [canSeeFinancials, cotizacionesGuardadas, tematicaSst, canal, currentLine, aforoPersonas, consecutivoActual]);
+  const pricedBudget = canSeeFinancials && quoteBudget ? budgetCosts(quoteBudget, canal) : null;
+  const budgetSupplies = quoteBudget?.rows.flatMap(row => row.kind === "material" || row.kind === "otro" ? [{
+    sku: "", nombre_insumo: row.description, costo_unitario: row.unitCost ?? 0, proveedor_principal: "",
+    cantidad: row.quantity ?? 0,
+    subtotal: (row.quantity ?? 0) * (row.unitCost ?? 0),
+  }] : []).filter(row => row.nombre_insumo.trim() && row.cantidad > 0);
+  const quotedSupplies = canSeeFinancials && budgetSupplies ? budgetSupplies : resolvedInsumos;
+  const legacyFinancialBreakdown = useMemo(() => {
     const tarifaHora =
       canal === "ARL_SURA"
         ? matchedDinamica.tarifa_hora_sura ?? 0
@@ -608,6 +642,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     }));
   }, [matchedDinamica, duracionHoras, aiSynthesizedTimeline]);
 
+  const financialBreakdown = pricedBudget?.financial ?? legacyFinancialBreakdown;
+
   const proposalDraft: StructuredProposalDraft = {
     title: matchedDinamica.titulo,
     objective: matchedDinamica.objetivo_pedagogico,
@@ -623,7 +659,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   };
 
   const buildCurrentQuoteSnapshot = (stored: CotizacionGuardadaRecord) => composeQuotationSnapshot(stored, proposalDraft, {
-    input: buildDocumentInput(), role: currentRole, line: currentLine, topic: tematicaSst, supplies: resolvedInsumos,
+    input: buildDocumentInput(), role: currentRole, line: currentLine, topic: tematicaSst, supplies: quotedSupplies, budget: quoteBudget,
   });
   useEffect(() => {
     const stored = cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual);
@@ -634,7 +670,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       saveQuoteLocally(snapshot);
       setCotizacionesGuardadas(prev => prev.map(row => row.codigo_consecutivo === snapshot.codigo_consecutivo ? snapshot : row));
     } catch { setOperationBanner({ tone: "danger", text: "No se pudieron conservar las ediciones en este navegador. Comprueba el almacenamiento antes de recargar." }); }
-  }, [workspaceReady, consecutivoActual, cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual)?.id, proposalFingerprint(proposalDraft), empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, canal, nombreArl, tematicaSst, espacio, aforoPersonas, duracionHoras, municipioZona, JSON.stringify(activityLocation), selectedFacilitador.id, JSON.stringify(financialBreakdown)]);
+  }, [workspaceReady, consecutivoActual, cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual)?.id, proposalFingerprint(proposalDraft), JSON.stringify(quoteBudget), empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, canal, nombreArl, tematicaSst, espacio, aforoPersonas, duracionHoras, municipioZona, JSON.stringify(activityLocation), selectedFacilitador.id, JSON.stringify(financialBreakdown)]);
 
   const handleUpdateProposal = (patch: Partial<StructuredProposalDraft>) => {
     if (patch.images !== undefined) setProposalImages(patch.images);
@@ -654,16 +690,49 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     }
   };
 
-  const canSeeFinancials = canSeeEconomics(currentRole, currentLine);
-
   const facilitadoresBloqueadosCount = useMemo(
     () => facilitadores.filter((f) => f.bloqueado_para_servicio).length,
     [facilitadores],
   );
 
   // Cargar / Reabrir cualquier cotización histórica o de lote en el Cotizador Tri-Panel
+  const startNewQuote = () => {
+    if (isRunningPipeline) return;
+    quoteImageContext.current = {};
+    setConsecutivoActual("");
+    setCotizacionEstado("BORRADOR_IA");
+    setQuoteBudget(null);
+    setEmpresaNombre("");
+    setEmpresaNit("");
+    setContactoEmail("");
+    setGestorSuraEmail("");
+    setMunicipioZona("");
+    setActivityLocation(null);
+    setCostoTransporteCustom(null);
+    setSelectedFacilitadorId("");
+    setAiSynthesizedDinamicaId(null);
+    setAiSynthesizedTitle(null);
+    setAiSynthesizedObjective(null);
+    setAiSynthesizedTimeline(null);
+    setAiSynthesizedMateriales([]);
+    setProposalImages([]);
+    setDocumentLayout(normalizeDocumentLayout(null));
+    setProposalSpecificObjectives([]);
+    setProposalImpact("");
+    setProposalLegalReference(null);
+    setProposalRequirements(null);
+    setCustomMethodologicalNotes("");
+    setGenerationOptions({ approach: "operativo", instructions: "" });
+    setGenerationFeedback(null);
+    setSha256FirewallHash("");
+    setAgentTraceLogs([]);
+    setPreviewTab("SALIDA_1A_SIN_PRECIOS");
+  };
+
   const handleLoadSavedQuoteIntoTriPanel = (cot: CotizacionGuardadaRecord) => {
     setDocumentLayout(normalizeDocumentLayout({ ...(cot.propuesta_tecnica_payload as any)?.document_layout, commercial: (cot.propuesta_economica_payload as any)?.document_layout_commercial || (cot.propuesta_tecnica_payload as any)?.document_layout?.commercial }));
+    setQuoteBudget(canSeeEconomics(currentRole, cot.linea_operativa)
+      ? readQuoteBudget(cot.propuesta_economica_payload.matriz_presupuesto) : null);
     setProposalImages(cot.document_images ?? []);
     setConsecutivoActual(cot.codigo_consecutivo);
     setCanal(cot.canal);
@@ -774,6 +843,9 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     matchedService?: ServicioTecnicoHigiene;
   }
 
+  const generationContext = useRef("");
+  generationContext.current = JSON.stringify([consecutivoActual, empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, canal,
+    nombreArl, tipoActividad, tematicaSst, duracionHoras, aforoPersonas, espacio, municipioZona, activityLocation, quoteBudget, generationOptions]);
   const handleGenerateQuote = async (
     options: ProposalGenerationOptions = generationOptions,
     overrides?: GenerateQuoteOverrides
@@ -782,16 +854,21 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     setIsRunningPipeline(true);
     setGenerationFeedback({ state: "loading", message: "Preparando los datos de la propuesta…" });
     const onGenerationProgress = (message: string) => setGenerationFeedback({ state: "loading", message });
+    const generationRequest = generationContext.current;
     const started = performance.now();
     try {
       requirePermission("generate");
+      if (lockedBudget) throw new Error("La propuesta enviada está cerrada.");
+      const useBudget = !overrides && budgetFlow && canSeeFinancials;
+      const planningDraft = !overrides && budgetFlow;
+      if (useBudget && (!quoteBudget?.reviewed || !pricedBudget?.valid)) throw new Error("Completa y confirma la matriz de presupuesto antes de generar la cotización.");
       const effectiveLine = overrides?.line ?? tipoActividad;
       const effectiveTopic = (overrides?.topic ?? tematicaSst).trim();
       const effectiveHours = overrides?.hours ?? duracionHoras;
       const effectiveParticipants = overrides?.participants ?? (aforoPersonas > 0 ? aforoPersonas : 20);
       const effectiveInstructions = overrides?.instructions ?? options.instructions ?? "";
       const effectiveSourceMode = options.sourceMode ?? "nuevo";
-      const effectiveStrictness = options.strictness ?? "ai_flexible";
+      const effectiveStrictness = useBudget ? "strict_params" : options.strictness ?? "ai_flexible";
       const effectiveCurrentDraft =
         effectiveSourceMode === "mejorar_actual"
           ? {
@@ -839,7 +916,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         ? (overrides?.matchedService?.tarifaHoraSura ?? matchedDinamica.tarifa_hora_sura)
         : (overrides?.matchedService?.tarifaHoraParticular ?? matchedDinamica.tarifa_hora_particular);
       const canCompileQuote = Boolean(empresaNombre.trim() && empresaNit.trim() && municipioZona.trim() && hasCoordinates(activityLocation) && effectiveDinamicaId && selectedFacilitador.id && selectedFacilitador.verificado_por_operaciones && !selectedFacilitador.bloqueado_para_servicio && typeof rate === "number" && Number.isFinite(rate) && rate > 0);
-      if (!canCompileQuote) {
+      if (planningDraft || !canCompileQuote) {
         const draft = await generateMethodologicalDraft({
           company: empresaNombre.trim(),
           nit: empresaNit.trim(),
@@ -851,7 +928,10 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           line: effectiveLine,
           options: effectiveOptions,
           base: effectiveBaseMethodology,
+          experience: useBudget ? quoteBudget?.experience : undefined,
+          resources: useBudget ? quoteBudget?.rows.map(({ kind, description, category, quantity, group, shift, level }) => ({ kind, description, category, quantity, group, shift, level })) : undefined,
         }, onGenerationProgress);
+        if (generationContext.current !== generationRequest) throw new Error("Los datos de la cotización cambiaron durante la generación. Vuelve a generarla con los datos actuales.");
         requirePermission("generate");
         const audit = scanPayloadForMonetaryLeakage({
           title: draft.titulo_intervencion,
@@ -905,7 +985,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         const arlPrefix = nombreArl ? nombreArl.replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SURA" : "SURA";
         const draftCode = consecutivoActual.trim() || `COT-${canal === "ARL_SURA" ? arlPrefix : "PART"}-${Date.now().toString().slice(-6)}`;
         const existingDraft = cotizacionesGuardadas.find(row => row.codigo_consecutivo === draftCode);
-        const borradorMetodologico: CotizacionGuardadaRecord = {
+        let borradorMetodologico: CotizacionGuardadaRecord = {
           id: existingDraft?.id || (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `55555555-5555-4555-8555-${Math.floor(Math.random() * 0xffffffffffff).toString(16).padStart(12, "0")}`),
           codigo_consecutivo: draftCode,
           empresa_nombre: empresaNombre,
@@ -921,12 +1001,13 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           duracion_horas: resolvedHours,
           municipio_destino: municipioZona,
           activity_location: activityLocation,
-          facilitador_id: selectedFacilitador.id,
-          facilitador_nombre: selectedFacilitador.nombre_completo,
+          facilitador_id: planningDraft ? "" : selectedFacilitador.id,
+          facilitador_nombre: planningDraft ? "" : selectedFacilitador.nombre_completo,
           document_images: proposalImages,
           requires_financial_review: true,
           propuesta_tecnica_payload: {
-            document_layout: { ...documentLayout, commercial: { ...documentLayout.commercial, customTexts: [] } },
+            ...(planningDraft ? { flujo_presupuesto: true } : {}),
+            document_layout: { ...documentLayout, commercial: { ...documentLayout.commercial, publicScope: undefined, customTexts: [] } },
             ubicacion_actividad: activityLocation,
             dinamica_origen_id: effectiveDinamicaId,
             solicitud_generacion: effectiveOptions,
@@ -961,7 +1042,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             version_esquema: "4.5-FINANCIAL-CORE",
             canal_comercial: canal,
             moneda: "COP",
-            ...financialBreakdown,
+            ...(useBudget && quoteBudget ? { matriz_generada: budgetGenerationKey(quoteBudget, buildDocumentInput(), resolvedTopic, resolvedLineMisional) } : {}),
+            ...(planningDraft && !useBudget ? {} : financialBreakdown),
           },
           subtotal_honorarios: financialBreakdown.subtotalHonorarios,
           subtotal_insumos: financialBreakdown.subtotalInsumos,
@@ -997,7 +1079,21 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           summary: `Propuesta metodológica especializada para "${resolvedTopic}" generada con IA.`,
           telemetry: { model: draft.model }
         }]);
-        const persistedDraft = await SupabaseEnterpriseRepository.saveCurrentQuote(borradorMetodologico).catch(() => ({ savedInCloud: false }));
+         if (useBudget && quoteBudget) {
+           borradorMetodologico = composeQuotationSnapshot(borradorMetodologico, {
+             ...proposalDraft, title: draft.titulo_intervencion, objective: draft.objetivo_general,
+             methodology: draft.metodologia_vivencial, specificObjectives: draft.objetivos_especificos,
+             expectedImpact: draft.impacto_esperado, legalReference: resolvedLegal ?? "",
+             requirements: resolvedReqs ?? [], phases: draft.fases_cronograma,
+           }, {
+             input: { ...buildDocumentInput(), facilitador: EMPTY_FACILITADOR },
+             role: currentRole, line: resolvedLineMisional, topic: resolvedTopic, supplies: quotedSupplies, budget: quoteBudget,
+           });
+         }
+        const cloudResult = await SupabaseEnterpriseRepository.saveCurrentQuote(borradorMetodologico).catch(() => ({ savedInCloud: false }));
+        if (!cloudResult.savedInCloud) {
+          setOperationBanner({ tone: "warning", text: "La propuesta se guardó en este navegador. Verifica la sincronización con Supabase antes de compartirla." });
+        }
         setCotizacionesGuardadas((prev) => [borradorMetodologico, ...prev.filter(row => row.codigo_consecutivo !== draftCode)]);
         setGenerationFeedback({
           state: "success",
@@ -1124,7 +1220,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         facilitador_nombre: selectedFacilitador.nombre_completo,
         document_images: proposalImages,
         propuesta_tecnica_payload: {
-          document_layout: { ...documentLayout, commercial: { ...documentLayout.commercial, customTexts: [] } },
+          document_layout: { ...documentLayout, commercial: { ...documentLayout.commercial, publicScope: undefined, customTexts: [] } },
           ubicacion_actividad: activityLocation,
           dinamica_origen_id: synthesis.matchedDinamica.id,
           solicitud_generacion: effectiveOptions,
@@ -1306,9 +1402,13 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         notasMetodologicas: customMethodologicalNotes,
         objetivosEspecificos: proposalSpecificObjectives,
         impactoEsperado: proposalImpact,
-        insumosIncluidos: resolvedInsumos,
+        insumosIncluidos: quotedSupplies,
         zonaTransporte: matchedZonaTransporte,
-        facilitador: selectedFacilitador,
+        quoteFromBudget: budgetFlow,
+        equipoPrevisto: quoteBudget?.rows.flatMap(row => row.kind === "personal" && row.quantity !== null ? [
+          [row.quantity + " × " + row.description, row.level, row.group, row.shift].filter(Boolean).join(" · "),
+        ] : []),
+        facilitador: budgetFlow ? EMPTY_FACILITADOR : selectedFacilitador,
         sha256Hash: sha256FirewallHash,
         liquidacion: financialBreakdown,
         orientation,
@@ -1318,16 +1418,36 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   };
 
   // Descarga o Apertura de Archivo Binario `.pdf` Real (`application/pdf`)
-  const handleBinaryPdfAction = (
+  const handleBinaryPdfAction = async (
     tipoSalida: "1A" | "1B",
     mode: "DOWNLOAD" | "OPEN" | "OPEN_TAB",
     orientation: "portrait" | "landscape" = "portrait",
   ) => {
+    let archiveTab: Window | null = null;
     try {
       requirePermission("generate");
       requireLine(currentLine);
-      if (!hasCoordinates(activityLocation)) throw new Error("Selecciona el lugar de la actividad en el mapa antes de emitir el documento.");
       if (tipoSalida === "1B" && !canSeeFinancials) throw new Error("Tu perfil no permite descargar la propuesta económica.");
+      if (lockedBudget) {
+        if (mode !== "DOWNLOAD") {
+          archiveTab = window.open("about:blank", "_blank");
+          if (!archiveTab) throw new Error("El navegador bloqueó la apertura del PDF archivado.");
+          archiveTab.opener = null;
+        }
+        const url = await SupabaseEnterpriseRepository.openDispatchedBudgetPdf(consecutivoActual, tipoSalida, mode === "DOWNLOAD");
+        if (archiveTab) archiveTab.location.replace(url);
+        else {
+          const link = document.createElement("a");
+          link.href = url;
+          link.referrerPolicy = "no-referrer";
+          link.click();
+        }
+        return;
+      }
+      if (!hasCoordinates(activityLocation)) throw new Error("Selecciona el lugar de la actividad en el mapa antes de emitir el documento.");
+      if (tipoSalida === "1B" && budgetFlow && !lockedBudget && (!storedActiveQuote || buildCurrentQuoteSnapshot(storedActiveQuote).requires_financial_review)) {
+        throw new Error("Completa la matriz y genera la propuesta antes de exportar el PDF económico.");
+      }
       const exported = exportQuotationDocument(buildDocumentInput(orientation), tipoSalida, mode);
 
       setOperationBanner({
@@ -1335,19 +1455,41 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         text: `Archivo binario multipágina PDF 1.7 (${exported.byteLength} bytes) compilado para Salida ${tipoSalida}.`,
       });
     } catch (err) {
+      archiveTab?.close();
       setOperationBanner({
         tone: "danger",
         text:
           err instanceof Error
             ? err.message
-            : "Error compilando binario PDF 1.7",
+            : "No se pudo abrir el PDF",
       });
     }
   };
 
+  const dispatchInProgress = useRef(false);
+  const dispatchView = useRef({ code: consecutivoActual, module: activeModule });
+  dispatchView.current = { code: consecutivoActual, module: activeModule };
   const handleDispatchDualQuote = async () => {
+    if (dispatchInProgress.current) return;
+    dispatchInProgress.current = true;
+    const code = consecutivoActual;
+    const view = dispatchView.current;
+    const recover = async (showNotice = true) => {
+      if (!budgetFlow || !code) return false;
+      assertAccount();
+      const recovered = await SupabaseEnterpriseRepository.recoverDispatchedBudgetQuote(code);
+      if (!recovered) return false;
+      assertAccount();
+      setCotizacionesGuardadas(previous => [recovered, ...previous.filter(row => row.codigo_consecutivo !== code)]);
+      if (dispatchView.current.code === view.code && dispatchView.current.module === view.module) {
+        handleLoadSavedQuoteIntoTriPanel(recovered);
+        if (showNotice) setOperationBanner({ tone: "safe", text: "El servidor ya había confirmado el despacho de esta versión. Consulta su aceptación en el historial." });
+      }
+      return true;
+    };
     try {
     requirePermission("dispatch");
+    if (await recover()) return;
     assertQuoteFields({ email: contactoEmail, managerEmail: canal === "ARL_SURA" ? gestorSuraEmail : "" }, true, canal === "ARL_SURA");
     if (!firewallScan.passed) {
       setOperationBanner({
@@ -1356,7 +1498,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       });
       return;
     }
-    if (selectedFacilitador.bloqueado_para_servicio) {
+    if (!budgetFlow && selectedFacilitador.bloqueado_para_servicio) {
       setOperationBanner({
         tone: "danger",
         text: "DESPACHO BLOQUEADO: Facilitador sin Planilla PILA verificada por Coordinación de Operaciones.",
@@ -1366,7 +1508,13 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
     const currentQuote = cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual);
     if (!currentQuote) throw new Error("Guarda la propuesta antes de enviarla.");
-    await SupabaseEnterpriseRepository.saveCurrentQuote(buildCurrentQuoteSnapshot(currentQuote));
+     if (isRunningPipeline) throw new Error("Espera a que termine de generarse la propuesta.");
+    if (lockedBudget) throw new Error("Esta cotización ya fue despachada.");
+     const snapshot = buildCurrentQuoteSnapshot(currentQuote);
+    if (budgetFlow && !quoteBudget?.reviewed) throw new Error("Completa y confirma la matriz antes del despacho.");
+     if (snapshot.requires_financial_review) throw new Error("Completa la revisión económica antes de enviar la cotización.");
+     const saved = await SupabaseEnterpriseRepository.saveCurrentQuote(snapshot);
+     if (!saved.savedInCloud) throw new Error("La cotización debe estar guardada en Supabase para enviarla.");
     const res =
       await SupabaseEnterpriseRepository.dispatchDualQuoteViaEdgeFunction({
         consecutivo: consecutivoActual,
@@ -1376,11 +1524,19 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         contactoEmail,
         gestorSuraEmail,
         despachadoPor: currentRole,
+        submittedQuote: snapshot,
       });
 
     setBandejaOperaciones(res.bandejaActualizada);
-    setCotizacionesGuardadas(res.cotizacionesActualizadas);
-    setCotizacionEstado("DESPACHADO");
+    const reconciled = await recover(false).catch(() => false);
+    assertAccount();
+    if (!reconciled) {
+      const dispatched = res.cotizacionesActualizadas.find(row => row.codigo_consecutivo === code);
+      if (dispatched) setCotizacionesGuardadas(previous => [dispatched, ...previous.filter(row => row.codigo_consecutivo !== code)]);
+      if (dispatchView.current.code === view.code && dispatchView.current.module === view.module && dispatched && budgetFlow) {
+        handleLoadSavedQuoteIntoTriPanel(dispatched);
+      } else if (dispatchView.current.code === code) setCotizacionEstado("DESPACHADO");
+    }
 
 
     if (canal === "ARL_SURA") {
@@ -1395,14 +1551,17 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       });
     }
     } catch (error) {
-      setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "La operación no se pudo completar." });
-    }
+      if (!await recover().catch(() => false)) {
+        setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "La operación no se pudo completar." });
+      }
+    } finally { dispatchInProgress.current = false; }
   };
 
   const handleApproveAndSaveToBacklog = async () => {
     try {
       requirePermission("approve");
       requireLine(currentLine);
+       if (budgetFlow) throw new Error("La propuesta requiere aceptación del cliente antes de pasar a ejecución.");
       if (!hasCoordinates(activityLocation)) throw new Error("Selecciona el lugar de la actividad en el mapa antes de enviarla al calendario.");
       if (!empresaNombre.trim() || !municipioZona.trim() || !proposalDraft.title.trim()) throw new Error("Guarda una propuesta con empresa, actividad y ubicación antes de enviarla a la agenda.");
       const arlPrefix = nombreArl ? nombreArl.replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SURA" : "SURA";
@@ -1679,7 +1838,13 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         onToggleTheme={handleToggleTheme}
         onOpenAuthModal={() => setShowAuthModal(true)}
         onOpenCloudModal={() => setShowCloudModal(!showCloudModal)}
-        extraActions={currentRole!=="ludica_vivencial"?<React.Suspense fallback={null}><TechnicalInbox identity={identity} onOpen={notification=>{setTechnicalFocus({id:notification.workspace_id||"",request:crypto.randomUUID(),tab:notification.kind.startsWith("standalone")?"observations":"operation",quoteId:notification.quote_id||undefined,observationId:notification.kind.startsWith("standalone")?notification.subject_id:undefined});setActiveModule(currentRole==="facilitador_externo"?"FACILITADOR_PORTAL":"TECNICA_CONSULTORIA_SST");}}/></React.Suspense>:null}
+        extraActions={currentRole!=="ludica_vivencial"?<React.Suspense fallback={null}><TechnicalInbox identity={identity} onOpen={notification=>{
+          if (notification.kind.startsWith("logistics_") && notification.quote_id && canAccessModule(currentRole, "LOGISTICA_TRANSPORTE")) {
+            setLogisticsFocus({ id: notification.quote_id, request: crypto.randomUUID() });
+            setActiveModule("LOGISTICA_TRANSPORTE");
+            return;
+          }
+          setTechnicalFocus({id:notification.workspace_id||"",request:crypto.randomUUID(),assignmentId:notification.kind==="satisfaction_complaint"?notification.subject_id:undefined,reviewSection:notification.kind==="document_track_review"?"documents":["execution_track_review","execution_billing_review"].includes(notification.kind)?"execution":undefined,tab:notification.kind.startsWith("standalone")?"observations":"operation",quoteId:notification.quote_id||undefined,observationId:notification.kind.startsWith("standalone")?notification.subject_id:undefined});setActiveModule(currentRole==="facilitador_externo"?"FACILITADOR_PORTAL":"TECNICA_CONSULTORIA_SST");}}/></React.Suspense>:null}
         onOpenMobileSheet={() => setIsMobileSheetOpen(true)}
       />
 
@@ -1850,7 +2015,10 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           catalogoDinamicas={bancoRag}
           onLoadSavedQuote={handleLoadSavedQuoteIntoTriPanel}
           canal={canal}
-          setCanal={setCanal}
+          setCanal={value => {
+            setCanal(value);
+            setQuoteBudget(previous => previous && !lockedBudget ? { ...previous, reviewed: false } : previous);
+          }}
           nombreArl={nombreArl}
           setNombreArl={setNombreArl}
           tipoActividad={tipoActividad}
@@ -1899,6 +2067,42 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           buildDocumentInput={buildDocumentInput}
           proposalDraft={proposalDraft}
           onUpdateProposal={handleUpdateProposal}
+          quoteBudget={quoteBudget}
+          budgetCategories={budgetCategories}
+          budgetExamples={budgetExamples}
+          onNewQuote={startNewQuote}
+          quoteVersions={canSeeFinancials && storedActiveQuote?.propuesta_tecnica_payload.flujo_presupuesto === true
+            ? <QuoteVersionHistory key={storedActiveQuote.codigo_consecutivo} quote={storedActiveQuote}
+                disabled={isRunningPipeline} onOpen={quote => {
+                  const localDraft = cotizacionesGuardadas.filter(row => row.codigo_consecutivo === quote.codigo_consecutivo && row.estado === "BORRADOR_IA");
+                  const selected = quote.estado === "BORRADOR_IA" ? mergeSavedQuotes(localDraft, [quote])[0] : quote;
+                  setCotizacionesGuardadas(previous => [selected, ...previous.filter(row => row.codigo_consecutivo !== selected.codigo_consecutivo)]);
+                  handleLoadSavedQuoteIntoTriPanel(selected);
+                }} />
+            : undefined}
+          catalogPhotos={!lockedBudget && catalogImageUrls.length ? { count: catalogImageUrls.length, loading: catalogImagesLoading, add: () => {
+            setCatalogImagesLoading(true);
+            void Promise.allSettled(catalogImageUrls.map((url, index) => prepareCatalogDocumentImage(url, "Foto del catálogo " + (index + 1))))
+              .then(results => {
+                assertAccount();
+                if (quoteImageContext.current !== imageContext) return;
+                const images = results.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
+                if (images.length) setProposalImages(previous => [...previous, ...images.filter(image => !previous.some(item => item.src === image.src))].slice(0, 40));
+                if (images.length !== catalogImageUrls.length) {
+                  setOperationBanner({ tone: "warning", text: "Algunas fotos del catálogo no se pudieron abrir. Las fotos disponibles se conservaron." });
+                }
+              })
+              .catch(() => {})
+              .finally(() => setCatalogImagesLoading(false));
+          } } : undefined}
+          budgetFlow={budgetFlow}
+          budgetLocked={lockedBudget || isRunningPipeline}
+          onChangeBudget={budget => {
+            if (!canSeeFinancials || lockedBudget || isRunningPipeline) return;
+            setQuoteBudget(budget);
+            setSelectedFacilitadorId("");
+            setPreviewTab(previous => previous === "PRESUPUESTO_GASTOS" ? "SALIDA_1B_FINANCIERA" : previous);
+          }}
           generationOptions={generationOptions}
           onChangeGenerationOptions={setGenerationOptions}
           cosineSimilarityScore={cosineSimilarityScore}
@@ -1921,7 +2125,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           financialBreakdown={financialBreakdown}
           canSeeFinancials={canSeeFinancials}
           handleDispatchDualQuote={handleDispatchDualQuote}
-          handleApproveAndSaveToBacklog={handleApproveAndSaveToBacklog}
+          handleApproveAndSaveToBacklog={budgetFlow ? undefined : handleApproveAndSaveToBacklog}
           scheduledActivity={scheduledActivities.find(row => row.consecutivo_siggy === consecutivoActual && row.status !== "cancelled")}
           onOpenAgenda={() => {
             const activity = scheduledActivities.find(row => row.consecutivo_siggy === consecutivoActual && row.status !== "cancelled");
@@ -1992,6 +2196,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
               setProposalImages([]);
               setDocumentLayout(normalizeDocumentLayout(null));
               setConsecutivoActual("");
+               setQuoteBudget(null);
               setCostoTransporteCustom(null);
               setAiSynthesizedMateriales([]);
               setAiSynthesizedTitle(null); setAiSynthesizedObjective(null); setAiSynthesizedTimeline(null);
@@ -2036,6 +2241,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
       {activeModule === "LOGISTICA_TRANSPORTE" && canAccessModule(currentRole, "LOGISTICA_TRANSPORTE") && (
         <main className="module-container">
+          <QuoteLogistics key={logisticsFocus?.request ?? "logistics"} role={currentRole} initialQuote={logisticsFocus?.id} />
           <ModuloLogisticaTransporte
             ordenesLogistica={ordenesLogistica}
             catalogoInsumos={catalogoInsumos}

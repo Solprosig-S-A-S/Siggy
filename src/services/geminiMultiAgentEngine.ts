@@ -532,7 +532,7 @@ ESTÁ TERMINANTEMENTE PROHIBIDO incluir símbolos de moneda ($), códigos COP/US
 Redacta en español claro. ${modeInstruction}
 ${strictInstruction}
 Integra el enfoque y las instrucciones de la solicitud en TODA la propuesta: explica qué se hará, cómo se hará, quién participará y cómo se verificará el aprendizaje.
-Cada actividad debe indicar una acción concreta, su desarrollo y su objetivo.
+Redacta una metodología que ayude al cliente a imaginar la experiencia: apertura, práctica y cierre con ejemplos, instrucciones y un resultado observable en cada fase. Explica cómo se organizan los participantes, cómo se usan los recursos y qué queda como evidencia. En lúdica puedes proponer retos, estaciones o simulaciones seguras; en consultoría privilegia casos, diagnósticos participativos y entregables aplicables. Usa títulos claros y lenguaje específico. Evita frases genéricas y repeticiones.
 Las fases deben empezar en el minuto 0, ser consecutivas, sin huecos ni solapamientos y terminar exactamente en la duración solicitada.
 No prometas resultados garantizados ni inventes certificaciones o habilitaciones.
 Responde ÚNICAMENTE con un objeto JSON válido con esta estructura:

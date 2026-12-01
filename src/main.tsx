@@ -12,12 +12,19 @@ import { removeLegacyDemoData } from "./lib/demoDataCleanup";
 
 const TechnicalClientReviewPage=React.lazy(()=>import("./components/technical/TechnicalClientReviewPage").then(module=>({default:module.TechnicalClientReviewPage})));
 
+const QuoteAcceptancePage = React.lazy(() => import("./components/QuoteAcceptancePage").then(module => ({ default: module.QuoteAcceptancePage })));
+const SatisfactionPage = React.lazy(() => import("./components/SatisfactionPage").then(module => ({ default: module.SatisfactionPage })));
+const hash = location.hash;
+const Route = hash.startsWith("#encuesta-satisfaccion=") ? SatisfactionPage :
+  hash.startsWith("#aceptar-cotizacion=") ? QuoteAcceptancePage :
+  hash.startsWith("#revision-tecnica=") ? TechnicalClientReviewPage : AuthBoundary;
+
 removeLegacyDemoData();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <AppErrorBoundary>
-      <React.Suspense fallback={<p role="status">Cargando…</p>}>{location.hash.startsWith("#revision-tecnica=")?<TechnicalClientReviewPage/>:<AuthBoundary />}</React.Suspense>
+      <React.Suspense fallback={<p role="status">Cargando…</p>}><Route /></React.Suspense>
     </AppErrorBoundary>
   </React.StrictMode>,
 );

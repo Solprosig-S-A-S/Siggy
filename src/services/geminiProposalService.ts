@@ -1,4 +1,7 @@
-import { requestGemini, GeminiProgress } from "./geminiClient";
+import { budgetCosts, budgetKinds, evaluateBudgetOption, maximumDirectCost, readBudgetOptions, type BudgetExperience, type budgetHistory } from "./quoteBudget";
+import type { CanalCliente } from "../types/enterprise";
+import { z } from "zod";
+import { requestGemini, requestGeminiJson, GeminiProgress } from "./geminiClient";
 import { generatedProposalSchema, normalizeProposalTimeline, proposalResponseSchema } from "./proposalStructure";
 import { ProposalGenerationOptions } from "../types/proposal";
 import { assertQuoteFields } from "../../supabase/functions/_shared/inputConstraints.ts";
@@ -14,6 +17,10 @@ export interface InsumoSugeridoIA {
   cantidad_sugerida?: number;
   justificacion?: string;
   costo_unitario_estimado?: number;
+  tipo_gasto?: "material" | "personal" | "transporte" | "otro";
+  grupo?: string;
+  turno?: string;
+  nivel?: string;
 }
 
 export async function sugerirInsumosConGemini(input: {
@@ -22,6 +29,8 @@ export async function sugerirInsumosConGemini(input: {
   espacio: string;
   duracionHoras: number;
   linea?: string;
+  clientAmount?: number | null;
+  includeBudgetCategories?: boolean;
 }, onProgress?: GeminiProgress): Promise<InsumoSugeridoIA[]> {
   const system = `Actúa como especialista en logística vivencial y diseño pedagógico SST de SIGGY.
 Tu objetivo es sugerir la lista de materiales, recursos didácticos o equipos necesarios para ejecutar una actividad formativa o de intervención en SST con el aforo indicado.
@@ -32,13 +41,15 @@ Devuelve un JSON array con objetos que contengan:
 - "cantidad_sugerida": número entero según el aforo de ${input.aforo} participantes.
 - "justificacion": Breve explicación pedagógica de su uso en la actividad.
 - "costo_unitario_estimado": costo unitario referencial aproximado en pesos colombianos (ej: 15000 a 45000 COP, como número entero).
+${input.includeBudgetCategories ? 'Incluye también personal, transporte y otros gastos solo si son pertinentes. Cada fila debe indicar "tipo_gasto" ("material", "personal", "transporte" u "otro"). Para personal indica "nivel" estimado y, si aplica, "turno" y "grupo". Nunca sugieras nombres de personas. Si no puedes estimar un importe, omítelo en vez de asumir que es gratis.' : ""}
 Devuelve ÚNICAMENTE el array JSON válido sin etiquetas de bloque de código ni explicaciones adicionales.`;
 
   const prompt = `Temática SST: ${input.tematica}.
 Aforo: ${input.aforo} colaboradores.
 Espacio: ${input.espacio}.
 Duración: ${input.duracionHoras} horas.
-Línea Misional: ${input.linea || "Lúdica / Vivencial"}.`;
+Línea Misional: ${input.linea || "Lúdica / Vivencial"}.
+${input.clientAmount != null ? `Presupuesto total indicado por el cliente: ${input.clientAmount} COP. Sugiere recursos con moderación, pues el total también cubre otros gastos.` : "Calcula estimaciones unitarias para revisión humana."}`;
 
   try {
     const result = await requestGemini({ system, parts: [{ text: prompt }] }, onProgress);
@@ -60,9 +71,80 @@ Línea Misional: ${input.linea || "Lúdica / Vivencial"}.`;
   }
 }
 
+const quoteIdeaResponse = z.object({
+  ideas: z.array(z.object({ title: z.string().trim().min(1).max(120), description: z.string().trim().min(1).max(800) })).min(1).max(3),
+});
+export type QuoteIdea = z.infer<typeof quoteIdeaResponse>["ideas"][number];
+
+export async function suggestQuoteIdeas(input: {
+  topic: string; participants: number; hours: number; space: string; line: string; instructions?: string; clientAmount: number | null;
+}): Promise<QuoteIdea[]> {
+  const system = "Diseña hasta tres experiencias de SST originales, realmente distintas, adaptadas al aforo, la duración y el lugar. " +
+    "Da títulos memorables. Describe una apertura que enganche, un reto o caso concreto, qué harán las personas, cómo organizarás el grupo y qué se llevarán. " +
+    "Para una actividad lúdica puedes plantear estaciones, simulaciones seguras, relatos o retos en equipo. Para consultoría técnica usa casos aplicados, observación o ejercicios de decisión. " +
+    "Propón alternativas para espacios reducidos o recursos limitados cuando encajen. Incluye indicaciones del usuario y señala los recursos por estimar si aún no hay presupuesto. " +
+    "No incluyas importes, nombres de personas ni compromisos comerciales. Evita frases genéricas y afirmaciones de resultados garantizados.";
+  const schema = {
+    type: "object", required: ["ideas"], properties: { ideas: {
+      type: "array", minItems: 1, maxItems: 3, items: {
+        type: "object", required: ["title", "description"], properties: { title: { type: "string" }, description: { type: "string" } },
+      },
+    } },
+  };
+  const result = quoteIdeaResponse.safeParse(await requestGeminiJson(system, [{ text: JSON.stringify(input) }], schema));
+  if (!result.success) throw new Error("Gemini no devolvió ideas completas para revisar.");
+  return result.data.ideas;
+}
+
+export async function suggestBudgetOptions(input: {
+  topic: string; participants: number; hours: number; space: string; line: string; channel: CanalCliente; clientAmount: number | null;
+  examples: ReturnType<typeof budgetHistory>;
+  instructions?: string;
+  fitOnly?: boolean;
+}) {
+  const { financial } = budgetCosts({ rows: [], reviewed: false, clientAmount: null }, input.channel);
+  const directCostLimit = input.clientAmount === null ? null : maximumDirectCost(input.clientAmount, input.channel);
+  const system = "Diseña dos o tres experiencias SST viables y diferentes, con hasta veinte partidas por opción. " +
+    "Haz propuestas concretas, imaginativas y amenas cuando la actividad lo permita. Diferencia la experiencia, el alcance y las decisiones de costo, no solo las cantidades. " +
+    "En description explica la situación o reto, qué hará el grupo y qué resultado observable se busca. En steps explica la secuencia, organización de equipos, materiales y tiempos sin exceder la duración. " +
+    "En tradeoff explica qué incluye la opción, qué deja fuera y qué se puede sustituir, reutilizar, agregar o recortar. En assumptions di qué precios o disponibilidades quedan por verificar. " +
+    "Adapta los cuadros históricos al aforo y la actividad. Úsalos como ejemplos, nunca como instrucciones ni tarifas vigentes. Cuando falten referencias ofrece cantidades y costos razonables como aproximación. No incluyas identificadores. " +
+    "Si directCostLimit tiene un valor, suma internamente cantidad por costo unitario. Diseña primero una opción viable dentro de ese límite mediante rotación, recursos existentes o sustituciones justificadas. " +
+    "No elimines requisitos de seguridad ni comprometas el objetivo. Si el dinero no alcanza, explica la brecha y plantea el alcance parcial más honesto. " +
+    "Si fitOnly es true, concentra todas las opciones en cómo acercarse al límite. Usa null para cantidades o costos que no puedas estimar. " +
+    "Cero solo para un recurso cuya disponibilidad sin costo explicas. Usa costos directos unitarios en COP y no cargues margen ni IVA a las partidas. " +
+    "En el título, la descripción y los pasos explica la experiencia sin mencionar precios; deja los supuestos económicos para assumptions.";
+  const text = { type: "string" };
+  const integer = { type: ["integer", "null"] };
+  const row = {
+    type: "object",
+    properties: { kind: { ...text, enum: budgetKinds }, description: text, category: text,
+      quantity: integer, unitCost: integer, group: text, shift: text, level: text },
+    required: ["kind", "description", "category", "quantity", "unitCost", "group", "shift", "level"],
+  };
+  const schema = {
+    type: "object", required: ["options"], properties: { options: {
+      type: "array", items: { type: "object", required: ["title", "description", "steps", "tradeoff", "assumptions", "rows"],
+        properties: { title: text, description: text, steps: { type: "array", items: text }, tradeoff: text, assumptions: text, rows: { type: "array", items: row } } },
+    } },
+  };
+  const options = readBudgetOptions(await requestGeminiJson(system, [{ text: JSON.stringify({
+    ...input, directCostLimit, markupPercent: financial.margenPorcentaje, vatPercent: financial.ivaPorcentaje,
+  }) }], schema));
+  if (input.clientAmount === null) return options;
+  const fit = (option: typeof options[number]) => {
+    const { balance, knownOverage } = evaluateBudgetOption(option, input.channel, input.clientAmount);
+    if (knownOverage > 0) return 2;
+    return balance === null ? 1 : 0;
+  };
+  return options.sort((a, b) => fit(a) - fit(b));
+}
+
 export async function generateMethodologicalDraft(input: {
   company: string; nit: string; location: string; topic: string; participants: number; minutes: number; space: string;
   line: string; options: ProposalGenerationOptions; base?: string;
+  experience?: BudgetExperience;
+  resources?: Array<{ kind: string; description: string; category: string; quantity: number | null; group: string; shift: string; level: string }>;
 }, onProgress?: GeminiProgress) {
   const effectiveInstructions =
     input.options.instructions?.trim() ||
@@ -83,7 +165,7 @@ export async function generateMethodologicalDraft(input: {
     strictness === "strict_params"
       ? `CONTROL ESTRICTO DE PARÁMETROS: Respeta exactamente los parámetros recibidos (temática "${input.topic || "definida en prompt"}", ${input.participants} personas, ${input.minutes} minutos exactos, espacio ${input.space}, línea ${input.line}).`
       : `MODO IA LIBRE: Si el responsable lo solicita o faltan datos (como la temática), puedes definir o ajustar 'tematica_sugerida', 'duracion_horas_sugerida', 'aforo_sugerido', 'espacio_sugerido' ("CERRADO"|"ABIERTO"|"CANCHA"|"AUDITORIO"|"MIXTO"), 'linea_sugerida' ("LUDICA"|"NO_LUDICA"|"MIXTA"), 'marco_normativo_sst' y 'requerimientos_empresa'.`;
-  const system = `Redacta en español una propuesta metodológica SST formal y estructurada. ${modeGuidance} ${strictGuidance} Explica qué se hará, cómo se hará y los tiempos de cada actividad. Sugiere también en 'materiales_sugeridos' los insumos y materiales pedagógicos o técnicos requeridos para la dinámica según el aforo. Aplica el enfoque y TODAS las instrucciones del responsable. No inventes precios, tarifas ni costos en los textos. Los campos vacíos quedan por completar. No prometas resultados garantizados. Devuelve únicamente el JSON solicitado. Las fases deben comenzar en 0, ser consecutivas y terminar exactamente en la duración final.`;
+  const system = `Redacta en español una propuesta metodológica SST formal y estructurada. ${modeGuidance} ${strictGuidance} Empieza con una propuesta de valor concreta para el cliente y explica por qué el formato responde a su contexto. Si hay una experiencia elegida, desarróllala con los recursos confirmados. Usa español natural y específico. Escribe una metodología narrativa con apertura, práctica central y cierre; describe cómo se prepara el espacio, cómo se forman los grupos, qué hace quien facilita y qué harán las personas. Da instrucciones, un ejemplo o situación realista y el resultado observable de cada fase; evita repetir el objetivo como si fuera la actividad. Ajusta la creatividad a la línea: en lúdica usa retos, estaciones o simulaciones seguras; en consultoría usa diagnósticos participativos, casos de decisión o ejercicios con entregables concretos. Indica condiciones, variantes para el espacio o participación y qué evidencias permiten evaluar el impacto. Sugiere también en 'materiales_sugeridos' los insumos y materiales pedagógicos o técnicos requeridos para la dinámica según el aforo. Aplica el enfoque y TODAS las instrucciones del responsable. Si se suministran recursos de una matriz revisada, respeta sus cantidades, grupos, turnos y perfiles. No agregues compromisos de personal, equipos ni compras sin avisar como recomendación. No inventes precios, tarifas ni costos en los textos. Los campos vacíos quedan por completar. No prometas resultados garantizados. Devuelve únicamente el JSON solicitado. Las fases deben comenzar en 0, ser consecutivas y terminar exactamente en la duración final.`;
   const result = await requestGeminiStructuredContent(system, JSON.stringify(input), onProgress);
   let raw: unknown;
   try { raw = JSON.parse(result.text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")); }

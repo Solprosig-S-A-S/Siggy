@@ -69,3 +69,15 @@ verify_jwt = true
 
 [functions.technical-client-review]
 verify_jwt = false
+
+[functions.quote-acceptance]
+verify_jwt = false
+
+[functions.technical-satisfaction]
+verify_jwt = false
+
+[functions.quotation-logistics-mail]
+verify_jwt = false
+
+[functions.billing-archive]
+verify_jwt = false

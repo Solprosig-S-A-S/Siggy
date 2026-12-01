@@ -27,6 +27,8 @@ import type {
   TechnicalWorkspace,
 } from "../_shared/technicalWorkflow.ts";
 
+import { reviewTechnicalSupport } from "../_shared/technicalSupportReview.ts";
+
 Deno.serve(async (req) => {
   const cors = corsHeaders;
   const preflight = handleCorsPreflight(req);
@@ -55,6 +57,15 @@ Deno.serve(async (req) => {
     if (raw.length > 2_000_000)
       throw new AccessError("La solicitud supera el límite admitido.", 413);
     const input = JSON.parse(raw);
+    const requiresReviewSettings = input?.action === "review_support" || (input?.action === "commit" &&
+      Array.isArray(input.commands) && input.commands.some((command: TechnicalCommand) =>
+        ["review_document", "review_execution"].includes(command?.type)));
+    if (requiresReviewSettings && canManageTechnical(actor)) {
+      const settings = await context.client.rpc("technical_review_settings");
+      if (settings.error) throw new AccessError("No se pudieron consultar los responsables de revisión.", 503);
+      actor.reviewSettings = settings.data;
+    }
+    if (input?.action === "review_support") return await reviewTechnicalSupport(context, actor, input, req.signal);
     if (
       actor.role === "facilitador_externo" &&
       ![
@@ -693,16 +704,19 @@ Deno.serve(async (req) => {
         const { data: quote, error } = await context.admin
           .from("cotizaciones")
           .select(
-            "id,estado,linea_operativa,codigo_consecutivo,propuesta_tecnica_payload,duracion_horas,activity_location,requires_financial_review,subtotal_operativo,base_gravable,iva_porcentaje",
+            "id,estado,linea_operativa,codigo_consecutivo,propuesta_tecnica_payload,duracion_horas,activity_location,requires_financial_review,subtotal_operativo,base_gravable,iva_porcentaje,propuesta_economica_payload",
           )
           .eq("id", command.core.quoteId)
           .maybeSingle();
+        const budgetQuote = quote?.propuesta_tecnica_payload?.flujo_presupuesto === true;
+        const supportedLegacy = quote?.linea_operativa === "TECNICA_HIGIENE" && ["APROBADO_LIDER", "DESPACHADO"].includes(quote.estado);
+        const acceptance = budgetQuote && quote ? await context.admin.rpc("quotation_accepted", { p_id: quote.id }) : null;
+        if (acceptance?.error) throw new AccessError("No se pudo verificar la aceptación de la cotización.", 503);
         if (
           error ||
           !quote ||
-          !["APROBADO_LIDER", "DESPACHADO"].includes(quote.estado) ||
           quote.requires_financial_review ||
-          quote.linea_operativa !== "TECNICA_HIGIENE" ||
+          (budgetQuote ? acceptance?.data !== true : !supportedLegacy) ||
           quote.codigo_consecutivo !== command.core.quoteReference
         )
           throw new AccessError(
@@ -716,7 +730,8 @@ Deno.serve(async (req) => {
             quote.propuesta_tecnica_payload,
             Number(quote.duracion_horas),
             quote.activity_location,
-            quote.subtotal_operativo,
+            quote.subtotal_operativo == null ? undefined : Number(quote.subtotal_operativo),
+            budgetQuote ? quote.propuesta_economica_payload?.matriz_presupuesto : undefined,
           ),
         };
       }

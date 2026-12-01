@@ -1,3 +1,5 @@
+import { TechnicalReviewerSettings, loadTechnicalReviewSettings } from "./TechnicalReviewControls";
+import type { TechnicalReviewSettings } from "../../../supabase/functions/_shared/technicalReviewRouting.ts";
 import { useTechnicalDialog } from "./useTechnicalDialog";
 import { TechnicalRequiredMark } from "./TechnicalRequiredMark";
 import { useTechnicalCollection } from "./useTechnicalCollection";
@@ -8,7 +10,7 @@ import type {
   TechnicalListQuery,
   TechnicalPage,
 } from "../../services/technicalWorkflowService";
-import { technicalQuotationSource } from "../../../supabase/functions/_shared/technicalQuotationSource.ts";
+import { canReceiveTechnicalQuote, technicalQuotationSource } from "../../../supabase/functions/_shared/technicalQuotationSource.ts";
 import { exportTechnicalCompliance } from "../../services/technicalExportService";
 import React, {
   useEffect,
@@ -80,6 +82,7 @@ interface Props {
     quoteId?: string;
     observationId?: string;
     assignmentId?: string;
+    reviewSection?: "execution" | "documents";
   } | null;
 }
 const EMPTY_QUOTES: CotizacionGuardadaRecord[] = [],
@@ -91,19 +94,27 @@ export function TechnicalWorkspace({
   onOpenCalendar,
   focusWorkspace,
 }: Props) {
+  const [reviewSettings, setReviewSettings] = useState<TechnicalReviewSettings | null>(null);
   const actor: TechnicalActor = useMemo(
     () => ({
       id: identity.id,
       name: identity.displayName,
       role: identity.role as TechnicalActor["role"],
       facilitatorId: identity.facilitatorId,
+      reviewSettings: reviewSettings || undefined,
     }),
-    [identity.id, identity.displayName, identity.role, identity.facilitatorId],
+    [identity.id, identity.displayName, identity.role, identity.facilitatorId, reviewSettings],
   );
   const guard = useMemo(
     () => captureAccountGuard(),
     [identity.id, identity.role],
   );
+  useEffect(() => {
+    if (identity.role === "facilitador_externo" || !isLiveSupabaseConfigured()) return;
+    let active = true;
+    void loadTechnicalReviewSettings().then(settings => { if (active) setReviewSettings(settings); }).catch(() => {});
+    return () => { active = false; };
+  }, [identity.id, identity.role]);
   const [sectionQuery, setSectionQuery] = useState(""),
     [sectionMonth, setSectionMonth] = useState("");
   const [selected, setSelected] = useState(""),
@@ -112,7 +123,7 @@ export function TechnicalWorkspace({
   useEffect(() => {
     if (focusWorkspace) {
       setSelected(focusWorkspace.id);
-      setSection(focusWorkspace.assignmentId?"assignments":"overview");
+      setSection(focusWorkspace.reviewSection || (focusWorkspace.assignmentId ? "assignments" : "overview"));
     }
   }, [focusWorkspace?.request]);
   const [busy, setBusy] = useState(false),
@@ -151,11 +162,7 @@ export function TechnicalWorkspace({
         return {
           ...technicalLocalPage(
             "entries",
-            quotes.filter(
-              (row) =>
-                ["APROBADO_LIDER", "DESPACHADO"].includes(row.estado) &&
-                row.requires_financial_review !== true,
-            ),
+            quotes.filter(canReceiveTechnicalQuote),
             input,
             () => "1970-01-01T00:00:00Z",
             (row) => row.id,
@@ -535,9 +542,7 @@ export function TechnicalWorkspace({
   );
   const incoming = entries.filter(
     (quote) =>
-      quote.linea_operativa === "TECNICA_HIGIENE" &&
-      ["APROBADO_LIDER", "DESPACHADO"].includes(quote.estado) &&
-      quote.requires_financial_review !== true &&
+      canReceiveTechnicalQuote(quote) &&
       !records.some((row) => row.data.core.quoteId === quote.id),
   );
   const incomingVisible = incoming.filter((quote) =>
@@ -689,6 +694,8 @@ export function TechnicalWorkspace({
           </button>
         </div>
       </div>
+      {identity.role === "gerencia_general" && reviewSettings && <TechnicalReviewerSettings
+        people={people} settings={reviewSettings} onSave={setReviewSettings} />}
       <div className="technical-connection">
         <span>
           {record
@@ -1087,6 +1094,8 @@ export function TechnicalWorkspace({
                 </div>
               )}
               <TechnicalSections
+                focusAssignment={focusWorkspace?.id === data.core.id && focusWorkspace.assignmentId ? { id: focusWorkspace.assignmentId, request: focusWorkspace.request } : undefined}
+                reviewRevision={record?.cloudRevision}
                 clientReviewsEnabled={record?.source === "cloud" && !localOnly && !record.pending.length}
                 filterText={sectionQuery}
                 filterMonth={sectionMonth}

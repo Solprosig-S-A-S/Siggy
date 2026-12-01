@@ -40,6 +40,122 @@ function find(node, predicate) {
 
 (async () => {
   const seed = load("tests/fixtures/enterprise.ts");
+  const { setAccountScope } = load("src/lib/accountStorage.ts");
+  const { saveQuoteLocally, mergeSavedQuotes } = load("src/services/quoteDraftService.ts");
+  const localStore = new Map();
+  const originalStorage = Object.getOwnPropertyDescriptor(global, "localStorage");
+  Object.defineProperty(global, "localStorage", { configurable: true, value: {
+    getItem: key => localStore.get(key) ?? null, setItem: (key, value) => localStore.set(key, value),
+  } });
+  try {
+    setAccountScope("regression-user", "admin_operaciones");
+    const stale = { codigo_consecutivo: "RECOVERY", estado: "BORRADOR_IA", propuesta_tecnica_payload: { flujo_presupuesto: true } };
+    saveQuoteLocally(stale);
+    const sameDraft = { ...stale, tematica: "Copia remota sin el cambio local" };
+    assert.equal(mergeSavedQuotes([stale], [sameDraft])[0], stale);
+    const sent = { ...sameDraft, estado: "DESPACHADO" };
+    assert.equal(mergeSavedQuotes([stale], [sent])[0], sent);
+  } finally {
+    setAccountScope(null);
+    if (originalStorage) Object.defineProperty(global, "localStorage", originalStorage);
+    else delete global.localStorage;
+  }
+  const { quotationAcceptanceToken, quotationAcceptanceHash, quotationDocumentHash, quotationPdfPath } = load("supabase/functions/_shared/quotationAcceptanceToken.ts");
+  const pdfProject = "https://siggy.example";
+  const pdfPath = "quote-id/" + "a".repeat(64) + "/PROPUESTA_METODOLOGICA.pdf";
+  const pdfReference = pdfProject + "/storage/v1/object/sign/propuestas-pdf/" + pdfPath + "?token=expired";
+  assert.equal(quotationPdfPath(pdfReference, pdfProject, "quote-id", "technical"), pdfPath);
+  assert.throws(() => quotationPdfPath(pdfReference, pdfProject, "other-quote", "technical"), /no pertenece/);
+  assert.throws(() => quotationPdfPath(pdfReference, pdfProject, "quote-id", "economic"), /no pertenece/);
+  assert.throws(() => quotationPdfPath(pdfReference.replace(pdfProject, "https://other.example"), pdfProject, "quote-id", "technical"), /almacenamiento/);
+  const companyToken = await quotationAcceptanceToken("test-only-secret", "quote-id", "version-one", "empresa");
+  assert.match(companyToken, /^[a-f0-9]{64}$/);
+  assert.equal(companyToken, await quotationAcceptanceToken("test-only-secret", "quote-id", "version-one", "empresa"));
+  assert.notEqual(companyToken, await quotationAcceptanceToken("test-only-secret", "quote-id", "version-one", "arl"));
+  assert.notEqual(companyToken, await quotationAcceptanceToken("test-only-secret", "quote-id", "version-two", "empresa"));
+  assert.notEqual(companyToken, await quotationAcceptanceHash(companyToken));
+  assert.notEqual(await quotationDocumentHash({ total_propuesta: 100 }, {}), await quotationDocumentHash({ total_propuesta: 101 }, {}));
+  const { searchPlaces, cartagenaSearchArea } = load("src/services/placeSearchService.ts");
+  const previousFetch = global.fetch;
+  const feature = (name, longitude, latitude) => ({ geometry: { type: "Point", coordinates: [longitude, latitude] }, properties: { name } });
+  try {
+    global.fetch = async url => {
+      const bounds = new URL(url).searchParams.get("bbox");
+      assert.ok([cartagenaSearchArea.join(","), "-76,3,-75,5"].includes(bounds));
+      return { ok: true, json: async () => ({ features: [feature("Turbaco", -75.415, 10.332), feature("Región consultada", -75.5, 4), feature("Otro país", -0.1, 51.5)] }) };
+    };
+    const signal = new AbortController().signal;
+    assert.deepEqual((await searchPlaces("Lugar", signal, cartagenaSearchArea)).map(row => row.label), ["Turbaco"]);
+    assert.deepEqual((await searchPlaces("Lugar", signal, [-76, 3, -75, 5])).map(row => row.label), ["Región consultada"]);
+  } finally { global.fetch = previousFetch; }
+  const { budgetCosts, budgetNumber, readQuoteBudget, budgetSuggestions, budgetHistory, readBudgetOptions, evaluateBudgetOption, maximumDirectCost } = load("src/services/quoteBudget.ts");
+  const baseResource = { description: "Manzanas", category: "Alimentación", quantity: 30, unitCost: 2000, group: "Grupo A", level: "", shift: "", estimate: false };
+  const supplies = { ...baseResource, id: "materials", kind: "material" };
+  const staff = { ...baseResource, id: "staff", kind: "personal", description: "Facilitación", quantity: 2, unitCost: 100000, level: "Profesional", shift: "Mañana" };
+  const transport = { ...baseResource, id: "transport", kind: "transporte", description: "Traslado", quantity: 1, unitCost: 0 };
+  const budget = { clientAmount: null, reviewed: true, rows: [supplies, staff, transport] };
+  assert.deepEqual(readQuoteBudget(budget), budget);
+  const historical = {
+    codigo_consecutivo: "ANTERIOR", canal: "ARL_SURA", linea_operativa: "LUDICA_VIVENCIAL", tematica: "Alimentación saludable",
+    estado: "DESPACHADO", aforo: 35, duracion_horas: 2, creado_en: "2026-01-01",
+    empresa_nombre: "Compañía Privada", contacto_email: "contacto@example.test",
+    propuesta_economica_payload: { matriz_presupuesto: { ...budget, rows: [supplies, { ...staff, description: "Nombre reservado" },
+      { ...transport, description: "Compañía Privada" }] } },
+  };
+  const budgetScope = { topic: "Alimentacion saludable", channel: "ARL_SURA", line: "LUDICA_VIVENCIAL", participants: 35, activeCode: "ACTIVA" };
+  const comparable = budgetHistory([historical, { ...historical, codigo_consecutivo: "DUPLICADO" },
+    { ...historical, codigo_consecutivo: "ACTIVA", aforo: 40 },
+    { ...historical, codigo_consecutivo: "BORRADOR", aforo: 45, estado: "BORRADOR_IA" },
+    { ...historical, codigo_consecutivo: "OTRO-CANAL", aforo: 50, canal: "PARTICULAR" }], budgetScope);
+  assert.equal(comparable.length, 1);
+  assert.equal(comparable[0].rows.length, 2);
+  assert.equal(comparable[0].rows[0].category, "Alimentación");
+  assert.equal(comparable[0].rows[0].unitCost, 2000);
+  assert.equal(comparable[0].rows[1].description, "Personal");
+  assert.doesNotMatch(JSON.stringify(comparable), /ANTERIOR|contacto@example|Privada|reservado/);
+  const details = { steps: ["Presentar el reto", "Resolver en equipos y compartir conclusiones"],
+    tradeoff: "Usar tarjetas reutilizables", assumptions: "Confirmar disponibilidad de las tarjetas" };
+  const aiOptions = { options: [
+    { ...details, title: "Básica", description: "Sesión por grupos", rows: [supplies] },
+    { ...details, title: "Ampliada", description: "Dos estaciones", rows: [{ ...supplies, quantity: 40 }, { ...staff, unitCost: null }] },
+  ] };
+  const candidates = readBudgetOptions(aiOptions);
+  assert.notEqual(candidates[0].rows[0].id, supplies.id);
+  assert.ok(candidates.every(option => option.rows.every(row => row.estimate)));
+  assert.equal(candidates[1].rows[1].unitCost, null);
+  assert.equal(candidates[0].steps.length, 2);
+  assert.equal(evaluateBudgetOption(candidates[0], "ARL_SURA", 70800).balance, 0);
+  assert.equal(evaluateBudgetOption(candidates[1], "ARL_SURA", 70800).balance, null);
+  assert.equal(evaluateBudgetOption(candidates[1], "ARL_SURA", 70800).knownOverage, 23600);
+  assert.equal(evaluateBudgetOption(candidates[0], "ARL_SURA", null).financial.totalPropuesta, 70800);
+  for (const channel of ["ARL_SURA", "PARTICULAR"]) {
+    assert.equal(maximumDirectCost(0, channel), 0);
+    for (const limit of [100, 350000]) {
+      const direct = maximumDirectCost(limit, channel);
+      const costOf = unitCost => budgetCosts({ ...budget, rows: [{ ...supplies, quantity: 1, unitCost }] }, channel).financial.totalPropuesta;
+      assert.ok(costOf(direct) <= limit);
+      assert.ok(costOf(direct + 1) > limit);
+    }
+  }
+  assert.deepEqual(readQuoteBudget({ ...budget, experience: candidates[0] }).experience.steps, details.steps);
+  assert.throws(() => readBudgetOptions({ options: [aiOptions.options[0], aiOptions.options[0]] }), /repetidos/);
+  assert.equal(readQuoteBudget({ ...budget, rows: [staff, staff] }), null);
+  assert.equal(budgetNumber("0"), 0);
+  assert.equal(budgetNumber("", true), null);
+  assert.equal(budgetNumber("1.5"), null);
+  const arlBudget = budgetCosts(budget, "ARL_SURA");
+  assert.equal(arlBudget.valid, true);
+  assert.equal(arlBudget.financial.totalPropuesta, 306800);
+  assert.equal(budgetCosts({ ...budget, rows: [{ ...supplies, quantity: 1, unitCost: 9_000_000_000 }] }, "ARL_SURA").valid, false);
+  const particularBudget = budgetCosts(budget, "PARTICULAR");
+  assert.equal(particularBudget.financial.totalPropuesta, 396032);
+  assert.equal(budgetCosts({ ...budget, rows: [supplies, { ...staff, level: "" }] }, "PARTICULAR").valid, false);
+  assert.equal(budgetCosts({ ...budget, rows: [{ ...supplies, estimate: true }] }, "ARL_SURA").pending, 1);
+  assert.equal(budgetCosts({ ...budget, rows: [{ ...supplies, unitCost: null }] }, "ARL_SURA").valid, false);
+  const suggestions = budgetSuggestions([null, { nombre_insumo: "" }, { nombre_insumo: "Papel", cantidad_sugerida: -2, costo_unitario_estimado: 2300 }]);
+  assert.equal(suggestions.length, 1);
+  assert.equal(suggestions[0].quantity, null);
+  assert.equal(suggestions[0].estimate, true);
   const { normalizeProposalTimeline, totalProposalMinutes, generatedProposalSchema } = load("src/services/proposalStructure.ts");
   const { runMultiAgentCognitivePipeline } = load("src/services/geminiMultiAgentEngine.ts");
   const generated = {
@@ -69,10 +185,40 @@ function find(node, predicate) {
     if (body.operation === "embed" || url.includes(":embedContent")) return { ok: true, json: async () => ({ model: "gemini-embedding-001", vector: Array(768).fill(.1), embedding: { values: Array(768).fill(.1) } }) };
     assert.ok(url.includes("gemini-gateway") || url.includes("/api/gemini") || url.includes(":generateContent"));
     if (responseMode === "quota") return { ok: false, status: 429, json: async () => ({ message: "Límite de cuota alcanzado en Gemini." }) };
-    const payloadText = JSON.stringify(responseMode === "invalid" ? { titulo_intervencion: "Incompleta" } : generated);
+    const payloadText = JSON.stringify(responseMode === "budget" ? aiOptions : responseMode === "invalid" ? { titulo_intervencion: "Incompleta" } : generated);
     return { ok: true, json: async () => ({ model: "gemini-2.5-flash", text: payloadText, candidates: [{ content: { parts: [{ text: payloadText }] } }] }) };
   };
   try {
+    responseMode = "budget";
+    const { generateMethodologicalDraft, suggestBudgetOptions } = load("src/services/geminiProposalService.ts");
+    const generatedBudgets = await suggestBudgetOptions({
+      topic: budgetScope.topic, participants: 35, hours: 2, space: "ABIERTO", line: budgetScope.line,
+      channel: budgetScope.channel, clientAmount: 350000, examples: comparable,
+    });
+    assert.equal(generatedBudgets.length, 2);
+    const budgetRequest = requests.shift().body;
+    const budgetPrompt = JSON.parse(budgetRequest.parts[0].text);
+    assert.equal(budgetPrompt.clientAmount, 350000);
+    assert.equal(budgetPrompt.markupPercent, 18);
+    assert.equal(budgetPrompt.directCostLimit, maximumDirectCost(350000, "ARL_SURA"));
+    assert.equal(budgetPrompt.examples[0].rows[0].unitCost, 2000);
+    const withoutClientAmount = await suggestBudgetOptions({
+      topic: budgetScope.topic, participants: 35, hours: 2, space: "ABIERTO", line: budgetScope.line,
+      channel: budgetScope.channel, clientAmount: null, examples: [], instructions: "Aprovechar las mesas del lugar",
+    });
+    assert.equal(withoutClientAmount.length, 2);
+    const withoutClientPrompt = JSON.parse(requests.shift().body.parts[0].text);
+    assert.equal(withoutClientPrompt.directCostLimit, null);
+    assert.equal(withoutClientPrompt.instructions, "Aprovechar las mesas del lugar");
+    responseMode = "valid";
+    const experience = { title: candidates[0].title, description: candidates[0].description, steps: candidates[0].steps };
+    await generateMethodologicalDraft({
+      company: "Empresa de prueba", nit: "123", location: "Cartagena", topic: budgetScope.topic, participants: 35,
+      minutes: 120, space: "ABIERTO", line: "LUDICA", options: { strictness: "strict_params" }, experience,
+    });
+    const methodologyRequest = requests.shift().body;
+    assert.deepEqual(JSON.parse(methodologyRequest.parts[0].text).experience, experience);
+    assert.match(methodologyRequest.system, /resultado observable de cada fase/);
     const result = await runMultiAgentCognitivePipeline(params);
     const request = requests.find((item) => item.body?.parts || item.url.includes(":generateContent"));
     const promptText = request.body.parts?.[0]?.text || request.body.contents?.[0]?.parts?.[0]?.text || "";
@@ -122,16 +268,65 @@ function find(node, predicate) {
     assert.equal(draft.phases[0].descripcion_vivencial, "Actividad editada en campo");
     find(tree(), (node) => node.type === "button" && node.props.children === "+ Añadir actividad").props.onClick();
     assert.equal(draft.phases.length, 4);
-    const { generateBinaryPdfSalida1A } = load("src/services/pdfVectorCompiler.ts");
-    const bytes = generateBinaryPdfSalida1A({
+    const { generateBinaryPdfSalida1A, generateBinaryPdfSalida1B } = load("src/services/pdfVectorCompiler.ts");
+    const documentInput = {
       consecutivo: "TEST-001", canal: "ARL_SURA", empresaNombre: "Empresa de prueba", empresaNit: "TEST", municipioDestino: "Cartagena", aforo: 17,
       duracionHoras: totalProposalMinutes(draft.phases) / 60, espacio: "ABIERTO",
       dinamica: { ...seed.BANCO_RAG_SEED[0], titulo: draft.title, objetivo_pedagogico: draft.objective },
       cronogramaEscalado: draft.phases, notasMetodologicas: draft.methodology, objetivosEspecificos: draft.specificObjectives,
       impactoEsperado: draft.expectedImpact, insumosIncluidos: [], zonaTransporte: seed.ZONAS_TRANSPORTE_SEED[0], facilitador: seed.FACILITADORES_PILA_SEED[0],
-    });
-    const pdf = new TextDecoder().decode(bytes);
+      liquidacion: arlBudget.financial,
+    };
+    const pdf = new TextDecoder().decode(generateBinaryPdfSalida1A(documentInput));
     for (const text of ["Titulo editado", "Objetivo editado", "Metodo editado", "Impacto editado", "Actividad editada en campo"]) assert.ok(pdf.includes(text), text);
+    const { budgetGenerationKey, composeQuotationSnapshot } = load("src/services/quotationSnapshotService.ts");
+    const quoteFromMatrix = { ...documentInput, quoteFromBudget: true, equipoPrevisto: ["2 × Facilitación · Profesional · Mañana"] };
+    const quoteTopic = "Alimentación saludable";
+    const line = "LUDICA_VIVENCIAL";
+    const inputSupplies = [{ sku: "", nombre_insumo: "Manzanas", cantidad: 30, costo_unitario: 2000, subtotal: 60000, proveedor_principal: "" }];
+    const before = {
+      estado: "BORRADOR_IA", propuesta_tecnica_payload: { flujo_presupuesto: true },
+      propuesta_economica_payload: { matriz_generada: budgetGenerationKey(budget, quoteFromMatrix, quoteTopic, line) },
+    };
+    const context = { input: { ...quoteFromMatrix, insumosIncluidos: inputSupplies }, budget, role: "admin_operaciones", line, topic: quoteTopic, supplies: inputSupplies };
+    const saved = composeQuotationSnapshot(before, draft, context);
+    assert.equal(saved.requires_financial_review, false);
+    assert.equal(saved.facilitador_id, "");
+    assert.deepEqual(saved.propuesta_economica_payload.matriz_presupuesto, budget);
+    assert.equal(saved.propuesta_tecnica_payload.matriz_presupuesto, undefined);
+    assert.equal(saved.total_propuesta, 306800);
+    assert.equal(composeQuotationSnapshot(before, draft, { ...context, topic: "Otra actividad" }).requires_financial_review, true);
+    assert.equal(composeQuotationSnapshot(before, draft, { ...context, budget: { ...budget, rows: [staff] } }).requires_financial_review, true);
+    const dispatched = { ...saved, estado: "DESPACHADO" };
+    assert.equal(composeQuotationSnapshot(dispatched, { ...draft, title: "Otra propuesta" }, context), dispatched);
+    const detailedBytes = generateBinaryPdfSalida1A(context.input);
+    const matrixPdf = new TextDecoder().decode(detailedBytes);
+    const summaryLayout = {
+      technical: { detail: "summary", publicScope: "Actividad participativa para el equipo" },
+      commercial: { detail: "summary", publicScope: "Actividad participativa para el equipo" },
+    };
+    const summaryInput = { ...context.input, layout: summaryLayout };
+    const summaryBytes = generateBinaryPdfSalida1A(summaryInput);
+    const summaryText = new TextDecoder().decode(summaryBytes);
+    assert.match(summaryText, /Actividad participativa para el equipo/);
+    for (const secret of ["Actividad editada en campo", "Manzanas", "Profesional", "Subtotal operativo"]) assert.ok(!summaryText.includes(secret));
+    const commercialBytes = generateBinaryPdfSalida1B(summaryInput);
+    const commercialText = new TextDecoder().decode(commercialBytes);
+    assert.match(commercialText, /Base gravable/);
+    assert.ok(!commercialText.includes("Subtotal operativo"));
+    assert.ok(!commercialText.includes("Manzanas"));
+    assert.throws(() => generateBinaryPdfSalida1A({ ...summaryInput, layout: { technical: { detail: "summary", publicScope: "Precio $100.000" } } }), /importes/);
+    if (process.env.SIGGY_PDF_PREVIEW_DIR) {
+      fs.mkdirSync(process.env.SIGGY_PDF_PREVIEW_DIR, { recursive: true });
+      for (const [name, bytes] of [["completo", detailedBytes], ["resumido", summaryBytes], ["economico-resumido", commercialBytes]]) {
+        fs.writeFileSync(path.join(process.env.SIGGY_PDF_PREVIEW_DIR, name + ".pdf"), bytes);
+      }
+    }
+    assert.ok(matrixPdf.includes("Manzanas"));
+    assert.ok(matrixPdf.includes("Profesional"));
+    assert.ok(!matrixPdf.includes("PILA"));
+    assert.throws(() => generateBinaryPdfSalida1A({ ...context.input, equipoPrevisto: ["Honorarios: 100000 COP"] }), /importes o precios/);
+    console.log("OK: matrices validated, recalculation matched, private prices excluded from the technical output, dispatched snapshot retained.");
     console.log("OK: instructions reach Gemini; structured response validated; exact contiguous times; quota/invalid responses preserve draft; full editor updates content and minutes; PDF includes edits.");
   } finally {
     global.fetch = originalFetch;

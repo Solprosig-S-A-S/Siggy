@@ -1,5 +1,7 @@
 import { MapLocation } from "../../supabase/functions/_shared/location.ts";
 import { canUseLine, hasPermission, normalizeRole } from "../../supabase/functions/_shared/accessControl.ts";
+import { QuoteBudgetPlanner } from "./QuoteBudgetPlanner";
+import type { QuoteBudget, budgetHistory } from "../services/quoteBudget";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
 import type { ProposalGenerationFeedback } from "../types/proposal";
 import { DocumentLayoutEditor } from "./DocumentLayoutEditor";
@@ -36,7 +38,7 @@ import { formatCOPCurrency } from "../lib/supabase";
 import { AgentExecutionStepLog } from "../services/geminiMultiAgentEngine";
 import { ProposalEditor, ProposalSummary } from "./ProposalEditor";
 import { ProposalApproach, ProposalGenerationOptions, StructuredProposalDraft } from "../types/proposal";
-import { sugerirInsumosConGemini, InsumoSugeridoIA } from "../services/geminiProposalService";
+import { sugerirInsumosConGemini, suggestBudgetOptions, suggestQuoteIdeas, InsumoSugeridoIA } from "../services/geminiProposalService";
 
 export interface ItemGastoPresupuestado {
   id: string;
@@ -132,6 +134,15 @@ interface CotizadorTriPanelProps {
   onUpdateObjective: (objective: string) => void;
   buildDocumentInput: (orientation?: "portrait" | "landscape") => DualDocumentCompilerInput;
   proposalDraft: StructuredProposalDraft;
+  quoteBudget: QuoteBudget | null;
+  budgetCategories: string[];
+  budgetExamples: ReturnType<typeof budgetHistory>;
+  onNewQuote: () => void;
+  quoteVersions?: React.ReactNode;
+  catalogPhotos?: { count: number; loading: boolean; add: () => void };
+  budgetFlow: boolean;
+  budgetLocked: boolean;
+  onChangeBudget: (budget: QuoteBudget) => void;
   onUpdateProposal: (patch: Partial<StructuredProposalDraft>) => void;
   generationOptions: ProposalGenerationOptions;
   onChangeGenerationOptions: (options: ProposalGenerationOptions) => void;
@@ -224,6 +235,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   onUpdateObjective,
   buildDocumentInput,
   proposalDraft,
+  quoteBudget, budgetCategories, budgetExamples, budgetFlow, budgetLocked, onChangeBudget, onNewQuote, catalogPhotos, quoteVersions,
   onUpdateProposal,
   generationOptions,
   onChangeGenerationOptions,
@@ -722,6 +734,9 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               </svg>
               <span>{isCol1Collapsed ? "Mostrar Configuración" : "Ocultar Configuración"}</span>
             </button>
+            <button type="button" className="action-btn-outline" disabled={isRunningPipeline} onClick={onNewQuote}>Nueva cotización</button>
+            {catalogPhotos && <button type="button" className="action-btn-outline" disabled={catalogPhotos.loading || isRunningPipeline}
+              onClick={catalogPhotos.add}>{catalogPhotos.loading ? "Cargando fotos…" : "Añadir fotos del catálogo (" + catalogPhotos.count + ")"}</button>}
             <button type="button" className="action-btn-outline" onClick={handleViewDocument}>
               Ver propuesta <span aria-hidden="true">↓</span>
             </button>
@@ -740,6 +755,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 type="button"
                 className="history-pill-btn"
                 data-active={consecutivoActual === cot.codigo_consecutivo}
+                disabled={isRunningPipeline}
                 onClick={() => onLoadSavedQuote(cot)}
               >
                 <span className="mono-code">{cot.codigo_consecutivo}</span>
@@ -755,6 +771,32 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
           </div>
         </div>
       </div>
+
+      {quoteVersions}
+      {budgetFlow && canSeeFinancials && <QuoteBudgetPlanner
+        key={JSON.stringify([consecutivoActual, tematicaSst, tipoActividad, aforoPersonas, espacio, duracionHoras, canal])}
+        plan={quoteBudget} channel={canal} categories={budgetCategories} readOnly={budgetLocked} onChange={onChangeBudget}
+        historyCount={budgetExamples.length}
+        brief={generationOptions.instructions ?? ""}
+        onBriefChange={instructions => onChangeGenerationOptions({ ...generationOptions, instructions })}
+        suggestOptions={(clientAmount, fitOnly) => suggestBudgetOptions({
+          topic: tematicaSst, participants: aforoPersonas, hours: duracionHoras, space: espacio,
+          line: tipoActividad, channel: canal, clientAmount, examples: budgetExamples, instructions: generationOptions.instructions, fitOnly,
+        })}
+        suggestIdeas={clientAmount => suggestQuoteIdeas({
+          topic: tematicaSst, participants: aforoPersonas, space: espacio, hours: duracionHoras,
+          line: tipoActividad, instructions: generationOptions.instructions, clientAmount,
+        })}
+        chooseIdea={idea => {
+          const base = [idea.title, idea.description].join(". ");
+          const instructions = [generationOptions.instructions?.trim(), base].filter(Boolean).join("\n");
+          if (instructions.length > FIELD_LIMITS.instructions) throw new Error("Acorta las instrucciones actuales para añadir la idea.");
+          onChangeGenerationOptions({ ...generationOptions, instructions });
+        }}
+        suggest={clientAmount => sugerirInsumosConGemini({
+          tematica: tematicaSst, aforo: aforoPersonas, espacio, duracionHoras, linea: tipoActividad, clientAmount, includeBudgetCategories: true,
+        })}
+      />}
 
       {/* STEPPER SELECTOR PARA MÓVILES */}
       <div className="mobile-panel-tabs" role="tablist" aria-label="Selector de Panel en Móvil">
@@ -1065,7 +1107,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 style={{ fontWeight: 600, width: "100%" }}
               >
                 <option value="LUDICA" disabled={!canUseLudica}>Línea A: Lúdica Vivencial (Dinámicas y Talleres)</option>
-                <option value="NO_LUDICA" disabled={!canUseTecnica}>Línea B: Técnica Consultoría (Higiene y SG-SST)</option>
+                <option value="NO_LUDICA" disabled={!canUseTecnica}>Línea B: Consultoría técnica</option>
                 <option value="MIXTA" disabled={!canUseMixta}>Intervención Mixta (Lúdica + Técnica)</option>
               </select>
             </div>
@@ -1378,13 +1420,13 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <div className="field-label">
                 <span>8. Ubicación en Cartagena &amp; Logística de Transporte</span>
               </div>
-              <CoordinateLocationPicker key={consecutivoActual || "borrador"} value={activityLocation} onChange={onLocationChange} disabled={locationLocked} />
+              <CoordinateLocationPicker key={consecutivoActual || "borrador"} value={activityLocation} onChange={onLocationChange} disabled={locationLocked || (budgetFlow && budgetLocked)} focusCartagena />
               {locationLocked && <p className="text-muted" style={{ fontSize: 12 }}>Esta propuesta ya está agendada. Modifica el lugar desde el calendario para conservar la misma ubicación en ambos.</p>}
               <p className="text-muted" style={{ fontSize: 12, marginTop: 4 }}>Ubicación seleccionada en tiempo real: <strong>{municipioZona || "Selecciona el punto en el mapa de Cartagena"}</strong></p>
-              {municipioZona && !matchedZonaTransporte.id && canSeeFinancials && <p className="text-muted" style={{ fontSize: 12 }}>Recorrido seleccionado en el mapa en tiempo real desde Sede El Nuevo Bosque. Ajusta la tarifa directamente abajo si aplica.</p>}
+              {municipioZona && !matchedZonaTransporte.id && canSeeFinancials && !budgetFlow && <p className="text-muted" style={{ fontSize: 12 }}>Recorrido seleccionado en el mapa en tiempo real desde Sede El Nuevo Bosque. Ajusta la tarifa directamente abajo si aplica.</p>}
 
               {/* TARIFA DE TRANSPORTE EDITABLE DESDE SEDE EL NUEVO BOSQUE (SOLO ROLES CON VISIBILIDAD FINANCIERA) */}
-              {canSeeFinancials && (
+              {canSeeFinancials && !budgetFlow && (
               <div style={{ background: "var(--bg-surface-subtle)", padding: "12px 14px", borderRadius: "var(--radius-subtle)", border: "1px solid var(--border-hairline)", marginTop: 10 }}>
                 <div className="field-label" style={{ marginBottom: 6 }}>
                   <span>Tarifa Transporte (Editable desde El Nuevo Bosque)</span>
@@ -1429,8 +1471,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             </div>
           </div>
 
-            {/* 3. RECURSOS DE CAMPO Y DESPACHO LOGÍSTICO (CUADRO APARTE PARA MÁXIMA LEGIBILIDAD) */}
-            <div
+            {/* Recursos de cotizaciones anteriores */}
+            {!budgetFlow && <div
               className="field-group"
               style={{
                 background: "var(--bg-surface-elevated)",
@@ -1744,7 +1786,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   </div>
                 )}
               </div>
-            </div>
+            </div>}
 
             <button
               type="button"
@@ -2245,7 +2287,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   </span>
                 </button>
               )}
-              {canSeeFinancials && (
+              {canSeeFinancials && !budgetFlow && (
                 <button
                   type="button"
                   className={`doc-variant-tab ${previewTab === "PRESUPUESTO_GASTOS" ? "active" : ""}`}
@@ -2292,7 +2334,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <DocumentLayoutEditor key={`${consecutivoActual}-commercial`} input={buildDocumentInput(docOrientation)} variant="commercial" draft={proposalDraft} onChange={onUpdateProposal} />
             )}
 
-            {previewTab === "PRESUPUESTO_GASTOS" && canSeeFinancials && (() => {
+            {previewTab === "PRESUPUESTO_GASTOS" && canSeeFinancials && !budgetFlow && (() => {
               // Si la cotización aún no ha sido aprobada y el usuario no ha solicitado ver la proyección previa, mostramos el gate informativo
               if (!isCotizacionAprobada && !mostrarGastosBorrador) {
                 return (
@@ -3293,6 +3335,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 <button
                   type="button"
                   className="action-btn-primary"
+                  disabled={budgetFlow && (budgetLocked || !quoteBudget?.reviewed)}
                   onClick={handleDispatchDualQuote}
                 >
                   Enviar propuesta

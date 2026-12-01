@@ -1,0 +1,230 @@
+import React, { useId, useState } from "react";
+import { FIELD_LIMITS } from "../../supabase/functions/_shared/inputConstraints.ts";
+import type { CanalCliente } from "../types/enterprise";
+import { budgetCosts, evaluateBudgetOption, budgetKinds, budgetNumber, budgetSuggestions, newBudgetRow, type BudgetOption, type BudgetRow, type QuoteBudget } from "../services/quoteBudget";
+import type { QuoteIdea } from "../services/geminiProposalService";
+import "./QuoteBudgetPlanner.css";
+
+const emptyBudget: QuoteBudget = { clientAmount: null, rows: [], reviewed: false };
+const kindLabels: Record<BudgetRow["kind"], string> = { material: "Insumo", personal: "Personal", transporte: "Transporte", otro: "Otro gasto" };
+const cop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
+
+interface Props {
+  plan: QuoteBudget | null;
+  channel: CanalCliente;
+  categories: string[];
+  historyCount: number;
+  brief: string;
+  onBriefChange: (brief: string) => void;
+  suggestOptions: (clientAmount: number | null, fitOnly: boolean) => Promise<BudgetOption[]>;
+  readOnly: boolean;
+  onChange: (plan: QuoteBudget) => void;
+  suggestIdeas: (clientAmount: number | null) => Promise<QuoteIdea[]>;
+  chooseIdea: (idea: QuoteIdea) => void;
+  suggest: (clientAmount: number | null) => Promise<unknown[]>;
+}
+
+export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, brief, onBriefChange, suggestOptions, readOnly, onChange, suggest, suggestIdeas, chooseIdea }: Props) {
+  const categoriesId = useId();
+  const [suggestions, setSuggestions] = useState<BudgetRow[]>([]);
+  const [ideas, setIdeas] = useState<QuoteIdea[]>([]);
+  const [chosenIdea, setChosenIdea] = useState<QuoteIdea | null>(null);
+  const [options, setOptions] = useState<BudgetOption[]>([]);
+  const [pending, setPending] = useState<"resources" | "ideas" | "options" | null>(null);
+  const [message, setMessage] = useState("");
+  const current = plan ?? emptyBudget;
+  const { financial, valid, pending: rowsPending } = budgetCosts(current, channel);
+  const comparisons = options.map(option => ({ option, ...evaluateBudgetOption(option, channel, current.clientAmount) }));
+  const completePrices = comparisons.filter(entry => !entry.incomplete).map(entry => entry.financial.totalPropuesta);
+  const lacksFit = current.clientAmount !== null && comparisons.length > 0 && !comparisons.some(entry => entry.balance !== null && entry.balance >= 0);
+  const incompleteMatrix = current.rows.some(row => row.quantity === null || row.unitCost === null);
+  const priceLabel = incompleteMatrix ? "Precio parcial estimado" : current.reviewed ? "Precio de la propuesta" : "Precio aproximado";
+  const remaining = current.clientAmount === null ? null : current.clientAmount - financial.totalPropuesta;
+  const update = (patch: Partial<QuoteBudget>) => onChange({ ...current, ...patch, reviewed: false });
+  const updateRow = (id: string, patch: Partial<BudgetRow>) => update({
+    rows: current.rows.map(row => row.id === id ? { ...row, ...patch } : row),
+  });
+  const addRow = (row: BudgetRow) => update({ rows: [...current.rows, row] });
+  const requestSuggestions = async () => {
+    setPending("resources");
+    setMessage("");
+    setSuggestions([]);
+    try {
+      const rows = budgetSuggestions(await suggest(current.clientAmount));
+      setSuggestions(rows);
+      if (!rows.length) setMessage("La IA no devolvió recursos utilizables.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "No se pudieron estimar los recursos.");
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const requestOptions = async (fitOnly = false) => {
+    setPending("options");
+    setMessage("");
+    try {
+      setOptions(await suggestOptions(current.clientAmount, fitOnly));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "No se pudieron proponer presupuestos.");
+    } finally { setPending(null); }
+  };
+
+  const requestIdeas = async () => {
+    setPending("ideas");
+    setMessage("");
+    setIdeas([]);
+    try {
+      setIdeas(await suggestIdeas(current.clientAmount));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "No se pudieron sugerir ideas.");
+    } finally {
+      setPending(null);
+    }
+  };
+
+  return (
+    <section className="quote-budget" aria-label="Matriz de presupuesto">
+      <h2>Matriz de presupuesto</h2>
+      <p>Define los recursos y sus costos. La asignación de personas se hará en la Línea B.</p>
+      <fieldset disabled={readOnly}>
+        <datalist id={categoriesId}>{categories.map(category => <option key={category} value={category} />)}</datalist>
+        <label>
+          Presupuesto indicado por el cliente (COP), si lo hay
+          <input className="input-clean" type="number" min="0" step="1" value={current.clientAmount ?? ""} disabled={pending !== null}
+            onChange={event => { setOptions([]); update({ clientAmount: budgetNumber(event.target.value) }); }} />
+        </label>
+        <label>
+          ¿Qué quieres que viva o aprenda el grupo?
+          <textarea className="input-clean" rows={3} maxLength={FIELD_LIMITS.instructions} value={brief}
+            placeholder="Cuéntale a la IA el objetivo, el espacio, qué tienes disponible y qué te gustaría probar."
+            disabled={pending !== null}
+            onChange={event => { setOptions([]); setIdeas([]); onBriefChange(event.target.value); }} />
+        </label>
+        <div className="quote-budget-actions">
+          <button type="button" className="action-btn-primary" disabled={pending !== null || readOnly}
+            onClick={() => void requestOptions()}>{pending === "options" ? "Preparando presupuestos…" : "Proponer presupuestos con IA"}</button>
+          <span>{historyCount ? `Matrices anteriores comparables: ${historyCount}` : "Sin matrices anteriores comparables"}</span>
+          <button type="button" className="action-btn-outline" disabled={pending !== null}
+            onClick={() => void requestIdeas()}>{pending === "ideas" ? "Consultando IA…" : "Sugerir ideas con IA"}</button>
+          {chosenIdea && <span>Idea elegida <strong>{chosenIdea.title}</strong></span>}
+        </div>
+        {ideas.length > 0 && <ul>
+          {ideas.map((idea, index) => <li key={index}>
+            <strong>{idea.title}</strong> <p>{idea.description}</p>
+            <button type="button" className="action-btn-outline"
+              onClick={() => {
+                try {
+                  chooseIdea(idea);
+                  setChosenIdea(idea);
+                  setIdeas([]);
+                  setMessage("");
+                } catch (error) {
+                  setMessage(error instanceof Error ? error.message : "La idea quedó pendiente de aplicar.");
+                }
+              }}>Usar como base</button>
+          </li>)}
+        </ul>}
+        {current.experience && <details className="quote-budget-experience">
+          <summary>Experiencia elegida · {current.experience.title}</summary>
+          <p>{current.experience.description}</p>
+          <ol>{current.experience.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
+          {!readOnly && <button type="button" className="action-btn-outline"
+            onClick={() => update({ experience: undefined })}>Quitar idea de la matriz</button>}
+        </details>}
+        {current.clientAmount === null && completePrices.length > 0 && <p>
+          {completePrices.length > 1 ? "Rango orientativo para esta actividad" : "Referencia para esta actividad"}{" "}
+          <strong>{cop.format(Math.min(...completePrices))}{Math.max(...completePrices) !== Math.min(...completePrices) ? " a " + cop.format(Math.max(...completePrices)) : ""}</strong>.
+          {" Se calcula con los costos estimados de las opciones completas."}
+        </p>}
+        {lacksFit && <div className="quote-budget-actions">
+          <span>{comparisons.some(entry => entry.incomplete && entry.knownOverage === 0) ? "Faltan datos para comprobar si las alternativas caben en el monto." : "Ninguna alternativa con precio completo cabe en el monto ingresado."}</span>
+          <button type="button" className="action-btn-outline" disabled={pending !== null} onClick={() => void requestOptions(true)}>Replantear para este monto</button>
+        </div>}
+        {comparisons.length > 0 && <div className="quote-budget-options">
+          {comparisons.map(({ option, financial, incomplete, balance, knownOverage }, index) => {
+            return <article key={index}>
+              <h3>{option.title}</h3>
+              <p>{option.description}</p>
+              <h4>Cómo se desarrolla</h4>
+              <ol>{option.steps.map((step, number) => <li key={number}>{step}</li>)}</ol>
+              <p><strong>Qué incluye y qué se puede ajustar</strong> {option.tradeoff}</p>
+              <p><strong>Supuestos por verificar</strong> {option.assumptions}</p>
+              <p>{incomplete ? "Precio parcial estimado" : "Precio estimado"} <strong>{cop.format(financial.totalPropuesta)}</strong></p>
+              {incomplete && knownOverage > 0 && <p>Las partidas estimadas ya superan el monto en {cop.format(knownOverage)}.</p>}
+              {balance !== null && <p>{balance < 0 ? "Excede el presupuesto en" : balance === 0 ? "Cabe justo en el monto" : "Cabe en el monto. Saldo estimado"} {balance !== 0 && cop.format(Math.abs(balance))}</p>}
+              <ul>{option.rows.map(row => <li key={row.id}>{row.quantity ?? "Pendiente"} · {row.description} · {row.unitCost === null ? "Costo pendiente" : cop.format(row.unitCost) + " por unidad"}</li>)}</ul>
+              <button type="button" className="action-btn-outline" disabled={pending !== null} onClick={() => {
+                update({ rows: option.rows, experience: { title: option.title, description: option.description, steps: option.steps } });
+                setOptions([]);
+                setSuggestions([]);
+                setMessage("Opción cargada. Revisa cantidades y confirma los costos estimados.");
+              }}>{current.rows.length ? "Reemplazar matriz con esta opción" : "Cargar esta opción"}</button>
+            </article>;
+          })}
+        </div>}
+        {current.rows.length > 0 && <div className="quote-budget-scroll" role="region" aria-label="Editar partidas del presupuesto" tabIndex={0}>
+          <table className="quote-budget-table">
+            <thead><tr>{["Tipo", "Descripción", "Categoría", "Cantidad", "Costo unitario (COP)", "Grupo", "Nivel", "Turno", "Subtotal", "Acciones"].map(header =>
+              <th key={header} scope="col">{header}</th>)}</tr></thead>
+            <tbody>{current.rows.map((row, index) => {
+              const label = (field: string) => field + ", partida " + (index + 1);
+              return <tr key={row.id}>
+                <td><select aria-label={label("Tipo")} className="input-clean" value={row.kind}
+                  onChange={event => updateRow(row.id, { kind: event.target.value as BudgetRow["kind"] })}>
+                  {budgetKinds.map(kind => <option key={kind} value={kind}>{kindLabels[kind]}</option>)}
+                </select></td>
+                <td><input aria-label={label("Descripción")} className="input-clean" maxLength={180} value={row.description}
+                  onChange={event => updateRow(row.id, { description: event.target.value })} /></td>
+                <td><input aria-label={label("Categoría")} className="input-clean" list={categoriesId} maxLength={100} value={row.category}
+                  onChange={event => updateRow(row.id, { category: event.target.value })} /></td>
+                <td><input aria-label={label("Cantidad")} className="input-clean" type="number" min="1" step="1" value={row.quantity ?? ""}
+                  onChange={event => updateRow(row.id, { quantity: budgetNumber(event.target.value, true) })} /></td>
+                <td><input aria-label={label("Costo unitario")} className="input-clean" type="number" min="0" step="1" value={row.unitCost ?? ""}
+                  onChange={event => updateRow(row.id, { unitCost: budgetNumber(event.target.value) })} /></td>
+                <td><input aria-label={label("Grupo")} className="input-clean" maxLength={100} value={row.group}
+                  onChange={event => updateRow(row.id, { group: event.target.value })} /></td>
+                {row.kind === "personal" ? <>
+                  <td><input aria-label={label("Nivel")} className="input-clean" maxLength={100} value={row.level}
+                    onChange={event => updateRow(row.id, { level: event.target.value })} /></td>
+                  <td><input aria-label={label("Turno")} className="input-clean" maxLength={100} value={row.shift}
+                    onChange={event => updateRow(row.id, { shift: event.target.value })} /></td>
+                </> : <><td>—</td><td>—</td></>}
+                <td>{row.quantity !== null && row.unitCost !== null ? cop.format(row.quantity * row.unitCost) : "Pendiente"}</td>
+                <td><div className="quote-budget-actions">
+                  {row.estimate && <button type="button" className="action-btn-outline" disabled={row.unitCost === null}
+                    aria-label={label("Confirmar costo estimado")} onClick={() => updateRow(row.id, { estimate: false })}>Confirmar costo</button>}
+                  <button type="button" className="action-btn-outline" aria-label={label("Quitar")}
+                    onClick={() => update({ rows: current.rows.filter(item => item.id !== row.id) })}>Quitar</button>
+                </div></td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>}
+        <div className="quote-budget-actions">
+          <button type="button" className="action-btn-outline" disabled={current.rows.length >= 100}
+            onClick={() => addRow(newBudgetRow())}>Agregar recurso</button>
+          <button type="button" className="action-btn-outline" disabled={pending !== null || current.rows.length >= 100}
+            onClick={() => void requestSuggestions()}>{pending === "resources" ? "Consultando IA…" : "Estimar recursos y gastos con IA"}</button>
+        </div>
+        {suggestions.length > 0 && <ul>
+          {suggestions.map(row => <li key={row.id}>
+            {kindLabels[row.kind]} · {row.description} {row.unitCost === null ? "· Costo pendiente" : "· " + cop.format(row.unitCost) + " estimado por unidad"}
+            {" "}<button type="button" className="action-btn-outline" disabled={current.rows.length >= 100}
+              onClick={() => { addRow(row); setSuggestions(previous => previous.filter(item => item.id !== row.id)); }}>Agregar</button>
+          </li>)}
+        </ul>}
+        {message && <p role="status">{message}</p>}
+        <div className="quote-budget-actions">
+          <span>Costos directos <strong>{cop.format(financial.subtotalOperativo)}</strong></span>
+          {current.rows.length > 0 && <span>{priceLabel} <strong>{cop.format(financial.totalPropuesta)}</strong></span>}
+          {remaining !== null && current.rows.length > 0 && !incompleteMatrix && <span>{remaining < 0 ? "Saldo faltante" : "Saldo disponible"} <strong>{cop.format(Math.abs(remaining))}</strong></span>}
+          <button type="button" className="action-btn-outline" disabled={!valid || current.reviewed}
+            onClick={() => onChange({ ...current, reviewed: true })}>{current.reviewed && valid ? "Presupuesto revisado" : "Confirmar presupuesto"}</button>
+        </div>
+        {current.rows.length > 0 && rowsPending === 0 && !valid && <p role="status">El precio de la propuesta debe ser mayor que cero y estar dentro del importe admitido.</p>}
+        {rowsPending > 0 && <p role="status">Recursos pendientes de completar o confirmar: {rowsPending}.</p>}
+      </fieldset>
+    </section>
+  );
+}

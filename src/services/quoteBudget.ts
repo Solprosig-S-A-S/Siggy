@@ -1,0 +1,177 @@
+import { z } from "zod";
+import type { CanalCliente, CotizacionGuardadaRecord } from "../types/enterprise";
+
+const maxAmount = 1_000_000_000_000;
+const maxPersistedQuoteTotal = 9_999_999_999; // Whole pesos supported by the NUMERIC(12, 2) column.
+const positiveQuantity = z.number().int().min(1).max(100_000);
+const money = z.number().int().min(0).max(maxAmount);
+export const budgetKinds = ["material", "personal", "transporte", "otro"] as const;
+const rowSchema = z.object({
+  id: z.string().min(1).max(100),
+  kind: z.enum(budgetKinds),
+  description: z.string().max(180),
+  category: z.string().max(100),
+  quantity: positiveQuantity.nullable(),
+  unitCost: money.nullable(),
+  group: z.string().max(100),
+  shift: z.string().max(100),
+  level: z.string().max(100),
+  estimate: z.boolean(),
+});
+const experienceSchema = z.object({
+  title: z.string().trim().min(1).max(100),
+  description: z.string().trim().min(1).max(1200),
+  steps: z.array(z.string().trim().min(1).max(360)).min(2).max(7),
+});
+export type BudgetExperience = z.infer<typeof experienceSchema>;
+
+export const budgetSchema = z.object({
+  experience: experienceSchema.optional(),
+  clientAmount: money.nullable(),
+  rows: z.array(rowSchema).max(100),
+  reviewed: z.boolean(),
+}).refine(plan => new Set(plan.rows.map(row => row.id)).size === plan.rows.length);
+export type QuoteBudget = z.infer<typeof budgetSchema>;
+export type BudgetRow = z.infer<typeof rowSchema>;
+
+export function readQuoteBudget(value: unknown): QuoteBudget | null {
+  const parsed = budgetSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+export function newBudgetRow(kind: BudgetRow["kind"] = "material"): BudgetRow {
+  return { id: crypto.randomUUID(), kind, description: "", category: "", quantity: 1, unitCost: null, group: "", shift: "", level: "", estimate: false };
+}
+
+export function budgetNumber(value: string, quantity = false): number | null {
+  if (!/^\d+$/.test(value)) return null;
+  const parsed = (quantity ? positiveQuantity : money).safeParse(Number(value));
+  return parsed.success ? parsed.data : null;
+}
+
+function priceFromDirectCost(subtotalOperativo: number, channel: CanalCliente) {
+  const margenPorcentaje = channel === "ARL_SURA" ? 18 : 28;
+  const valorMargen = Math.round(subtotalOperativo * (margenPorcentaje / 100));
+  const baseGravable = subtotalOperativo + valorMargen;
+  const ivaPorcentaje = channel === "ARL_SURA" ? 0 : 19;
+  const valorIva = Math.round(baseGravable * (ivaPorcentaje / 100));
+  return { margenPorcentaje, valorMargen, baseGravable, ivaPorcentaje, valorIva, totalPropuesta: baseGravable + valorIva };
+}
+
+export function maximumDirectCost(clientAmount: number, channel: CanalCliente): number {
+  const ceiling = Math.min(clientAmount, maxPersistedQuoteTotal);
+  let low = 0, high = ceiling;
+  while (low < high) {
+    const trial = Math.ceil((low + high) / 2);
+    if (priceFromDirectCost(trial, channel).totalPropuesta <= ceiling) low = trial;
+    else high = trial - 1;
+  }
+  return low;
+}
+
+export function budgetCosts(plan: QuoteBudget, channel: CanalCliente) {
+  const costs = { material: 0, personal: 0, transporte: 0, otro: 0 };
+  let pending = 0;
+  for (const row of plan.rows) {
+    if (!row.description.trim() || row.quantity === null || row.unitCost === null || row.estimate ||
+        (row.kind === "personal" && !row.level.trim())) pending++;
+    if (row.quantity !== null && row.unitCost !== null) costs[row.kind] += row.quantity * row.unitCost;
+  }
+  const subtotalOperativo = costs.material + costs.personal + costs.transporte + costs.otro;
+  const price = priceFromDirectCost(subtotalOperativo, channel);
+  const { totalPropuesta } = price;
+  const valid = plan.rows.length > 0 && pending === 0 && totalPropuesta > 0 && totalPropuesta <= maxPersistedQuoteTotal;
+  return {
+    pending, valid,
+    financial: {
+      tarifaHora: 0, factorAforo: 1, subtotalHonorarios: costs.personal,
+      subtotalInsumos: costs.material + costs.otro, costoTransporte: costs.transporte,
+      subtotalOperativo, ...price,
+    },
+  };
+}
+
+const historicalWords = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+  .split(/[^a-z0-9]+/).filter(word => word.length > 2 && !["para", "por", "con", "del", "las", "los", "una"].includes(word));
+
+export function budgetHistory(quotes: CotizacionGuardadaRecord[], scope: {
+  topic: string; channel: CanalCliente; line: string; participants: number; activeCode: string;
+}) {
+  const topic = historicalWords(scope.topic).join(" ");
+  if (!topic) return [];
+  const words = new Set(topic.split(" "));
+  const seen = new Set<string>();
+  return quotes.flatMap(quote => {
+    if (quote.codigo_consecutivo === scope.activeCode || quote.canal !== scope.channel || quote.linea_operativa !== scope.line ||
+        !["DESPACHADO", "EJECUTADO_AUDITADO"].includes(quote.estado)) return [];
+    const plan = readQuoteBudget(quote.propuesta_economica_payload?.matriz_presupuesto);
+    if (!plan?.reviewed || !budgetCosts(plan, quote.canal).valid) return [];
+    const quoteWords = historicalWords(quote.tematica);
+    const relevance = quoteWords.join(" ") === topic ? 2 : [...new Set(quoteWords)].some(word => words.has(word)) ? 1 : 0;
+    if (!relevance) return [];
+    const safeText = (value: string) => {
+      const normalized = historicalWords(value).join(" ");
+      const company = historicalWords(quote.empresa_nombre || "").join(" ");
+      return /@|https?:|\d{5,}/i.test(value) || (company && normalized.includes(company)) ? "" : value.trim();
+    };
+    const rows = plan.rows.slice(0, 16).flatMap(({ kind, description, category, quantity, unitCost }) => {
+      const resource = kind === "personal" ? "Personal" : safeText(description);
+      return resource ? [{ kind, description: resource, category: safeText(category), quantity, unitCost }] : [];
+    });
+    if (!rows.length) return [];
+    return [{ relevance, distance: Math.abs(quote.aforo - scope.participants), date: quote.creado_en,
+      example: { participants: quote.aforo, hours: quote.duracion_horas, rows } }];
+  }).sort((a, b) => b.relevance - a.relevance || a.distance - b.distance || b.date.localeCompare(a.date))
+    .flatMap(({ example }) => {
+      const key = JSON.stringify(example);
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [example];
+    }).slice(0, 4);
+}
+
+const optionRows = rowSchema.omit({ id: true, estimate: true }).extend({ description: z.string().trim().min(1).max(180) });
+const budgetOptionsSchema = z.object({ options: z.array(experienceSchema.extend({
+  tradeoff: z.string().trim().min(1).max(700),
+  assumptions: z.string().trim().min(1).max(700),
+  rows: z.array(optionRows).min(1).max(20),
+})).min(2).max(3) });
+export interface BudgetOption extends BudgetExperience { tradeoff: string; assumptions: string; rows: BudgetRow[] }
+
+export function evaluateBudgetOption(option: BudgetOption, channel: CanalCliente, clientAmount: number | null) {
+  const { financial } = budgetCosts({ rows: option.rows, clientAmount, reviewed: false }, channel);
+  const incomplete = option.rows.some(row => row.quantity === null || row.unitCost === null);
+  const balance = clientAmount === null || incomplete ? null : clientAmount - financial.totalPropuesta;
+  const knownOverage = clientAmount === null ? 0 : Math.max(0, financial.totalPropuesta - clientAmount);
+  return { financial, incomplete, balance, knownOverage };
+}
+
+export function readBudgetOptions(value: unknown): BudgetOption[] {
+  const result = budgetOptionsSchema.safeParse(value);
+  if (!result.success) throw new Error("La IA no devolvió al menos dos presupuestos válidos.");
+  const distinct = new Set(result.data.options.map(option => JSON.stringify(option.rows.map(row => JSON.stringify(row)).sort())));
+  if (distinct.size !== result.data.options.length) throw new Error("La IA devolvió presupuestos repetidos. Vuelve a solicitar opciones.");
+  return result.data.options.map(option => ({
+    ...option, rows: option.rows.map(row => ({ ...row, id: crypto.randomUUID(), estimate: true })),
+  }));
+}
+
+export function budgetSuggestions(input: unknown[]): BudgetRow[] {
+  return input.slice(0, 25).flatMap(candidate => {
+    if (!candidate || typeof candidate !== "object" || !("nombre_insumo" in candidate) || typeof candidate.nombre_insumo !== "string") return [];
+    const description = candidate.nombre_insumo.trim().slice(0, 180);
+    if (!description) return [];
+    const kind = z.enum(budgetKinds).safeParse("tipo_gasto" in candidate ? candidate.tipo_gasto : undefined);
+    const field = (key: string) => {
+      const value = (candidate as Record<string, unknown>)[key];
+      return typeof value === "string" ? value.trim().slice(0, 100) : "";
+    };
+    return [{
+      ...newBudgetRow(kind.success ? kind.data : "material"), description, estimate: true,
+      level: field("nivel"), shift: field("turno"), group: field("grupo"),
+      category: "categoria" in candidate && typeof candidate.categoria === "string" ? candidate.categoria.trim().slice(0, 100) : "",
+      quantity: "cantidad_sugerida" in candidate && typeof candidate.cantidad_sugerida === "number" ? budgetNumber(String(candidate.cantidad_sugerida), true) : null,
+      unitCost: "costo_unitario_estimado" in candidate && typeof candidate.costo_unitario_estimado === "number" ? budgetNumber(String(candidate.costo_unitario_estimado)) : null,
+    }];
+  });
+}

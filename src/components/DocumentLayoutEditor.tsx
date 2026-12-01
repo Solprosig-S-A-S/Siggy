@@ -228,20 +228,36 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange }: Props)
     commit({layout:next});
   };
   const align = (action: Parameters<typeof alignDocumentObjects>[4]) => { if(!scene)return; try { commit({layout:alignDocumentObjects(layout,variant,scene,selections,action)}); setMessage(""); } catch(error) { setMessage(error instanceof Error ? error.message : "No se pudo alinear la selección."); } };
+  const summaryOnly = layout[variant].detail === "summary";
   return <div ref={container} tabIndex={-1} className={`pdf-layout-editor ${expanded ? "is-expanded" : ""}`} onKeyDown={keyboard} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
     onLostPointerCapture={() => { if (drag.current) { drag.current = null; setWorking(null); } }}>
     <div className="pdf-editor-topbar">
       <div><strong>Diseño del documento</strong><span>Selecciona un texto para moverlo o cambiar su tamaño. Doble clic para editar.</span></div>
       <div className="pdf-editor-tools">
         <button type="button" disabled={!undo.current.length} onClick={() => history(true)} title="Deshacer (Ctrl+Z)">↶ Deshacer</button><button type="button" disabled={!redo.current.length} onClick={() => history(false)} title="Rehacer (Ctrl+Mayús+Z)">↷ Rehacer</button>
-        <button type="button" disabled={editing !== null} onClick={() => addText()}>+ Texto</button><button type="button" disabled={editing !== null} onClick={() => addText(true)}>+ Página</button>
-        <button type="button" onClick={() => { const next = normalizeDocumentLayout(layout); next[variant] = { blocks: {}, images: {}, customTexts: next[variant].customTexts.map(text => ({ ...text, style: {} })) }; commit({ layout: next }); }}>Restaurar diseño</button>
-        <button type="button" disabled={uploading || editing !== null} onClick={() => fileInput.current?.click()}>{uploading ? "Preparando…" : "+ Imagen"}</button>
+        <button type="button" disabled={summaryOnly || editing !== null} onClick={() => addText()}>+ Texto</button><button type="button" disabled={summaryOnly || editing !== null} onClick={() => addText(true)}>+ Página</button>
+        <button type="button" onClick={() => { const next = normalizeDocumentLayout(layout); next[variant] = { ...next[variant], blocks: {}, images: {}, customTexts: next[variant].customTexts.map(text => ({ ...text, style: {} })) }; commit({ layout: next }); }}>Restaurar diseño</button>
+        <button type="button" disabled={summaryOnly || uploading || editing !== null} onClick={() => fileInput.current?.click()}>{uploading ? "Preparando…" : "+ Imagen"}</button>
         <button type="button" onClick={() => setExpanded(value => !value)}>{expanded ? "Cerrar vista amplia" : "Ampliar editor"}</button>
         <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={upload} aria-label="Agregar imagen al documento" />
       </div>
     </div>
     <div className="pdf-editor-viewbar">
+      <label>Detalle del documento <select value={summaryOnly ? "summary" : "detailed"} onChange={event => {
+        const next = normalizeDocumentLayout(layout);
+        next[variant].detail = event.target.value === "summary" ? "summary" : undefined;
+        setSelections([]);
+        setCurrentPage(0);
+        setEditing(null);
+        commit({ layout: next });
+      }}><option value="detailed">Completo</option><option value="summary">Resumido para cliente</option></select></label>
+      {summaryOnly && <label>Alcance visible para el cliente <textarea key={layout[variant].publicScope || ""}
+        maxLength={1200} rows={2} defaultValue={layout[variant].publicScope || ""} onBlur={event => {
+          if (event.target.value.trim() === (layout[variant].publicScope || "")) return;
+          const next = normalizeDocumentLayout(layout);
+          next[variant].publicScope = event.target.value.trim();
+          commit({ layout: next });
+        }} /></label>}
       <label>Elemento <select aria-label="Seleccionar texto o imagen, incluso si está cubierto" disabled={editing !== null} value={selection ? `${selection.kind}:${selection.id}` : ""} onChange={event => {
         const value = event.target.value;
         if (!value) { setSelection(null); return; }

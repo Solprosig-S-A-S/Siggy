@@ -9,6 +9,7 @@ import { validateTechnicalRecordData } from "./technicalRecordData.ts";
 import type { TechnicalRecordRows } from "./technicalRecordData.ts";
 import type { TechnicalProjectData, TechnicalProjectDataCommand } from "./technicalProjectData.ts";
 import type { TechnicalQuotationSource } from "./technicalQuotationSource.ts";
+import { canReviewTechnicalItem, type TechnicalReviewSettings } from "./technicalReviewRouting.ts";
 export type TechnicalRole =
   | "gerencia_general"
   | "admin_operaciones"
@@ -19,6 +20,7 @@ export interface TechnicalActor {
   name: string;
   role: TechnicalRole;
   facilitatorId?: string | null;
+  reviewSettings?: TechnicalReviewSettings;
 }
 export interface TechnicalDirectoryPerson {
   id: string;
@@ -78,6 +80,7 @@ export interface TechnicalPeriod {
   approved: boolean;
 }
 export interface TechnicalActivity {
+  reviewTrack?: "consulting" | null;
   requireApprovedDeliverable?: boolean;
   processes?: string;
   scheduledDate?: string;
@@ -257,6 +260,7 @@ export interface TechnicalHistory {
   actor: string;
   action: string;
   itemId: string;
+  detail?: string;
 }
 export interface TechnicalWorkspace {
   projectData?: TechnicalProjectData;
@@ -372,6 +376,11 @@ export const canReviewTechnical = (
 ) =>
   actor.role === "gerencia_general" ||
   (canManageTechnical(actor) && data.core.directorId === actor.id);
+export function technicalAssignmentOrder(data: TechnicalWorkspace, assignment: TechnicalAssignment): TechnicalOrder | undefined {
+  const orderId = data.activities.find(activity => activity.id === assignment.activityId)?.orderId;
+  return data.orders.find(order => order.id === orderId);
+}
+
 function requireCondition(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
 }
@@ -518,6 +527,16 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
   string(core.scope, "Alcance");
   if (core.sourceTechnical) {
     const source = core.sourceTechnical;
+    if (source.operatingItems !== undefined) {
+      requireCondition(Array.isArray(source.operatingItems) && source.operatingItems.length <= 100, "Revisa las partidas del presupuesto de origen.");
+      for (const item of source.operatingItems) {
+        oneOf(item.kind, ["material", "personal", "transporte", "otro"]);
+        number(item.quantity, "Cantidad presupuestada");
+        number(item.unitCost, "Costo unitario presupuestado");
+        string(item.description, "Recurso presupuestado", 180);
+        for (const detail of [item.category, item.group, item.shift, item.level]) string(detail, "Detalle del recurso", 100);
+      }
+    }
     if (source.operatingAmount !== undefined) number(source.operatingAmount, "Recurso operativo de origen");
     requireCondition(
       core.origin === "quotation",
@@ -677,6 +696,7 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
         "La acción del PDT debe conservar la orden de su actividad general.",
       );
     }
+    if (row.reviewTrack != null) oneOf(row.reviewTrack, ["consulting"]);
     if (row.category)
       oneOf(row.category, [
         "capacitacion",
@@ -1236,6 +1256,7 @@ export function applyTechnicalCommand(
   );
   const director = canReviewTechnical(actor, data),
     finance = canManageTechnicalFinance(actor);
+  let formalizedOrder: string | undefined;
   switch (command.type) {
     case "project_data":
       requireCondition(command.field !== "control" || finance, "El control financiero corresponde a Dirección u Operaciones.");
@@ -1269,6 +1290,24 @@ export function applyTechnicalCommand(
       break;
     case "order": {
       const old = data.orders.find((item) => item.id === command.item.id);
+      const next = command.item;
+      if (old?.status === "provisional" && next.status === "active") {
+        requireCondition(canReviewTechnical(actor, data), "Solo Dirección o la dirección del proyecto puede formalizar la orden.");
+        requireCondition(next.reference.trim() && next.reference.trim().toLocaleLowerCase("es") !== old.reference.trim().toLocaleLowerCase("es"),
+          "Registra el número definitivo de la orden para formalizarla.");
+        requireCondition(next.authorizedHours !== null && next.authorizedHours > 0, "Registra las horas autorizadas de la orden definitiva.");
+        formalizedOrder = old.reference + " ? " + next.reference;
+      }
+      if (old?.status === "active") {
+        requireCondition(next.status !== "provisional", "Una orden en firme no puede volver a ser provisional.");
+        const increasesLimit = (current: number | null, previous: number | null) =>
+          previous !== null && (current === null || current > previous);
+        const expands = increasesLimit(next.authorizedHours, old.authorizedHours) ||
+          increasesLimit(next.authorizedHourlyValue, old.authorizedHourlyValue) ||
+          increasesLimit(next.paymentCeiling, old.paymentCeiling) ||
+          next.startDate < old.startDate || next.endDate > old.endDate;
+        requireCondition(!expands || canReviewTechnical(actor, data), "Solo Dirección o la dirección del proyecto puede ampliar una orden en firme.");
+      }
       if (old && ["cancelled", "withdrawn"].includes(old.status))
         requireCondition(
           command.item.status === old.status,
@@ -1486,12 +1525,9 @@ export function applyTechnicalCommand(
       break;
     }
     case "review_execution": {
-      requireCondition(
-        director,
-        "La revisión corresponde al director del proyecto.",
-      );
       const row = data.executions.find((item) => item.id === command.id);
       requireCondition(row, "La ejecución no existe.");
+      requireCondition(canReviewTechnicalItem(actor, data, row), "La revisión corresponde a la persona asignada o al director autorizado.");
       requireCondition(
         row.review === "pending",
         "La ejecución debe estar pendiente de revisión. Una aceptación anterior se conserva.",
@@ -1614,16 +1650,9 @@ export function applyTechnicalCommand(
       break;
     }
     case "review_document": {
-      requireCondition(
-        director,
-        "La revisión corresponde al director del proyecto.",
-      );
-      requireCondition(
-        data.documents.some(
-          (item) => item.id === command.id && item.status === "submitted",
-        ),
-        "El documento debe estar presentado para revisión.",
-      );
+      const document = data.documents.find(item => item.id === command.id && item.status === "submitted");
+      requireCondition(document, "El documento debe estar presentado para revisión.");
+      requireCondition(canReviewTechnicalItem(actor, data, document), "La revisión corresponde a la persona asignada o al director autorizado.");
       string(command.notes, "Revisión", 10000, true);
       data.documents = data.documents.map((item) =>
         item.id === command.id
@@ -1876,8 +1905,9 @@ export function applyTechnicalCommand(
     at: now,
     actorId: actor.id,
     actor: actor.name,
-    action: command.type,
+    action: formalizedOrder ? "order_formalized" : command.type,
     itemId,
+    ...(formalizedOrder ? { detail: formalizedOrder } : {}),
   });
   return data;
 }
@@ -2355,7 +2385,10 @@ export function projectTechnicalWorkspace(
     "No tienes asignaciones en este proyecto.",
   );
   copy.core = { ...copy.core, contactEmail: "" };
-  if (copy.core.sourceTechnical) delete copy.core.sourceTechnical.operatingAmount;
+  if (copy.core.sourceTechnical) {
+    delete copy.core.sourceTechnical.operatingAmount;
+    delete copy.core.sourceTechnical.operatingItems;
+  }
   copy.orders = [];
   copy.periods = [];
   copy.finance = [];

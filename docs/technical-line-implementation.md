@@ -126,3 +126,19 @@ Resultado local del 11 de noviembre: tipos, flujo técnico, calendario, propuest
 Ninguna de estas comprobaciones acredita un correo enviado, un login real, una migración remota o una prueba visual interactiva.
 
 Flutter: 21 casos de modelos e integración aprobados; análisis sin errores ni advertencias y compilación web local correcta. Los avisos informativos de estilo y APIs antiguas del proyecto quedan fuera de esa comprobación. Storage y custodia se comprobaron también como contrato SQL aislado, sin ejecutar el servicio real de Supabase.
+
+## Responsables y visto bueno para cuentas técnicas
+
+En Línea B, Dirección puede elegir las cuentas activas encargadas de capacitaciones, asesorías y visto bueno de cobro. Las actividades de capacitación se asignan por su tipo de agenda. Para las asesorías, selecciona «Asesoría» en la ruta de revisión de la actividad. Los documentos enlazados a una ejecución, asignación o actividad siguen esa ruta. Dirección General conserva acceso de revisión.
+
+Al configurar el responsable de cobro, las nuevas cuentas técnicas solo incluyen ejecuciones con horas reconocidas, soporte aprobado y visto bueno vigente. El visto bueno se vincula a la ejecución, su tarifa y los soportes aprobados. Las cuentas ya presentadas conservan su historial.
+
+## Archivo de cuentas en Dropbox
+
+El titular confirma su cuenta aprobada y SIGGY encola el PDF y los soportes asociados, si están en el almacenamiento de la propia cuenta. El estado se muestra en el detalle. Las cuentas sin PDF quedan pendientes de corrección. El destino es una carpeta autorizada de Contabilidad.
+
+Configura una aplicación de Dropbox con acceso a su carpeta y permiso `files.content.write`. Autoriza acceso sin conexión y configura las variables `BILLING_DROPBOX_*` de `.env.example` como secretos de Edge Functions. Establece una clave aleatoria de al menos 32 caracteres en `BILLING_ARCHIVE_WORKER_KEY`. En Supabase Vault registra esa misma clave con el nombre `billing_archive_worker_key` y la URL HTTPS del proyecto como `billing_archive_project_url`. Activa `pg_cron` y `pg_net` antes de la migración de archivo. Si se habilitan después, programa `SELECT public.schedule_billing_archive_request()` cada minuto en Supabase Cron.
+
+## Actas de Teams
+
+Guarda el enlace original para unirse a la reunión. En Logística, «Importar borrador desde Teams con IA» consulta la transcripción y agrega acuerdos editables al acta. Usa la cuenta organizadora configurada en las variables `TEAMS_*` y un registro de aplicación con `OnlineMeetings.Read.All` y `OnlineMeetingTranscript.Read.All`. Microsoft 365 debe autorizar la aplicación para esa cuenta y habilitar el acceso a las transcripciones. La importación conserva las notas y compromisos existentes.

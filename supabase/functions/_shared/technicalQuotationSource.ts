@@ -1,6 +1,17 @@
 import { normalizeMapLocation } from "./location.ts";
 import type { MapLocation } from "./location.ts";
+export interface QuotationOperatingItem {
+  kind: string;
+  description: string;
+  category: string;
+  quantity: number;
+  unitCost: number;
+  group: string;
+  shift: string;
+  level: string;
+}
 export interface TechnicalQuotationSource {
+  operatingItems?: QuotationOperatingItem[];
   operatingAmount?: number;
   title: string;
   objective: string;
@@ -10,11 +21,24 @@ export interface TechnicalQuotationSource {
   hours: number | null;
   location: MapLocation | null;
 }
+export function canReceiveTechnicalQuote(quote: {
+  propuesta_tecnica_payload: Record<string, unknown>;
+  requires_financial_review?: boolean;
+  aceptacion_confirmada?: boolean;
+  linea_operativa: string;
+  estado: string;
+}): boolean {
+  if (quote.requires_financial_review === true) return false;
+  if (quote.propuesta_tecnica_payload.flujo_presupuesto === true) return quote.aceptacion_confirmada === true;
+  return quote.linea_operativa === "TECNICA_HIGIENE" && ["APROBADO_LIDER", "DESPACHADO"].includes(quote.estado);
+}
+
 export function technicalQuotationSource(
   payload: Record<string, unknown>,
   hours: unknown,
   location: unknown,
   operatingAmount?: unknown,
+  matrix?: unknown,
 ): TechnicalQuotationSource {
   const sheet =
     payload.ficha_metodologica && typeof payload.ficha_metodologica === "object"
@@ -29,7 +53,21 @@ export function technicalQuotationSource(
     Array.isArray(value)
       ? value.filter((item): item is string => typeof item === "string")
       : [];
+  const rows = matrix && typeof matrix === "object" && "rows" in matrix && Array.isArray(matrix.rows) ? matrix.rows : [];
+  const operatingItems = rows.slice(0, 100).flatMap((row: unknown): QuotationOperatingItem[] => {
+    if (!row || typeof row !== "object") return [];
+    const item = row as Record<string, unknown>;
+    const { quantity, unitCost } = item;
+    const kind = text(item.kind);
+    if (!["material", "personal", "transporte", "otro"].includes(kind) || !text(item.description) ||
+        typeof quantity !== "number" || !Number.isSafeInteger(quantity) || quantity <= 0 ||
+        typeof unitCost !== "number" || !Number.isSafeInteger(unitCost) || unitCost < 0 ||
+        !Number.isSafeInteger(unitCost * quantity) || Number(unitCost * quantity) > 1_000_000_000_000) return [];
+    return [{ kind, description: text(item.description).slice(0, 180), category: text(item.category).slice(0, 100),
+      quantity, unitCost, group: text(item.group).slice(0, 100), shift: text(item.shift).slice(0, 100), level: text(item.level).slice(0, 100) }];
+  });
   return {
+    ...(operatingItems.length ? { operatingItems } : {}),
     ...(typeof operatingAmount === "number" && Number.isFinite(operatingAmount) && operatingAmount >= 0 ? { operatingAmount } : {}),
     title: text(payload.titulo, sheet.titulo_intervencion),
     objective: text(
