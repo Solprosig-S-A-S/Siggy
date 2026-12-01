@@ -85,31 +85,43 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
 
   return (
     <section className="quote-budget" aria-label="Matriz de presupuesto">
-      <h2>Matriz de presupuesto</h2>
-      <p>Define los recursos y sus costos. La asignación de personas se hará en la Línea B.</p>
+      <header className="quote-budget-header">
+        <div>
+          <h2>Matriz de presupuesto</h2>
+          <p>Estima los recursos y revisa el precio antes de generar la propuesta.</p>
+        </div>
+        {current.reviewed && valid && <span className="quote-budget-reviewed">Presupuesto revisado</span>}
+      </header>
       <fieldset disabled={readOnly}>
         <datalist id={categoriesId}>{categories.map(category => <option key={category} value={category} />)}</datalist>
-        <label>
-          Presupuesto indicado por el cliente (COP), si lo hay
-          <input className="input-clean" type="number" min="0" step="1" value={current.clientAmount ?? ""} disabled={pending !== null}
-            onChange={event => { setOptions([]); update({ clientAmount: budgetNumber(event.target.value) }); }} />
-        </label>
-        <label>
-          ¿Qué quieres que viva o aprenda el grupo?
-          <textarea className="input-clean" rows={3} maxLength={FIELD_LIMITS.instructions} value={brief}
-            placeholder="Cuéntale a la IA el objetivo, el espacio, qué tienes disponible y qué te gustaría probar."
-            disabled={pending !== null}
-            onChange={event => { setOptions([]); setIdeas([]); onBriefChange(event.target.value); }} />
-        </label>
-        <div className="quote-budget-actions">
+        <div className="quote-budget-setup">
+          <label className="quote-budget-brief">
+            Qué quieres que viva o aprenda el grupo
+            <textarea className="input-clean" rows={3} maxLength={FIELD_LIMITS.instructions} value={brief}
+              placeholder="Describe el objetivo, el espacio y los recursos disponibles."
+              disabled={pending !== null}
+              onChange={event => { setOptions([]); setIdeas([]); onBriefChange(event.target.value); }} />
+          </label>
+          <label>
+            Presupuesto del cliente
+            <span className="quote-budget-money">
+              <span aria-hidden="true">COP</span>
+              <input className="input-clean" type="number" min="0" step="1" placeholder="Sin monto definido"
+                aria-label="Presupuesto del cliente en COP" value={current.clientAmount ?? ""} disabled={pending !== null}
+                onChange={event => { setOptions([]); update({ clientAmount: budgetNumber(event.target.value) }); }} />
+            </span>
+            <small>Déjalo vacío para comparar precios estimados.</small>
+          </label>
+        </div>
+        <div className="quote-budget-actions quote-budget-ai">
           <button type="button" className="action-btn-primary" disabled={pending !== null || readOnly}
             onClick={() => void requestOptions()}>{pending === "options" ? "Preparando presupuestos…" : "Proponer presupuestos con IA"}</button>
-          <span>{historyCount ? `Matrices anteriores comparables: ${historyCount}` : "Sin matrices anteriores comparables"}</span>
           <button type="button" className="action-btn-outline" disabled={pending !== null}
             onClick={() => void requestIdeas()}>{pending === "ideas" ? "Consultando IA…" : "Sugerir ideas con IA"}</button>
+          {historyCount > 0 && <small>{historyCount === 1 ? "1 matriz anterior comparable" : `${historyCount} matrices anteriores comparables`}</small>}
           {chosenIdea && <span>Idea elegida <strong>{chosenIdea.title}</strong></span>}
         </div>
-        {ideas.length > 0 && <ul>
+        {ideas.length > 0 && <ul className="quote-budget-ideas">
           {ideas.map((idea, index) => <li key={index}>
             <strong>{idea.title}</strong> <p>{idea.description}</p>
             <button type="button" className="action-btn-outline"
@@ -163,6 +175,16 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
             </article>;
           })}
         </div>}
+        <div className="quote-budget-resource-heading">
+          <h3>Recursos</h3>
+          <div className="quote-budget-actions">
+            <button type="button" className="action-btn-outline" disabled={current.rows.length >= 100}
+              onClick={() => addRow(newBudgetRow())}>Agregar recurso</button>
+            <button type="button" className="action-btn-outline" disabled={pending !== null || current.rows.length >= 100}
+              onClick={() => void requestSuggestions()}>{pending === "resources" ? "Consultando IA…" : "Estimar recursos con IA"}</button>
+          </div>
+        </div>
+        {current.rows.length === 0 && <p className="quote-budget-empty">Agrega un recurso o carga una propuesta de la IA para empezar.</p>}
         {current.rows.length > 0 && <div className="quote-budget-scroll" role="region" aria-label="Editar partidas del presupuesto" tabIndex={0}>
           <table className="quote-budget-table">
             <thead><tr>{["Tipo", "Descripción", "Categoría", "Cantidad", "Costo unitario (COP)", "Grupo", "Nivel", "Turno", "Subtotal", "Acciones"].map(header =>
@@ -201,12 +223,6 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
             })}</tbody>
           </table>
         </div>}
-        <div className="quote-budget-actions">
-          <button type="button" className="action-btn-outline" disabled={current.rows.length >= 100}
-            onClick={() => addRow(newBudgetRow())}>Agregar recurso</button>
-          <button type="button" className="action-btn-outline" disabled={pending !== null || current.rows.length >= 100}
-            onClick={() => void requestSuggestions()}>{pending === "resources" ? "Consultando IA…" : "Estimar recursos y gastos con IA"}</button>
-        </div>
         {suggestions.length > 0 && <ul>
           {suggestions.map(row => <li key={row.id}>
             {kindLabels[row.kind]} · {row.description} {row.unitCost === null ? "· Costo pendiente" : "· " + cop.format(row.unitCost) + " estimado por unidad"}
@@ -215,13 +231,17 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
           </li>)}
         </ul>}
         {message && <p role="status">{message}</p>}
-        <div className="quote-budget-actions">
-          <span>Costos directos <strong>{cop.format(financial.subtotalOperativo)}</strong></span>
-          {current.rows.length > 0 && <span>{priceLabel} <strong>{cop.format(financial.totalPropuesta)}</strong></span>}
-          {remaining !== null && current.rows.length > 0 && !incompleteMatrix && <span>{remaining < 0 ? "Saldo faltante" : "Saldo disponible"} <strong>{cop.format(Math.abs(remaining))}</strong></span>}
-          <button type="button" className="action-btn-outline" disabled={!valid || current.reviewed}
+        <footer className="quote-budget-summary">
+          <dl>
+            <div><dt>Costos directos</dt><dd>{cop.format(financial.subtotalOperativo)}</dd></div>
+            {current.rows.length > 0 && <div><dt>{priceLabel}</dt><dd>{cop.format(financial.totalPropuesta)}</dd></div>}
+            {remaining !== null && current.rows.length > 0 && !incompleteMatrix && <div data-over={remaining < 0 ? "true" : undefined}>
+              <dt>{remaining < 0 ? "Saldo faltante" : "Saldo disponible"}</dt><dd>{cop.format(Math.abs(remaining))}</dd>
+            </div>}
+          </dl>
+          <button type="button" className="action-btn-primary" disabled={!valid || current.reviewed}
             onClick={() => onChange({ ...current, reviewed: true })}>{current.reviewed && valid ? "Presupuesto revisado" : "Confirmar presupuesto"}</button>
-        </div>
+        </footer>
         {current.rows.length > 0 && rowsPending === 0 && !valid && <p role="status">El precio de la propuesta debe ser mayor que cero y estar dentro del importe admitido.</p>}
         {rowsPending > 0 && <p role="status">Recursos pendientes de completar o confirmar: {rowsPending}.</p>}
       </fieldset>
