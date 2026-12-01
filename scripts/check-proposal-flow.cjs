@@ -179,6 +179,7 @@ function find(node, predicate) {
   const originalFetch = global.fetch;
   const requests = [];
   let responseMode = "valid";
+  const { fases_cronograma, ...proposalWithoutTimeline } = generated;
   const marketReferences = [{ item: "Cartulina x 10", price: 3703, unit: "Paquete", date: "2026-11-26" }];
   const { hasConfirmedQuotationBudget } = load("supabase/functions/_shared/quotationBudgetGate.ts");
   const confirmedQuote = {
@@ -197,6 +198,15 @@ function find(node, predicate) {
     if (body.operation === "embed" || url.includes(":embedContent")) return { ok: true, json: async () => ({ model: "gemini-embedding-001", vector: Array(768).fill(.1), embedding: { values: Array(768).fill(.1) } }) };
     assert.ok(url.includes("gemini-gateway") || url.includes("/api/gemini") || url.includes(":generateContent"));
     if (responseMode === "quota") return { ok: false, status: 429, json: async () => ({ message: "Límite de cuota alcanzado en Gemini." }) };
+    if (responseMode === "truncated" && !JSON.parse(body.parts[0].text).camposPendientes) {
+      return { ok: false, status: 422, json: async () => ({ code: "incomplete_response" }) };
+    }
+    if (responseMode === "repair" || responseMode === "repairFails") {
+      const fields = JSON.parse(body.parts[0].text).camposPendientes;
+      const text = JSON.stringify(!fields ? proposalWithoutTimeline : responseMode === "repair"
+        ? { fases_cronograma, titulo_intervencion: "El título de control debe ignorarse" } : {});
+      return { ok: true, json: async () => ({ model: "gemini-test", text }) };
+    }
     const payloadText = JSON.stringify(responseMode === "budget" ? aiOptions : responseMode === "invalid" ? { titulo_intervencion: "Incompleta" } : generated);
     return { ok: true, json: async () => ({ model: "gemini-2.5-flash", text: payloadText, candidates: [{ content: { parts: [{ text: payloadText }] } }] }) };
   };
@@ -229,13 +239,42 @@ function find(node, predicate) {
     assert.equal(withoutClientPrompt.instructions, "Aprovechar las mesas del lugar");
     responseMode = "valid";
     const experience = { title: candidates[0].title, description: candidates[0].description, steps: candidates[0].steps };
-    await generateMethodologicalDraft({
+    const methodologyInput = {
       company: "Empresa de prueba", nit: "123", location: "Cartagena", topic: budgetScope.topic, participants: 35,
       minutes: 120, space: "ABIERTO", line: "LUDICA", options: { strictness: "strict_params" }, experience,
-    });
+    };
+    await generateMethodologicalDraft(methodologyInput);
     const methodologyRequest = requests.shift().body;
     assert.deepEqual(JSON.parse(methodologyRequest.parts[0].text).experience, experience);
     assert.match(methodologyRequest.system, /resultado observable de cada fase/);
+    assert.equal(requests.length, 0);
+    responseMode = "repair";
+    const progress = [];
+    const repaired = await generateMethodologicalDraft(methodologyInput, message => progress.push(message));
+    assert.equal(requests.length, 2);
+    const repairRequest = requests[1].body;
+    const repairPayload = JSON.parse(repairRequest.parts[0].text);
+    assert.deepEqual(repairRequest.schema.required, ["fases_cronograma"]);
+    assert.deepEqual(Object.keys(repairRequest.schema.properties), ["fases_cronograma"]);
+    assert.equal(repairPayload.seccionesValidas.titulo_intervencion, generated.titulo_intervencion);
+    assert.equal(repaired.titulo_intervencion, generated.titulo_intervencion);
+    assert.equal(repaired.fases_cronograma.at(-1).minuto_fin, 120);
+    assert.ok(progress.some(message => message.includes("Completando el cronograma")));
+    requests.length = 0;
+    responseMode = "truncated";
+    assert.equal((await generateMethodologicalDraft(methodologyInput)).titulo_intervencion, generated.titulo_intervencion);
+    assert.equal(requests.length, 2);
+    requests.length = 0;
+    responseMode = "repairFails";
+    await assert.rejects(generateMethodologicalDraft(methodologyInput), error =>
+      error.editorTarget === "draft-timeline" && /fases del cronograma/.test(error.message));
+    assert.equal(requests.length, 2);
+    requests.length = 0;
+    responseMode = "quota";
+    await assert.rejects(generateMethodologicalDraft(methodologyInput), error => error.reason === "quota");
+    assert.equal(requests.length, 1);
+    requests.length = 0;
+    responseMode = "valid";
     const result = await runMultiAgentCognitivePipeline(params);
     const request = requests.find((item) => item.body?.parts || item.url.includes(":generateContent"));
     const promptText = request.body.parts?.[0]?.text || request.body.contents?.[0]?.parts?.[0]?.text || "";

@@ -1,9 +1,9 @@
 import { budgetCosts, budgetKinds, evaluateBudgetOption, maximumDirectCost, readBudgetOptions, type BudgetExperience, type budgetHistory } from "./quoteBudget";
 import type { CanalCliente } from "../types/enterprise";
 import { z } from "zod";
-import { requestGemini, requestGeminiJson, GeminiProgress } from "./geminiClient";
+import { requestGemini, requestGeminiJson, GeminiRequestError, GeminiProgress } from "./geminiClient";
 import { generatedProposalSchema, normalizeProposalTimeline, proposalResponseSchema } from "./proposalStructure";
-import { ProposalGenerationOptions } from "../types/proposal";
+import type { ProposalGenerationOptions, ProposalEditorTarget } from "../types/proposal";
 import type { BudgetMarketReference } from "../../supabase/functions/_shared/budgetMarket.ts";
 import { assertQuoteFields } from "../../supabase/functions/_shared/inputConstraints.ts";
 
@@ -152,6 +152,40 @@ export async function suggestBudgetOptions(input: {
   return options.sort((a, b) => fit(a) - fit(b));
 }
 
+const editorFields = {
+  titulo_intervencion: { label: "título de la intervención", target: "draft-title" },
+  objetivo_general: { label: "objetivo general", target: "draft-objective" },
+  objetivos_especificos: { label: "objetivos específicos", target: "draft-objectives" },
+  metodologia_vivencial: { label: "metodología", target: "draft-methodology" },
+  impacto_esperado: { label: "impacto esperado", target: "draft-impact" },
+  fases_cronograma: { label: "fases del cronograma", target: "draft-timeline" },
+  marco_normativo_sst: { label: "marco de referencia", target: "draft-legal" },
+  requerimientos_empresa: { label: "requerimientos de la empresa", target: "draft-requirements" },
+} as const;
+
+type ProposalField = keyof typeof proposalResponseSchema.properties;
+const proposalFieldKeys = Object.keys(proposalResponseSchema.properties) as ProposalField[];
+
+export class IncompleteProposalError extends Error {
+  readonly editorTarget?: ProposalEditorTarget;
+
+  constructor(fields: ProposalField[]) {
+    const editable = fields.filter((field): field is keyof typeof editorFields => field in editorFields);
+    const labels = editable.map(field => editorFields[field].label);
+    super(labels.length
+      ? "Secciones pendientes del borrador de Gemini. " + new Intl.ListFormat("es").format(labels) + "."
+      : "Gemini no entregó un borrador completo después del segundo intento.");
+    this.editorTarget = editable.length ? editorFields[editable[0]].target : undefined;
+  }
+}
+
+function readProposalFields(value?: string) {
+  try {
+    const json: unknown = JSON.parse(value?.trim().replace(/^\x60\x60\x60(?:json)?\s*/i, "").replace(/\s*\x60\x60\x60$/, "") ?? "");
+    return z.record(z.string(), z.unknown()).safeParse(json).data ?? {};
+  } catch { return {}; }
+}
+
 export async function generateMethodologicalDraft(input: {
   company: string; nit: string; location: string; topic: string; participants: number; minutes: number; space: string;
   line: string; options: ProposalGenerationOptions; base?: string;
@@ -178,15 +212,48 @@ export async function generateMethodologicalDraft(input: {
       ? `CONTROL ESTRICTO DE PARÁMETROS: Respeta exactamente los parámetros recibidos (temática "${input.topic || "definida en prompt"}", ${input.participants} personas, ${input.minutes} minutos exactos, espacio ${input.space}, línea ${input.line}).`
       : `MODO IA LIBRE: Si el responsable lo solicita o faltan datos (como la temática), puedes definir o ajustar 'tematica_sugerida', 'duracion_horas_sugerida', 'aforo_sugerido', 'espacio_sugerido' ("CERRADO"|"ABIERTO"|"CANCHA"|"AUDITORIO"|"MIXTO"), 'linea_sugerida' ("LUDICA"|"NO_LUDICA"|"MIXTA"), 'marco_normativo_sst' y 'requerimientos_empresa'.`;
   const system = `Redacta en español una propuesta metodológica SST formal y estructurada. ${modeGuidance} ${strictGuidance} Empieza con una propuesta de valor concreta para el cliente y explica por qué el formato responde a su contexto. Si hay una experiencia elegida, desarróllala con los recursos confirmados. Usa español natural y específico. Escribe una metodología narrativa con apertura, práctica central y cierre; describe cómo se prepara el espacio, cómo se forman los grupos, qué hace quien facilita y qué harán las personas. Da instrucciones, un ejemplo o situación realista y el resultado observable de cada fase; evita repetir el objetivo como si fuera la actividad. Ajusta la creatividad a la línea: en lúdica usa retos, estaciones o simulaciones seguras; en consultoría usa diagnósticos participativos, casos de decisión o ejercicios con entregables concretos. Indica condiciones, variantes para el espacio o participación y qué evidencias permiten evaluar el impacto. Sugiere también en 'materiales_sugeridos' los insumos y materiales pedagógicos o técnicos requeridos para la dinámica según el aforo. Aplica el enfoque y TODAS las instrucciones del responsable. Si se suministran recursos de una matriz revisada, respeta sus cantidades, grupos, turnos y perfiles. No agregues compromisos de personal, equipos ni compras sin avisar como recomendación. No inventes precios, tarifas ni costos en los textos. Los campos vacíos quedan por completar. No prometas resultados garantizados. Devuelve únicamente el JSON solicitado. Las fases deben comenzar en 0, ser consecutivas y terminar exactamente en la duración final.`;
-  const result = await requestGeminiStructuredContent(system, JSON.stringify(input), onProgress);
-  let raw: unknown;
-  try { raw = JSON.parse(result.text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")); }
-  catch { throw new Error("Gemini devolvió una respuesta que no se pudo interpretar. La propuesta anterior se conserva; vuelve a generar."); }
-  const parsed = generatedProposalSchema.safeParse(raw);
-  if (!parsed.success) throw new Error("La respuesta de Gemini no incluye todos los objetivos, la metodología y las fases requeridas. Vuelve a generar; tu documento anterior se conserva.");
+  const initial = await requestGeminiStructuredContent(system, JSON.stringify(input), onProgress).catch(error => {
+    if (error instanceof GeminiRequestError && error.reason === "incomplete") return null;
+    throw error;
+  });
+  const raw = readProposalFields(initial?.text);
+  let parsed = generatedProposalSchema.safeParse(raw);
+  let model = initial?.model ?? "Gemini";
+  if (!parsed.success) {
+    const invalid = new Set(parsed.error.issues.map(issue => issue.path[0]));
+    const missing = proposalFieldKeys.filter(field => invalid.has(field));
+    const preserved = Object.fromEntries(proposalFieldKeys.filter(field => !invalid.has(field) && Object.hasOwn(raw, field))
+      .map(field => [field, raw[field]]));
+    const repairSchema = {
+      type: "object",
+      properties: Object.fromEntries(missing.map(field => [field, proposalResponseSchema.properties[field]])),
+      required: proposalResponseSchema.required.filter(field => invalid.has(field)),
+    };
+    onProgress?.(missing.length === 1 && missing[0] === "fases_cronograma"
+      ? "Completando el cronograma…"
+      : "Completando las secciones pendientes…");
+    const repaired = await requestGemini({
+      system: system + " Completa los campos solicitados de un borrador previo. Usa las secciones válidas como contexto y responde únicamente con los campos pendientes. Respeta el presupuesto y la duración. Sé conciso y conserva los pasos necesarios para ejecutar la actividad.",
+      parts: [{ text: JSON.stringify({ solicitud: input, seccionesValidas: preserved, camposPendientes: missing }) }],
+      schema: repairSchema,
+    }).catch(error => {
+      if (error instanceof GeminiRequestError && error.reason === "incomplete") throw new IncompleteProposalError(missing);
+      throw error;
+    });
+    const patch = readProposalFields(repaired.text);
+    parsed = generatedProposalSchema.safeParse({
+      ...preserved,
+      ...Object.fromEntries(missing.filter(field => Object.hasOwn(patch, field)).map(field => [field, patch[field]])),
+    });
+    if (!parsed.success) {
+      const remaining = new Set(parsed.error.issues.map(issue => issue.path[0]));
+      throw new IncompleteProposalError(missing.filter(field => remaining.has(field)));
+    }
+    model = repaired.model;
+  }
   const targetMinutes =
     strictness === "ai_flexible" && parsed.data.duracion_horas_sugerida
       ? Math.max(15, Math.round(parsed.data.duracion_horas_sugerida * 60))
       : input.minutes;
-  return { ...parsed.data, fases_cronograma: normalizeProposalTimeline(parsed.data.fases_cronograma, targetMinutes), model: result.model };
+  return { ...parsed.data, fases_cronograma: normalizeProposalTimeline(parsed.data.fases_cronograma, targetMinutes), model };
 }

@@ -12,7 +12,7 @@ export interface GeminiRequest {
 }
 
 export class GeminiGatewayError extends Error {
-  constructor(message: string, public status = 502) { super(message); }
+  constructor(message: string, public status = 502, public code?: "incomplete_response" | "connection") { super(message); }
 }
 
 export async function executeGemini(
@@ -25,7 +25,7 @@ export async function executeGemini(
     const references = await readBudgetMarket(input.marketLine, input.marketTopic, parentSignal);
     return { model: "datos-abiertos-colombia", text: JSON.stringify(references) };
   }
-  if (!key) throw new GeminiGatewayError("Gemini no está configurado en el servidor. Configura GEMINI_API_KEY.", 503);
+  if (!key) throw new GeminiGatewayError("Gemini no está configurado en el servidor. Configura GEMINI_API_KEY.", 503, "connection");
   if (!input || ![undefined, "generate", "embed"].includes(input.operation)) throw new GeminiGatewayError("Operación de IA no válida.", 400);
   const embedding = input.operation === "embed";
   if (embedding ? !input.text?.trim() || input.text.length > 100000 : !Array.isArray(input.parts) || !input.parts.length) throw new GeminiGatewayError("La solicitud de IA no tiene contenido válido.", 400);
@@ -66,7 +66,7 @@ export async function executeGemini(
       }
       const candidate = data?.candidates?.[0];
       if (data?.promptFeedback?.blockReason) throw new GeminiGatewayError(`Gemini bloqueó la solicitud: ${data.promptFeedback.blockReason}.`, 422);
-      if (candidate?.finishReason === "MAX_TOKENS") throw new GeminiGatewayError("Gemini devolvió una respuesta incompleta. Reduce las instrucciones y vuelve a generar.", 422);
+      if (candidate?.finishReason === "MAX_TOKENS") throw new GeminiGatewayError("Gemini alcanzó el límite de longitud de la respuesta.", 422, "incomplete_response");
       const text = candidate?.content?.parts?.filter((part: { text?: string; thought?: boolean }) => !part.thought && typeof part.text === "string").map((part: { text: string }) => part.text).join("").trim();
       if (!text) throw new GeminiGatewayError(`Gemini respondió sin contenido. ${candidate?.finishReason ?? ""}`, 422);
       return { text, model: data.modelVersion || model };
@@ -76,7 +76,7 @@ export async function executeGemini(
         if (index < models.length - 1) continue;
         throw new GeminiGatewayError("Google no respondió dentro del tiempo de espera. El documento anterior se conserva.", 504);
       }
-      if (error instanceof TypeError) throw new GeminiGatewayError("El servidor no pudo conectar con Google. Intenta nuevamente.");
+      if (error instanceof TypeError) throw new GeminiGatewayError("El servidor no pudo conectar con Google.", 502, "connection");
       throw error;
     } finally { clearTimeout(timeout); parentSignal?.removeEventListener("abort", abort); }
   }

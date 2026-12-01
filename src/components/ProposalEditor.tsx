@@ -49,7 +49,7 @@ export function ProposalEditor({ draft, onChange }: ProposalEditorProps) {
         <textarea id="draft-requirements" rows={3} value={draft.requirements.join("\n")} onChange={(e) => onChange({ requirements: e.target.value.split("\n") })} />
       </div>
       <div className="proposal-editor-section">
-        <h3>Actividades y tiempos</h3>
+        <h3 id="draft-timeline" tabIndex={-1}>Actividades y tiempos</h3>
         <span>{totalProposalMinutes(draft.phases)} minutos en total</span>
       </div>
       <p className="proposal-editor-help">Al editar minutos, se actualiza la duración total del servicio. Las actividades quedan consecutivas.</p>

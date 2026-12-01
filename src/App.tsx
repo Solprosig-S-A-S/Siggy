@@ -80,7 +80,8 @@ const TechnicalInbox=React.lazy(()=>import("./components/technical/TechnicalInbo
 import { ModuloGobernanzaRag } from "./components/ModuloGobernanzaRag";
 import { bogotaDate, bogotaTime, getActualLocalEvents, loadLudicaCalendar, LudicaCalendarEvent } from "./services/ludicaCalendarService";
 import { budgetCosts, budgetHistory, readQuoteBudget, type QuoteBudget } from "./services/quoteBudget";
-import { generateMethodologicalDraft } from "./services/geminiProposalService";
+import { GeminiRequestError } from "./services/geminiClient";
+import { generateMethodologicalDraft, IncompleteProposalError } from "./services/geminiProposalService";
 import { batchRowToQuote } from "./services/batchQuoteRecordService";
 import { enqueueSchedulingRequest } from "./services/schedulingRequestService";
 import { isDispatchedBudgetQuote, mergeSavedQuotes, saveQuoteLocally } from "./services/quoteDraftService";
@@ -869,7 +870,9 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
   const generationContext = useRef("");
   generationContext.current = JSON.stringify([consecutivoActual, empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, canal,
-    nombreArl, tipoActividad, tematicaSst, duracionHoras, aforoPersonas, espacio, municipioZona, activityLocation, quoteBudget, generationOptions]);
+    nombreArl, tipoActividad, tematicaSst, duracionHoras, aforoPersonas, espacio, municipioZona, activityLocation, quoteBudget, generationOptions,
+    proposalDraft.title, proposalDraft.objective, proposalDraft.specificObjectives, proposalDraft.methodology,
+    proposalDraft.expectedImpact, proposalDraft.legalReference, proposalDraft.requirements, proposalDraft.phases]);
   const handleGenerateQuote = async (
     options: ProposalGenerationOptions = generationOptions,
     overrides?: GenerateQuoteOverrides
@@ -957,7 +960,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           experience: useBudget ? quoteBudget?.experience : undefined,
           resources: useBudget ? quoteBudget?.rows.map(({ kind, description, category, quantity, group, shift, level }) => ({ kind, description, category, quantity, group, shift, level })) : undefined,
         }, onGenerationProgress);
-        if (generationContext.current !== generationRequest) throw new Error("Los datos de la cotización cambiaron durante la generación. Vuelve a generarla con los datos actuales.");
+        if (generationContext.current !== generationRequest) throw new Error("Cambiaste datos o editaste la propuesta mientras Gemini respondía. Se conservaron tus cambios.");
         requirePermission("generate");
         const audit = scanPayloadForMonetaryLeakage({
           title: draft.titulo_intervencion,
@@ -1402,7 +1405,13 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : "No fue posible generar la propuesta. Intenta nuevamente.";
-      setGenerationFeedback({ state: "error", message });
+      if (error instanceof IncompleteProposalError) {
+        setGenerationFeedback({ state: "error", reason: "incomplete", message, editorTarget: error.editorTarget });
+      } else if (error instanceof GeminiRequestError && (error.reason === "connection" || error.reason === "quota")) {
+        setGenerationFeedback({ state: "error", reason: error.reason, message });
+      } else {
+        setGenerationFeedback({ state: "error", message });
+      }
       setOperationBanner({ tone: "danger", text: message });
     } finally {
       setIsRunningPipeline(false);

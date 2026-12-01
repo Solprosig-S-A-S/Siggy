@@ -16,6 +16,6 @@ Deno.serve(async req => {
     return jsonResponse(await executeGemini(JSON.parse(raw), Deno.env.get("GEMINI_API_KEY") || "", req.signal));
   } catch (error) {
     if (error instanceof AccessError) return jsonResponse({ message: error.message }, error.status);
-    return jsonResponse({ message: error instanceof Error ? error.message : "No se pudo completar la solicitud de Gemini." }, error instanceof GeminiGatewayError ? error.status : 400);
+    return jsonResponse({ message: error instanceof Error ? error.message : "No se pudo completar la solicitud de Gemini.", code: error instanceof GeminiGatewayError ? error.code : undefined }, error instanceof GeminiGatewayError ? error.status : 400);
   }
 });

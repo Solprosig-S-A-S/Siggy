@@ -32,7 +32,7 @@ export default defineConfig(({ mode }) => {
           res.end(JSON.stringify(result));
         } catch (error) {
           res.statusCode = error instanceof GeminiGatewayError || error instanceof GatewaySessionError ? error.status : 400;
-          res.end(JSON.stringify({ message: error instanceof Error ? error.message : "No se pudo completar la solicitud." }));
+          res.end(JSON.stringify({ code: error instanceof GeminiGatewayError ? error.code : undefined, message: error instanceof Error ? error.message : "No se pudo completar la solicitud." }));
         }
       });
     },
