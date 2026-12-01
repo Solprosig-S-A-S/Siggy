@@ -1206,8 +1206,9 @@ export function TechnicalSections({
                 </button>
               ))}
             </div>
-            {data.state !== "closed" && canReviewTechnicalItem(actor, data, document) && clientReviewsEnabled && document.status === "submitted" && (
-              <TechnicalSupportReview workspaceId={data.core.id} document={document} />
+            {canReviewTechnicalItem(actor, data, document) && clientReviewsEnabled && document.status !== "draft" && (
+              <TechnicalSupportReview key={document.status + JSON.stringify(document.attachments)}
+                workspaceId={data.core.id} document={document} readOnly={data.state === "closed" || document.status !== "submitted"} />
             )}
             {document.reviewNotes && (
               <p className="technical-review-note">
