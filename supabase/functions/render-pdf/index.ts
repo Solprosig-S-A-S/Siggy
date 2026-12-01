@@ -1,4 +1,5 @@
 import { quotationDocumentHash, quotationPdfPath } from "../_shared/quotationAcceptanceToken.ts";
+import { hasConfirmedQuotationBudget } from "../_shared/quotationBudgetGate.ts";
 import { readRequestText } from "../_shared/requestBody.ts";
 import { hasCoordinates, normalizeMapLocation } from "../_shared/location.ts";
 import { requireAccess, assertLine, AccessError } from "../_shared/authorization.ts";
@@ -36,6 +37,9 @@ Deno.serve(async req => {
       const { data: signed, error: signError } = await client.storage.from("propuestas-pdf").createSignedUrl(path, 300, options);
       if (signError || !signed?.signedUrl) throw new Error("No se pudo abrir el PDF archivado.");
       return jsonResponse({ status: "ARCHIVED_PDF", url: signed.signedUrl });
+    }
+    if (!["DESPACHADO", "EJECUTADO_AUDITADO"].includes(quote.estado) && !hasConfirmedQuotationBudget(quote)) {
+      return jsonResponse({ message: "Confirma el presupuesto y guarda la propuesta generada antes de emitir los PDF." }, 409);
     }
     const venue = normalizeMapLocation(quote.activity_location || technical.ubicacion_actividad);
     if (!hasCoordinates(venue)) throw new Error("Selecciona y guarda la ubicación de la actividad en el mapa antes de emitir el documento.");

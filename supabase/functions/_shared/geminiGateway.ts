@@ -1,6 +1,10 @@
+import { readBudgetMarket } from "./budgetMarket.ts";
+
 /** Shared by the local Vite server and the deployed Edge Function. Never imported by the browser. */
 export interface GeminiRequest {
-  operation?: "generate" | "embed";
+  operation?: "generate" | "embed" | "budget-market";
+  marketLine?: string;
+  marketTopic?: string;
   system?: string;
   parts?: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }>;
   schema?: Record<string, unknown>;
@@ -17,6 +21,10 @@ export async function executeGemini(
   parentSignal?: AbortSignal,
   profile?: "support-scan",
 ) {
+  if (input?.operation === "budget-market") {
+    const references = await readBudgetMarket(input.marketLine, input.marketTopic, parentSignal);
+    return { model: "datos-abiertos-colombia", text: JSON.stringify(references) };
+  }
   if (!key) throw new GeminiGatewayError("Gemini no está configurado en el servidor. Configura GEMINI_API_KEY.", 503);
   if (!input || ![undefined, "generate", "embed"].includes(input.operation)) throw new GeminiGatewayError("Operación de IA no válida.", 400);
   const embedding = input.operation === "embed";

@@ -179,9 +179,21 @@ function find(node, predicate) {
   const originalFetch = global.fetch;
   const requests = [];
   let responseMode = "valid";
+  const marketReferences = [{ item: "Cartulina x 10", price: 3703, unit: "Paquete", date: "2026-11-26" }];
+  const { hasConfirmedQuotationBudget } = load("supabase/functions/_shared/quotationBudgetGate.ts");
+  const confirmedQuote = {
+    requires_financial_review: false,
+    propuesta_tecnica_payload: { flujo_presupuesto: true },
+    propuesta_economica_payload: { matriz_presupuesto: { reviewed: true }, matriz_generada: "version" },
+  };
+  assert.equal(hasConfirmedQuotationBudget(confirmedQuote), true);
+  assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, requires_financial_review: true }), false);
+  assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, propuesta_economica_payload: {} }), false);
+  assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, propuesta_tecnica_payload: {} }), false);
   global.fetch = async (url, options) => {
     const body = JSON.parse(options.body);
     requests.push({ url, body });
+    if (body.operation === "budget-market") return { ok: true, json: async () => ({ model: "datos-abiertos-colombia", text: JSON.stringify(marketReferences) }) };
     if (body.operation === "embed" || url.includes(":embedContent")) return { ok: true, json: async () => ({ model: "gemini-embedding-001", vector: Array(768).fill(.1), embedding: { values: Array(768).fill(.1) } }) };
     assert.ok(url.includes("gemini-gateway") || url.includes("/api/gemini") || url.includes(":generateContent"));
     if (responseMode === "quota") return { ok: false, status: 429, json: async () => ({ message: "Límite de cuota alcanzado en Gemini." }) };
@@ -190,15 +202,20 @@ function find(node, predicate) {
   };
   try {
     responseMode = "budget";
-    const { generateMethodologicalDraft, suggestBudgetOptions } = load("src/services/geminiProposalService.ts");
+    const { generateMethodologicalDraft, getBudgetMarketReferences, suggestBudgetOptions } = load("src/services/geminiProposalService.ts");
+    const references = await getBudgetMarketReferences("LUDICA", "Comunicación");
+    assert.deepEqual(references, marketReferences);
+    assert.deepEqual(requests.shift().body, { operation: "budget-market", marketLine: "LUDICA", marketTopic: "Comunicación" });
     const generatedBudgets = await suggestBudgetOptions({
       topic: budgetScope.topic, participants: 35, hours: 2, space: "ABIERTO", line: budgetScope.line,
-      channel: budgetScope.channel, clientAmount: 350000, examples: comparable,
+      channel: budgetScope.channel, clientAmount: 350000, examples: comparable, marketReferences: references,
     });
     assert.equal(generatedBudgets.length, 2);
     const budgetRequest = requests.shift().body;
     const budgetPrompt = JSON.parse(budgetRequest.parts[0].text);
     assert.equal(budgetPrompt.clientAmount, 350000);
+    assert.deepEqual(budgetPrompt.marketReferences, marketReferences);
+    assert.ok(generatedBudgets.every(option => option.rows.every(row => row.estimate)));
     assert.equal(budgetPrompt.markupPercent, 18);
     assert.equal(budgetPrompt.directCostLimit, maximumDirectCost(350000, "ARL_SURA"));
     assert.equal(budgetPrompt.examples[0].rows[0].unitCost, 2000);

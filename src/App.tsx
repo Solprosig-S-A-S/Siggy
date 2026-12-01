@@ -515,8 +515,9 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
   const canSeeFinancials = canSeeEconomics(currentRole, currentLine);
   const storedActiveQuote = cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual);
-  const budgetFlow = Boolean(quoteBudget || !storedActiveQuote || storedActiveQuote.propuesta_tecnica_payload.flujo_presupuesto === true);
-  const lockedBudget = Boolean(budgetFlow && (storedActiveQuote?.estado === "DESPACHADO" || storedActiveQuote?.estado === "EJECUTADO_AUDITADO"));
+  const quoteArchived = storedActiveQuote?.estado === "DESPACHADO" || storedActiveQuote?.estado === "EJECUTADO_AUDITADO";
+  const budgetFlow = !quoteArchived || Boolean(quoteBudget || storedActiveQuote?.propuesta_tecnica_payload.flujo_presupuesto === true);
+  const lockedBudget = budgetFlow && quoteArchived;
   const budgetCategories = [...new Set(cotizacionesGuardadas
     .filter(row => row.linea_operativa === currentLine && row.tematica.trim().toLowerCase() === tematicaSst.trim().toLowerCase())
     .flatMap(row => readQuoteBudget(row.propuesta_economica_payload.matriz_presupuesto)?.rows.map(item => item.category.trim()).filter(Boolean) ?? []))].sort();
@@ -524,6 +525,10 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     topic: tematicaSst, channel: canal, line: currentLine, participants: aforoPersonas, activeCode: consecutivoActual,
   }) : [], [canSeeFinancials, cotizacionesGuardadas, tematicaSst, canal, currentLine, aforoPersonas, consecutivoActual]);
   const pricedBudget = canSeeFinancials && quoteBudget ? budgetCosts(quoteBudget, canal) : null;
+  const budgetConfirmed = Boolean(quoteBudget?.reviewed && pricedBudget?.valid);
+  const requireBudgetReview = () => {
+    setQuoteBudget(previous => previous?.reviewed && !lockedBudget ? { ...previous, reviewed: false } : previous);
+  };
   const budgetSupplies = quoteBudget?.rows.flatMap(row => row.kind === "material" || row.kind === "otro" ? [{
     sku: "", nombre_insumo: row.description, costo_unitario: row.unitCost ?? 0, proveedor_principal: "",
     cantidad: row.quantity ?? 0,
@@ -877,10 +882,12 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     const started = performance.now();
     try {
       requirePermission("generate");
-      if (lockedBudget) throw new Error("La propuesta enviada está cerrada.");
+      if (quoteArchived) throw new Error("La propuesta enviada está cerrada.");
+      if (!budgetConfirmed) throw new Error(canSeeFinancials
+        ? "Completa y confirma la matriz de presupuesto antes de generar la cotización."
+        : "Operaciones o Dirección debe confirmar el presupuesto y generar la cotización.");
       const useBudget = !overrides && budgetFlow && canSeeFinancials;
       const planningDraft = !overrides && budgetFlow;
-      if (useBudget && (!quoteBudget?.reviewed || !pricedBudget?.valid)) throw new Error("Completa y confirma la matriz de presupuesto antes de generar la cotización.");
       const effectiveLine = overrides?.line ?? tipoActividad;
       const effectiveTopic = (overrides?.topic ?? tematicaSst).trim();
       const effectiveHours = overrides?.hours ?? duracionHoras;
@@ -1463,9 +1470,10 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         }
         return;
       }
+      if (!quoteArchived && !budgetConfirmed) throw new Error("Confirma el presupuesto antes de exportar la cotización.");
       if (!hasCoordinates(activityLocation)) throw new Error("Selecciona el lugar de la actividad en el mapa antes de emitir el documento.");
-      if (tipoSalida === "1B" && budgetFlow && !lockedBudget && (!storedActiveQuote || buildCurrentQuoteSnapshot(storedActiveQuote).requires_financial_review)) {
-        throw new Error("Completa la matriz y genera la propuesta antes de exportar el PDF económico.");
+      if (!quoteArchived && (!storedActiveQuote || buildCurrentQuoteSnapshot(storedActiveQuote).requires_financial_review)) {
+        throw new Error("Genera la propuesta con el presupuesto confirmado antes de exportar el PDF.");
       }
       const exported = exportQuotationDocument(buildDocumentInput(orientation), tipoSalida, mode);
 
@@ -1530,7 +1538,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
      if (isRunningPipeline) throw new Error("Espera a que termine de generarse la propuesta.");
     if (lockedBudget) throw new Error("Esta cotización ya fue despachada.");
      const snapshot = buildCurrentQuoteSnapshot(currentQuote);
-    if (budgetFlow && !quoteBudget?.reviewed) throw new Error("Completa y confirma la matriz antes del despacho.");
+    if (budgetFlow && !budgetConfirmed) throw new Error("Completa y confirma la matriz antes del despacho.");
      if (snapshot.requires_financial_review) throw new Error("Completa la revisión económica antes de enviar la cotización.");
      const saved = await SupabaseEnterpriseRepository.saveCurrentQuote(snapshot);
      if (!saved.savedInCloud) throw new Error("La cotización debe estar guardada en Supabase para enviarla.");
@@ -2037,26 +2045,31 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           canal={canal}
           setCanal={value => {
             setCanal(value);
-            setQuoteBudget(previous => previous && !lockedBudget ? { ...previous, reviewed: false } : previous);
+            if (value !== canal) requireBudgetReview();
           }}
           nombreArl={nombreArl}
           setNombreArl={setNombreArl}
           tipoActividad={tipoActividad}
-          setTipoActividad={setTipoActividad}
+          setTipoActividad={value => { if (value !== tipoActividad) requireBudgetReview(); setTipoActividad(value); }}
           tematicaSst={tematicaSst}
-          setTematicaSst={setTematicaSst}
+          setTematicaSst={value => { if (value !== tematicaSst) requireBudgetReview(); setTematicaSst(value); }}
           tematicasChips={Array.from(new Set([...TEMATICAS_SST_CHIPS, ...bancoRag.map(d => (d.tematica_sst || d.tematica || "").trim()).filter(Boolean), ...bancoRag.map(d => (d.titulo || "").trim()).filter(Boolean)]))}
           espacio={espacio}
-          setEspacio={setEspacio}
+          setEspacio={value => { if (value !== espacio) requireBudgetReview(); setEspacio(value); }}
           espaciosChips={ESPACIOS_CHIPS}
           aforoPersonas={aforoPersonas}
-          setAforoPersonas={setAforoPersonas}
+          setAforoPersonas={value => { if (value !== aforoPersonas) requireBudgetReview(); setAforoPersonas(value); }}
           duracionHoras={duracionHoras}
-          setDuracionHoras={setDuracionHoras}
+          setDuracionHoras={value => { if (value !== duracionHoras) requireBudgetReview(); setDuracionHoras(value); }}
           municipioZona={municipioZona}
           activityLocation={activityLocation}
           locationLocked={scheduledActivities.some(event => event.consecutivo_siggy === consecutivoActual && event.status !== "cancelled")}
-          onLocationChange={place => { assertAccount(); setActivityLocation(place); setMunicipioZona(place?.municipality || ""); }}
+          onLocationChange={place => {
+            assertAccount();
+            if (place?.latitude !== activityLocation?.latitude || place?.longitude !== activityLocation?.longitude) requireBudgetReview();
+            setActivityLocation(place);
+            setMunicipioZona(place?.municipality || "");
+          }}
           empresaNombre={empresaNombre}
           setEmpresaNombre={setEmpresaNombre}
           empresaNit={empresaNit}
@@ -2116,6 +2129,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
               .finally(() => setCatalogImagesLoading(false));
           } } : undefined}
           budgetFlow={budgetFlow}
+          budgetConfirmed={budgetConfirmed}
+          quoteArchived={quoteArchived}
           budgetLocked={lockedBudget || isRunningPipeline}
           onChangeBudget={budget => {
             if (!canSeeFinancials || lockedBudget || isRunningPipeline) return;

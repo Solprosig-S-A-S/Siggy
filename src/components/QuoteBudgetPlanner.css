@@ -55,6 +55,22 @@
 }
 .quote-budget-money > input.input-clean { min-width: 0; border-radius: 0 .4rem .4rem 0; }
 .quote-budget-ai { padding-bottom: 1rem; border-bottom: 1px solid var(--border-hairline, #dae3ef); }
+.quote-budget-market-toggle {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  justify-self: start;
+}
+.quote-budget-market-toggle input { margin: 0; }
+.quote-budget-gate {
+  width: calc(100% - 32px);
+  max-width: 1376px;
+  margin: .75rem auto;
+  padding: .75rem 1rem;
+  border-left: 3px solid var(--area-color, #315ca2);
+  background: var(--bg-surface, #fff);
+  color: var(--ink-primary, #142339);
+}
 .quote-budget-resource-heading h3 { font-size: 1.05rem; }
 .quote-budget-empty {
   padding: .85rem 1rem;

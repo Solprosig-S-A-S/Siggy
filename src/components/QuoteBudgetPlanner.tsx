@@ -3,6 +3,7 @@ import { FIELD_LIMITS } from "../../supabase/functions/_shared/inputConstraints.
 import type { CanalCliente } from "../types/enterprise";
 import { budgetCosts, evaluateBudgetOption, budgetKinds, budgetNumber, budgetSuggestions, newBudgetRow, type BudgetOption, type BudgetRow, type QuoteBudget } from "../services/quoteBudget";
 import type { QuoteIdea } from "../services/geminiProposalService";
+import { budgetMarketSource, type BudgetMarketReference } from "../../supabase/functions/_shared/budgetMarket.ts";
 import "./QuoteBudgetPlanner.css";
 
 const emptyBudget: QuoteBudget = { clientAmount: null, rows: [], reviewed: false };
@@ -16,15 +17,16 @@ interface Props {
   historyCount: number;
   brief: string;
   onBriefChange: (brief: string) => void;
-  suggestOptions: (clientAmount: number | null, fitOnly: boolean) => Promise<BudgetOption[]>;
+  getMarketReferences: () => Promise<BudgetMarketReference[]>;
+  suggestOptions: (clientAmount: number | null, fitOnly: boolean, marketReferences: BudgetMarketReference[]) => Promise<BudgetOption[]>;
   readOnly: boolean;
   onChange: (plan: QuoteBudget) => void;
-  suggestIdeas: (clientAmount: number | null) => Promise<QuoteIdea[]>;
+  suggestIdeas: (clientAmount: number | null, marketReferences: BudgetMarketReference[]) => Promise<QuoteIdea[]>;
   chooseIdea: (idea: QuoteIdea) => void;
   suggest: (clientAmount: number | null) => Promise<unknown[]>;
 }
 
-export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, brief, onBriefChange, suggestOptions, readOnly, onChange, suggest, suggestIdeas, chooseIdea }: Props) {
+export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, brief, onBriefChange, getMarketReferences, suggestOptions, readOnly, onChange, suggest, suggestIdeas, chooseIdea }: Props) {
   const categoriesId = useId();
   const [suggestions, setSuggestions] = useState<BudgetRow[]>([]);
   const [ideas, setIdeas] = useState<QuoteIdea[]>([]);
@@ -32,6 +34,8 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
   const [options, setOptions] = useState<BudgetOption[]>([]);
   const [pending, setPending] = useState<"resources" | "ideas" | "options" | null>(null);
   const [message, setMessage] = useState("");
+  const [useMarket, setUseMarket] = useState(false);
+  const [marketResult, setMarketResult] = useState<BudgetMarketReference[] | null>(null);
   const current = plan ?? emptyBudget;
   const { financial, valid, pending: rowsPending } = budgetCosts(current, channel);
   const comparisons = options.map(option => ({ option, ...evaluateBudgetOption(option, channel, current.clientAmount) }));
@@ -60,11 +64,19 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
     }
   };
 
+  const loadMarketReferences = async () => {
+    if (!useMarket) return [];
+    setMarketResult(null);
+    const references = await getMarketReferences().catch(() => []);
+    setMarketResult(references);
+    return references;
+  };
+
   const requestOptions = async (fitOnly = false) => {
     setPending("options");
     setMessage("");
     try {
-      setOptions(await suggestOptions(current.clientAmount, fitOnly));
+      setOptions(await suggestOptions(current.clientAmount, fitOnly, await loadMarketReferences()));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "No se pudieron proponer presupuestos.");
     } finally { setPending(null); }
@@ -75,7 +87,7 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
     setMessage("");
     setIdeas([]);
     try {
-      setIdeas(await suggestIdeas(current.clientAmount));
+      setIdeas(await suggestIdeas(current.clientAmount, await loadMarketReferences()));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "No se pudieron sugerir ideas.");
     } finally {
@@ -113,6 +125,11 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
             <small>Déjalo vacío para comparar precios estimados.</small>
           </label>
         </div>
+        {!readOnly && <label className="quote-budget-market-toggle">
+          <input type="checkbox" checked={useMarket} disabled={pending !== null}
+            onChange={event => { setUseMarket(event.target.checked); setMarketResult(null); }} />
+          <span>Consultar referencias de internet</span>
+        </label>}
         <div className="quote-budget-actions quote-budget-ai">
           <button type="button" className="action-btn-primary" disabled={pending !== null || readOnly}
             onClick={() => void requestOptions()}>{pending === "options" ? "Preparando presupuestos…" : "Proponer presupuestos con IA"}</button>
@@ -121,6 +138,16 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
           {historyCount > 0 && <small>{historyCount === 1 ? "1 matriz anterior comparable" : `${historyCount} matrices anteriores comparables`}</small>}
           {chosenIdea && <span>Idea elegida <strong>{chosenIdea.title}</strong></span>}
         </div>
+        {useMarket && marketResult && (marketResult.length > 0
+          ? <details className="quote-budget-experience">
+            <summary>Referencias de compra en Colombia ({marketResult.length})</summary>
+            <p>Precios históricos. Verifica la presentación, el precio y la disponibilidad antes de confirmar.</p>
+            <ul>{marketResult.map(({ item, price, unit, date }, index) => <li key={index}>
+              {item} · {cop.format(price)}{unit ? " / " + unit : ""}{date ? " · " + date.slice(0, 10) : ""}
+            </li>)}</ul>
+            <a href={budgetMarketSource} target="_blank" rel="noreferrer">Ver datos de la Tienda Virtual del Estado Colombiano</a>
+          </details>
+          : <small role="status">Sin referencias en línea. La IA puede sugerir ideas y usar estimaciones.</small>)}
         {ideas.length > 0 && <ul className="quote-budget-ideas">
           {ideas.map((idea, index) => <li key={index}>
             <strong>{idea.title}</strong> <p>{idea.description}</p>

@@ -38,7 +38,7 @@ import { formatCOPCurrency } from "../lib/supabase";
 import { AgentExecutionStepLog } from "../services/geminiMultiAgentEngine";
 import { ProposalEditor, ProposalSummary } from "./ProposalEditor";
 import { ProposalApproach, ProposalGenerationOptions, StructuredProposalDraft } from "../types/proposal";
-import { sugerirInsumosConGemini, suggestBudgetOptions, suggestQuoteIdeas, InsumoSugeridoIA } from "../services/geminiProposalService";
+import { sugerirInsumosConGemini, getBudgetMarketReferences, suggestBudgetOptions, suggestQuoteIdeas, InsumoSugeridoIA } from "../services/geminiProposalService";
 
 export interface ItemGastoPresupuestado {
   id: string;
@@ -142,6 +142,8 @@ interface CotizadorTriPanelProps {
   quoteVersions?: React.ReactNode;
   catalogPhotos?: { count: number; loading: boolean; add: () => void };
   budgetFlow: boolean;
+  budgetConfirmed: boolean;
+  quoteArchived: boolean;
   budgetLocked: boolean;
   onChangeBudget: (budget: QuoteBudget) => void;
   onUpdateProposal: (patch: Partial<StructuredProposalDraft>) => void;
@@ -237,7 +239,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   onUpdateObjective,
   buildDocumentInput,
   proposalDraft,
-  quoteBudget, budgetCategories, budgetExamples, budgetFlow, budgetLocked, onChangeBudget, onNewQuote, catalogPhotos, quoteVersions,
+  quoteBudget, budgetCategories, budgetExamples, budgetFlow, budgetConfirmed, quoteArchived, budgetLocked, onChangeBudget, onNewQuote, catalogPhotos, quoteVersions,
   onUpdateProposal,
   generationOptions,
   onChangeGenerationOptions,
@@ -710,7 +712,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
     {generationFeedback.state === "success" && <button type="button" onClick={handleViewDocument}>Ver documento generado ↓</button>}
   </div> : null;
 
+  const generationBlocked = !budgetConfirmed || quoteArchived || isRunningPipeline;
+  const exportBlocked = !budgetConfirmed && !quoteArchived;
   const handleRunPipelineWithMobileSwitch = () => {
+    if (generationBlocked) return;
     handleGenerateQuote({ ...generationOptions, approach: enfoque, instructions: customPrompt });
     if (typeof window !== "undefined" && window.innerWidth <= 900) {
       setMobileCol(2);
@@ -743,7 +748,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             <button type="button" className="action-btn-outline" disabled={isRunningPipeline} onClick={onNewQuote}>Nueva cotización</button>
             {catalogPhotos && <button type="button" className="action-btn-outline" disabled={catalogPhotos.loading || isRunningPipeline}
               onClick={catalogPhotos.add}>{catalogPhotos.loading ? "Cargando fotos…" : "Añadir fotos del catálogo (" + catalogPhotos.count + ")"}</button>}
-            <button type="button" className="action-btn-outline" onClick={handleViewDocument}>
+            <button type="button" className="action-btn-outline" disabled={exportBlocked} onClick={handleViewDocument}>
               Ver propuesta <span aria-hidden="true">↓</span>
             </button>
           </div>
@@ -794,19 +799,24 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
       </div>
 
       {quoteVersions}
+      {!budgetConfirmed && !quoteArchived && <p className="quote-budget-gate" role="status">
+        {canSeeFinancials ? "Confirma el presupuesto para habilitar la generación y exportación de la cotización."
+          : "Operaciones o Dirección debe confirmar el presupuesto y generar la cotización."}
+      </p>}
       {budgetFlow && canSeeFinancials && <QuoteBudgetPlanner
         key={JSON.stringify([consecutivoActual, tematicaSst, tipoActividad, aforoPersonas, espacio, duracionHoras, canal])}
         plan={quoteBudget} channel={canal} categories={budgetCategories} readOnly={budgetLocked} onChange={onChangeBudget}
         historyCount={budgetExamples.length}
         brief={generationOptions.instructions ?? ""}
         onBriefChange={instructions => onChangeGenerationOptions({ ...generationOptions, instructions })}
-        suggestOptions={(clientAmount, fitOnly) => suggestBudgetOptions({
+        getMarketReferences={() => getBudgetMarketReferences(tipoActividad, tematicaSst)}
+        suggestOptions={(clientAmount, fitOnly, marketReferences) => suggestBudgetOptions({
           topic: tematicaSst, participants: aforoPersonas, hours: duracionHoras, space: espacio,
-          line: tipoActividad, channel: canal, clientAmount, examples: budgetExamples, instructions: generationOptions.instructions, fitOnly,
+          line: tipoActividad, channel: canal, clientAmount, examples: budgetExamples, instructions: generationOptions.instructions, fitOnly, marketReferences,
         })}
-        suggestIdeas={clientAmount => suggestQuoteIdeas({
+        suggestIdeas={(clientAmount, marketReferences) => suggestQuoteIdeas({
           topic: tematicaSst, participants: aforoPersonas, space: espacio, hours: duracionHoras,
-          line: tipoActividad, instructions: generationOptions.instructions, clientAmount,
+          line: tipoActividad, instructions: generationOptions.instructions, clientAmount, marketReferences,
         })}
         chooseIdea={idea => {
           const base = [idea.title, idea.description].join(". ");
@@ -1814,7 +1824,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               className="action-btn-primary"
               style={{ width: "100%", height: 46, marginTop: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
               onClick={handleRunPipelineWithMobileSwitch}
-              disabled={isRunningPipeline}
+              disabled={generationBlocked}
             >
               <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
               <span>{isRunningPipeline
@@ -1827,6 +1837,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <button
                 type="button"
                 className="action-btn-primary mobile-dock-btn"
+                disabled={exportBlocked}
                 onClick={() => setMobileCol(2)}
               >
                 <span>Continuar a Metodología con Gemini (Paso 2)</span>
@@ -2060,7 +2071,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       type="button"
                       className="action-btn-primary"
                       onClick={handleRunPipelineWithMobileSwitch}
-                      disabled={isRunningPipeline}
+                      disabled={generationBlocked}
                     >
                       <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.3}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
                       <span>{isRunningPipeline ? "Generando…" : "Generar con Gemini"}</span>
@@ -2209,6 +2220,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 type="button"
                 className="action-btn-outline"
                 style={{ fontSize: 12, padding: "0 14px", height: 38 }}
+                disabled={exportBlocked}
                 onClick={() => handleBinaryPdfAction(previewTab === "SALIDA_1A_SIN_PRECIOS" ? "1A" : "1B", "OPEN", docOrientation)}
               >
                 <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
@@ -2217,6 +2229,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <button
                 type="button"
                 className="btn-primary-pdf"
+                disabled={exportBlocked}
                 onClick={() => handleBinaryPdfAction(previewTab === "SALIDA_1A_SIN_PRECIOS" ? "1A" : "1B", "DOWNLOAD", docOrientation)}
               >
                 <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.3} strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -2229,7 +2242,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!quickUpdateText.trim() || isRunningPipeline) return;
+                if (!quickUpdateText.trim() || generationBlocked) return;
                 onChangeGenerationOptions({
                   ...generationOptions,
                   sourceMode: "mejorar_actual",
@@ -2267,7 +2280,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <button
                 type="submit"
                 className="action-btn-primary"
-                disabled={isRunningPipeline || !quickUpdateText.trim()}
+                disabled={generationBlocked || !quickUpdateText.trim()}
                 style={{ height: 36, padding: "0 14px", fontSize: 12, whiteSpace: "nowrap" }}
               >
                 {isRunningPipeline ? "Actualizando..." : "Actualizar con IA"}
@@ -3339,6 +3352,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <button
                 type="button"
                 className="action-btn-outline"
+                disabled={exportBlocked}
                 onClick={() => handleBinaryPdfAction("1A", "DOWNLOAD", docOrientation)}
               >
                 Descargar PDF sin precios
@@ -3347,6 +3361,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 <button
                   type="button"
                   className="action-btn-outline"
+                  disabled={exportBlocked}
                   onClick={() => handleBinaryPdfAction("1B", "DOWNLOAD", docOrientation)}
                 >
                   Descargar PDF financiero ({canal === "ARL_SURA" ? "0% IVA" : "19% IVA"})
@@ -3356,7 +3371,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 <button
                   type="button"
                   className="action-btn-primary"
-                  disabled={budgetFlow && (budgetLocked || !quoteBudget?.reviewed)}
+                  disabled={budgetFlow && (budgetLocked || !budgetConfirmed)}
                   onClick={handleDispatchDualQuote}
                 >
                   Enviar propuesta
@@ -3381,6 +3396,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <button
                 type="button"
                 className="action-btn-primary mobile-dock-btn"
+                disabled={exportBlocked}
                 onClick={() => handleBinaryPdfAction(canSeeFinancials ? "1B" : "1A", "DOWNLOAD", docOrientation)}
                 title="Descargar propuesta oficial en PDF"
               >
