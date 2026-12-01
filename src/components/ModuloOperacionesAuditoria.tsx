@@ -1,3 +1,4 @@
+import type { HomeSectionRequest } from "./WebHomeQueue";
 // ========================================================================================
 // MÓDULO 5: ADMINISTRACIÓN, BLOQUEO PILA, OCR MULTIMODAL Y AUDITORÍA SURA (OPERACIONES)
 // ========================================================================================
@@ -13,9 +14,10 @@ import {
   AnalyzedPilaDocument,
 } from "../services/documentVisionService";
 import { bogotaDate, LudicaCalendarEvent } from "../services/ludicaCalendarService";
-import { ModuloCuentasCobroFacilitador } from "./ModuloCuentasCobroFacilitador";
+const ModuloCuentasCobroFacilitador = React.lazy(() => import("./ModuloCuentasCobroFacilitador").then(module => ({ default: module.ModuloCuentasCobroFacilitador })));
 
 interface ModuloOperacionesAuditoriaProps {
+  homeSection?: HomeSectionRequest;
   consecutivoActual: string;
   facilitadores: FacilitadorConPila[];
   bandejaOperaciones: BandejaCorreoOperacionesRecord[];
@@ -27,6 +29,7 @@ interface ModuloOperacionesAuditoriaProps {
 }
 
 export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProps> = ({
+  homeSection,
   consecutivoActual,
   facilitadores,
   bandejaOperaciones,
@@ -79,7 +82,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
     setFormEmail("");
     setFormPlanilla("");
   };
-  const [activeSubTab, setActiveSubTab] = useState<"CUENTAS_COBRO" | "PILA_OCR" | "BANDEJA_SURA">("CUENTAS_COBRO");
+  const [activeSubTab, setActiveSubTab] = useState<"CUENTAS_COBRO" | "PILA_OCR" | "BANDEJA_SURA">(homeSection?.section === "PILA_OCR" ? "PILA_OCR" : "CUENTAS_COBRO");
   const [operacionesFilterState, setOperacionesFilterState] = useState<"TODOS" | "HABILITADOS" | "BLOQUEADOS">("TODOS");
   const [operacionesSearchQuery, setOperacionesSearchQuery] = useState<string>("");
 
@@ -180,11 +183,13 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
 
       {/* SUB-PESTAÑA 1: GESTIÓN Y LIQUIDACIÓN DE CUENTAS DE COBRO */}
       {activeSubTab === "CUENTAS_COBRO" && (
-        <ModuloCuentasCobroFacilitador
+        <React.Suspense fallback={<p role="status">Cargando cuentas de cobro…</p>}>
+          <ModuloCuentasCobroFacilitador
           mode="OPERACIONES"
           facilitadores={facilitadores}
           calendarEvents={calendarEvents}
         />
+        </React.Suspense>
       )}
 
       {/* SUB-PESTAÑA 2: AUDITORÍA PILA, OCR Y DIRECTORIO DE FACILITADORES */}

@@ -1,8 +1,9 @@
+import type { HomeSectionRequest } from "./WebHomeQueue";
 import { hasCoordinates, openStreetMapUrl } from "../../supabase/functions/_shared/location.ts";
 import { isLocalFileUrl } from "../services/localPersistence";
 import { EMPTY_FACILITADOR } from "../lib/emptyEnterpriseData";
 import { bogotaDate, bogotaTime, LudicaCalendarEvent } from "../services/ludicaCalendarService";
-import { ModuloCuentasCobroFacilitador } from "./ModuloCuentasCobroFacilitador";
+const ModuloCuentasCobroFacilitador = React.lazy(() => import("./ModuloCuentasCobroFacilitador").then(module => ({ default: module.ModuloCuentasCobroFacilitador })));
 import { ModuloCarritoBodega } from "./ModuloCarritoBodega";
 // ========================================================================================
 // PORTAL DEL FACILITADOR EXTERNO (`facilitador_externo` - CIERRE DE BRECHAS #3 y #5)
@@ -22,6 +23,7 @@ import {
 } from "../services/supabaseRepository";
 
 interface PortalFacilitadorExternoProps {
+  homeSection?: HomeSectionRequest;
   technicalProjects?: React.ReactNode;
   technicalFocusKey?:string;
   lockedFacilitatorId?: string;
@@ -48,6 +50,7 @@ interface PortalFacilitadorExternoProps {
 export const PortalFacilitadorExterno: React.FC<
   PortalFacilitadorExternoProps
 > = ({
+  homeSection,
   technicalProjects,
   technicalFocusKey,
   lockedFacilitatorId,
@@ -81,6 +84,10 @@ export const PortalFacilitadorExterno: React.FC<
     useState<boolean>(false);
   const [portalSubTab, setPortalSubTab] = useState<"PILA_EVIDENCIAS" | "CUENTAS_COBRO" | "CARRITO_BODEGA" | "TECHNICAL_PROJECTS">("PILA_EVIDENCIAS");
   useEffect(()=>{if(technicalFocusKey)setPortalSubTab("TECHNICAL_PROJECTS");},[technicalFocusKey]);
+
+  useEffect(() => {
+    if (homeSection) setPortalSubTab(homeSection.section === "PILA_OCR" ? "PILA_EVIDENCIAS" : homeSection.section);
+  }, [homeSection]);
 
   const facilitadorActual =
     facilitadores.find((f) => f.id === selectedFacilitadorId) ??
@@ -487,12 +494,14 @@ export const PortalFacilitadorExterno: React.FC<
       {/* SECCIÓN 02: CUENTAS DE COBRO & LIQUIDACIÓN DE ACTIVIDADES DESDE EL CALENDARIO */}
       {portalSubTab === "CUENTAS_COBRO" && (
         <div>
+          <React.Suspense fallback={<p role="status">Cargando cuentas de cobro…</p>}>
           <ModuloCuentasCobroFacilitador
             mode="FACILITADOR"
             currentFacilitadorId={facilitadorActual.id}
             facilitadores={facilitadores}
             calendarEvents={agendaProgramada}
           />
+        </React.Suspense>
         </div>
       )}
 

@@ -75,15 +75,18 @@ function load(relative) {
 
 
 const scanFile = "supabase/functions/_shared/supportScanChecks.ts";
-const { parseSupportChecks } = load(scanFile);
+const { billingSupportScanSchema, parseSupportChecks } = load(scanFile);
 const exampleScan = {
   legibility: { status: "check", note: " El encabezado tiene reflejos. Escanear de nuevo. ", pages: [3, 1, 3, -4, "2", 1.5] },
-  completeness: { status: "check", note: "La hoja aparece girada.", pages: [2] },
+  completeness: { status: "check", note: "La hoja aparece girada.", field: " Encabezado ", correction: " Girar la segunda página. ", pages: [2] },
   alterations: { status: "invalid", note: "Esto no es un resultado válido.", pages: [3] },
 };
 const pdfScan = parseSupportChecks(exampleScan, true);
 assert.deepEqual(pdfScan.legibility, { status: "check", note: "El encabezado tiene reflejos. Escanear de nuevo.", pages: [1, 3] });
 assert.deepEqual(pdfScan.completeness.pages, [2]);
+assert.equal(pdfScan.completeness.field, "Encabezado");
+assert.equal(pdfScan.completeness.correction, "Girar la segunda página.");
+assert.deepEqual(billingSupportScanSchema.required, ["legibility", "completeness", "alterations"]);
 assert.equal(pdfScan.alterations.status, "unknown");
 assert.equal(pdfScan.company.status, "unknown");
 assert.deepEqual(parseSupportChecks(exampleScan, false).legibility.pages, []);

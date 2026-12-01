@@ -4,9 +4,11 @@ import {
   normalizeMapLocation,
 } from "../../supabase/functions/_shared/location.ts";
 import { getSupabaseClient } from "../lib/supabase";
+import { captureAccountGuard } from "../lib/accountStorage";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
 import {
   canManageCalendarCategory,
+  hasPermission,
   normalizeRole,
 } from "../../supabase/functions/_shared/accessControl.ts";
 import React, { useEffect, useRef, useState } from "react";
@@ -14,6 +16,7 @@ import {
   DinamicaRagItem,
   FacilitadorConPila,
   RolSistema,
+  type OrdenLogisticaRecord,
 } from "../types/enterprise";
 import {
   getLocalBacklogOrders,
@@ -45,6 +48,7 @@ interface Props {
   requestQuote?: string | null;
   onOpenQuote?: (code: string) => void;
   focusActivityId?: string | null;
+  logisticsOrders?: ReadonlyArray<Pick<OrdenLogisticaRecord, "cotizacion_codigo" | "estado_logistica">>;
   onOpenTechnical?: (workspaceId: string, assignmentId: string) => void;
 }
 type EventForm = {
@@ -93,6 +97,7 @@ export const LudicaCalendar: React.FC<Props> = ({
   requestQuote,
   onOpenQuote,
   focusActivityId,
+  logisticsOrders,
   onOpenTechnical,
 }) => {
   const [events, setEvents] =
@@ -109,6 +114,59 @@ export const LudicaCalendar: React.FC<Props> = ({
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<EventForm | null>(null);
   const [formError, setFormError] = useState("");
+  const [equipment, setEquipment] = useState<{ eventId: string; count?: number } | null>(null);
+  const original = form?.original;
+  const scheduleChanged = Boolean(form && original &&
+    (form.date !== bogotaDate(new Date(original.start_time)) || form.start !== bogotaTime(original.start_time) ||
+      form.end !== bogotaTime(original.end_time)));
+  const placeChanged = Boolean(form && original &&
+    (form.location?.latitude !== (original.activity_location?.latitude ?? original.latitude) ||
+      form.location?.longitude !== (original.activity_location?.longitude ?? original.longitude)));
+  const quoteCode = original?.consecutivo_siggy?.trim() || "";
+  const canCheckResources = hasPermission(currentRole, "logistics");
+  const changedEventId = (scheduleChanged || placeChanged) ? original?.id : undefined;
+  useEffect(() => {
+    if (!changedEventId || !canCheckResources) return;
+    let active = true;
+    const guard = captureAccountGuard();
+    const client = getSupabaseClient();
+    const timeout = AbortSignal.timeout(10000);
+    setEquipment(null);
+    async function checkReservations(eventId: string) {
+      if (!client) throw new Error("Conexión no disponible.");
+      const query = () => client.from("custodia_dispositivos").select("id")
+        .in("estado_prestamo", ["RESERVADO", "DESPACHADO", "EN_USO"]).abortSignal(timeout);
+      const [event, quote] = await Promise.all([
+        query().eq("evento_calendario_id", eventId),
+        quoteCode ? query().eq("consecutivo_siggy", quoteCode) : Promise.resolve({ data: [], error: null }),
+      ]);
+      guard();
+      if (event.error || quote.error) throw new Error("No se pudieron consultar las reservas.");
+      const count = new Set([...(event.data ?? []), ...(quote.data ?? [])].map(row => row.id)).size;
+      if (active) setEquipment({ eventId, count });
+    }
+    void checkReservations(changedEventId).catch(() => {
+      if (active) setEquipment({ eventId: changedEventId });
+    });
+    return () => { active = false; };
+  }, [quoteCode, canCheckResources, changedEventId]);
+
+  const linkedOrders = logisticsOrders?.filter(order => order.cotizacion_codigo === quoteCode &&
+    order.estado_logistica !== "ENTREGADO_EN_PLANTA") ?? [];
+  const scheduleWarnings: string[] = [];
+  if (form && (scheduleChanged || placeChanged)) {
+    if (form.facilitatorId) scheduleWarnings.push(scheduleChanged
+      ? "Vuelve a confirmar la disponibilidad del facilitador para el nuevo horario."
+      : "Comparte la nueva ubicación con el facilitador asignado.");
+    else scheduleWarnings.push("La actividad sigue sin facilitador asignado.");
+    if (quoteCode && !canCheckResources) scheduleWarnings.push("Pide a Operaciones que revise reservas y despachos de esta actividad.");
+    if (canCheckResources && changedEventId && equipment?.eventId !== changedEventId) scheduleWarnings.push("Consultando equipos asociados…");
+    if (canCheckResources && equipment?.eventId === changedEventId && equipment?.count === undefined) scheduleWarnings.push("No se pudieron comprobar los equipos asociados. Revisa las reservas con Operaciones.");
+    if (canCheckResources && equipment?.eventId === changedEventId && equipment?.count) scheduleWarnings.push(
+      equipment.count + (equipment.count === 1 ? " equipo vinculado requiere revisión." : " equipos vinculados requieren revisión."));
+    if (quoteCode && canCheckResources && linkedOrders.length) scheduleWarnings.push(
+      linkedOrders.length + (linkedOrders.length === 1 ? " despacho pendiente. Revisa la fecha y el destino con Logística." : " despachos pendientes. Revisa las fechas y el destino con Logística."));
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   const newEventId = useRef<string | null>(null);
   const refreshRevision = useRef(0);
@@ -377,12 +435,12 @@ export const LudicaCalendar: React.FC<Props> = ({
       setBacklog(ludicaBacklog());
       setSource(savedSource.source);
       setFocusDate(form.date);
-      setNotice(
-        savedSource.source === "cloud"
-          ? savedSource.warning ||
-              "Actividad guardada en la agenda compartida con Flutter."
-          : "Actividad guardada en este navegador. No está sincronizada con otros equipos.",
-      );
+      const saveMessage = savedSource.source === "cloud"
+        ? savedSource.warning || "Actividad guardada en la agenda compartida con Flutter."
+        : "Actividad guardada en este navegador. No está sincronizada con otros equipos.";
+      setNotice([saveMessage, ...scheduleWarnings.filter(message => !message.startsWith("Consultando")),
+        scheduleWarnings.some(message => message.startsWith("Consultando")) ? "Verifica las reservas de equipos con Operaciones." : ""]
+        .filter(Boolean).join(" "));
       setForm(null);
     } catch (error) {
       setFormError(
@@ -966,6 +1024,10 @@ export const LudicaCalendar: React.FC<Props> = ({
                   />
                 </label>
               )}
+              {scheduleWarnings.length > 0 && <aside className="calendar-change-impact" aria-label="Tareas después de reprogramar">
+                <strong>Qué revisar por este cambio</strong>
+                <ul>{scheduleWarnings.map(message => <li key={message}>{message}</li>)}</ul>
+              </aside>}
               {formError && (
                 <p className="ludica-event-error" role="alert">
                   {formError}
