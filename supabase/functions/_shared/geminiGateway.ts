@@ -11,18 +11,27 @@ export class GeminiGatewayError extends Error {
   constructor(message: string, public status = 502) { super(message); }
 }
 
-export async function executeGemini(input: GeminiRequest, key: string, parentSignal?: AbortSignal) {
+export async function executeGemini(
+  input: GeminiRequest,
+  key: string,
+  parentSignal?: AbortSignal,
+  profile?: "support-scan",
+) {
   if (!key) throw new GeminiGatewayError("Gemini no está configurado en el servidor. Configura GEMINI_API_KEY.", 503);
   if (!input || ![undefined, "generate", "embed"].includes(input.operation)) throw new GeminiGatewayError("Operación de IA no válida.", 400);
   const embedding = input.operation === "embed";
   if (embedding ? !input.text?.trim() || input.text.length > 100000 : !Array.isArray(input.parts) || !input.parts.length) throw new GeminiGatewayError("La solicitud de IA no tiene contenido válido.", 400);
-  const models = embedding ? ["gemini-embedding-001"] : ["gemini-3.1-flash-lite", "gemini-3.8-flash"];
+  const supportScan = !embedding && profile === "support-scan";
+  const models = embedding ? ["gemini-embedding-001"] : supportScan
+    ? ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
+    : ["gemini-3.1-flash-lite", "gemini-3.8-flash"];
+  const timeoutMs = embedding ? 8000 : supportScan ? 15000 : 45000;
   for (const [index, model] of models.entries()) {
     const controller = new AbortController();
     const abort = () => controller.abort();
     parentSignal?.addEventListener("abort", abort, { once: true });
     if (parentSignal?.aborted) controller.abort();
-    const timeout = setTimeout(abort, embedding ? 8000 : 45000);
+    const timeout = setTimeout(abort, timeoutMs);
     try {
       const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:${embedding ? "embedContent" : "generateContent"}`, {
         method: "POST", signal: controller.signal,
@@ -30,8 +39,9 @@ export async function executeGemini(input: GeminiRequest, key: string, parentSig
         body: JSON.stringify(embedding ? { content: { parts: [{ text: input.text }] }, outputDimensionality: 768 } : {
           ...(input.system ? { systemInstruction: { parts: [{ text: input.system }] } } : {}),
           contents: [{ role: "user", parts: input.parts }],
-          generationConfig: { temperature: .2, maxOutputTokens: 8192, responseMimeType: "application/json",
+          generationConfig: { temperature: .2, maxOutputTokens: supportScan ? 1800 : 8192, responseMimeType: "application/json",
             ...(input.schema ? { responseJsonSchema: input.schema } : {}),
+            ...(supportScan && model === "gemini-3.5-flash-lite" ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}),
             ...(model === "gemini-3.8-flash" ? { thinkingConfig: { thinkingLevel: "low" } } : {}) },
         }),
       });
