@@ -1,3 +1,4 @@
+import { hasConfirmedQuotationBudget } from "../_shared/quotationBudgetGate.ts";
 import { readRequestText } from "../_shared/requestBody.ts";
 import { hasCoordinates } from "../_shared/location.ts";
 import { requireAccess, AccessError } from "../_shared/authorization.ts";
@@ -21,7 +22,9 @@ Deno.serve(async req => {
     const { data: quote, error } = await client.from("cotizaciones").select("*, empresas(*)").eq("id", input.cotizacion_id).single();
     if (error || !quote) return jsonResponse({ message: "No se encontró la cotización guardada." }, 404);
     if (!hasCoordinates(quote.activity_location)) throw new Error("La propuesta debe tener un lugar seleccionado en el mapa antes de enviarse.");
-    if (quote.requires_financial_review) throw new Error("La propuesta necesita revisión económica. Operaciones debe recalcular y guardar los importes antes del despacho.");
+    if (!hasConfirmedQuotationBudget(quote)) {
+      return jsonResponse({ message: "La cotización necesita una propuesta actualizada con el presupuesto confirmado antes del despacho." }, 409);
+    }
     if (!quote.dispatch_receipts || typeof quote.dispatch_receipts !== "object") throw new Error("Falta aplicar la migración de comprobantes de envío. No se envió ningún correo.");
     const apiKey = Deno.env.get("RESEND_API_KEY"), sender = Deno.env.get("RESEND_FROM");
     if (!apiKey || !sender) throw new Error("Configura RESEND_API_KEY y RESEND_FROM con un remitente verificado. No se envió ningún correo.");

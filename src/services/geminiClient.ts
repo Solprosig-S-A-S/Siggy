@@ -3,7 +3,7 @@ import { getSupabaseClient, getRuntimeConfig } from "../lib/supabase";
 export interface GeminiPart { text?: string; inlineData?: { mimeType: string; data: string } }
 export type GeminiProgress = (message: string) => void;
 
-export async function requestGemini(input: { operation?: "generate" | "embed"; system?: string; parts?: GeminiPart[]; schema?: Record<string, unknown>; text?: string }, onProgress?: GeminiProgress): Promise<{ text?: string; model: string; vector?: number[] }> {
+export async function requestGemini(input: { operation?: "generate" | "embed" | "budget-market"; marketLine?: string; marketTopic?: string; system?: string; parts?: GeminiPart[]; schema?: Record<string, unknown>; text?: string }, onProgress?: GeminiProgress): Promise<{ text?: string; model: string; vector?: number[] }> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), input.operation === "embed" ? 10000 : 95000);
   const slow = setTimeout(() => onProgress?.("Google todavía no ha devuelto el contenido. Esperando la respuesta; tu documento actual se conserva…"), 15000);
