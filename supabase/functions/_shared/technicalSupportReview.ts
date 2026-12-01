@@ -6,11 +6,11 @@ import { parseStorageReference } from "./storageReferences.ts";
 import { canReviewTechnicalItem } from "./technicalReviewRouting.ts";
 import type { TechnicalActor, TechnicalWorkspace } from "./technicalWorkflow.ts";
 
-import { parseSupportChecks, supportScanSchema } from "./supportScanChecks.ts";
+import { parseSupportChecks, supportScanSchema, type SupportChecks } from "./supportScanChecks.ts";
 export async function reviewTechnicalSupport(
   context: Awaited<ReturnType<typeof requireAccess>>,
   actor: TechnicalActor,
-  input: { workspaceId?: unknown; documentId?: unknown; attachmentIndex?: unknown; attachmentName?: unknown },
+  input: { workspaceId?: unknown; documentId?: unknown; attachmentIndex?: unknown; attachmentName?: unknown; action?: unknown },
   signal: AbortSignal,
 ) {
   if (typeof input.workspaceId !== "string" || typeof input.documentId !== "string" ||
@@ -20,12 +20,11 @@ export async function reviewTechnicalSupport(
   const { data, error } = await context.admin.from("technical_workspaces").select("payload").eq("id", input.workspaceId).maybeSingle();
   if (error || !data) throw new AccessError("No se encontró el proyecto compartido.", 404);
   const project = data.payload as TechnicalWorkspace;
-  const document = project.documents.find(item => item.id === input.documentId && item.status === "submitted");
+  const readOnly = input.action === "saved_support_review";
+  const document = project.documents.find(item => item.id === input.documentId && item.status !== "draft");
   if (!document || !canReviewTechnicalItem(actor, project, document)) throw new AccessError("La revisión corresponde a la persona asignada o a Dirección.", 403);
   const file = document.attachments[input.attachmentIndex];
-  if (!document || !file || file.name !== input.attachmentName) throw new AccessError("El soporte cambió o el documento ya fue revisado.", 409);
-  const key = Deno.env.get("GEMINI_API_KEY") || "";
-  if (!key) throw new AccessError("Configura Gemini para usar el chequeo preliminar de soportes.", 503);
+  if (!file || file.name !== input.attachmentName) throw new AccessError("El soporte cambió. Vuelve a abrir el documento.", 409);
   let object: { bucket: string; path: string };
   try {
     object = parseStorageReference(file.url, Deno.env.get("SUPABASE_URL"));
@@ -36,6 +35,21 @@ export async function reviewTechnicalSupport(
   if (object.bucket !== "auditoria-operaciones" || path.length !== 4 || path[1] !== "technical" || path[2] !== project.core.id) {
     throw new AccessError("Selecciona un archivo adjunto de este proyecto.", 403);
   }
+  const expectedCompany = project.core.company;
+  const expectedTemplate = document.templateName || document.arlFormat || "";
+  const identity = JSON.stringify([object.bucket, object.path, document.version, expectedCompany, expectedTemplate]);
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
+  const fingerprint = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+  const readFinding = async () => await context.admin.from("technical_support_findings").select("checks,analyzed_at")
+    .eq("workspace_id", project.core.id).eq("document_id", document.id).eq("fingerprint", fingerprint).maybeSingle();
+  const cached = await readFinding();
+  if (cached.error) throw new AccessError("No se pudo consultar el historial de este soporte.", 503);
+  if (cached.data) return jsonResponse({ checks: cached.data.checks, analyzedAt: cached.data.analyzed_at });
+  if (readOnly) return jsonResponse({ checks: null });
+  if (project.state === "closed" || document.status !== "submitted") throw new AccessError("Solo los documentos presentados admiten un análisis nuevo.", 409);
+
+  const key = Deno.env.get("GEMINI_API_KEY") || "";
+  if (!key) throw new AccessError("Configura Gemini para usar el chequeo preliminar de soportes.", 503);
   const { data: blob, error: downloadError } = await context.client.storage.from(object.bucket).download(object.path);
   if (downloadError || !blob) throw new AccessError("No se pudo abrir el soporte desde tu cuenta.", 404);
   if (blob.size > 5 * 1024 * 1024) throw new AccessError("El chequeo admite soportes de hasta 5 MB.", 413);
@@ -48,6 +62,7 @@ export async function reviewTechnicalSupport(
   for (let start = 0; start < bytes.length; start += 8192) {
     binary += String.fromCharCode(...bytes.subarray(start, start + 8192));
   }
+  let checks: SupportChecks;
   try {
     const result = await executeGemini({
       system: [
@@ -59,13 +74,12 @@ export async function reviewTechnicalSupport(
       ].join(" "),
       schema: supportScanSchema,
       parts: [
-        { text: JSON.stringify({ expectedCompany: project.core.company, expectedTemplate: document.templateName || document.arlFormat || "" }) },
+        { text: JSON.stringify({ expectedCompany, expectedTemplate }) },
         { inlineData: { mimeType, data: btoa(binary) } },
       ],
     }, key, signal, "support-scan");
     if (!("text" in result) || !result.text) throw new Error("Respuesta incompleta");
-    const checks = parseSupportChecks(JSON.parse(result.text), mimeType === "application/pdf");
-    return jsonResponse({ checks });
+    checks = parseSupportChecks(JSON.parse(result.text), mimeType === "application/pdf");
   } catch (error) {
     const status = error instanceof GeminiGatewayError ? error.status : 502;
     const reason = status === 504 ? "Gemini no respondió a tiempo."
@@ -75,4 +89,13 @@ export async function reviewTechnicalSupport(
       : "Gemini no pudo completar el chequeo.";
     throw new AccessError(reason + " El documento sigue disponible para revisión manual.", status);
   }
+
+  const saved = await context.admin.from("technical_support_findings").upsert({
+    workspace_id: project.core.id, document_id: document.id, fingerprint, checks,
+  }, { onConflict: "workspace_id,document_id,fingerprint", ignoreDuplicates: true });
+  if (!saved.error) {
+    const stored = await readFinding();
+    if (stored.data) return jsonResponse({ checks: stored.data.checks, analyzedAt: stored.data.analyzed_at });
+  }
+  return jsonResponse({ checks, warning: "El resultado está disponible, pero SIGGY no pudo guardarlo." });
 }

@@ -60,7 +60,7 @@ const uuid = () => crypto.randomUUID();
       .readdirSync("supabase/migrations")
       .filter((name) => /^\d{14}_technical.*\.sql$/.test(name))
       .sort();
-    assert.equal(migrations.length, 11);
+    assert.equal(migrations.length, 12);
     for (const name of migrations) {
       await db.exec(
         fs.readFileSync(path.join("supabase/migrations", name), "utf8"),

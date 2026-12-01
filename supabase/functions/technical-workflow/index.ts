@@ -57,7 +57,8 @@ Deno.serve(async (req) => {
     if (raw.length > 2_000_000)
       throw new AccessError("La solicitud supera el límite admitido.", 413);
     const input = JSON.parse(raw);
-    const requiresReviewSettings = input?.action === "review_support" || (input?.action === "commit" &&
+    const supportReview = ["review_support", "saved_support_review"].includes(input?.action);
+    const requiresReviewSettings = supportReview || (input?.action === "commit" &&
       Array.isArray(input.commands) && input.commands.some((command: TechnicalCommand) =>
         ["review_document", "review_execution"].includes(command?.type)));
     if (requiresReviewSettings && canManageTechnical(actor)) {
@@ -65,7 +66,7 @@ Deno.serve(async (req) => {
       if (settings.error) throw new AccessError("No se pudieron consultar los responsables de revisión.", 503);
       actor.reviewSettings = settings.data;
     }
-    if (input?.action === "review_support") return await reviewTechnicalSupport(context, actor, input, req.signal);
+    if (supportReview) return await reviewTechnicalSupport(context, actor, input, req.signal);
     if (
       actor.role === "facilitador_externo" &&
       ![
