@@ -104,6 +104,7 @@ const uuid = () => crypto.randomUUID();
       $$;
     `);
     await db.exec(fs.readFileSync("supabase/migrations/20261201000008_delete_quotation_drafts.sql", "utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261201000010_billing_scan.sql", "utf8"));
     const admin = uuid(),
       tech = uuid(),
       worker = uuid(),
