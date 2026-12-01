@@ -81,6 +81,7 @@ interface CotizadorTriPanelProps {
   cotizacionesGuardadas: CotizacionGuardadaRecord[];
   catalogoDinamicas?: DinamicaRagItem[];
   onLoadSavedQuote: (cot: CotizacionGuardadaRecord) => void;
+  onDeleteDraft: (code: string) => Promise<boolean>;
 
   canal: CanalCliente;
   setCanal: (c: CanalCliente) => void;
@@ -182,6 +183,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   cotizacionesGuardadas,
   catalogoDinamicas = [],
   onLoadSavedQuote,
+  onDeleteDraft,
 
   canal,
   setCanal,
@@ -288,6 +290,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const [mobileCol, setMobileCol] = useState<1 | 2 | 3>(1);
   const [isCol1Collapsed, setIsCol1Collapsed] = useState<boolean>(false);
   const [editingAll, setEditingAll] = useState(false);
+  const [showDrafts, setShowDrafts] = useState(false);
+  const [deletingDraft, setDeletingDraft] = useState("");
+  const drafts = visibleCotizaciones.filter(quote => quote.estado === "BORRADOR_IA");
+  const shownQuotes = showDrafts ? drafts : visibleCotizaciones.slice(0, 8);
   const [generationSeconds, setGenerationSeconds] = useState(0);
   useEffect(() => {
     if (!isRunningPipeline) return;
@@ -748,14 +754,18 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
           <span className="quote-history-label">
             Recientes ({visibleCotizaciones.length})
           </span>
+          <button type="button" className="action-btn-outline" aria-pressed={showDrafts}
+            disabled={Boolean(deletingDraft)} onClick={() => setShowDrafts(value => !value)}>
+            {showDrafts ? "Ver recientes" : `Ver borradores (${drafts.length})`}
+          </button>
           <div className="quote-history-pills">
-            {visibleCotizaciones.slice(0, 8).map((cot) => (
+            {shownQuotes.map((cot) => (
+              <div key={cot.id} className="quote-history-entry">
               <button
-                key={cot.id}
                 type="button"
                 className="history-pill-btn"
                 data-active={consecutivoActual === cot.codigo_consecutivo}
-                disabled={isRunningPipeline}
+                disabled={isRunningPipeline || Boolean(deletingDraft)}
                 onClick={() => onLoadSavedQuote(cot)}
               >
                 <span className="mono-code">{cot.codigo_consecutivo}</span>
@@ -766,8 +776,19 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     : "PART 19%"}
                 </span>
               </button>
+              {cot.estado === "BORRADOR_IA" && <button type="button" className="action-btn-outline"
+                aria-label={`Eliminar borrador ${cot.codigo_consecutivo}`}
+                disabled={isRunningPipeline || Boolean(deletingDraft)}
+                onClick={async () => {
+                  setDeletingDraft(cot.codigo_consecutivo);
+                  try { await onDeleteDraft(cot.codigo_consecutivo); }
+                  finally { setDeletingDraft(""); }
+                }}>{deletingDraft === cot.codigo_consecutivo ? "Eliminando…" : "Eliminar borrador"}</button>}
+              </div>
             ))}
-            {visibleCotizaciones.length === 0 && <span className="text-muted">Aún no hay cotizaciones guardadas en tu línea.</span>}
+            {shownQuotes.length === 0 && <span className="text-muted">
+              {showDrafts ? "Aún no hay borradores en tu línea." : "Aún no hay cotizaciones guardadas en tu línea."}
+            </span>}
           </div>
         </div>
       </div>
