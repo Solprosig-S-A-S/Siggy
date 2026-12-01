@@ -1,3 +1,4 @@
+import { BillingScanSummary } from "./BillingScanSummary";
 import { BillingAcknowledgment } from "./BillingAcknowledgment";
 import { appStorage as localStorage } from "../lib/accountStorage";
 // ========================================================================================
@@ -2265,6 +2266,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 );
               })()}
 
+              {selectedCuenta.estado !== "BORRADOR" && <BillingScanSummary key={selectedCuenta.id} claimId={selectedCuenta.id} />}
               {["APROBADA", "PAGADA"].includes(selectedCuenta.estado) && <BillingAcknowledgment
                 key={selectedCuenta.id} id={selectedCuenta.id} state={selectedCuenta.estado} />}
               {/* ACCIONES DE OPERACIONES: APROBAR, DEVOLVER CON ARCHIVO, RECHAZAR */}

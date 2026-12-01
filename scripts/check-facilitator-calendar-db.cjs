@@ -263,6 +263,25 @@ module.exports = async function checkFacilitatorCalendar(
     "UPDATE public.cuentas_cobro_facilitadores SET estado='APROBADA' WHERE id=$1",
     [saved.id],
   );
+  const scanClaim = async () => (await db.query("SELECT public.claim_billing_scan() AS result")).rows[0].result;
+  const scanStatus = async () => (await db.query("SELECT public.billing_scan_status($1) AS result",[saved.id])).rows[0].result;
+  assert.deepEqual(await scanStatus(), []);
+  const scanPdf = `storage://documentos-firmados/${worker}/cuentas_cobro/fake/claim.pdf`;
+  const scanPhoto = `storage://documentos-firmados/${worker}/cuentas_cobro/fake/photo.png`;
+  await db.query("UPDATE public.cuentas_cobro_facilitadores SET estado='RADICADA',soporte_cuenta_cobro_url=$2,archivos_adjuntos=$3::jsonb WHERE id=$1", [
+    saved.id, scanPdf, JSON.stringify([{ url: scanPdf, nombre: "Duplicado" }, { url: scanPhoto, nombre: "Foto" }, { url: "not-scanned", tipo: "FIRMA_MANUSCRITA" }]),
+  ]);
+  assert.equal((await scanStatus()).length, 2);
+  const scanJob = await scanClaim();
+  assert.equal(scanJob.state, "processing");
+  const completed = (await db.query("SELECT public.finish_billing_scan($1,$2,$3,$4::jsonb,NULL,false) AS result", [
+    saved.id, scanJob.file_key, scanJob.lease, JSON.stringify({ legibility: { status: "check" } }),
+  ])).rows[0].result;
+  assert.equal(completed, true);
+  await session(worker, "authenticated");
+  assert.ok((await scanStatus()).some(file => file.state === "complete"));
+  await session(admin, "authenticated");
+  await db.query("UPDATE public.cuentas_cobro_facilitadores SET estado='APROBADA' WHERE id=$1", [saved.id]);
   const acknowledgment = async (accept = false, version = null) =>
     (await db.query("SELECT public.billing_acknowledgment($1,$2,$3) AS status", [saved.id, accept, version])).rows[0].status;
   const forOperations = await acknowledgment();
