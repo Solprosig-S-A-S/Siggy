@@ -105,6 +105,12 @@ const uuid = () => crypto.randomUUID();
     `);
     await db.exec(fs.readFileSync("supabase/migrations/20261201000008_delete_quotation_drafts.sql", "utf8"));
     await db.exec(fs.readFileSync("supabase/migrations/20261201000010_billing_scan.sql", "utf8"));
+    await db.exec(`CREATE TABLE public.activity_scheduling_requests(
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(), quote_code text UNIQUE NOT NULL,
+      payload jsonb NOT NULL,state text NOT NULL DEFAULT 'pending',
+      scheduled_event_id uuid REFERENCES public.calendar_events(id),updated_at timestamptz DEFAULT now());`);
+    await db.exec(fs.readFileSync("supabase/migrations/20261202000001_accepted_quote_calendar_bridge.sql", "utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261202000002_calendar_account_for_technical.sql", "utf8"));
     const admin = uuid(),
       tech = uuid(),
       worker = uuid(),
@@ -492,6 +498,8 @@ const uuid = () => crypto.randomUUID();
     await assert.rejects(rpc("record_quotation_acceptance", ["DUAL", "arl", " "]), /referencia/);
     await rpc("record_quotation_acceptance", ["DUAL", "arl", "Orden 100"]);
     assert.equal(await rpc("quotation_accepted", [dual]), true);
+    const acceptedRequest = (await db.query("SELECT * FROM public.activity_scheduling_requests WHERE quote_code='DUAL'")).rows;
+    assert.equal(acceptedRequest.length, 0, "An already scheduled quote must not reappear as pending");
     const acceptedEntry = (await db.query("SELECT payload FROM public.query_technical_collection($1,'entries') WHERE id=$2", [tech, dual])).rows[0].payload;
     assert.equal(acceptedEntry.aceptacion_confirmada, true);
     assert.equal(acceptedEntry.linea_operativa, "LUDICA_VIVENCIAL");
@@ -501,6 +509,7 @@ const uuid = () => crypto.randomUUID();
     assert.equal((await db.query("SELECT has_column_privilege('authenticated','public.quotation_acceptance_links','technical_pdf_url','SELECT') AS allowed")).rows[0].allowed,false);
     assert.equal((await db.query("SELECT id FROM public.technical_notifications WHERE quote_id=$1 AND recipient_user_id=$2", [dual, tech])).rows.length, 1);
     await rpc("record_quotation_acceptance", ["DUAL", "arl", "Duplicada"]);
+    assert.equal((await db.query("SELECT count(*)::int AS total FROM public.activity_scheduling_requests WHERE quote_code='DUAL'")).rows[0].total, 0);
     const recorded = await rpc("quotation_acceptance_history", ["DUAL"]);
     assert.equal(recorded.responses.find(x => x.recipient_kind === "arl").evidence, "Orden 100");
     assert.deepEqual(recorded.responses.map(x => x.method).sort(), ["enlace", "interno"]);
@@ -510,11 +519,48 @@ const uuid = () => crypto.randomUUID();
 
     const individual = uuid();
     await db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,requires_financial_review,propuesta_tecnica_payload) VALUES ($1,'DIRECT','DESPACHADO','TECNICA_HIGIENE',false,$2::jsonb)", [
-      individual, JSON.stringify({ flujo_presupuesto: true }),
+      individual, JSON.stringify({ flujo_presupuesto: true, titulo: "Approved fixture service", metodologia: "Fixture instructions" }),
     ]);
     await assert.rejects(rpc("record_quotation_acceptance", ["DIRECT", "arl", "No corresponde"]), /no corresponde/);
     await rpc("record_quotation_acceptance", ["DIRECT", "empresa", "Correo recibido"]);
     assert.equal(await rpc("quotation_accepted", [individual]), true);
+    const newRequest = (await db.query("SELECT * FROM public.activity_scheduling_requests WHERE quote_code='DIRECT'")).rows;
+    assert.equal(newRequest.length, 1);
+    assert.equal(newRequest[0].state, "pending");
+    assert.equal(newRequest[0].payload.quoteId, individual);
+    assert.equal(newRequest[0].payload.technicalPlanning, true);
+    assert.equal(newRequest[0].payload.title, "Approved fixture service");
+    assert.equal(newRequest[0].payload.materials, "Fixture instructions");
+    await rpc("record_quotation_acceptance", ["DIRECT", "empresa", "Retry"]);
+    assert.equal((await db.query("SELECT count(*)::int AS total FROM public.activity_scheduling_requests WHERE quote_code='DIRECT'")).rows[0].total, 1);
+    await assert.rejects(db.query("INSERT INTO public.calendar_events(id,consecutivo_siggy,status) VALUES ($1,'DIRECT','pending')", [uuid()]), /desde Técnica/);
+    // Accepted quote -> populated request -> technical assignment -> same calendar.
+    // Use a transaction so this regression does not alter the other fixtures.
+    await db.exec("BEGIN");
+    await session(admin, "service_role");
+    const bridgeWorkspace = structuredClone((await current()).payload);
+    bridgeWorkspace.core.quoteId = individual;
+    bridgeWorkspace.core.quoteReference = "DIRECT";
+    const bridgeVisit = uuid();
+    bridgeWorkspace.assignments.push({ ...data.assignments[0], id: bridgeVisit });
+    const beforeBridge = await current();
+    await commit(bridgeWorkspace, beforeBridge.revision, [{ ...event, id: bridgeVisit, title: "Accepted quote bridge", reason: "Bridge regression" }]);
+    const linkedRequest = (await db.query("SELECT state,scheduled_event_id FROM public.activity_scheduling_requests WHERE quote_code='DIRECT'")).rows[0];
+    assert.equal(linkedRequest.state, "scheduled");
+    assert.equal(linkedRequest.scheduled_event_id, bridgeVisit);
+    const linkedEvent = (await db.query("SELECT consecutivo_siggy,assigned_worker_id,facilitador_id FROM public.calendar_events WHERE id=$1", [bridgeVisit])).rows[0];
+    assert.equal(linkedEvent.consecutivo_siggy, "DIRECT");
+    assert.equal(linkedEvent.assigned_worker_id, worker);
+    assert.equal(linkedEvent.facilitador_id, person);
+    await db.exec("SAVEPOINT missing_calendar_account");
+    await db.query("UPDATE public.app_user_access SET active=false WHERE user_id=$1", [worker]);
+    await assert.rejects(db.query("UPDATE public.calendar_events SET start_time=start_time+interval '1 day',end_time=end_time+interval '1 day' WHERE id=$1", [bridgeVisit]), /cuenta activa/);
+    await db.exec("ROLLBACK TO SAVEPOINT missing_calendar_account");
+    const afterBridge = await current();
+    await commit(afterBridge.payload, afterBridge.revision, [{ ...event, id: bridgeVisit }]);
+    assert.equal((await db.query("SELECT count(*)::int AS total FROM public.calendar_events WHERE technical_assignment_id=$1", [bridgeVisit])).rows[0].total, 1);
+    await db.exec("ROLLBACK");
+    console.log("Accepted quotation bridge passed: one request, technical assignment, account/calendar identity and retry without duplicate events.");
     const preparations = await rpc("quotation_logistics_inbox", []);
     assert.ok(preparations.some(row => row.id === dual));
     assert.ok(!preparations.some(row => row.id === awaitingAcceptance));

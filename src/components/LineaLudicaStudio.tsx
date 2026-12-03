@@ -35,6 +35,7 @@ interface LineaLudicaStudioProps {
   logisticsOrders?: ReadonlyArray<Pick<OrdenLogisticaRecord, "cotizacion_codigo" | "estado_logistica">>;
   onOpenQuote?: (code: string) => void;
   onOpenTechnical?: (workspaceId: string, assignmentId: string) => void;
+  onPlanAcceptedQuote?: (quoteId: string) => void;
   catalogoDinamicas: DinamicaRagItem[];
   facilitadores?: FacilitadorConPila[];
   insumos?: InsumoHomologado[];
@@ -56,6 +57,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
   logisticsOrders,
   onOpenQuote,
   onOpenTechnical,
+  onPlanAcceptedQuote,
 }) => {
   const normalizedRole = normalizeRole(currentRole) ?? "ludica_vivencial";
   const canSeeLudicaCatalog = canUseLine(normalizedRole, "LUDICA");
@@ -245,6 +247,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
           logisticsOrders={logisticsOrders}
           onOpenQuote={onOpenQuote}
           onOpenTechnical={onOpenTechnical}
+          onPlanAcceptedQuote={onPlanAcceptedQuote}
           catalogoDinamicas={catalogoDinamicas}
           facilitadores={facilitadores}
         />

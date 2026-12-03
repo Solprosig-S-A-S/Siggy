@@ -68,7 +68,7 @@ export function LudicaCalendarView({ events, backlog, focusDate, view, canManage
         </article>)}
       </div> : <div className="ludica-panel-content"><p className="ludica-selected-date">Solicitudes del cotizador</p>{backlog.length === 0 ? <div className="ludica-day-empty"><h3>Todo al día</h3><p>No hay solicitudes pendientes de programación.</p></div> : backlog.map(order => <article className={`ludica-agenda-card ${order.consecutivo_siggy === requestQuote ? "is-highlighted" : ""}`} key={order.id}>
         <small>{order.consecutivo_siggy}</small><h3>{order.title}</h3><p>{order.company}</p><dl>{order.arl && <div><dt>ARL</dt><dd>{order.arl}</dd></div>}<div><dt>Duración</dt><dd>{order.durationMinutes} minutos</dd></div><div><dt>Facilitador</dt><dd>{order.facilitatorName || "Pendiente de asignar"}</dd></div></dl>
-        <div className="ludica-agenda-card-actions">{canManage && <button type="button" className="action-btn-primary" onClick={() => onSchedule(order)}>Elegir fecha y hora</button>}{onOpenQuote && <button type="button" className="ludica-text-button" onClick={() => onOpenQuote(order.consecutivo_siggy)}>Ver propuesta ↗</button>}</div>
+        <div className="ludica-agenda-card-actions">{canManage && <button type="button" className="action-btn-primary" onClick={() => onSchedule(order)}>{order.technicalPlanning ? "Asignar desde Técnica" : "Elegir fecha y hora"}</button>}{onOpenQuote && <button type="button" className="ludica-text-button" onClick={() => onOpenQuote(order.consecutivo_siggy)}>Ver propuesta ↗</button>}</div>
       </article>)}</div>}
     </aside>
   </div>;

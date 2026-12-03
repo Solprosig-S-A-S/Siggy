@@ -3,6 +3,17 @@ import { TECHNICAL_RECORD_FIELDS, TECHNICAL_RECORD_TABLES } from "../../../supab
 import type { TechnicalRecordKind, TechnicalRecordValues, TechnicalRecordRows, TechnicalRecordField } from "../../../supabase/functions/_shared/technicalRecordData";
 import type { TechnicalWorkspace } from "../../services/technicalWorkflowService";
 
+const coreRecordFields: Record<TechnicalRecordKind, readonly string[]> = {
+  visit_record: ["modality", "place", "date", "duration", "topics"],
+  weekly_report: ["monthYear", "plannedHours", "objectives", "concerns"],
+  progress_report: ["recommendations", "conclusions"],
+};
+const primaryTable: Record<TechnicalRecordKind, string> = {
+  visit_record: "services",
+  weekly_report: "work",
+  progress_report: "results",
+};
+
 export function TechnicalOperationalRecordEditor({ kind, data, values, rows, onValues, onRows }: {
   kind: TechnicalRecordKind; data: TechnicalWorkspace | null;
   values: TechnicalRecordValues; rows: TechnicalRecordRows;
@@ -14,17 +25,31 @@ export function TechnicalOperationalRecordEditor({ kind, data, values, rows, onV
     if (field.type === "textarea") return <textarea aria-label={name} maxLength={3000} rows={3} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />;
     return <input aria-label={name} type={field.type || "text"} min={field.type === "number" ? 0 : undefined} max={field.max} step={field.type === "number" ? "any" : undefined} maxLength={3000} value={value ?? ""} onChange={(e) => onChange(field.type === "number" && e.target.value !== "" ? Number(e.target.value) : e.target.value)} />;
   };
+  const fields = TECHNICAL_RECORD_FIELDS[kind];
+  const isCore = (field: TechnicalRecordField) => coreRecordFields[kind].includes(field.key);
+  const renderField = (field: TechnicalRecordField) => (
+    <label key={field.key} className={field.type === "textarea" ? "technical-field-wide" : ""}>
+      <span>{field.label}</span>
+      {input(field, values[field.key], value => onValues({ ...values, [field.key]: value }), field.label)}
+    </label>
+  );
   return <div className="technical-field-wide technical-operational-record">
     <h4>{kind === "visit_record" ? "Datos del servicio y de la reunión" : kind === "weekly_report" ? "Seguimiento semanal del proyecto" : "Seguimiento y análisis del período"}</h4>
-    <div className="technical-inline-grid">{TECHNICAL_RECORD_FIELDS[kind].map((field) => <label key={field.key} className={field.type === "textarea" ? "technical-field-wide" : ""}><span>{field.label}</span>{input(field, values[field.key], (value) => onValues({ ...values, [field.key]: value }), field.label)}</label>)}</div>
-    {TECHNICAL_RECORD_TABLES[kind].map((table) => <fieldset key={table.key} className="technical-record-table">
-      <legend>{table.label}</legend>
+    <div className="technical-inline-grid">{fields.filter(isCore).map(renderField)}</div>
+    <details className="technical-form-details">
+      <summary>Más datos del formato</summary>
+      <div className="technical-inline-grid">{fields.filter(field => !isCore(field)).map(renderField)}</div>
+    </details>
+    {TECHNICAL_RECORD_TABLES[kind].map((table) => <details key={table.key} className="technical-record-table technical-form-details" open={table.key === primaryTable[kind]}>
+      <summary>{table.label}{rows[table.key]?.length ? ` (${rows[table.key].length})` : ""}</summary>
+      <div>
       <div className="technical-table-scroll"><table className="technical-matrix-table"><thead><tr>{table.columns.map((c) => <th key={c.key}>{c.label}</th>)}<th>Acción</th></tr></thead>
         <tbody>{(rows[table.key] || []).map((row, index) => <tr key={index}>{table.columns.map((column) => <td key={column.key}>{input(column, row[column.key], (value) => onRows({ ...rows, [table.key]: (rows[table.key] || []).map((current, i) => i === index ? { ...current, [column.key]: value } : current) }), `${table.label}, fila ${index + 1}, ${column.label}`)}</td>)}<td><button type="button" aria-label={`Quitar fila ${index + 1} de ${table.label}`} onClick={() => onRows({ ...rows, [table.key]: rows[table.key].filter((_, i) => i !== index) })}>Quitar</button></td></tr>)}</tbody>
       </table></div>
       <button type="button" disabled={(rows[table.key]?.length || 0) >= 100} onClick={() => onRows({ ...rows, [table.key]: [...(rows[table.key] || []), {}] })}>+ Añadir fila a {table.label.toLowerCase()}</button>
       {table.key === "work" && <p className="technical-muted">Horas presenciales: {(rows.work || []).reduce((s, r) => s + Number(r.onSiteHours || 0), 0)} · Horas virtuales: {(rows.work || []).reduce((s, r) => s + Number(r.remoteHours || 0), 0)}</p>}
-    </fieldset>)}
+      </div>
+    </details>)}
   </div>;
 }
 

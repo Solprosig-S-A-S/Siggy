@@ -24,7 +24,7 @@ import type {
   CotizacionGuardadaRecord,
   FacilitadorConPila,
 } from "../../types/enterprise";
-import { captureAccountGuard } from "../../lib/accountStorage";
+import { appStorage, captureAccountGuard } from "../../lib/accountStorage";
 import { isLiveSupabaseConfigured } from "../../lib/supabase";
 import {
   canManageTechnical,
@@ -64,29 +64,54 @@ import {
   TechnicalStatus,
 } from "./TechnicalSections";
 import { TechnicalClientReviews } from "./TechnicalClientReviews";
-import {
-  TechnicalBoardGuidedAssistant,
-  TechnicalProjectGuidedStepper,
-} from "./TechnicalFormatWorkbenches";
+import { TechnicalProjectPending, type TechnicalProjectDestination } from "./TechnicalProjectPending";
+import type { TechnicalReviewFilter } from "./TechnicalReviewFilters";
 import "../../styles/technical-workflow.css";
+
+const projectNavigation: { label: string; sections: TechnicalSection[] }[] = [
+  { label: "Proyecto", sections: ["overview", "plan", "assignments", "execution"] },
+  { label: "Seguimiento", sections: ["documents", "issues", "reports"] },
+  { label: "Administración", sections: ["orders", "budget", "finance", "history"] },
+];
+const addLabels: Partial<Record<TechnicalSection, string>> = {
+  orders: "Registrar orden",
+  budget: "Añadir presupuesto mensual",
+  assignments: "Añadir asignación",
+  execution: "Registrar ejecución",
+  documents: "Registrar otro documento",
+  issues: "Añadir riesgo o compromiso",
+  reports: "Crear informe de avance",
+  finance: "Registrar movimiento",
+};
+
+export interface TechnicalWorkspaceFocus {
+  id: string;
+  request: string;
+  tab?: "operation" | "observations";
+  quoteId?: string;
+  observationId?: string;
+  assignmentId?: string;
+  reviewSection?: "execution" | "documents";
+  reviewRecordId?: string;
+}
 
 interface Props {
   identity: AuthenticatedIdentity;
   quotes?: CotizacionGuardadaRecord[];
   facilitators?: FacilitadorConPila[];
   onOpenCalendar?: (id: string) => void;
-  focusWorkspace?: {
-    id: string;
-    request: string;
-    tab?: "operation" | "observations";
-    quoteId?: string;
-    observationId?: string;
-    assignmentId?: string;
-    reviewSection?: "execution" | "documents";
-  } | null;
+  focusWorkspace?: TechnicalWorkspaceFocus | null;
 }
 const EMPTY_QUOTES: CotizacionGuardadaRecord[] = [],
   EMPTY_FACILITATORS: FacilitadorConPila[] = [];
+const lastProjectKey = "siggy_technical_last_project";
+
+function readLastProject(): { id: string; section: TechnicalSection } | null {
+  try {
+    const saved = JSON.parse(appStorage.getItem(lastProjectKey) || "null");
+    return typeof saved?.id === "string" && TECHNICAL_SECTIONS.some(item => item.id === saved.section) ? saved : null;
+  } catch { return null; }
+}
 export function TechnicalWorkspace({
   identity,
   quotes = EMPTY_QUOTES,
@@ -116,14 +141,27 @@ export function TechnicalWorkspace({
     return () => { active = false; };
   }, [identity.id, identity.role]);
   const [sectionQuery, setSectionQuery] = useState(""),
-    [sectionMonth, setSectionMonth] = useState("");
+    [sectionMonth, setSectionMonth] = useState(""),
+    [sectionReviewFilter, setSectionReviewFilter] = useState<TechnicalReviewFilter>("all");
+  const resetSectionFilters = () => {
+    setSectionQuery("");
+    setSectionMonth("");
+    setSectionReviewFilter("all");
+  };
   const [selected, setSelected] = useState(""),
     [section, setSection] = useState<TechnicalSection>("overview"),
     [people, setPeople] = useState<TechnicalDirectoryPerson[]>([]);
+  const [destination, setDestination] = useState<TechnicalProjectDestination & { projectId: string }>();
   useEffect(() => {
     if (focusWorkspace) {
       setSelected(focusWorkspace.id);
       setSection(focusWorkspace.reviewSection || (focusWorkspace.assignmentId ? "assignments" : "overview"));
+      resetSectionFilters();
+      if (focusWorkspace.reviewSection) setDestination({
+        section: focusWorkspace.reviewSection,
+        recordId: focusWorkspace.reviewRecordId,
+        projectId: focusWorkspace.id,
+      });
     }
   }, [focusWorkspace?.request]);
   const [busy, setBusy] = useState(false),
@@ -243,12 +281,33 @@ export function TechnicalWorkspace({
   }, []);
   const record = records.find((row) => row.data.core.id === selected) || null,
     data = record?.data || null;
+  const projectContent = useRef<HTMLDivElement>(null);
+  const projectId = data?.core.id;
+  useEffect(() => {
+    if (!projectId) return;
+    try {
+      guard();
+      appStorage.setItem(lastProjectKey, JSON.stringify({ id: projectId, section }));
+    } catch { /* Browsing does not require local storage. */ }
+  }, [projectId, section, guard]);
+  useEffect(() => {
+    if (!destination || destination.projectId !== projectId || destination.section !== section || sectionQuery || sectionMonth || sectionReviewFilter !== "all") return;
+    const targetId = destination.recordId && `technical-record-${section}-${destination.recordId}`;
+    const recordTarget = targetId ? document.getElementById(targetId) : null;
+    const found = recordTarget && projectContent.current?.contains(recordTarget);
+    const target = found ? recordTarget : projectContent.current?.querySelector<HTMLElement>("h3");
+    if (targetId && !found) setNotice("El registro no está disponible en esta vista del expediente.");
+    if (target) {
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "start" });
+    }
+    setDestination(undefined);
+  }, [destination, projectId, section, sectionQuery, sectionMonth, sectionReviewFilter]);
   const latestRecordRef = useRef<TechnicalEnvelope | null>(record);
   const busyRef = useRef(false);
   latestRecordRef.current = record;
   useEffect(() => {
-    setSectionQuery("");
-    setSectionMonth("");
+    resetSectionFilters();
   }, [selected, section]);
   useEffect(() => {
     if (!selected || record || loading || localOnly) return;
@@ -490,18 +549,16 @@ export function TechnicalWorkspace({
           notes: reviewNotes,
         });
       } else if (review.type === "execution") {
-        if (
-          approved &&
-          (recognizedHours === "" || !Number.isFinite(Number(recognizedHours)))
-        )
+        const hours = recognizedHours.trim() ? Number(recognizedHours) : NaN;
+        if (approved && (!Number.isFinite(hours) || hours < 0))
           throw new Error(
-            "Indica las horas reconocidas por el resultado entregado.",
+            "Indica las horas reconocidas con un valor válido de cero o más.",
           );
         await command({
           type: "review_execution",
           id: review.id,
           approved,
-          recognizedHours: Number(recognizedHours) || 0,
+          recognizedHours: approved ? hours : 0,
           notes: reviewNotes,
         });
       } else if (review.type === "document")
@@ -521,10 +578,28 @@ export function TechnicalWorkspace({
       );
     }
   };
+  const reviewExecution = review?.type === "execution" ? data?.executions.find(item => item.id === review.id) : undefined;
+  const reviewDocument = review?.type === "document" ? data?.documents.find(item => item.id === review.id) : undefined;
   const allowedSections = TECHNICAL_SECTIONS.filter(
     (item) =>
       internal || !["orders", "budget", "finance", "history"].includes(item.id),
   );
+  const openSection = ({ section: next, recordId }: TechnicalProjectDestination) => {
+    if (!projectId || !allowedSections.some(item => item.id === next)) return;
+    resetSectionFilters();
+    setSection(next);
+    setError("");
+    setDestination({ section: next, recordId, projectId });
+  };
+  const openProject = (id: string, next: TechnicalSection = "overview") => {
+    const section = allowedSections.some(item => item.id === next) ? next : "overview";
+    resetSectionFilters();
+    setSelected(id);
+    setSection(section);
+    setNotice("");
+    setError("");
+    setDestination({ section, projectId: id });
+  };
   const filtered = records.filter(
     (row) =>
       (!statusFilter || row.data.state === statusFilter) &&
@@ -545,6 +620,8 @@ export function TechnicalWorkspace({
       canReceiveTechnicalQuote(quote) &&
       !records.some((row) => row.data.core.quoteId === quote.id),
   );
+  const lastProject = selected ? null : readLastProject();
+  const resumable = lastProject && filtered.find(row => row.data.core.id === lastProject.id && row.data.state !== "closed");
   const incomingVisible = incoming.filter((quote) =>
     `${quote.codigo_consecutivo} ${quote.empresa_nombre} ${quote.tematica}`
       .toLocaleLowerCase("es")
@@ -631,7 +708,6 @@ export function TechnicalWorkspace({
   const addKind: Partial<Record<TechnicalSection, TechnicalFormKind>> = {
     orders: "order",
     budget: "period",
-    plan: "activity",
     assignments: "assignment",
     execution: "execution",
     documents: "document",
@@ -790,39 +866,13 @@ export function TechnicalWorkspace({
       )}
       {!data ? (
         <>
-          {internal && (
-            <TechnicalBoardGuidedAssistant
-              people={people}
-              incomingCount={incomingVisible.length}
-              firstIncomingLabel={
-                incomingVisible[0]
-                  ? `${incomingVisible[0].codigo_consecutivo} · ${incomingVisible[0].empresa_nombre}`
-                  : undefined
-              }
-              projectsCount={filtered.length}
-              firstProjectLabel={
-                filtered[0]
-                  ? `${filtered[0].data.core.company} (${filtered[0].data.core.title})`
-                  : undefined
-              }
-              busy={busy || loading}
-              onReceiveFirstQuote={
-                incomingVisible[0]
-                  ? () => receive(incomingVisible[0])
-                  : undefined
-              }
-              onOpenFirstProject={
-                filtered[0]
-                  ? () => {
-                      setSelected(filtered[0].data.core.id);
-                      setSection("overview");
-                      setNotice("");
-                      setError("");
-                    }
-                  : undefined
-              }
-              onCreateNewProject={() => openForm("create")}
-            />
+          {resumable && lastProject && (
+            <div className="technical-resume">
+              <button type="button" disabled={loading || busy}
+                onClick={() => openProject(resumable.data.core.id, lastProject.section)}>
+                Retomar {resumable.data.core.title}
+              </button>
+            </div>
           )}
           {internal && (
             <details
@@ -830,18 +880,13 @@ export function TechnicalWorkspace({
               open={incomingOpen}
               onToggle={(event) => setIncomingOpen(event.currentTarget.open)}
             >
-              <summary>Entradas comerciales por recibir</summary>
+              <summary>Entradas comerciales por recibir{!incomingPage.loading && incomingVisible.length > 0 && ` · ${incomingVisible.length}${incomingPage.nextCursor ? "+" : ""}`}</summary>
               <header>
                 <div>
-                  <h3>Entradas comerciales por recibir</h3>
                   <p className="technical-muted">
-                    Cotizaciones técnicas aprobadas que todavía no están
-                    recibidas en un proyecto compartido.
+                    Cotizaciones disponibles para recibir y planificar en un expediente.
                   </p>
                 </div>
-                <span className="technical-status">
-                  {incoming.length} mostrada(s)
-                </span>
               </header>
               {entryWarning && (
                 <p className="technical-notice">{entryWarning}</p>
@@ -858,6 +903,9 @@ export function TechnicalWorkspace({
               </label>
               {incomingPage.loading && (
                 <p role="status">Consultando entradas…</p>
+              )}
+              {!incomingPage.loading && !entryWarning && !incomingVisible.length && (
+                <p className="technical-muted">{incomingQuery.trim() ? "No hay entradas que coincidan con la búsqueda." : "No hay entradas por recibir."}</p>
               )}
               <div className="technical-incoming-list">
                 {incomingVisible.map((quote) => (
@@ -912,7 +960,7 @@ export function TechnicalWorkspace({
               </select>
             </label>
             <label>
-              Tratamiento
+              Tipo de expediente
               <select
                 value={kindFilter}
                 onChange={(event) => setKindFilter(event.target.value)}
@@ -938,12 +986,7 @@ export function TechnicalWorkspace({
                     key={project.core.id}
                     type="button"
                     className="technical-project-card"
-                    onClick={() => {
-                      setSelected(project.core.id);
-                      setSection("overview");
-                      setNotice("");
-                      setError("");
-                    }}
+                    onClick={() => openProject(project.core.id)}
                   >
                     <span className="technical-project-card-header">
                       <small>
@@ -975,8 +1018,12 @@ export function TechnicalWorkspace({
             </div>
           ) : (
             <TechnicalEmpty>
-              {records.length
-                ? "No hay proyectos con esos filtros."
+              {query.trim() || statusFilter || kindFilter
+                ? <>No hay proyectos con esos filtros. <button type="button" onClick={() => {
+                    setQuery("");
+                    setStatusFilter("");
+                    setKindFilter("");
+                  }}>Limpiar filtros</button></>
                 : internal
                   ? "Todavía no hay proyectos o servicios técnicos registrados. Crea el primero con sus datos reales o desde una cotización aprobada."
                   : "No tienes proyectos técnicos asignados. Las asignaciones compartidas aparecerán aquí."}
@@ -1006,43 +1053,34 @@ export function TechnicalWorkspace({
             </span>
             <span>{data.orders.length} orden(es) vinculadas</span>
           </div>
-          {internal && (
-            <TechnicalProjectGuidedStepper
-              data={data}
-              currentSection={section}
-              busy={busy}
-              onSelectSection={(next: TechnicalSection) => {
-                setSection(next);
-                setError("");
-              }}
-              onOpenModal={(kind: TechnicalFormKind) => openForm(kind)}
-            />
-          )}
           <div className="technical-project-layout">
             <nav
               className="technical-project-nav"
               aria-label="Secciones del proyecto"
             >
-              {allowedSections.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={section === item.id ? "page" : undefined}
-                  data-accent={item.accent}
-                  onClick={() => {
-                    setSection(item.id);
-                    setError("");
-                  }}
-                >
-                  <strong>{item.title}</strong>
-                  <small>{item.description}</small>
-                </button>
-              ))}
+              {projectNavigation.map((group, index) => {
+                const items = group.sections.flatMap(id => allowedSections.filter(item => item.id === id));
+                if (!items.length) return null;
+                const buttons = items.map(item => (
+                  <button key={item.id} type="button"
+                    aria-current={section === item.id ? "page" : undefined}
+                    onClick={() => openSection({ section: item.id })}
+                  >{item.title}</button>
+                ));
+                if (index === 0) return <div key={group.label} className="technical-nav-group">{buttons}</div>;
+                const active = group.sections.includes(section);
+                return (
+                  <details key={`${group.label}:${active}`} open={active}>
+                    <summary>{group.label}</summary>
+                    <div className="technical-nav-group">{buttons}</div>
+                  </details>
+                );
+              })}
             </nav>
-            <div className="technical-project-content">
+            <div className="technical-project-content" key={section} ref={projectContent}>
               <div className="technical-section-heading">
                 <div>
-                  <h3>{selectedSection.title}</h3>
+                  <h3 tabIndex={-1}>{selectedSection.title}</h3>
                   <p>{selectedSection.description}</p>
                 </div>
                 {canAdd && (
@@ -1052,12 +1090,14 @@ export function TechnicalWorkspace({
                     disabled={busy}
                     onClick={() => openForm(addKind[section]!)}
                   >
-                    + Añadir registro
+                    {addLabels[section]}
                   </button>
                 )}
               </div>
               {section !== "overview" && (
-                <div className="technical-project-filters">
+                <details className="technical-section-filters" open={sectionQuery || sectionMonth ? true : undefined}>
+                  <summary>{sectionQuery || sectionMonth ? "Filtros activos" : "Filtrar registros"}</summary>
+                  <div className="technical-project-filters">
                   <label>
                     Buscar en esta sección
                     <input
@@ -1087,18 +1127,20 @@ export function TechnicalWorkspace({
                       Limpiar filtros
                     </button>
                   )}
-                  <small>
-                    Los indicadores conservan los totales del proyecto; los
-                    filtros acotan los registros mostrados.
-                  </small>
-                </div>
+                  </div>
+                </details>
               )}
+              {section === "overview" && <TechnicalProjectPending data={data} actor={actor} busy={busy} onOpen={openSection} />}
               <TechnicalSections
                 focusAssignment={focusWorkspace?.id === data.core.id && focusWorkspace.assignmentId ? { id: focusWorkspace.assignmentId, request: focusWorkspace.request } : undefined}
                 reviewRevision={record?.cloudRevision}
+                revealReviewRecordId={destination?.section === section && destination.projectId === projectId ? destination.recordId : undefined}
                 clientReviewsEnabled={record?.source === "cloud" && !localOnly && !record.pending.length}
                 filterText={sectionQuery}
                 filterMonth={sectionMonth}
+                reviewFilter={sectionReviewFilter}
+                onReviewFilter={setSectionReviewFilter}
+                onResetFilters={resetSectionFilters}
                 data={data}
                 people={people}
                 section={section}
@@ -1107,7 +1149,7 @@ export function TechnicalWorkspace({
                 onEdit={openForm}
                 onCommand={command}
                 onReview={openReview}
-                onSection={setSection}
+                onSection={(section, recordId) => openSection({ section, recordId })}
                 onOpenCalendar={
                   record?.source === "cloud" ? onOpenCalendar : undefined
                 }
@@ -1155,6 +1197,8 @@ export function TechnicalWorkspace({
           onCancel={() => setForm(null)}
           onSave={async (value) => {
             await command(value);
+            if (value.type === "create" && value.core.origin === "quotation") setSection("plan");
+            if (value.type === "execution") setSection("execution");
             setForm(null);
           }}
         />
@@ -1172,7 +1216,7 @@ export function TechnicalWorkspace({
               <h3 id="technical-review-title">
                 {review.type === "close"
                   ? "Liquidación y cierre"
-                  : "Revisión del director"}
+                  : reviewDocument ? "Revisar documento" : reviewExecution ? "Revisar ejecución" : "Verificar avance técnico"}
               </h3>
               <button
                 type="button"
@@ -1184,6 +1228,8 @@ export function TechnicalWorkspace({
               </button>
             </header>
             <div className="technical-review-body">
+              {reviewDocument && <p className="technical-prose"><strong>{reviewDocument.title}</strong> · versión {reviewDocument.version} · {reviewDocument.period}</p>}
+              {reviewExecution && <p className="technical-prose"><strong>{data?.assignments.find(item => item.id === reviewExecution.assignmentId)?.personName || "Ejecución"}</strong> · {reviewExecution.date} · {reviewExecution.actualHours} h reportadas</p>}
               {review.type === "activity" && (
                 <label>
                   <span>Avance técnico verificado (%)<TechnicalRequiredMark /></span>

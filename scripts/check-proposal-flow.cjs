@@ -335,7 +335,7 @@ function find(node, predicate) {
     };
     const pdf = new TextDecoder().decode(generateBinaryPdfSalida1A(documentInput));
     for (const text of ["Titulo editado", "Objetivo editado", "Metodo editado", "Impacto editado", "Actividad editada en campo"]) assert.ok(pdf.includes(text), text);
-    const { budgetGenerationKey, composeQuotationSnapshot } = load("src/services/quotationSnapshotService.ts");
+    const { budgetGenerationKey, composeManualTechnicalQuote, composeQuotationSnapshot } = load("src/services/quotationSnapshotService.ts");
     const quoteFromMatrix = { ...documentInput, quoteFromBudget: true, equipoPrevisto: ["2 × Facilitación · Profesional · Mañana"] };
     const quoteTopic = "Alimentación saludable";
     const line = "LUDICA_VIVENCIAL";
@@ -346,6 +346,19 @@ function find(node, predicate) {
     };
     const context = { input: { ...quoteFromMatrix, insumosIncluidos: inputSupplies }, budget, role: "admin_operaciones", line, topic: quoteTopic, supplies: inputSupplies };
     const saved = composeQuotationSnapshot(before, draft, context);
+    const manualContext = { ...context, line: "TECNICA_HIGIENE", input: { ...context.input, consecutivo: "", empresaNit: "900000001" } };
+    const manual = composeManualTechnicalQuote(undefined, draft, manualContext);
+    assert.match(manual.codigo_consecutivo, /^COT-SURA-[A-F0-9]{8}$/);
+    assert.equal(manual.propuesta_tecnica_payload.ficha_metodologica.metodologia_vivencial_detalle, draft.methodology);
+    assert.equal(manual.requires_financial_review, false);
+    assert.equal(manual.facilitador_id, "");
+    const corrected = composeManualTechnicalQuote(manual, { ...draft, title: "PRUEBA corrección" }, manualContext);
+    assert.equal(corrected.codigo_consecutivo, manual.codigo_consecutivo);
+    assert.equal(corrected.id, manual.id);
+    assert.equal(corrected.propuesta_tecnica_payload.titulo, "PRUEBA corrección");
+    assert.throws(() => composeManualTechnicalQuote(undefined, { ...draft, phases: [] }, manualContext), /cronograma/);
+    assert.throws(() => composeManualTechnicalQuote(undefined, draft, { ...manualContext, budget: { ...budget, reviewed: false } }), /presupuesto/);
+    assert.throws(() => composeManualTechnicalQuote({ ...manual, estado: "DESPACHADO" }, draft, manualContext), /borrador/);
     assert.equal(saved.requires_financial_review, false);
     assert.equal(saved.facilitador_id, "");
     assert.deepEqual(saved.propuesta_economica_payload.matriz_presupuesto, budget);

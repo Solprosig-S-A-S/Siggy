@@ -57,7 +57,7 @@ function load(relative) {
       };
     if (name.startsWith(".")) {
       const target = path.resolve(path.dirname(filename), name);
-      for (const candidate of [target, target + ".ts"])
+      for (const candidate of [target, target + ".ts", target + ".tsx"])
         if (fs.existsSync(candidate) && !fs.statSync(candidate).isDirectory())
           return load(candidate);
     }
@@ -65,12 +65,39 @@ function load(relative) {
   };
   compiled._compile(
     esbuild.transformSync(fs.readFileSync(filename, "utf8"), {
-      loader: "ts",
+      loader: filename.endsWith(".tsx") ? "tsx" : "ts",
       format: "cjs",
     }).code,
     filename,
   );
   return compiled.exports;
+}
+{
+  const { fieldsFor, isSupportingField } = load("src/components/technical/forms/formFields.ts");
+  const fields = (kind, values, secondary) => fieldsFor(kind, null, [])
+    .filter(field => isSupportingField(kind, field, values) === secondary)
+    .map(field => field.key);
+  assert.deepEqual(fields("create", { origin: "quotation" }, false),
+    ["title", "company", "kind", "origin", "startDate", "endDate"]);
+  assert.ok(fields("create", { origin: "arl" }, false).includes("arl"));
+  assert.ok(fields("create", { origin: "quotation" }, true).includes("scope"));
+  assert.ok(fields("assignment", { status: "cancelled" }, false).includes("reason"));
+  assert.ok(fields("assignment", { status: "planned" }, true).includes("reason"));
+  assert.ok(fields("issue", { status: "closed" }, false).includes("resolution"));
+  assert.ok(fields("document", { type: "arl_attachment" }, false).includes("templateName"));
+
+  const { createElement } = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const { TechnicalOperationalRecordEditor } = load("src/components/technical/TechnicalOperationalRecordEditor.tsx");
+  const form = renderToStaticMarkup(createElement(TechnicalOperationalRecordEditor, {
+    kind: "visit_record", data: null, rows: { attendees: [{ name: "PRUEBA asistente" }] },
+    values: { topics: "PRUEBA trabajo", clientPhone: "0000000000" },
+    onRows() {}, onValues() {},
+  }));
+  assert.match(form, /PRUEBA trabajo[\s\S]*Más datos del formato[\s\S]*0000000000/);
+  assert.match(form, /<summary>Asistentes \(1\)<\/summary>[\s\S]*PRUEBA asistente/);
+  assert.match(form, /<details[^>]* open=""><summary>Descripción del servicio prestado<\/summary>/);
+  console.log("Compact technical forms render core fields, retain stored details and surface conditionally required fields.");
 }
 
 
@@ -92,6 +119,17 @@ assert.equal(pdfScan.company.status, "unknown");
 assert.deepEqual(parseSupportChecks(exampleScan, false).legibility.pages, []);
 console.log("Scan review checks passed: partial results, scan completeness, evidence pages and invalid output.");
 const { canReviewTechnicalItem } = load("supabase/functions/_shared/technicalReviewRouting.ts");
+const { pendingTechnicalCalendarAssignments } = load("supabase/functions/_shared/technicalScheduling.ts");
+const calendarAssignment = { id: "planned", status: "planned", userId: "account", start: "2027-01-15T13:00:00Z", end: "2027-01-15T15:00:00Z", location: { latitude: 10.4, longitude: -75.5 } };
+const calendarPlanning = assignments => ({ assignments, executions: [] });
+assert.equal(pendingTechnicalCalendarAssignments(calendarPlanning([{ ...calendarAssignment, start: "", end: "" }])).length, 1);
+assert.equal(pendingTechnicalCalendarAssignments(calendarPlanning([{ ...calendarAssignment, userId: null }])).length, 1);
+assert.equal(pendingTechnicalCalendarAssignments(calendarPlanning([{ ...calendarAssignment, location: null }])).length, 1);
+assert.equal(pendingTechnicalCalendarAssignments(calendarPlanning([{ ...calendarAssignment, end: calendarAssignment.start }])).length, 1);
+assert.equal(pendingTechnicalCalendarAssignments(calendarPlanning([calendarAssignment])).length, 0);
+assert.equal(pendingTechnicalCalendarAssignments(calendarPlanning([{ ...calendarAssignment, status: "cancelled", start: "" }])).length, 0);
+assert.equal(pendingTechnicalCalendarAssignments({ assignments: [{ ...calendarAssignment, start: "", end: "" }], executions: [{ assignmentId: "planned", review: "approved", outcome: "partial" }] }).length, 0);
+console.log("Calendar planning guidance passed: undated plans, unlinked accounts, missing maps, valid visits and accepted historical work.");
 const reviewProject = { core: { directorId: "director" },
   activities: [{ id: "course", category: "capacitacion" }, { id: "consulting", reviewTrack: "consulting" }],
   assignments: [{ id: "visit", activityId: "course" }], executions: [{ id: "execution", assignmentId: "visit" }] };
@@ -143,6 +181,48 @@ console.log("Reviewer routing checks passed: training, consulting, linked suppor
     scope: "Test scope",
   };
   let data = apply(null, { type: "create", core }, admin, now);
+  {
+    const { createElement } = require("react");
+    const { renderToStaticMarkup } = require("react-dom/server");
+    const { TechnicalProjectPending } = load("src/components/technical/TechnicalProjectPending.tsx");
+    const pendingData = {
+      ...data,
+      executions: [{ id: uuid(), review: "pending", date: "2027-01-12", authorId: worker.id }],
+      documents: [
+        { id: uuid(), status: "submitted", title: "Informe remitido", authorId: worker.id },
+        { id: uuid(), status: "returned", title: "Acta devuelta", authorId: worker.id },
+        { id: uuid(), status: "returned", title: "Anexo de otra persona", authorId: other.id },
+      ],
+    };
+    const markup = (actor, state = data.state) => renderToStaticMarkup(createElement(TechnicalProjectPending, {
+      data: { ...pendingData, state }, actor, busy: false, onOpen() {},
+    }));
+    assert.match(markup(admin), /Revisar ejecución/);
+    assert.match(markup(admin), /Revisar Informe remitido/);
+    assert.match(markup(admin), /Registrar una orden de servicio/);
+    assert.match(markup(worker), /Corregir documento devuelto · Acta devuelta/);
+    assert.doesNotMatch(markup(worker), /Anexo de otra persona|Registrar una orden|Revisar ejecución|Revisar Informe/);
+    assert.doesNotMatch(markup(coordinator), /Revisar ejecución|Revisar Informe/);
+    assert.equal(markup(admin, "closed"), "");
+    console.log("Project pending panel respects review routing, returned work ownership and closed projects.");
+
+    const { groupTechnicalReviewRecords, TechnicalReviewFilters } = load("src/components/technical/TechnicalReviewFilters.tsx");
+    const documents = pendingData.documents;
+    const adminQueue = groupTechnicalReviewRecords(documents, pendingData, admin);
+    const workerQueue = groupTechnicalReviewRecords(documents, pendingData, worker);
+    assert.deepEqual(adminQueue.mine, [documents[0]]);
+    assert.deepEqual(workerQueue.mine, []);
+    assert.deepEqual(workerQueue.awaiting, [documents[0]]);
+    assert.equal(groupTechnicalReviewRecords(documents, { ...pendingData, state: "closed" }, admin).mine.length, 0);
+    const filteredQueue = groupTechnicalReviewRecords([documents[1]], pendingData, worker);
+    const toolbar = renderToStaticMarkup(createElement(TechnicalReviewFilters, {
+      documents: true, groups: filteredQueue, value: "returned", total: documents.length, onChange() {},
+    }));
+    assert.match(toolbar, /aria-pressed="true">Devueltos/);
+    assert.match(toolbar, /1 de 3 documentos del expediente/);
+    assert.doesNotMatch(toolbar, /Me toca revisar/);
+    console.log("Review filters retain visible records, count matches and respect reviewer routing.");
+  }
   const send = (command, actor = admin) =>
     (data = apply(data, command, actor, now));
   assert.throws(

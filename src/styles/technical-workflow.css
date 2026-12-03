@@ -324,12 +324,6 @@
   gap: 8px;
   border-radius: 12px;
   box-shadow: 0 2px 6px #23394b05;
-  transition:
-    border-color 0.15s,
-    transform 0.15s;
-}
-.technical-project-card:hover {
-  transform: translateY(-2px);
 }
 .technical-project-card header,
 .technical-project-card-header,
@@ -443,23 +437,167 @@
   position: sticky;
   top: 20px;
 }
+.technical-nav-group {
+  display: grid;
+  gap: 3px;
+}
+.technical-project-nav summary,
+.technical-section-filters summary,
+.technical-form-details summary {
+  cursor: pointer;
+  color: var(--ink-primary, #183149);
+  font-weight: 650;
+}
+.technical-project-nav summary {
+  padding: 11px 12px;
+  border-radius: 6px;
+  background: var(--technical-soft);
+}
+.technical-project-nav details .technical-nav-group {
+  margin-top: 4px;
+  padding-inline-start: 8px;
+}
 .technical-workspace .technical-project-nav button {
   text-align: left;
   padding: 11px 12px;
   border: 1px solid transparent;
   border-left: 3px solid transparent;
   background: transparent;
-}
-.technical-project-nav strong {
-  display: block;
   font-size: 12px;
 }
-.technical-project-nav small {
-  display: block;
-  font-size: 10px;
-  line-height: 1.6;
+.technical-resume {
+  margin-bottom: 16px;
+}
+.technical-project-pending h4 {
+  margin-top: 0;
+}
+.technical-project-pending ul {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+.technical-project-pending summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.technical-project-content [tabindex="-1"] {
+  scroll-margin-top: 5rem;
+}
+.technical-project-content [tabindex="-1"]:focus-visible {
+  outline: 2px solid var(--technical-accent);
+  outline-offset: 4px;
+}
+.technical-section-filters {
+  margin-bottom: 14px;
+}
+.technical-review-filters {
+  margin-bottom: 18px;
+}
+.technical-review-filters [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.technical-workspace .technical-review-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+}
+.technical-workspace .technical-review-filters button[aria-pressed="true"] {
+  background: var(--technical-soft);
+  border-color: var(--technical-accent);
+  font-weight: 700;
+}
+.technical-review-filters button span {
+  font-variant-numeric: tabular-nums;
   color: var(--ink-secondary, #647586);
-  margin-top: 3px;
+}
+.technical-review-filters p {
+  margin: 8px 0 0;
+  color: var(--ink-secondary, #647586);
+  font-size: 12px;
+}
+.technical-review-record-list {
+  display: grid;
+  gap: 10px;
+}
+.technical-review-record-list .technical-review-record {
+  padding: 14px 16px;
+  margin: 0;
+}
+.technical-review-record-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.technical-review-record-title {
+  min-width: 0;
+  flex: 1 1 220px;
+  overflow-wrap: anywhere;
+}
+.technical-review-record-title h3 {
+  margin-bottom: 6px;
+}
+.technical-review-record-actions {
+  flex-wrap: wrap;
+}
+.technical-workspace .technical-review-record-actions button {
+  min-height: 40px;
+}
+.technical-workspace .technical-review-detail-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.technical-review-detail-toggle::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.technical-review-detail-toggle[aria-expanded="true"]::after {
+  transform: translateY(1px) rotate(225deg);
+}
+.technical-review-record-note {
+  margin: 12px 0 0;
+}
+.technical-review-record-note span {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.technical-review-record[data-expanded="false"] .technical-review-record-note span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.technical-review-record-detail {
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--technical-line);
+}
+.technical-review-record-related ul {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+.technical-review-record-related li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.technical-review-record-related button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
 }
 .technical-workspace .technical-project-nav button[aria-current="page"] {
   background: var(--technical-soft);
@@ -513,11 +651,6 @@
   margin-top: 10px;
   color: var(--technical-accent);
   overflow-wrap: anywhere;
-}
-.technical-overview-grid {
-  display: grid;
-  grid-template-columns: 1.1fr 1fr;
-  gap: 20px;
 }
 .technical-surface {
   padding: 22px;
@@ -663,6 +796,14 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
 }
+.technical-form-details {
+  padding: 10px 12px;
+  border: 1px solid var(--technical-line);
+  border-radius: 7px;
+}
+.technical-form-details[open] > div {
+  margin-top: 12px;
+}
 .technical-field-wide {
   grid-column: 1/-1;
 }
@@ -778,9 +919,6 @@
     grid-template-columns: 170px minmax(0, 1fr);
     gap: 20px;
   }
-  .technical-overview-grid {
-    grid-template-columns: 1fr;
-  }
   .technical-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -804,20 +942,10 @@
   }
   .technical-project-nav {
     position: static;
-    flex-direction: row;
-    overflow: auto;
     margin-bottom: 22px;
-    padding-bottom: 8px;
   }
-  .technical-workspace .technical-project-nav button {
-    flex: 0 0 auto;
-    min-width: 135px;
-  }
-  .technical-project-nav small {
-    display: none;
-  }
-  .technical-project-nav strong {
-    white-space: nowrap;
+  .technical-nav-group {
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
   }
   .technical-section-heading {
     align-items: center;
@@ -870,6 +998,40 @@
     gap: 8px 16px;
   }
 }
+@media screen and (prefers-reduced-motion: no-preference) {
+  .technical-workspace :is(button.technical-project-card, button.technical-alert, .technical-project-nav button, .technical-review-filters button, .technical-review-record-actions button),
+  .technical-line-nav button {
+    transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out, transform 140ms ease-out;
+  }
+  .technical-review-detail-toggle::after {
+    transition: transform 160ms ease-out;
+  }
+  .technical-workspace .technical-project-content {
+    animation: technical-content-in 160ms ease-out;
+  }
+  .technical-workspace .technical-review-record-detail:not([hidden]) {
+    animation: technical-detail-in 160ms ease-out;
+  }
+  .technical-workspace .technical-form-backdrop {
+    animation: technical-content-in 150ms ease-out;
+  }
+  .technical-workspace .technical-form-backdrop > .technical-form {
+    animation: technical-detail-in 180ms ease-out;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .technical-workspace .technical-project-card:not(:disabled):hover {
+      transform: translateY(-2px);
+    }
+  }
+}
+@keyframes technical-content-in {
+  from { opacity: 0.78; }
+  to { opacity: 1; }
+}
+@keyframes technical-detail-in {
+  from { opacity: 0.78; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 @media print {
   .technical-line-nav,
   .technical-project-nav,
@@ -877,6 +1039,7 @@
   .technical-connection,
   .technical-board-toolbar,
   .technical-section-heading > button,
+  .technical-review-filters,
   .technical-form-backdrop {
     display: none !important;
   }

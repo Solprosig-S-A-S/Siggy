@@ -50,7 +50,7 @@ try {
   run(["db", "push", "--remote", "--yes"]);
   directory = mkdtempSync(join(tmpdir(), "siggy-deploy-"));
   const secretFile = join(directory, "functions.env");
-  writeFileSync(secretFile, ["GEMINI_API_KEY", "APP_SITE_URL", "RESEND_API_KEY", "RESEND_FROM", "LOGISTICS_CONTACT_EMAIL", "BILLING_DROPBOX_APP_KEY", "BILLING_DROPBOX_APP_SECRET", "BILLING_DROPBOX_REFRESH_TOKEN", "BILLING_DROPBOX_FOLDER", "BILLING_ARCHIVE_WORKER_KEY", "TEAMS_TENANT_ID", "TEAMS_CLIENT_ID", "TEAMS_CLIENT_SECRET", "TEAMS_ORGANIZER_ID"].filter(name => env[name]).map(name => `${name}=${JSON.stringify(env[name])}`).join("\n"), { mode: 0o600 });
+  writeFileSync(secretFile, ["GEMINI_API_KEY", "APP_SITE_URL", "RESEND_API_KEY", "RESEND_FROM", "LOGISTICS_CONTACT_EMAIL", "BILLING_DROPBOX_APP_KEY", "BILLING_DROPBOX_APP_SECRET", "BILLING_DROPBOX_REFRESH_TOKEN", "BILLING_DROPBOX_FOLDER", "BILLING_ARCHIVE_WORKER_KEY", "BILLING_SCAN_WORKER_KEY", "TEAMS_TENANT_ID", "TEAMS_CLIENT_ID", "TEAMS_CLIENT_SECRET", "TEAMS_ORGANIZER_ID"].filter(name => env[name]).map(name => `${name}=${JSON.stringify(env[name])}`).join("\n"), { mode: 0o600 });
   run(["secrets", "set", "--yes", "--project-ref", ref, "--env-file", secretFile]);
   run(["functions", "deploy", "--yes", "--project-ref", ref]);
   console.log("Migraciones, secretos privados y funciones desplegados. Usa Conexiones → Comprobar conexiones para consultar el estado de los servicios.");

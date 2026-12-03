@@ -14,6 +14,12 @@ En PowerShell puede utilizarse `npm.cmd` en lugar de `npm`. `npm run build` gene
 
 ## Verificación
 
+El [plan de pruebas paso a paso](docs/plan-pruebas-siggy.md) incluye preparación, resultados esperados y recorrido por perfiles desde cotización hasta cierre y Flutter.
+
+Las cotizaciones aceptadas generan automáticamente una solicitud en **Agenda → Por agendar**. **Asignar desde Técnica** abre la entrada o proyecto correspondiente; al compartir una asignación con fecha y una cuenta activa vinculada se crea el evento personal y se consume la solicitud. Las migraciones `20261202000001` y `20261202000002` conectan este recorrido en la base de datos.
+
+Ejecuta la suite local completa con `npm.cmd test` y después compila con `npm.cmd run build`. La suite requiere Python y el motor PostgreSQL aislado indicado abajo; guarda el resultado en `tmp/verification/local-checks.json`. No realiza cambios en la base operativa ni acredita un despliegue remoto. `npm.cmd run test:db` repite únicamente los contratos SQL técnicos y de facilitadores.
+
 ```sh
 npm run check:types
 npm run check:secrets
@@ -23,7 +29,7 @@ npm run test:billing
 npm run build
 ```
 
-Las comprobaciones opcionales de PostgreSQL se ejecutan en una base embebida aislada. Para instalarlas en una copia nueva:
+Las comprobaciones de PostgreSQL se ejecutan en una base embebida aislada. Son necesarias para `npm test`, `test:security`, `test:connection` y `test:db`. Para instalarlas en una copia nueva:
 
 ```sh
 npm install --prefix tmp/technical-db-runtime --no-save --ignore-scripts @electric-sql/pglite@0.5.16

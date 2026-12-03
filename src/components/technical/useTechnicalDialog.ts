@@ -11,7 +11,7 @@ export function useTechnicalDialog(close: () => void, enabled = true) {
     const controls = () =>
       Array.from(
         ref.current?.querySelectorAll<HTMLElement>(
-          'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],[tabindex="0"]',
+          'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),summary,a[href],[tabindex="0"]',
         ) || [],
       ).filter((node) => node.offsetParent !== null);
     const frame = requestAnimationFrame(() => controls()[0]?.focus());

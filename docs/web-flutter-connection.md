@@ -1,5 +1,23 @@
 # Conexión entre SIGGY y Flutter
 
+## Jornada y seguimiento desde Flutter
+
+Los avisos técnicos de Flutter abren el registro exacto que identifica SIGGY mediante `subject_id`. Desde una devolución, el facilitador ve la observación y puede corregir el mismo documento o ejecución. **Mi jornada** consulta los proyectos técnicos autorizados y muestra ejecuciones pendientes después de la visita, devoluciones y documentos que vencen hoy o ya vencieron, aunque la visita se haya realizado en otra fecha. Aplica la hora local de Cartagena y la cobertura de los reportes semanales. La agenda del día sigue disponible si falla la consulta de pendientes.
+
+Flutter aplica los responsables de revisión configurados en SIGGY para capacitación y consultoría. Los adjuntos locales reutilizan su ruta privada al reintentar y recuperan la referencia si el contenido compartido coincide. La agenda de ambos clientes usa Cartagena para la fecha y la hora visibles y conserva el instante en UTC al sincronizar.
+
+En la vista diaria, **Mi jornada** reúne las visitas asignadas a la cuenta para la fecha seleccionada; desde el detalle se abren las indicaciones, la ruta y el expediente técnico. El expediente muestra entregables y documentos devueltos, y permite registrar una novedad sobre una actividad asignada. Esa novedad utiliza el comando `issue` existente del proyecto: se confirma en el servidor con la revisión vigente y aparece en el seguimiento de SIGGY. No es un chat ni una notificación push.
+
+El perfil consulta la cola real de cambios de agenda y empresas de la cuenta y permite reintentarla. Los borradores técnicos permanecen separados y se gestionan en cada proyecto. El formulario técnico también permite conservar archivos seleccionados en el dispositivo: se muestran como pendientes y, al presentar el documento con una versión actualizada, se suben antes de confirmar el registro. Si falla una subida, el archivo queda disponible para volver a intentarlo; no se envía una referencia local al servidor. El perfil muestra la cantidad de archivos técnicos locales y remite a su borrador para enviarlos. Cada archivo admite hasta 20 MB, pero el espacio disponible o el límite de almacenamiento del navegador pueden ser menores. Al borrar los datos de la aplicación también se pierden los borradores y archivos que no se hayan compartido.
+
+Las cuentas muestran un resumen por estado y su exportación CSV solicita una ubicación real para guardar el archivo. El panel de conexión web verifica también si la cuenta continúa activa. Estas comprobaciones locales no sustituyen la revisión de permisos, sincronización y recordatorios en dispositivos y servicios reales.
+
+## Actualización: cotizaciones aceptadas y planificación técnica
+
+Las migraciones locales `20261202000001` y `20261202000002` crean una solicitud marcada `technicalPlanning` al aceptar una cotización y requieren una cuenta activa vinculada para compartir una nueva asignación técnica. SIGGY conduce esas solicitudes a Línea B · Técnica. Flutter conserva la marca en su bandeja y explica que la asignación se realiza en SIGGY; no intenta agendarla como solicitud ordinaria. La marca es metadato de la solicitud y no se envía como columna de `calendar_events`. Las solicitudes antiguas sin esa marca siguen usando el RPC compartido ordinario.
+
+La revisión local incluye la suite Flutter, los contratos SQL aislados y el recorrido entre SDK. La presencia de las migraciones en el repositorio no confirma que estén aplicadas en Supabase. Falta validar las versiones desplegadas, el acceso con cuentas reales y el recorrido entre dispositivos.
+
 Revisión local del 11 de noviembre de 2026. Los cambios están en `05_Siggy` y `02_CalendarioSolprosig`. La configuración de `.env` de la web y el proyecto predeterminado de Flutter apuntan al mismo proyecto de Supabase. Los ajustes de Conexiones y los valores de compilación de Flutter pueden sustituirlos: ambos deben conservar el mismo proyecto. No se han publicado claves ni modificado registros remotos durante esta revisión.
 
 ## Flujo compartido

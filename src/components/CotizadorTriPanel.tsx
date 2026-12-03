@@ -147,6 +147,7 @@ interface CotizadorTriPanelProps {
   budgetLocked: boolean;
   onChangeBudget: (budget: QuoteBudget) => void;
   onUpdateProposal: (patch: Partial<StructuredProposalDraft>) => void;
+  onSaveManualTechnicalQuote: () => Promise<void>;
   generationOptions: ProposalGenerationOptions;
   onChangeGenerationOptions: (options: ProposalGenerationOptions) => void;
   cosineSimilarityScore: number;
@@ -240,7 +241,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   buildDocumentInput,
   proposalDraft,
   quoteBudget, budgetCategories, budgetExamples, budgetFlow, budgetConfirmed, quoteArchived, budgetLocked, onChangeBudget, onNewQuote, catalogPhotos, quoteVersions,
-  onUpdateProposal,
+  onUpdateProposal, onSaveManualTechnicalQuote,
   generationOptions,
   onChangeGenerationOptions,
   cosineSimilarityScore,
@@ -738,7 +739,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
       <div className="gemini-feedback-actions">
         {(generationFeedback.reason === "incomplete" || generationFeedback.reason === "connection") &&
           <button type="button" disabled={generationBlocked} onClick={retryGeneration}>Volver a intentar</button>}
-        {generationFeedback.reason === "incomplete" && !quoteArchived && <button type="button" onClick={() => {
+        {(generationFeedback.reason === "incomplete" || generationFeedback.reason === "connection") && !quoteArchived && <button type="button" onClick={() => {
           setMobileCol(2);
           setEditingAll(true);
           setEditorTarget(generationFeedback.editorTarget ?? "draft-title");
@@ -1899,7 +1900,13 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <button type="button" aria-pressed={editingAll} onClick={() => setEditingAll(true)}>Editar todo</button>
             </div>
             {editingAll ? (
-              <ProposalEditor draft={proposalDraft} onChange={onUpdateProposal} />
+              <>
+                <ProposalEditor draft={proposalDraft} onChange={onUpdateProposal} />
+                {tipoActividad === "NO_LUDICA" && canSeeFinancials && !quoteArchived && (
+                  <button type="button" className="action-btn-primary" disabled={generationBlocked}
+                    onClick={() => void onSaveManualTechnicalQuote()}>Guardar propuesta técnica</button>
+                )}
+              </>
             ) : (
             <>
             <div style={{ marginBottom: 14 }}>
