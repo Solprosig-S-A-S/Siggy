@@ -39,7 +39,7 @@ Se adaptó el proyecto vecino `02_CalendarioSolprosig`, que configura el mismo p
 | Ficha y PILA | `facilitador_id` = UUID de `facilitadores`, separado de la cuenta móvil |
 | Punto | `latitude` y `longitude`, grados decimales WGS84; nunca se intercambian |
 | Datos del lugar | `activity_location`: coordenadas, `label`, `municipality`, `source` |
-| Horario | ISO 8601 con zona; Flutter envía UTC y la web agenda en hora de Bogotá |
+| Horario | ISO 8601 con zona. Flutter envía UTC y la web agenda en hora de Cartagena (`America/Bogota`). |
 | Ejecución | `pending`, `scheduled`, `confirmed`, `in_progress`, `on_site`, `completed`, `cancelled` |
 
 Flutter conserva las coordenadas del calendario al abrir navegación en Google Maps, Waze o Uber. El selector utiliza OpenStreetMap y búsquedas reales de Photon, con espera de 700 ms, caché y solicitudes serializadas. Solo centra y selecciona un resultado al elegirlo; escribir no confirma automáticamente el primer lugar. Permite señalar el mapa, introducir coordenadas y usar GPS mediante una acción expresa. Las coordenadas ausentes no se sustituyen por Bogotá o Cartagena. La distancia calculada con GPS se identifica como **distancia en línea recta**, sin prometer tiempos de conducción.

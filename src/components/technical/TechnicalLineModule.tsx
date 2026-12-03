@@ -5,7 +5,7 @@ import type {
   CotizacionGuardadaRecord,
   FacilitadorConPila,
 } from "../../types/enterprise";
-import { TechnicalWorkspace } from "./TechnicalWorkspace";
+import { TechnicalWorkspace, type TechnicalWorkspaceFocus } from "./TechnicalWorkspace";
 import { TechnicalDirectory } from "./TechnicalDirectory";
 import { TechnicalObservations } from "./TechnicalObservations";
 import { TechnicalQuickGuide } from "./TechnicalQuickGuide";
@@ -15,14 +15,7 @@ interface Props {
   quotes: CotizacionGuardadaRecord[];
   facilitators: FacilitadorConPila[];
   onOpenCalendar: (id: string) => void;
-  focusWorkspace?: {
-    id: string;
-    request: string;
-    tab?: "operation" | "observations";
-    quoteId?: string;
-    observationId?: string;
-    assignmentId?: string;
-  } | null;
+  focusWorkspace?: TechnicalWorkspaceFocus | null;
 }
 const TECHNICAL_TUTORIAL_SEEN_KEY = "siggy_technical_tutorial_seen";
 const TECHNICAL_TUTORIAL_DISMISSED_KEY = "siggy_technical_tutorial_dismissed";

@@ -2,6 +2,8 @@ import { TechnicalBillingApproval } from "./TechnicalReviewControls";
 import { canReviewTechnicalItem } from "../../../supabase/functions/_shared/technicalReviewRouting.ts";
 import { TechnicalSupportReview } from "./TechnicalSupportReview";
 import { TechnicalSatisfaction } from "./TechnicalSatisfaction";
+import { groupTechnicalReviewRecords, TechnicalReviewFilters, type TechnicalReviewFilter } from "./TechnicalReviewFilters";
+import { TechnicalReviewRecordCard } from "./TechnicalReviewRecordCard";
 import {
   exportTechnicalReport,
   exportTechnicalCompliance,
@@ -11,7 +13,7 @@ import {
   exportTechnicalFinancialControlGps009,
 } from "../../services/technicalExportService";
 import { calculateGpsFor009FinancialControl } from "../../services/technicalOfficialFormats";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { TechnicalExportMenu } from "./TechnicalExportMenu";
 import { TechnicalClientReviewLink } from "./TechnicalClientReviewLink";
 import { TechnicalOperationalRecordView } from "./TechnicalOperationalRecordEditor";
@@ -21,7 +23,6 @@ import {
   canManageTechnical,
   canManageTechnicalFinance,
   canReviewTechnical,
-  technicalAlerts,
   technicalClosureBlockers,
   technicalConsultantEconomics,
   technicalMonthlyBalance,
@@ -49,7 +50,6 @@ import {
 import {
   emptyTechnicalItem,
   TECHNICAL_LABELS as labels,
-  TECHNICAL_SECTIONS,
 } from "./forms/formModel";
 import type {
   TechnicalFormKind,
@@ -89,6 +89,9 @@ function Detail({
 interface Props {
   filterText?: string;
   filterMonth?: string;
+  reviewFilter: TechnicalReviewFilter;
+  onReviewFilter: (value: TechnicalReviewFilter) => void;
+  onResetFilters: () => void;
   data: TechnicalWorkspace;
   people?: TechnicalDirectoryPerson[];
   section: TechnicalSection;
@@ -100,11 +103,12 @@ interface Props {
     type: "execution" | "document" | "close" | "activity",
     id: string,
   ) => void;
-  onSection: (section: TechnicalSection) => void;
+  onSection: (section: TechnicalSection, recordId?: string) => void;
   onOpenCalendar?: (id: string) => void;
   clientReviewsEnabled?: boolean;
   reviewRevision?: number;
   focusAssignment?: { id: string; request: string };
+  revealReviewRecordId?: string;
 }
 function ContributionEditor({
   data,
@@ -203,6 +207,9 @@ export function TechnicalSections({
   people = EMPTY_PEOPLE,
   filterText = "",
   filterMonth = "",
+  reviewFilter,
+  onReviewFilter,
+  onResetFilters,
   section,
   actor,
   busy,
@@ -214,24 +221,28 @@ export function TechnicalSections({
   clientReviewsEnabled = false,
   reviewRevision,
   focusAssignment,
+  revealReviewRecordId,
 }: Props) {
   const manage = canManageTechnical(actor) && data.state !== "closed",
     review = canReviewTechnical(actor, data) && data.state !== "closed",
-    finance = canManageTechnicalFinance(actor),
-    summary = technicalSummary(data);
+    finance = canManageTechnicalFinance(actor);
+  const summary = useMemo(() => technicalSummary(data), [data]);
+  const activityById = useMemo(() => new Map(data.activities.map(item => [item.id, item])), [data.activities]);
+  const assignmentById = useMemo(() => new Map(data.assignments.map(item => [item.id, item])), [data.assignments]);
   const edit = (kind: TechnicalFormKind, item: object) =>
     onEdit(kind, item as Record<string, unknown>);
   const activityName = (id: string | null) =>
-    data.activities.find((item) => item.id === id)?.title ||
+    (id ? activityById.get(id)?.title : undefined) ||
     "Sin actividad relacionada";
   const editButton = (
     kind: TechnicalFormKind,
     item: object,
     allowed = manage,
+    label = "Abrir / modificar",
   ) =>
     allowed && (
       <button type="button" disabled={busy} onClick={() => edit(kind, item)}>
-        Abrir / modificar
+        {label}
       </button>
     );
   const normalize = (value: string) =>
@@ -239,13 +250,13 @@ export function TechnicalSections({
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
       .toLocaleLowerCase("es");
+  const search = normalize(filterText.trim());
   const matches = (value: unknown, month: string) =>
-    (!filterText ||
-      normalize(JSON.stringify(value) || "").includes(normalize(filterText))) &&
-    (!filterMonth || month === filterMonth);
+    (!filterMonth || month === filterMonth) &&
+    (!search || normalize(JSON.stringify(value) || "").includes(search));
   const activityMonth = (id: string | null | undefined) =>
-    data.activities.find((item) => item.id === id)?.month || "";
-  const visibleOrders = data.orders.filter((item) =>
+    (id ? activityById.get(id)?.month : undefined) || "";
+  const visibleOrders = section === "orders" ? data.orders.filter((item) =>
     matches(
       item,
       filterMonth &&
@@ -254,37 +265,34 @@ export function TechnicalSections({
         ? filterMonth
         : "",
     ),
-  );
-  const visiblePeriods = data.periods.filter((item) =>
+  ) : [];
+  const visiblePeriods = section === "budget" ? data.periods.filter((item) =>
     matches(item, item.month),
-  );
-  const visibleActivities = data.activities.filter((item) =>
+  ) : [];
+  const visibleActivities = section === "plan" ? data.activities.filter((item) =>
     matches(item, item.month),
-  );
-  const visibleAssignments = data.assignments.filter((item) =>
+  ) : [];
+  const visibleAssignments = section === "assignments" ? data.assignments.filter((item) =>
     matches(
       { ...item, activity: activityName(item.activityId) },
       activityMonth(item.activityId),
     ),
-  );
-  const visibleExecutions = data.executions.filter((item) =>
-    matches(
-      {
+  ) : [];
+  const executionMatches = section === "execution" ? data.executions.filter((item) => {
+    const assignment = assignmentById.get(item.assignmentId);
+    return matches({
         ...item,
-        consultor: data.assignments.find(
-          (person) => person.id === item.assignmentId,
-        )?.personName,
-      },
-      item.date.slice(0, 7),
-    ),
-  );
-  const visibleDocuments = data.documents.filter((item) =>
-    matches(item, activityMonth(item.activityId) || item.period.slice(0, 7)),
-  );
-  const visibleIssues = data.issues.filter((item) =>
+        consultor: assignment?.personName,
+        actividad: activityName(assignment?.activityId ?? null),
+      }, item.date.slice(0, 7));
+  }) : [];
+  const documentMatches = section === "documents" ? data.documents.filter((item) =>
+    matches({ ...item, actividad: activityName(item.activityId) }, activityMonth(item.activityId) || item.period.slice(0, 7)),
+  ) : [];
+  const visibleIssues = section === "issues" ? data.issues.filter((item) =>
     matches(item, item.dueDate.slice(0, 7) || activityMonth(item.activityId)),
-  );
-  const visibleReports = data.reports.filter((item) =>
+  ) : [];
+  const visibleReports = section === "reports" ? data.reports.filter((item) =>
     matches(
       item,
       filterMonth &&
@@ -293,20 +301,20 @@ export function TechnicalSections({
         ? filterMonth
         : "",
     ),
-  );
-  const visibleFinance = data.finance.filter((item) =>
+  ) : [];
+  const visibleFinance = section === "finance" ? data.finance.filter((item) =>
     matches(item, item.month),
-  );
-  const visibleHistory = data.history.filter((item) =>
+  ) : [];
+  const visibleHistory = section === "history" ? data.history.filter((item) =>
     matches(
       item,
       new Date(Date.parse(item.at) - 5 * 3600000).toISOString().slice(0, 7),
     ),
-  );
+  ) : [];
   const Empty = ({ children }: { children: React.ReactNode }) => (
     <TechnicalEmpty>
-      {filterText || filterMonth
-        ? "No hay registros que coincidan con los filtros de esta sección."
+      {search || filterMonth || (section === "execution" || section === "documents") && reviewFilter !== "all"
+        ? <>No hay registros que coincidan con los filtros. <button type="button" onClick={onResetFilters}>Limpiar filtros</button></>
         : children}
     </TechnicalEmpty>
   );
@@ -390,280 +398,77 @@ export function TechnicalSections({
             </div>
           </section>
         )}
-        <div className="technical-overview-grid">
-          <section className="technical-surface">
-            <h3>Alcance y condiciones</h3>
-            {data.core.sourceTechnical?.operatingAmount !== undefined && <Detail label="Recurso operativo de la cotización aprobada">{money(data.core.sourceTechnical.operatingAmount)}</Detail>}
-            {data.core.sourceTechnical?.operatingItems?.length ? <details>
-              <summary>Partidas del presupuesto aprobado</summary>
-              <ul>{data.core.sourceTechnical.operatingItems.map((item, index) => <li key={index}>
-                <strong>{item.description}</strong> · {item.quantity} × {money(item.unitCost)} · {money(item.quantity * item.unitCost)}
-                {[item.category, item.level, item.group, item.shift].filter(Boolean).length > 0 && <div>{[item.category, item.level, item.group, item.shift].filter(Boolean).join(" · ")}</div>}
-              </li>)}</ul>
-            </details> : null}
-            {data.core.sourceTechnical && (
-              <details>
-                <summary>Referencia de la propuesta aprobada</summary>
-                <p className="technical-prose">
-                  {data.core.sourceTechnical.objective}
-                </p>
-                <p className="technical-prose">
-                  {data.core.sourceTechnical.methodology}
-                </p>
-                <h4>Requisitos de la propuesta</h4>
-                <ul>
-                  {data.core.sourceTechnical.requirements.map((text, index) => (
-                    <li key={index}>{text}</li>
-                  ))}
-                </ul>
-                <h4>Entregables explícitos en origen</h4>
-                {data.core.sourceTechnical.deliverables.length ? (
-                  <ul>
-                    {data.core.sourceTechnical.deliverables.map(
-                      (text, index) => (
-                        <li key={index}>{text}</li>
-                      ),
-                    )}
-                  </ul>
-                ) : (
-                  <p className="technical-muted">
-                    La propuesta no registra una lista separada de entregables.
-                    Confírmala al planear.
-                  </p>
-                )}
-              </details>
-            )}
-            <p className="technical-prose">
-              {data.core.scope || "El alcance está pendiente de registrar."}
-            </p>
-            <dl>
-              <Detail label="Origen">
-                {labels[data.core.origin]}
-                {data.core.quoteReference
-                  ? ` · ${data.core.quoteReference}`
-                  : ""}
-              </Detail>
-              <Detail label="ARL / convenio">{data.core.arl}</Detail>
-              <Detail label="Vigencia">
-                {data.core.startDate} → {data.core.endDate}
-              </Detail>
-              <Detail label="Tratamiento">{labels[data.core.kind]}</Detail>
-              <Detail label="Contacto">{data.core.contactEmail}</Detail>
-            </dl>
-            {editButton("details", data.core)}
-            {manage && data.state === "planning" && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void onCommand({ type: "activate" }).catch(() => {})
-                }
-              >
-                Activar proyecto
-              </button>
-            )}
-          </section>
-          <section className="technical-surface">
-            <h3>Requiere atención</h3>
-            {technicalAlerts(data).length ? (
-              technicalAlerts(data).map((alert) => (
-                <button
-                  type="button"
-                  className="technical-alert"
-                  key={`${alert.section}-${alert.id}`}
-                  data-tone={alert.tone}
-                  onClick={() => onSection(alert.section as TechnicalSection)}
-                >
-                  {alert.title}
-                  <span>Revisar →</span>
-                </button>
-              ))
-            ) : (
-              <p className="technical-muted">
-                No hay alertas calculadas para los registros actuales.
-              </p>
-            )}
-            <p className="technical-muted">
-              Cada alerta usa el plazo de entrega de la visita o del compromiso.
-            </p>
-          </section>
-        </div>
         <section className="technical-surface">
-          <header>
-            <div>
-              <small>RUTA OPERATIVA EN VIVO · QUÉ HACER EN ESTE PROYECTO</small>
-              <h3>Guía paso a paso del proyecto (haz clic en cada etapa para abrirla)</h3>
-            </div>
-          </header>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-              gap: 12,
-              marginTop: 10,
-            }}
-          >
-            {[
-              {
-                key: "orders" as TechnicalSection,
-                step: "01",
-                format: "Orden / Contrato",
-                done: data.orders.length > 0,
-                badge:
-                  data.orders.length > 0
-                    ? `${data.orders.length} orden(es)`
-                    : "Pendiente",
-                howTo:
-                  "Registra el número de orden ARL o contrato, sus horas autorizadas, valor facturado/h y tope de pago/h al consultor.",
-              },
-              {
-                key: "budget" as TechnicalSection,
-                step: "02",
-                format: "GPS-FOR-009",
-                done: data.periods.length > 0,
-                badge:
-                  data.periods.length > 0
-                    ? `${data.periods.length} mes(es)`
-                    : "Por generar",
-                howTo:
-                  "Ingresa el Valor Antes de IVA y meses, y pulsa «Generar / actualizar los meses del proyecto (GPS-FOR-009)» para distribuir Mes Operativo e Imprevisto 10%.",
-              },
-              {
-                key: "plan" as TechnicalSection,
-                step: "03",
-                format: "GPS-FOR-003 / 011",
-                done: data.activities.length > 0,
-                badge:
-                  data.activities.length > 0
-                    ? `${data.activities.length} act. (${summary.plannedHours}h)`
-                    : "Por cargar",
-                howTo:
-                  "Diligencia el ÍTEM A: Información Previa y carga en 1 clic los 28 ítems de GPS-FOR-003 (187h) o las 5 acciones de GPS-FOR-011 (20h).",
-              },
-              {
-                key: "assignments" as TechnicalSection,
-                step: "04",
-                format: "GPS-FOR-009",
-                done: data.assignments.filter((a) => a.status !== "cancelled").length > 0,
-                badge:
-                  data.assignments.filter((a) => a.status !== "cancelled").length > 0
-                    ? `${data.assignments.filter((a) => a.status !== "cancelled").length} asig.`
-                    : "Por asignar",
-                howTo:
-                  "Asigna o reasigna consultor con sus horas y tarifa en 1 clic (desde aquí o desde cada tarjeta del PDT), o agenda visita con mapa.",
-              },
-              {
-                key: "execution" as TechnicalSection,
-                step: "05",
-                format: "Control de Horas",
-                done: data.executions.length > 0,
-                badge:
-                  data.executions.length > 0
-                    ? `${summary.recognizedHours || summary.actualHours}h rep.`
-                    : "Sin reportes",
-                howTo:
-                  "El consultor registra horas ejecutadas desde su asignación y el Director las aprueba aquí en 1 clic («Aprobar horas en 1 clic»).",
-              },
-              {
-                key: "documents" as TechnicalSection,
-                step: "06",
-                format: "GPS-FOR-001 / 004",
-                done: data.documents.length > 0,
-                badge:
-                  data.documents.length > 0
-                    ? `${data.documents.length} doc(s)`
-                    : "Sin actas",
-                howTo:
-                  "Crea y exporta el Acta de Servicios (GPS-FOR-001), Reporte Semanal In Situ (GPS-FOR-004) o Gestión de Actividades (GPS-FOR-011).",
-              },
-              {
-                key: "issues" as TechnicalSection,
-                step: "07",
-                format: "Hallazgos / Riesgos",
-                done: data.issues.length > 0,
-                badge:
-                  data.issues.length > 0
-                    ? `${data.issues.length} seg.`
-                    : "Opcional",
-                howTo:
-                  "Registra compromisos del cliente o de SOLPROSIG, problemas actuales y riesgos con responsable, criticidad y plazo.",
-              },
-              {
-                key: "reports" as TechnicalSection,
-                step: "08",
-                format: "GPS-FOR-005",
-                done: data.reports.length > 0,
-                badge:
-                  data.reports.length > 0
-                    ? `${data.reports.length} informe(s)`
-                    : "Por consolidar",
-                howTo:
-                  "Consolida el corte semanal, mensual o final con aportes de consultores, causas de atraso y exporta el Informe de Avance GPS-FOR-005.",
-              },
-              {
-                key: "finance" as TechnicalSection,
-                step: "09",
-                format: "Pagos y Facturas",
-                done: data.finance.length > 0,
-                badge:
-                  data.finance.length > 0
-                    ? `${data.finance.length} mov.`
-                    : "Al liquidar",
-                howTo:
-                  "Dirección u Operaciones registra los pagos a consultores (según devengado aprobado) y las facturas emitidas al cliente o ARL.",
-              },
-            ].map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => onSection(item.key)}
-                style={{
-                  textAlign: "left",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 6,
-                  padding: 14,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    width: "100%",
-                    gap: 8,
-                  }}
-                >
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      color: "var(--technical-accent)",
-                    }}
-                  >
-                    PASO {item.step} · {item.format}
-                  </span>
-                  <span
-                    className={`technical-status is-${item.done ? "approved" : "pending"}`}
-                  >
-                    {item.badge}
-                  </span>
-                </div>
-                <strong style={{ fontSize: 13.5 }}>
-                  {TECHNICAL_SECTIONS.find((s) => s.id === item.key)?.title}
-                </strong>
-                <span
-                  style={{
-                    fontSize: 11.5,
-                    color: "var(--ink-secondary, #647586)",
-                    lineHeight: 1.5,
-                  }}
-                >
-                  {item.howTo}
-                </span>
-              </button>
-            ))}
-          </div>
+          <h3>Alcance y condiciones</h3>
+          {data.core.sourceTechnical?.operatingAmount !== undefined && <Detail label="Recurso operativo de la cotización aprobada">{money(data.core.sourceTechnical.operatingAmount)}</Detail>}
+          {data.core.sourceTechnical?.operatingItems?.length ? <details>
+            <summary>Partidas del presupuesto aprobado</summary>
+            <ul>{data.core.sourceTechnical.operatingItems.map((item, index) => <li key={index}>
+              <strong>{item.description}</strong> · {item.quantity} × {money(item.unitCost)} · {money(item.quantity * item.unitCost)}
+              {[item.category, item.level, item.group, item.shift].filter(Boolean).length > 0 && <div>{[item.category, item.level, item.group, item.shift].filter(Boolean).join(" · ")}</div>}
+            </li>)}</ul>
+          </details> : null}
+          {data.core.sourceTechnical && (
+            <details>
+              <summary>Referencia de la propuesta aprobada</summary>
+              <p className="technical-prose">
+                {data.core.sourceTechnical.objective}
+              </p>
+              <p className="technical-prose">
+                {data.core.sourceTechnical.methodology}
+              </p>
+              <h4>Requisitos de la propuesta</h4>
+              <ul>
+                {data.core.sourceTechnical.requirements.map((text, index) => (
+                  <li key={index}>{text}</li>
+                ))}
+              </ul>
+              <h4>Entregables explícitos en origen</h4>
+              {data.core.sourceTechnical.deliverables.length ? (
+                <ul>
+                  {data.core.sourceTechnical.deliverables.map(
+                    (text, index) => (
+                      <li key={index}>{text}</li>
+                    ),
+                  )}
+                </ul>
+              ) : (
+                <p className="technical-muted">
+                  La propuesta no registra una lista separada de entregables.
+                  Confírmala al planear.
+                </p>
+              )}
+            </details>
+          )}
+          <p className="technical-prose">
+            {data.core.scope || "El alcance está pendiente de registrar."}
+          </p>
+          <dl>
+            <Detail label="Origen">
+              {labels[data.core.origin]}
+              {data.core.quoteReference
+                ? ` · ${data.core.quoteReference}`
+                : ""}
+            </Detail>
+            <Detail label="ARL / convenio">{data.core.arl}</Detail>
+            <Detail label="Vigencia">
+              {data.core.startDate} → {data.core.endDate}
+            </Detail>
+            <Detail label="Tratamiento">{labels[data.core.kind]}</Detail>
+            <Detail label="Contacto">{data.core.contactEmail}</Detail>
+          </dl>
+          {editButton("details", data.core)}
+          {manage && data.state === "planning" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void onCommand({ type: "activate" }).catch(() => {})
+              }
+            >
+              Activar proyecto
+            </button>
+          )}
         </section>
       </>
     );
@@ -671,7 +476,7 @@ export function TechnicalSections({
     return visibleOrders.length ? (
       <div className="technical-card-list">
         {visibleOrders.map((order) => (
-          <article key={order.id} className="technical-surface">
+          <article key={order.id} id={`technical-record-orders-${order.id}`} tabIndex={-1} className="technical-surface">
             <header>
               <div>
                 <small>{order.arl}</small>
@@ -837,6 +642,7 @@ export function TechnicalSections({
       <>
         {review && clientReviewsEnabled && data.activities.length > 0 && <section className="technical-surface"><h3>Revisión del cliente · Gestión de actividades (011)</h3><TechnicalClientReviewLink workspaceId={data.core.id} documentId={data.core.id} sourceKind="activities" recipientEmail={data.core.contactEmail} disabled={busy} /></section>}
         <Gps003And011PdtHeaderWorkbench
+          key={data.core.id}
           actor={actor}
           data={data}
           people={people}
@@ -887,7 +693,7 @@ export function TechnicalSections({
         {visibleAssignments.length ? (
           <div className="technical-card-list">
             {visibleAssignments.map((assignment) => (
-              <article key={assignment.id} className="technical-surface">
+              <article key={assignment.id} id={`technical-record-assignments-${assignment.id}`} tabIndex={-1} className="technical-surface">
                 <header>
                   <div>
                     <small>{activityName(assignment.activityId)}</small>
@@ -961,14 +767,14 @@ export function TechnicalSections({
                       </Detail>
                     </>
                   )}
-                  <Detail label="Inicio (Bogotá)">
+                  <Detail label="Inicio (Cartagena)">
                     {assignment.start
                       ? new Date(assignment.start).toLocaleString("es-CO", {
                           timeZone: "America/Bogota",
                         })
                       : "Sin agendar"}
                   </Detail>
-                  <Detail label="Fin (Bogotá)">
+                  <Detail label="Fin (Cartagena)">
                     {assignment.end
                       ? new Date(assignment.end).toLocaleString("es-CO", {
                           timeZone: "America/Bogota",
@@ -1023,31 +829,30 @@ export function TechnicalSections({
         )}
       </>
     );
-  if (section === "execution")
-    return visibleExecutions.length ? (
-      <div className="technical-card-list">
-        {visibleExecutions.map((execution) => (
-          <article key={execution.id} className="technical-surface">
-            <header>
-              <div>
-                <small>
-                  {execution.date} · {labels[execution.outcome]} ·{" "}
-                  {activityName(
-                    data.assignments.find(
-                      (item) => item.id === execution.assignmentId,
-                    )?.activityId ?? null,
-                  )}
-                </small>
-                <h3>
-                  {
-                    data.assignments.find(
-                      (item) => item.id === execution.assignmentId,
-                    )?.personName
-                  }
-                </h3>
-              </div>
-              <TechnicalStatus value={execution.review} />
-            </header>
+  if (section === "execution") {
+    const groups = groupTechnicalReviewRecords(executionMatches, data, actor);
+    const visibleExecutions = groups[reviewFilter];
+    const list = visibleExecutions.length ? (
+      <div className="technical-review-record-list">
+        {visibleExecutions.map((execution) => {
+          const assignment = assignmentById.get(execution.assignmentId);
+          const canEdit = data.state !== "closed" && (manage || execution.authorId === actor.id) && execution.review !== "approved";
+          const canReview = data.state !== "closed" && canReviewTechnicalItem(actor, data, execution);
+          const returned = execution.review === "returned";
+          return (
+          <TechnicalReviewRecordCard
+            key={execution.id}
+            id={`technical-record-execution-${execution.id}`}
+            title={assignment?.personName || "Ejecución registrada"}
+            metadata={`${execution.date} · ${labels[execution.outcome]} · ${activityName(assignment?.activityId ?? null)} · ${execution.actualHours} h reales`}
+            status={<TechnicalStatus value={execution.review} />}
+            note={execution.reviewNotes ? { label: returned ? "Motivo de devolución" : "Nota de revisión", text: execution.reviewNotes } : undefined}
+            reveal={revealReviewRecordId === execution.id}
+            reviewAction={canReview && execution.review === "pending" ? (
+              <button type="button" disabled={busy} onClick={() => onReview("execution", execution.id)}>Revisar resultado</button>
+            ) : undefined}
+            action={returned ? editButton("execution", execution, canEdit, "Corregir ejecución") : undefined}
+            renderDetail={(expanded) => <>
             <dl>
               <Detail label="Horas reales">{execution.actualHours}</Detail>
               <Detail label="Avance reportado">
@@ -1062,59 +867,51 @@ export function TechnicalSections({
               {canManageTechnical(actor) && (
                 <Detail label="Valor reconocido a pagar">
                   {(() => {
-                    const assign = data.assignments.find(
-                      (item) => item.id === execution.assignmentId,
-                    );
                     if (
                       execution.review !== "approved" ||
                       execution.recognizedHours === null ||
-                      assign?.hourlyPay == null
+                      assignment?.hourlyPay == null
                     )
                       return "Pendiente de aprobación o tarifa";
-                    return money(execution.recognizedHours * assign.hourlyPay);
+                    return money(execution.recognizedHours * assignment.hourlyPay);
                   })()}
                 </Detail>
               )}
             </dl>
             <p className="technical-prose">{execution.result}</p>
             <p className="technical-prose">{execution.justification}</p>
-            {execution.reviewNotes && (
-              <p className="technical-review-note">
-                Revisión: {execution.reviewNotes}
-              </p>
-            )}
-            <div className="technical-actions">
-              {editButton(
-                "execution",
-                execution,
-                (manage || execution.authorId === actor.id) &&
-                  execution.review !== "approved" &&
-                  data.state !== "closed",
-              )}
-              {data.state !== "closed" && canReviewTechnicalItem(actor, data, execution) && execution.review === "pending" && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onReview("execution", execution.id)}
-                >
-                  Revisar resultado
-                </button>
-              )}
-            </div>
+            {(() => {
+              const linked = data.documents.filter(document => document.executionId === execution.id ||
+                (!document.executionId && document.assignmentId === execution.assignmentId));
+              return linked.length > 0 && (
+                <div className="technical-review-record-related">
+                  <h4>Documentos vinculados</h4>
+                  <ul>{linked.map(document => (
+                    <li key={document.id}>
+                      <button type="button" onClick={() => onSection("documents", document.id)}>{document.title} →</button>
+                      <TechnicalStatus value={document.status} />
+                    </li>
+                  ))}</ul>
+                </div>
+              );
+            })()}
+            {!returned && canEdit && <div className="technical-actions">{editButton("execution", execution, true)}</div>}
             {clientReviewsEnabled && canManageTechnical(actor) && actor.reviewSettings?.billing &&
               execution.review === "approved" && Number(execution.recognizedHours) > 0 && <TechnicalBillingApproval
-                key={execution.id + "/" + reviewRevision} workspaceId={data.core.id} executionId={execution.id} />}
+                key={execution.id + "/" + reviewRevision} workspaceId={data.core.id} executionId={execution.id} visible={expanded} />}
             <GpsExecutionQuickApproveRow
               execution={execution}
               data={data}
               actor={actor}
-              review={data.state !== "closed" && canReviewTechnicalItem(actor, data, execution)}
+              review={canReview}
               busy={busy}
               onCommand={onCommand}
               onOpenModal={onEdit}
             />
-          </article>
-        ))}
+            </>}
+          />
+          );
+        })}
       </div>
     ) : (
       <Empty>
@@ -1122,7 +919,16 @@ export function TechnicalSections({
         plan. La aceptación queda a cargo del director.
       </Empty>
     );
-  if (section === "documents")
+    return (
+      <>
+        <TechnicalReviewFilters groups={groups} value={reviewFilter} onChange={onReviewFilter} total={data.executions.length} />
+        {list}
+      </>
+    );
+  }
+  if (section === "documents") {
+    const groups = groupTechnicalReviewRecords(documentMatches, data, actor);
+    const visibleDocuments = groups[reviewFilter];
     return (
       <>
         {data.state !== "closed" && (
@@ -1134,24 +940,31 @@ export function TechnicalSections({
             onOpenModal={onEdit}
           />
         )}
+        <TechnicalReviewFilters documents groups={groups} value={reviewFilter} onChange={onReviewFilter} total={data.documents.length} />
         {visibleDocuments.length ? (
-          <div className="technical-card-list">
-            {visibleDocuments.map((document) => (
-          <article key={document.id} className="technical-surface">
-            <header>
-              <div>
-                <small>
-                  {labels[document.type]} · v{document.version} ·{" "}
-                  {document.period}
-                </small>
-                <h3>{document.title}</h3>
-              </div>
-              <TechnicalStatus value={document.status} />
-            </header>
-            <p className="technical-muted">
-              {activityName(document.activityId)}
-              {document.dueDate ? ` · Plazo: ${document.dueDate}` : ""}
-            </p>
+          <div className="technical-review-record-list">
+            {visibleDocuments.map((document) => {
+              const canEdit = data.state !== "closed" && (manage || document.authorId === actor.id) && document.status !== "approved";
+              const canReview = canReviewTechnicalItem(actor, data, document);
+              const returned = document.status === "returned";
+              return (
+          <TechnicalReviewRecordCard
+            key={document.id}
+            id={`technical-record-documents-${document.id}`}
+            title={document.title}
+            metadata={<>{labels[document.type]} · v{document.version} · {document.period}{document.dueDate && ` · Plazo: ${document.dueDate}`}</>}
+            status={<TechnicalStatus value={document.status} />}
+            note={document.reviewNotes ? { label: returned ? "Motivo de devolución" : "Nota de revisión", text: document.reviewNotes } : undefined}
+            reveal={revealReviewRecordId === document.id}
+            reviewAction={data.state !== "closed" && canReview && document.status === "submitted" ? (
+              <button type="button" disabled={busy} onClick={() => onReview("document", document.id)}>Revisar documento</button>
+            ) : undefined}
+            action={returned ? editButton("document", document, canEdit, "Corregir documento") : undefined}
+            renderDetail={() => <>
+            <p className="technical-muted">{activityName(document.activityId)}</p>
+            {document.executionId && data.executions.some(execution => execution.id === document.executionId) && (
+              <button type="button" onClick={() => onSection("execution", document.executionId!)}>Ver ejecución vinculada →</button>
+            )}
             {document.officialTemplatePending ? (
               <p className="technical-notice">
                 Formato oficial pendiente. Se conserva el contenido de trabajo;
@@ -1168,7 +981,7 @@ export function TechnicalSections({
                 if (!row.description) return null;
                 const sourceRow = key + "/" + i;
                 const tracked = data.issues.find(issue => issue.sourceDocumentId === document.id && issue.sourceRow === sourceRow);
-                return <button type="button" key={sourceRow} onClick={() => tracked ? onSection("issues") : edit("issue", {
+                return <button type="button" key={sourceRow} onClick={() => tracked ? onSection("issues", tracked.id) : edit("issue", {
                   ...emptyTechnicalItem("issue", data, actor), sourceDocumentId: document.id, sourceRow, activityId: document.activityId,
                   title: String(row.description).slice(0,200), description: row.description, owner: row.owner || "", dueDate: row.dueDate || "",
                   type: key === "risks" ? "risk" : "commitment", responsibleParty: key === "clientCommitments" ? "client" : "solprosig",
@@ -1206,14 +1019,9 @@ export function TechnicalSections({
                 </button>
               ))}
             </div>
-            {canReviewTechnicalItem(actor, data, document) && clientReviewsEnabled && document.status !== "draft" && (
+            {canReview && clientReviewsEnabled && document.status !== "draft" && (
               <TechnicalSupportReview key={document.status + JSON.stringify(document.attachments)}
                 workspaceId={data.core.id} document={document} readOnly={data.state === "closed" || document.status !== "submitted"} />
-            )}
-            {document.reviewNotes && (
-              <p className="technical-review-note">
-                Revisión: {document.reviewNotes}
-              </p>
             )}
             <div className="technical-actions">
               {document.type !== "arl_attachment" && <TechnicalExportMenu
@@ -1224,22 +1032,7 @@ export function TechnicalSections({
                 clientReviewsEnabled ? <TechnicalClientReviewLink workspaceId={data.core.id} documentId={document.id} recipientEmail={data.core.contactEmail} disabled={busy} />
                 : <small className="technical-muted">Sincroniza el proyecto para compartir una revisión con el cliente.</small>
               )}
-              {editButton(
-                "document",
-                document,
-                (manage || document.authorId === actor.id) &&
-                  document.status !== "approved" &&
-                  data.state !== "closed",
-              )}
-              {data.state !== "closed" && canReviewTechnicalItem(actor, data, document) && document.status === "submitted" && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onReview("document", document.id)}
-                >
-                  Revisar documento
-                </button>
-              )}
+              {!returned && editButton("document", document, canEdit)}
               {manage && document.status === "approved" && (
                 <button
                   type="button"
@@ -1260,8 +1053,10 @@ export function TechnicalSections({
                 </button>
               )}
             </div>
-          </article>
-        ))}
+            </>}
+          />
+              );
+            })}
       </div>
     ) : (
       <Empty>
@@ -1272,11 +1067,12 @@ export function TechnicalSections({
     )}
     </>
     );
+  }
   if (section === "issues")
     return visibleIssues.length ? (
       <div className="technical-card-list">
         {visibleIssues.map((issue) => (
-          <article key={issue.id} className="technical-surface">
+          <article key={issue.id} id={`technical-record-issues-${issue.id}`} tabIndex={-1} className="technical-surface">
             <header>
               <div>
                 <small>
@@ -1315,7 +1111,7 @@ export function TechnicalSections({
     return visibleReports.length ? (
       <div className="technical-report-list">
         {visibleReports.map((report) => (
-          <article key={report.id} className="technical-surface">
+          <article key={report.id} id={`technical-record-reports-${report.id}`} tabIndex={-1} className="technical-surface">
             <header>
               <div>
                 <small>

@@ -25,7 +25,7 @@ import { buildTechnicalVisits } from "../../../supabase/functions/_shared/techni
 import type { TechnicalAssignment } from "../../services/technicalWorkflowService";
 import { useTechnicalFormDraft } from "./forms/useTechnicalFormDraft";
 
-import { fieldsFor } from "./forms/formFields";
+import { fieldsFor, isSupportingField } from "./forms/formFields";
 import { today, localDateTime, TECHNICAL_LABELS } from "./forms/formModel";
 import type { TechnicalFormKind } from "./forms/formModel";
 import {
@@ -147,9 +147,16 @@ export function TechnicalRecordForm({
     });
   const operationalKind = kind === "document" && (item.type === "visit_record" || item.type === "weekly_report") ? item.type : kind === "report" ? "progress_report" : null;
   const fields = fieldsFor(kind, data, people).filter(f => f.key !== "netAmount" || item.type === "client_invoice" || item.type === "expense").filter((field) => !operationalKind || kind === "report" || !["summary", "results", "commitments", "templateName"].includes(field.key));
+  const executionAssignment = kind === "execution" ? data?.assignments.find(row => row.id === item.assignmentId) : undefined;
+  const scheduledDate = localDateTime(executionAssignment?.start).slice(0, 10);
+  const needsExecutionReason = kind === "execution" && (item.outcome !== "completed" ||
+    (executionAssignment && (executionAssignment.hours !== item.actualHours || (scheduledDate && scheduledDate !== item.date))));
+  const isDetail = (field: (typeof fields)[number]) => field.key === "justification" && kind === "execution"
+    ? !needsExecutionReason && !initial.justification
+    : isSupportingField(kind, field, item);
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!draft.ready || draft.candidate) return;
+    if (!draft.ready || draft.candidate || busy || uploading) return;
     draft.beginSubmit();
     setBusy(true);
     setError("");
@@ -249,6 +256,183 @@ export function TechnicalRecordForm({
       if (alive.current) setUploading(false);
     }
   };
+  const renderField = (field: (typeof fields)[number]) => {
+    const value = item[field.key],
+      name = `technical-${field.key}`,
+      required = Boolean(field.required ||
+          (kind === "execution" && field.key === "result" && item.outcome !== "cancelled") ||
+          (field.key === "justification" && needsExecutionReason) ||
+          (field.key === "reason" && !isDetail(field)) ||
+          (kind === "issue" && field.key === "resolution" && item.status === "closed") ||
+        (field.type === "select" && !field.nullable && !["directorId", "category"].includes(field.key)) ||
+        ((kind === "create" || kind === "details") && field.key === "arl" && item.origin === "arl") ||
+        (kind === "document" && field.key === "activityId" && actor.role === "facilitador_externo") ||
+        (kind === "order" && field.key === "authorizedHours" && item.status === "active" && data?.orders.some(order => order.id === item.id && order.status === "provisional")) ||
+        (kind === "assignment" && field.key === "hours") ||
+        (kind === "finance" && field.key === "assignmentId" && item.type === "consultant_payment" && item.status !== "cancelled")),
+      disabled = (kind === "report" && existing && ["from", "to"].includes(field.key) &&
+        (item.contributors as TechnicalReport["contributors"]).some(person => person.submitted)) ||
+        (kind === "document" && field.key === "type" && existing) || (
+        kind === "period" &&
+        field.key === "approved" &&
+        !["gerencia_general", "admin_operaciones"].includes(
+          actor.role,
+        ));
+    return (
+      <label
+        key={field.key}
+        htmlFor={name}
+        className={
+          field.type === "textarea" ? "technical-field-wide" : ""
+        }
+      >
+        <span>{field.label}{required && <TechnicalRequiredMark />}</span>
+        {field.type === "select" ? (
+          <select
+            id={name}
+            value={String(value ?? "")}
+            required={required}
+            disabled={disabled}
+            onChange={(event) => {
+              const nextVal =
+                event.target.value || (field.nullable ? null : "");
+              if (kind === "assignment" && field.key === "facilitatorId") {
+                const prevPerson = people.find(
+                  (person) => person.id === item.facilitatorId,
+                );
+                const nextPerson = people.find(
+                  (person) => person.id === nextVal,
+                );
+                setItem((previous) => {
+                  const shouldAutofillRate =
+                    previous.hourlyPay === null ||
+                    previous.hourlyPay === "" ||
+                    (prevPerson?.hourlyRate != null &&
+                      previous.hourlyPay === prevPerson.hourlyRate);
+                  return {
+                    ...previous,
+                    facilitatorId: nextVal,
+                    personName: nextPerson?.name || "",
+                    userId: nextPerson?.userId || null,
+                    hourlyPay: shouldAutofillRate
+                      ? (nextPerson?.hourlyRate ?? null)
+                      : previous.hourlyPay,
+                  };
+                });
+                return;
+              }
+              if (kind === "document" && field.key === "type") {
+                const nextCode = defaultTemplateForDocumentType(
+                  String(nextVal || "visit_record"),
+                );
+                setItem((previous) => ({
+                  ...previous,
+                  type: nextVal,
+                  coveredAssignmentIds: undefined,
+                  arlFormat: undefined,
+                  attachments: (previous.attachments as TechnicalAttachment[]).filter(f => !f.url.startsWith("/_siggy/files/official/")),
+                  templateName: nextCode,
+                  officialTemplatePending: false,
+                  recordData: nextVal === "visit_record" || nextVal === "weekly_report" ? {} : undefined,
+                  recordRows: nextVal === "visit_record" || nextVal === "weekly_report" ? {} : undefined,
+                }));
+                return;
+              }
+              set(field.key, nextVal);
+              if (
+                field.key === "origin" &&
+                event.target.value !== "quotation"
+              ) {
+                set("quoteId", null);
+                set("quoteReference", "");
+              }
+            }}
+          >
+            <option value="">
+              {field.nullable ? "Sin relacionar" : "Seleccionar"}
+            </option>
+            {field.options
+              ?.filter(
+                (option) =>
+                  !(kind === "document" && field.key === "type" && !existing && option.value === "final_report") &&
+                  !(
+                    field.key === "parentId" &&
+                    option.value === item.id
+                  ),
+              )
+              .map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+          </select>
+        ) : field.type === "textarea" ? (
+          <textarea
+            id={name}
+            rows={3}
+            maxLength={10000}
+            required={required}
+            value={String(value ?? "")}
+            onChange={(event) => set(field.key, event.target.value)}
+          />
+        ) : field.type === "checkbox" ? (
+          <input
+            id={name}
+            type="checkbox"
+            checked={Boolean(value)}
+            disabled={disabled}
+            onChange={(event) => set(field.key, event.target.checked)}
+          />
+        ) : (
+          <input
+            id={name}
+            type={field.type || "text"}
+            required={required}
+            maxLength={
+              field.type === "email"
+                ? 254
+                : field.type
+                  ? undefined
+                  : 200
+            }
+            min={
+              field.type === "number"
+                ? 0
+                : kind === "assignment" &&
+                    field.type === "datetime-local" &&
+                    value !== initial[field.key]
+                  ? `${today()}T00:00`
+                  : kind === "assignment" &&
+                      field.type === "datetime-local" &&
+                      !initial[field.key]
+                    ? `${today()}T00:00`
+                    : undefined
+            }
+            max={field.key === "reportedProgress" ? 100 : undefined}
+            step={field.type === "number" ? "any" : undefined}
+            value={
+              field.type === "datetime-local"
+                ? localDateTime(value)
+                : String(value ?? "")
+            }
+            onChange={(event) =>
+              set(
+                field.key,
+                field.type === "number"
+                  ? event.target.value === ""
+                    ? field.nullable
+                      ? null
+                      : 0
+                    : Number(event.target.value)
+                  : event.target.value,
+              )
+            }
+          />
+        )}{" "}
+        {field.hint && <small>{field.hint}</small>}
+      </label>
+    );
+  };
   return (
     <div
       className="technical-form-backdrop"
@@ -294,7 +478,13 @@ export function TechnicalRecordForm({
             ×
           </button>
         </header>
-        <form onSubmit={submit}>
+        <form onSubmit={submit} onInvalidCapture={(event) => {
+          let details = (event.target as HTMLElement).closest("details");
+          while (details) {
+            details.open = true;
+            details = details.parentElement?.closest("details") ?? null;
+          }
+        }}>
           <div className="technical-form-draft" role="status">
             <p>{draft.message}</p>
             {draft.candidate && (
@@ -403,179 +593,15 @@ export function TechnicalRecordForm({
                 </small>
               </label>
             )}
-            {fields.map((field) => {
-              const value = item[field.key],
-                name = `technical-${field.key}`,
-                required = Boolean(field.required ||
-                  (field.type === "select" && !field.nullable && !["directorId", "category"].includes(field.key)) ||
-                  ((kind === "create" || kind === "details") && field.key === "arl" && item.origin === "arl") ||
-                  (kind === "document" && field.key === "activityId" && actor.role === "facilitador_externo") ||
-                  (kind === "order" && field.key === "authorizedHours" && item.status === "active" && data?.orders.some(order => order.id === item.id && order.status === "provisional")) ||
-                  (kind === "assignment" && field.key === "hours") ||
-                  (kind === "finance" && field.key === "assignmentId" && item.type === "consultant_payment" && item.status !== "cancelled")),
-                disabled = (kind === "report" && existing && ["from", "to"].includes(field.key) &&
-                  (item.contributors as TechnicalReport["contributors"]).some(person => person.submitted)) ||
-                  (kind === "document" && field.key === "type" && existing) || (
-                  kind === "period" &&
-                  field.key === "approved" &&
-                  !["gerencia_general", "admin_operaciones"].includes(
-                    actor.role,
-                  ));
-              return (
-                <label
-                  key={field.key}
-                  htmlFor={name}
-                  className={
-                    field.type === "textarea" ? "technical-field-wide" : ""
-                  }
-                >
-                  <span>{field.label}{required && <TechnicalRequiredMark />}</span>
-                  {field.type === "select" ? (
-                    <select
-                      id={name}
-                      value={String(value ?? "")}
-                      required={required}
-                      disabled={disabled}
-                      onChange={(event) => {
-                        const nextVal =
-                          event.target.value || (field.nullable ? null : "");
-                        if (kind === "assignment" && field.key === "facilitatorId") {
-                          const prevPerson = people.find(
-                            (person) => person.id === item.facilitatorId,
-                          );
-                          const nextPerson = people.find(
-                            (person) => person.id === nextVal,
-                          );
-                          setItem((previous) => {
-                            const shouldAutofillRate =
-                              previous.hourlyPay === null ||
-                              previous.hourlyPay === "" ||
-                              (prevPerson?.hourlyRate != null &&
-                                previous.hourlyPay === prevPerson.hourlyRate);
-                            return {
-                              ...previous,
-                              facilitatorId: nextVal,
-                              personName: nextPerson?.name || "",
-                              userId: nextPerson?.userId || null,
-                              hourlyPay: shouldAutofillRate
-                                ? (nextPerson?.hourlyRate ?? null)
-                                : previous.hourlyPay,
-                            };
-                          });
-                          return;
-                        }
-                        if (kind === "document" && field.key === "type") {
-                          const nextCode = defaultTemplateForDocumentType(
-                            String(nextVal || "visit_record"),
-                          );
-                          setItem((previous) => ({
-                            ...previous,
-                            type: nextVal,
-                            coveredAssignmentIds: undefined,
-                            arlFormat: undefined,
-                            attachments: (previous.attachments as TechnicalAttachment[]).filter(f => !f.url.startsWith("/_siggy/files/official/")),
-                            templateName: nextCode,
-                            officialTemplatePending: false,
-                            recordData: nextVal === "visit_record" || nextVal === "weekly_report" ? {} : undefined,
-                            recordRows: nextVal === "visit_record" || nextVal === "weekly_report" ? {} : undefined,
-                          }));
-                          return;
-                        }
-                        set(field.key, nextVal);
-                        if (
-                          field.key === "origin" &&
-                          event.target.value !== "quotation"
-                        ) {
-                          set("quoteId", null);
-                          set("quoteReference", "");
-                        }
-                      }}
-                    >
-                      <option value="">
-                        {field.nullable ? "Sin relacionar" : "Seleccionar"}
-                      </option>
-                      {field.options
-                        ?.filter(
-                          (option) =>
-                            !(kind === "document" && field.key === "type" && !existing && option.value === "final_report") &&
-                            !(
-                              field.key === "parentId" &&
-                              option.value === item.id
-                            ),
-                        )
-                        .map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                    </select>
-                  ) : field.type === "textarea" ? (
-                    <textarea
-                      id={name}
-                      rows={3}
-                      maxLength={10000}
-                      required={required}
-                      value={String(value ?? "")}
-                      onChange={(event) => set(field.key, event.target.value)}
-                    />
-                  ) : field.type === "checkbox" ? (
-                    <input
-                      id={name}
-                      type="checkbox"
-                      checked={Boolean(value)}
-                      disabled={disabled}
-                      onChange={(event) => set(field.key, event.target.checked)}
-                    />
-                  ) : (
-                    <input
-                      id={name}
-                      type={field.type || "text"}
-                      required={required}
-                      maxLength={
-                        field.type === "email"
-                          ? 254
-                          : field.type
-                            ? undefined
-                            : 200
-                      }
-                      min={
-                        field.type === "number"
-                          ? 0
-                          : kind === "assignment" &&
-                              field.type === "datetime-local" &&
-                              value !== initial[field.key]
-                            ? `${today()}T00:00`
-                            : kind === "assignment" &&
-                                field.type === "datetime-local" &&
-                                !initial[field.key]
-                              ? `${today()}T00:00`
-                              : undefined
-                      }
-                      max={field.key === "reportedProgress" ? 100 : undefined}
-                      step={field.type === "number" ? "any" : undefined}
-                      value={
-                        field.type === "datetime-local"
-                          ? localDateTime(value)
-                          : String(value ?? "")
-                      }
-                      onChange={(event) =>
-                        set(
-                          field.key,
-                          field.type === "number"
-                            ? event.target.value === ""
-                              ? field.nullable
-                                ? null
-                                : 0
-                              : Number(event.target.value)
-                            : event.target.value,
-                        )
-                      }
-                    />
-                  )}{" "}
-                  {field.hint && <small>{field.hint}</small>}
-                </label>
-              );
-            })}
+            {fields.filter(field => !isDetail(field)).map(renderField)}
+            {fields.some(isDetail) && (
+              <details className="technical-field-wide technical-form-details">
+                <summary>Datos adicionales</summary>
+                <div className="technical-form-fields">
+                  {fields.filter(isDetail).map(renderField)}
+                </div>
+              </details>
+            )}
             {operationalKind && <TechnicalOperationalRecordEditor kind={operationalKind} data={data}
               values={(item[kind === "report" ? "reportData" : "recordData"] || {}) as TechnicalRecordValues}
               rows={(item[kind === "report" ? "reportRows" : "recordRows"] || {}) as TechnicalRecordRows}

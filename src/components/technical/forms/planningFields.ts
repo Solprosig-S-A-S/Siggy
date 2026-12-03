@@ -128,10 +128,10 @@ export function planningFields({
       },
       {
         key: "start",
-        label: "Inicio en hora de Bogotá (opcional al planear)",
+        label: "Inicio en hora de Cartagena (opcional al planear)",
         type: "datetime-local",
       },
-      { key: "end", label: "Fin en hora de Bogotá", type: "datetime-local" },
+      { key: "end", label: "Fin en hora de Cartagena", type: "datetime-local" },
       {
         key: "requiredDocumentType",
         label: "Documento acordado para esta visita (si aplica)",

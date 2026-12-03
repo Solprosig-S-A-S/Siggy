@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { captureAccountGuard } from "../../lib/accountStorage";
 import { getSupabaseClient } from "../../lib/supabase";
 import type { TechnicalDirectoryPerson } from "../../services/technicalWorkflowService";
@@ -62,18 +62,26 @@ export function TechnicalReviewerSettings({ people, settings, onSave }: {
   </details>;
 }
 
-export function TechnicalBillingApproval({ workspaceId, executionId }: { workspaceId: string; executionId: string }) {
+export function TechnicalBillingApproval({ workspaceId, executionId, visible = true }: { workspaceId: string; executionId: string; visible?: boolean }) {
   const [status, setStatus] = useState<BillingReview | null>(null);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const loadedKey = useRef("");
   useEffect(() => {
+    const key = `${workspaceId}/${executionId}`;
+    if (!visible || loadedKey.current === key) return;
     let active = true;
+    setError("");
     void reviewRpc<BillingReview>("technical_billing_review", { p_workspace: workspaceId, p_execution: executionId })
-      .then(result => { if (active) setStatus(result); })
+      .then(result => {
+        if (!active) return;
+        loadedKey.current = key;
+        setStatus(result);
+      })
       .catch(failure => { if (active) setError(failure instanceof Error ? failure.message : "No se pudo consultar el visto bueno."); });
     return () => { active = false; };
-  }, [workspaceId, executionId]);
+  }, [workspaceId, executionId, visible]);
 
   async function approve() {
     setBusy(true);

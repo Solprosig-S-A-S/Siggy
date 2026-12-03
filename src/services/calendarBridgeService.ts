@@ -10,6 +10,8 @@ import { isDemoRecord } from "../lib/demoDataCleanup";
 import { getSupabaseClient } from "../lib/supabase";
 
 export interface BacklogOrderCard {
+  quoteId?: string;
+  technicalPlanning?: boolean;
   id: string; // ej: 'backlog-SURA-2026-001'
   consecutivo_siggy: string;
   title: string;

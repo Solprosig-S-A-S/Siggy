@@ -8,7 +8,7 @@ import { appStorage as localStorage, getAccountScope, captureAccountGuard } from
 import { assertQuoteFields } from "../supabase/functions/_shared/inputConstraints.ts";
 import type { WorkspaceDraft } from "./types/workspace";
 import { useWorkspaceDraft } from "./hooks/useWorkspaceDraft";
-import { budgetGenerationKey, composeQuotationSnapshot } from "./services/quotationSnapshotService";
+import { budgetGenerationKey, composeManualTechnicalQuote, composeQuotationSnapshot } from "./services/quotationSnapshotService";
 import { prepareCatalogDocumentImage } from "./services/documentImageService";
 import { exportQuotationDocument } from "./services/documentExportService";
 import {
@@ -81,6 +81,7 @@ import { moduleFromSearch, modulePath, type ActiveModule } from "./lib/moduleNav
 import { useTechnicalDialog } from "./components/technical/useTechnicalDialog";
 
 import type { TechnicalNotification } from "./services/technicalWorkflowService";
+import type { TechnicalWorkspaceFocus } from "./components/technical/TechnicalWorkspace";
 import type { HomeSectionRequest } from "./components/WebHomeQueue";
 
 const QuoteLogistics = React.lazy(() => import("./components/QuoteLogistics").then(module => ({ default: module.QuoteLogistics })));
@@ -141,7 +142,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const [homeSection, setHomeSection] = useState<HomeSectionRequest>();
   const [enterpriseLoaded, setEnterpriseLoaded] = useState(false);
   const [agendaRequestCode, setAgendaRequestCode] = useState<string | null>(null);
-  const [technicalFocus,setTechnicalFocus]=useState<{id:string;request:string;tab?:"operation"|"observations";quoteId?:string;observationId?:string;assignmentId?:string;reviewSection?:"execution"|"documents"}|null>(null);
+  const [technicalFocus, setTechnicalFocus] = useState<TechnicalWorkspaceFocus | null>(null);
   const [agendaFocusId, setAgendaFocusId] = useState<string | null>(null);
   const [scheduledActivities, setScheduledActivities] = useState<LudicaCalendarEvent[]>(getActualLocalEvents);
 
@@ -695,6 +696,32 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       setCotizacionesGuardadas(prev => prev.map(row => row.codigo_consecutivo === snapshot.codigo_consecutivo ? snapshot : row));
     } catch { setOperationBanner({ tone: "danger", text: "No se pudieron conservar las ediciones en este navegador. Comprueba el almacenamiento antes de recargar." }); }
   }, [workspaceReady, consecutivoActual, cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual)?.id, proposalFingerprint(proposalDraft), JSON.stringify(quoteBudget), empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, canal, nombreArl, tematicaSst, espacio, aforoPersonas, duracionHoras, municipioZona, JSON.stringify(activityLocation), selectedFacilitador.id, JSON.stringify(financialBreakdown)]);
+
+  const saveManualTechnicalQuote = async () => {
+    if (isRunningPipeline || !workspaceReady) return;
+    setIsRunningPipeline(true);
+    try {
+      requirePermission("generate");
+      requireLine(currentLine);
+      assertQuoteFields({ company: empresaNombre, nit: empresaNit, email: contactoEmail, managerEmail: canal === "ARL_SURA" ? gestorSuraEmail : "", location: municipioZona, participants: aforoPersonas, hours: duracionHoras });
+      const quote = composeManualTechnicalQuote(storedActiveQuote, proposalDraft, {
+        input: buildDocumentInput(), role: currentRole, line: currentLine, topic: tematicaSst, supplies: quotedSupplies, budget: quoteBudget,
+      });
+      saveQuoteLocally(quote);
+      setConsecutivoActual(quote.codigo_consecutivo);
+      setCotizacionesGuardadas(rows => [quote, ...rows.filter(row => row.codigo_consecutivo !== quote.codigo_consecutivo)]);
+      setGenerationFeedback(null);
+      const result = await SupabaseEnterpriseRepository.saveCurrentQuote(quote);
+      assertAccount();
+      setOperationBanner({ tone: result.savedInCloud ? "safe" : "warning", text: result.savedInCloud
+        ? `Propuesta ${quote.codigo_consecutivo} guardada en Supabase.`
+        : `Propuesta ${quote.codigo_consecutivo} guardada en este navegador. La sincronización está pendiente.` });
+    } catch (error) {
+      setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "No se pudo guardar la propuesta." });
+    } finally {
+      setIsRunningPipeline(false);
+    }
+  };
 
   const handleUpdateProposal = (patch: Partial<StructuredProposalDraft>) => {
     if (patch.images !== undefined) setProposalImages(patch.images);
@@ -1883,12 +1910,15 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       setActiveModule("LOGISTICA_TRANSPORTE");
       return;
     }
+    const reviewSection = ["document_track_review", "document_submitted", "document_reviewed"].includes(notification.kind) ? "documents"
+      : ["execution_track_review", "execution_billing_review", "execution_submitted", "execution_reviewed"].includes(notification.kind) ? "execution"
+      : undefined;
     setTechnicalFocus({
       id: notification.workspace_id || "",
       request: crypto.randomUUID(),
       assignmentId: notification.kind === "satisfaction_complaint" ? notification.subject_id : undefined,
-      reviewSection: notification.kind === "document_track_review" ? "documents"
-        : ["execution_track_review", "execution_billing_review"].includes(notification.kind) ? "execution" : undefined,
+      reviewSection,
+      reviewRecordId: reviewSection ? notification.subject_id : undefined,
       tab: notification.kind.startsWith("standalone") ? "observations" : "operation",
       quoteId: notification.quote_id || undefined,
       observationId: notification.kind.startsWith("standalone") ? notification.subject_id : undefined,
@@ -2148,6 +2178,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           buildDocumentInput={buildDocumentInput}
           proposalDraft={proposalDraft}
           onUpdateProposal={handleUpdateProposal}
+          onSaveManualTechnicalQuote={saveManualTechnicalQuote}
           quoteBudget={quoteBudget}
           budgetCategories={budgetCategories}
           budgetExamples={budgetExamples}
@@ -2258,6 +2289,12 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             currentRole={currentRole}
             actorName={authenticatedEmail}
             requestQuote={agendaRequestCode}
+            onPlanAcceptedQuote={quoteId => {
+              if (canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST")) {
+                setTechnicalFocus({ id: "", quoteId, request: crypto.randomUUID(), tab: "operation" });
+                setActiveModule("TECNICA_CONSULTORIA_SST");
+              } else setOperationBanner({ tone: "warning", text: "La cotización aceptada está pendiente de planificación en Línea B · Técnica. El responsable asignará la persona y su horario." });
+            }}
             focusActivityId={agendaFocusId}
             logisticsOrders={ordenesLogistica}
             onOpenTechnical={(id,assignmentId)=>{if(canAccessModule(currentRole,"TECNICA_CONSULTORIA_SST")){setTechnicalFocus({id,request:crypto.randomUUID(),assignmentId});setActiveModule("TECNICA_CONSULTORIA_SST");}}}

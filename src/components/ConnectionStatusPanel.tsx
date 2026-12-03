@@ -86,7 +86,7 @@ export function ConnectionStatusPanel({ offline, onClose }: { offline: boolean; 
       if (!client) throw new Error("Supabase requiere configuración para comprobar los servicios.");
       const { data } = await client.auth.getSession();
       if (!data?.session?.access_token) throw new Error("Inicia sesión de nuevo para comprobar los servicios.");
-      const [remote, shared] = await Promise.all([
+      const [remote, shared, access] = await Promise.all([
         checkAiAndMail(data.session.access_token),
         Promise.all(sharedTables.map(async ([name, table, columns]): Promise<ServiceCheck> => {
           try {
@@ -96,8 +96,15 @@ export function ConnectionStatusPanel({ offline, onClose }: { offline: boolean; 
             return { name, ok: false, message: "Supabase no respondió." };
           }
         })),
+        (async (): Promise<ServiceCheck> => {
+          try {
+            const { data: verified, error } = await client.rpc("get_my_app_access").abortSignal(AbortSignal.timeout(10000));
+            const active = !error && verified?.active === true;
+            return { name: "Cuenta y permisos", ok: active, message: active ? "La cuenta está activa en Supabase." : "No se pudo confirmar una cuenta activa; revisa sesión, permisos y migraciones." };
+          } catch { return { name: "Cuenta y permisos", ok: false, message: "No se pudo comprobar la cuenta en Supabase." }; }
+        })(),
       ]);
-      const results = [...remote, ...shared];
+      const results = [access, ...remote, ...shared];
       setChecks(results);
       setStatus({ message: results.every(row => row.ok) ? "Servicios disponibles." : "Revisa los servicios marcados como no disponibles." });
     } catch (error) {

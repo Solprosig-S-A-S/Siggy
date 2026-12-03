@@ -24,6 +24,34 @@ export function budgetGenerationKey(plan: QuoteBudget, input: DualDocumentCompil
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
+
+export function composeManualTechnicalQuote(stored: CotizacionGuardadaRecord | undefined, draft: StructuredProposalDraft, context: QuotationSnapshotContext): CotizacionGuardadaRecord {
+  const { input, role, line, topic, budget } = context;
+  if (line !== "TECNICA_HIGIENE" || !canSeeEconomics(role, line) || !budget?.reviewed || !budgetCosts(budget, input.canal).valid)
+    throw new Error("Confirma el presupuesto de la propuesta técnica antes de guardarla.");
+  if (stored && stored.estado !== "BORRADOR_IA") throw new Error("Solo se pueden editar cotizaciones en borrador.");
+  if (!input.empresaNombre.trim() || !input.empresaNit.trim() || !topic.trim())
+    throw new Error("Completa empresa, NIT y temática para identificar la cotización.");
+  if (!draft.title.trim() || !draft.objective.trim() || !draft.methodology.trim() || !draft.phases.length)
+    throw new Error("Completa título, objetivo, metodología y al menos una fase del cronograma.");
+  const id = stored?.id ?? crypto.randomUUID();
+  const prefix = input.canal === "PARTICULAR" ? "PART" : input.nombreArl?.replace(/^ARL[\s_]*/i, "").replace(/[^a-z0-9]/gi, "").slice(0, 4).toUpperCase() || "SURA";
+  const base: CotizacionGuardadaRecord = stored ?? {
+    id, codigo_consecutivo: input.consecutivo || `COT-${prefix}-${id.slice(0, 8).toUpperCase()}`, creado_en: new Date().toISOString(),
+    estado: "BORRADOR_IA", empresa_nombre: input.empresaNombre, empresa_nit: input.empresaNit, contacto_email: input.contactoEmail,
+    canal: input.canal, linea_operativa: line, tematica: topic, espacio: input.espacio as TipoEspacio, aforo: input.aforo,
+    duracion_horas: input.duracionHoras, municipio_destino: input.municipioDestino, facilitador_id: "", facilitador_nombre: "",
+    propuesta_tecnica_payload: {}, propuesta_economica_payload: {}, subtotal_honorarios: 0, subtotal_insumos: 0,
+    costo_transporte: 0, iva_porcentaje: 0, total_propuesta: 0, firewall_precios_verificado: false, hash_integridad_firewall: "",
+  };
+  const quote = composeQuotationSnapshot({
+    ...base, linea_operativa: line,
+    propuesta_tecnica_payload: { ...base.propuesta_tecnica_payload, flujo_presupuesto: true, linea_misional: line },
+    propuesta_economica_payload: { ...base.propuesta_economica_payload, matriz_generada: budgetGenerationKey(budget, input, topic, line) },
+  }, draft, context);
+  if (!quote.firewall_precios_verificado) throw new Error("Revisa los importes detectados en la propuesta metodológica.");
+  return quote;
+}
 /** Pure composition. Storage, access checks and user notifications stay at their boundaries. */
 export function composeQuotationSnapshot(stored: CotizacionGuardadaRecord, draft: StructuredProposalDraft, context: QuotationSnapshotContext): CotizacionGuardadaRecord {
   const storedBudget = readQuoteBudget(stored.propuesta_economica_payload.matriz_presupuesto);

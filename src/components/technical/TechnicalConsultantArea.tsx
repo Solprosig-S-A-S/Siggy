@@ -1,16 +1,8 @@
 import React, { useEffect, useState } from "react";
 import type { AuthenticatedIdentity } from "../../services/authService";
 import type { FacilitadorConPila } from "../../types/enterprise";
-import { TechnicalWorkspace } from "./TechnicalWorkspace";
+import { TechnicalWorkspace, type TechnicalWorkspaceFocus } from "./TechnicalWorkspace";
 import { TechnicalObservations } from "./TechnicalObservations";
-interface Focus {
-  id: string;
-  request: string;
-  tab?: "operation" | "observations";
-  observationId?: string;
-    assignmentId?: string;
-  quoteId?: string;
-}
 export function TechnicalConsultantArea({
   identity,
   facilitators,
@@ -18,7 +10,7 @@ export function TechnicalConsultantArea({
 }: {
   identity: AuthenticatedIdentity;
   facilitators: FacilitadorConPila[];
-  focusWorkspace?: Focus | null;
+  focusWorkspace?: TechnicalWorkspaceFocus | null;
 }) {
   const [view, setView] = useState<"operation" | "observations">(
     focusWorkspace?.tab || "operation",

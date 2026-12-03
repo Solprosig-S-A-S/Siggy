@@ -77,7 +77,7 @@ const MODULE_GUIDES: Record<string, ModuleGuideConfig> = {
       {
         label: "3. Programación",
         detail:
-          "Asigna fecha, horario en hora Bogotá, facilitador habilitado y ubicación exacta en el mapa.",
+          "Asigna fecha, horario de Cartagena, facilitador habilitado y ubicación exacta en el mapa.",
       },
       {
         label: "4. Cambios y control",

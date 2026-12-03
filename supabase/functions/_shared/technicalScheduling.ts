@@ -3,6 +3,17 @@ import type {
   TechnicalWorkspace,
   TechnicalCommand,
 } from "./technicalWorkflow.ts";
+import { hasCoordinates } from "./location.ts";
+
+// Planning a person and hours does not create a dated personal calendar visit.
+// Accepted historical work can continue through reporting without inventing dates.
+export function pendingTechnicalCalendarAssignments(project: TechnicalWorkspace): TechnicalAssignment[] {
+  return project.assignments.filter(item => item.status !== "cancelled" &&
+    !project.executions.some(execution => execution.assignmentId === item.id &&
+      execution.review === "approved" && execution.outcome !== "cancelled") &&
+    !(item.userId && hasCoordinates(item.location) && Number.isFinite(Date.parse(item.start)) &&
+      Number.isFinite(Date.parse(item.end)) && Date.parse(item.end) > Date.parse(item.start)));
+}
 
 // Includes indirect changes: cancelling a PDT parent also cancels its children's
 // assignments. Metadata corrections use the current shared schedule and retain

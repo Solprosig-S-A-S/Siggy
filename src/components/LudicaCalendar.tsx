@@ -50,6 +50,7 @@ interface Props {
   focusActivityId?: string | null;
   logisticsOrders?: ReadonlyArray<Pick<OrdenLogisticaRecord, "cotizacion_codigo" | "estado_logistica">>;
   onOpenTechnical?: (workspaceId: string, assignmentId: string) => void;
+  onPlanAcceptedQuote?: (quoteId: string) => void;
 }
 type EventForm = {
   original?: LudicaCalendarEvent;
@@ -99,6 +100,7 @@ export const LudicaCalendar: React.FC<Props> = ({
   focusActivityId,
   logisticsOrders,
   onOpenTechnical,
+  onPlanAcceptedQuote,
 }) => {
   const [events, setEvents] =
     useState<LudicaCalendarEvent[]>(getActualLocalEvents);
@@ -293,6 +295,11 @@ export const LudicaCalendar: React.FC<Props> = ({
     order?: BacklogOrderCard,
     startTime = "08:00",
   ) => {
+    if (order?.technicalPlanning) {
+      if (order.quoteId && onPlanAcceptedQuote) onPlanAcceptedQuote(order.quoteId);
+      else setNotice("Esta cotización aceptada se planifica desde Línea B · Técnica. Allí se asignan la persona, fecha y horario.");
+      return;
+    }
     if (event?.technical_workspace_id) {
       if (onOpenTechnical && event.technical_assignment_id) {
         onOpenTechnical(
@@ -777,6 +784,20 @@ export const LudicaCalendar: React.FC<Props> = ({
               </button>
             </div>
             <div className="ludica-event-fields">
+              {!form.original && visibleBacklog.length > 0 && (
+                <label>
+                  Actividad de una cotización aprobada
+                  <select value="" onChange={(event) => {
+                    const order = visibleBacklog.find(row => row.id === event.target.value);
+                    if (order) openForm(form.date, undefined, order, form.start);
+                  }}>
+                    <option value="">Selecciona una cotización aprobada</option>
+                    {visibleBacklog.map(order => <option key={order.id} value={order.id}>
+                      {order.consecutivo_siggy} · {order.company} · {order.title}
+                    </option>)}
+                  </select>
+                </label>
+              )}
               {actualCatalog.length > 0 && (
                 <label>
                   Elegir del banco de experiencias
