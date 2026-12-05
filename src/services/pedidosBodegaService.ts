@@ -297,11 +297,14 @@ export const PedidosBodegaService = {
       }
     }
 
-    // 4.2 Guardar local tras confirmar en servidor
+    // 4.2 Guardar local tras confirmar en servidor (sin duplicar si ya vino en la consulta remota)
     const pedidos = await this.getPedidosBodega();
     assertAccount();
-    pedidos.unshift(nuevoPedido);
-    localStorage.setItem(STORAGE_KEYS.PEDIDOS, JSON.stringify(pedidos));
+    const mergedPedidos = [
+      nuevoPedido,
+      ...pedidos.filter((p) => p.id !== nuevoPedido.id && p.numero_pedido !== nuevoPedido.numero_pedido),
+    ];
+    localStorage.setItem(STORAGE_KEYS.PEDIDOS, JSON.stringify(mergedPedidos));
 
     window.dispatchEvent(new CustomEvent("siggy_pedidos_bodega_updated", { detail: nuevoPedido }));
     return nuevoPedido;

@@ -14,7 +14,7 @@ export function parseTechnicalAttachmentStorageRef(
   const parts = object.path.split("/");
   if (
     !TECHNICAL_ATTACHMENT_BUCKETS.has(object.bucket) ||
-    parts.length !== 4 ||
+    parts.length < 4 ||
     !/^[a-f0-9-]{36}$/i.test(parts[0]) ||
     parts[1] !== "technical" ||
     parts[2] !== workspaceId

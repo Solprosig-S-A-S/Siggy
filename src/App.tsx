@@ -63,7 +63,7 @@ import { normalizeProposalTimeline, totalProposalMinutes } from "./services/prop
 import { AuthGateModal } from "./components/AuthGateModal";
 import { ModuleQuickGuideBanner } from "./components/ModuleQuickGuideBanner";
 import type { BatchRowItem } from "./components/ModuloBatchSura";
-import type { ServicioTecnicoHigiene } from "./components/LineaTecnicaHigiene";
+import type { ServicioTecnicoHigiene } from "./types/enterprise";
 const AppTutorial = React.lazy(() => import("./components/AppTutorial").then(module => ({ default: module.AppTutorial })));
 const TechnicalLineModule=React.lazy(()=>import("./components/technical/TechnicalLineModule").then(module=>({default:module.TechnicalLineModule})));
 const TechnicalConsultantArea=React.lazy(()=>import("./components/technical/TechnicalConsultantArea").then(module=>({default:module.TechnicalConsultantArea})));

@@ -5,7 +5,7 @@
 // ==============================================================================
 
 import { getSupabaseClient, isLiveSupabaseConfigured } from "../lib/supabase";
-import { appStorage as localStorage } from "../lib/accountStorage";
+import { appStorage as localStorage, captureAccountGuard } from "../lib/accountStorage";
 import { requestGeminiJson } from "./geminiClient";
 
 export interface ItemInsumoComprar {
@@ -409,40 +409,41 @@ ${input.customInstructions ? `Instrucciones adicionales: ${input.customInstructi
    * Guarda o actualiza el plan en LocalStorage y en Supabase
    */
   static async guardarPlan(plan: PlanLogisticoOrden): Promise<void> {
+    const assertAccount = captureAccountGuard();
     const key = `${STORAGE_KEY_PREFIX}${plan.consecutivoCotizacion}`;
-    localStorage.setItem(key, JSON.stringify(plan));
 
     if (isLiveSupabaseConfigured()) {
-      try {
-        const client = getSupabaseClient();
-        if (client) {
-          const payload = {
-            consecutivo_cotizacion: plan.consecutivoCotizacion,
-            empresa_nombre: plan.empresaNombre,
-            tematica_sst: plan.tematicaSst,
-            aforo_personas: plan.aforoPersonas,
-            duracion_horas: plan.duracionHoras,
-            facilitador_id: plan.facilitadorId || null,
-            facilitador_nombre: plan.facilitadorNombre || null,
-            lugar_direccion: plan.lugarDireccion,
-            resumen_ejecutivo_ia: plan.resumenEjecutivoIA,
-            items_comprar: plan.itemsComprar,
-            items_llevar: plan.itemsLlevar,
-            checklist_operativo: plan.checklistOperativo,
-            presupuesto_total_compras: plan.presupuestoTotalCompras,
-            estado_plan: plan.estadoPlan,
-            generado_por: plan.generadoPor,
-            actualizado_en: new Date().toISOString(),
-          };
+      const client = getSupabaseClient();
+      if (!client) throw new Error("No hay conexión con Supabase para guardar el plan logístico.");
+      const payload = {
+        consecutivo_cotizacion: plan.consecutivoCotizacion,
+        empresa_nombre: plan.empresaNombre,
+        tematica_sst: plan.tematicaSst,
+        aforo_personas: plan.aforoPersonas,
+        duracion_horas: plan.duracionHoras,
+        facilitador_id: plan.facilitadorId || null,
+        facilitador_nombre: plan.facilitadorNombre || null,
+        lugar_direccion: plan.lugarDireccion,
+        resumen_ejecutivo_ia: plan.resumenEjecutivoIA,
+        items_comprar: plan.itemsComprar,
+        items_llevar: plan.itemsLlevar,
+        checklist_operativo: plan.checklistOperativo,
+        presupuesto_total_compras: plan.presupuestoTotalCompras,
+        estado_plan: plan.estadoPlan,
+        generado_por: plan.generadoPor,
+        actualizado_en: new Date().toISOString(),
+      };
 
-          await client
-            .from("logistica_ordenes_insumos")
-            .upsert(payload, { onConflict: "consecutivo_cotizacion" });
-        }
-      } catch {
-        // Safe fallback to local storage
+      const { error } = await client
+        .from("logistica_ordenes_insumos")
+        .upsert(payload, { onConflict: "consecutivo_cotizacion" });
+      assertAccount();
+      if (error) {
+        throw new Error(error.message || "No se pudo guardar el plan logístico en Supabase.");
       }
     }
+
+    localStorage.setItem(key, JSON.stringify(plan));
   }
 
   /**
@@ -451,6 +452,7 @@ ${input.customInstructions ? `Instrucciones adicionales: ${input.customInstructi
   static async obtenerPlanLogistico(
     consecutivo: string
   ): Promise<PlanLogisticoOrden | null> {
+    const assertAccount = captureAccountGuard();
     if (!consecutivo) return null;
 
     if (isLiveSupabaseConfigured()) {
@@ -462,6 +464,7 @@ ${input.customInstructions ? `Instrucciones adicionales: ${input.customInstructi
             .select("*")
             .eq("consecutivo_cotizacion", consecutivo)
             .maybeSingle();
+          assertAccount();
 
           if (!error && data) {
             if (isDemoPlanLogistico(data)) {
@@ -621,12 +624,12 @@ ${input.customInstructions ? `Instrucciones adicionales: ${input.customInstructi
         id: `manual-c-${Date.now()}`,
         nombre: item.nombre || "Insumo de compra",
         categoria: (item as any).categoria || "PAPELERIA",
-        cantidad: Math.max(1, (item as any).cantidad || 1),
+        cantidad: Math.max(1, Math.floor(Number((item as any).cantidad) || 1)),
         unidad: (item as any).unidad || "unidades",
-        costoUnitarioEstimado: (item as any).costoUnitarioEstimado || 0,
+        costoUnitarioEstimado: Math.max(0, Number((item as any).costoUnitarioEstimado) || 0),
         costoTotalEstimado:
-          Math.max(1, (item as any).cantidad || 1) *
-          ((item as any).costoUnitarioEstimado || 0),
+          Math.max(1, Math.floor(Number((item as any).cantidad) || 1)) *
+          Math.max(0, Number((item as any).costoUnitarioEstimado) || 0),
         proveedorSugerido: (item as any).proveedorSugerido || "Por asignar",
         justificacion: (item as any).justificacion || "Añadido manualmente por logística.",
         comprado: false,

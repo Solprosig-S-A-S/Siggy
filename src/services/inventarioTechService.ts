@@ -251,6 +251,7 @@ export const InventarioTechService = {
             .from("custodia_dispositivos")
             .select("*")
             .order("fecha_prestamo", { ascending: false });
+          assertAccount();
 
           if (!error && data && data.length > 0) {
             const remote: CustodiaDispositivo[] = data.map((row: any) => ({
@@ -293,61 +294,76 @@ export const InventarioTechService = {
 
   // Registrar un préstamo o entrega en custodia
   async registrarCustodia(custodia: CustodiaDispositivo): Promise<CustodiaDispositivo> {
+    const assertAccount = captureAccountGuard();
     const list = await this.getCustodias();
-    const updated = [custodia, ...list];
+    assertAccount();
+    let confirmedCustodia: CustodiaDispositivo = { ...custodia };
+
+    if (isLiveSupabaseConfigured()) {
+      const client = getSupabaseClient();
+      if (!client) throw new Error("No hay conexión con Supabase para registrar la custodia.");
+      const { data: savedRow, error } = await client
+        .from("custodia_dispositivos")
+        .upsert({
+          id: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(custodia.id) ? custodia.id : undefined,
+          dispositivo_id: custodia.dispositivo_id,
+          consecutivo_siggy: custodia.consecutivo_siggy,
+          evento_calendario_id: custodia.evento_calendario_id,
+          empresa_cliente: custodia.empresa_cliente,
+          facilitador_id: custodia.facilitador_id,
+          assigned_worker_id: custodia.assigned_worker_id,
+          facilitador_nombre: custodia.facilitador_nombre,
+          fecha_prestamo: custodia.fecha_prestamo,
+          fecha_devolucion_esperada: custodia.fecha_devolucion_esperada,
+          fecha_devolucion_real: custodia.fecha_devolucion_real,
+          estado_prestamo: custodia.estado_prestamo,
+          bateria_salida_pct: custodia.bateria_salida_pct,
+          bateria_retorno_pct: custodia.bateria_retorno_pct,
+          acta_entrega_firma_url: custodia.acta_entrega_firma_url,
+          foto_estado_salida_url: custodia.foto_estado_salida_url,
+          foto_estado_retorno_url: custodia.foto_estado_retorno_url,
+          observaciones_salida: custodia.observaciones_salida,
+          observaciones_retorno: custodia.observaciones_retorno,
+          autorizado_por: custodia.autorizado_por,
+        })
+        .select("id")
+        .maybeSingle();
+      assertAccount();
+      if (error || !savedRow?.id) {
+        throw new Error(error?.message || "No se pudo confirmar el registro de custodia en Supabase.");
+      }
+      confirmedCustodia = { ...confirmedCustodia, id: savedRow.id };
+    }
+
+    const updated = [
+      confirmedCustodia,
+      ...list.filter((item) => item.id !== confirmedCustodia.id && item.id !== custodia.id),
+    ];
     try {
       localStorage.setItem(STORAGE_KEYS.CUSTODIAS, JSON.stringify(updated));
     } catch {}
 
-    if (isLiveSupabaseConfigured()) {
-      try {
-        const client = getSupabaseClient();
-        if (client) {
-          await client.from("custodia_dispositivos").upsert({
-            id: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(custodia.id) ? custodia.id : undefined,
-            dispositivo_id: custodia.dispositivo_id,
-            consecutivo_siggy: custodia.consecutivo_siggy,
-            evento_calendario_id: custodia.evento_calendario_id,
-            empresa_cliente: custodia.empresa_cliente,
-            facilitador_id: custodia.facilitador_id,
-            assigned_worker_id: custodia.assigned_worker_id,
-            facilitador_nombre: custodia.facilitador_nombre,
-            fecha_prestamo: custodia.fecha_prestamo,
-            fecha_devolucion_esperada: custodia.fecha_devolucion_esperada,
-            fecha_devolucion_real: custodia.fecha_devolucion_real,
-            estado_prestamo: custodia.estado_prestamo,
-            bateria_salida_pct: custodia.bateria_salida_pct,
-            bateria_retorno_pct: custodia.bateria_retorno_pct,
-            acta_entrega_firma_url: custodia.acta_entrega_firma_url,
-            foto_estado_salida_url: custodia.foto_estado_salida_url,
-            foto_estado_retorno_url: custodia.foto_estado_retorno_url,
-            observaciones_salida: custodia.observaciones_salida,
-            observaciones_retorno: custodia.observaciones_retorno,
-            autorizado_por: custodia.autorizado_por,
-          });
-        }
-      } catch {}
-    }
-
-    // Sincronizar estado en inventario local
+    // Sincronizar estado en inventario solo tras confirmar la custodia
     const inventario = await this.getInventarioTecnologico();
-    const targetDisp = inventario.find((d) => d.id === custodia.dispositivo_id);
+    assertAccount();
+    const targetDisp = inventario.find((d) => d.id === confirmedCustodia.dispositivo_id);
     if (targetDisp) {
-      targetDisp.estado_operativo = custodia.estado_prestamo === "RESERVADO" ? "RESERVADO" : "EN_CUSTODIA_CAMPO";
-      targetDisp.custodio_actual_id = custodia.facilitador_id;
-      targetDisp.custodio_actual_nombre = custodia.facilitador_nombre;
-      targetDisp.ubicacion_actual = `En Campo · ${custodia.empresa_cliente}`;
-      if (custodia.bateria_salida_pct !== undefined) {
-        targetDisp.nivel_bateria_pct = custodia.bateria_salida_pct;
+      targetDisp.estado_operativo = confirmedCustodia.estado_prestamo === "RESERVADO" ? "RESERVADO" : "EN_CUSTODIA_CAMPO";
+      targetDisp.custodio_actual_id = confirmedCustodia.facilitador_id;
+      targetDisp.custodio_actual_nombre = confirmedCustodia.facilitador_nombre;
+      targetDisp.ubicacion_actual = `En Campo · ${confirmedCustodia.empresa_cliente}`;
+      if (confirmedCustodia.bateria_salida_pct !== undefined) {
+        targetDisp.nivel_bateria_pct = confirmedCustodia.bateria_salida_pct;
       }
       await this.saveDispositivo(targetDisp);
+      assertAccount();
     }
 
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("siggy_custodias_updated", { detail: updated }));
     }
 
-    return custodia;
+    return confirmedCustodia;
   },
 
   // Check de disponibilidad para el Cotizador Tri-Panel (Opción 2)
@@ -377,12 +393,14 @@ export const InventarioTechService = {
     facilitadorId?: string;
     fechaEsperada?: string;
   }): Promise<DispositivoTecnologico[]> {
+    const assertAccount = captureAccountGuard();
     const { itemsDisponibles } = await this.checkDisponibilidad(params.tipo);
-    const seleccionados = itemsDisponibles.slice(0, params.cantidad);
+    assertAccount();
+    const seleccionados = itemsDisponibles.slice(0, Math.max(0, Math.floor(params.cantidad)));
 
     for (const disp of seleccionados) {
       const nuevaCustodia: CustodiaDispositivo = {
-        id: "CUST-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
+        id: crypto.randomUUID(),
         dispositivo_id: disp.id,
         consecutivo_siggy: params.consecutivo,
         empresa_cliente: params.empresa,
@@ -393,9 +411,9 @@ export const InventarioTechService = {
         estado_prestamo: "RESERVADO",
         bateria_salida_pct: disp.nivel_bateria_pct,
         observaciones_salida: `Reserva automática generada desde cotización ${params.consecutivo}. Preparar en Bodega Tech El Nuevo Bosque.`,
-        autorizado_por: "Dirección General (Samuel Henríquez)",
       };
       await this.registrarCustodia(nuevaCustodia);
+      assertAccount();
     }
 
     return seleccionados;

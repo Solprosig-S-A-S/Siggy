@@ -1,3 +1,5 @@
+import { priceFromDirectCost } from "../../supabase/functions/_shared/quotationBudgetGate.ts";
+import { scanPayloadForMonetaryLeakage } from "../types/enterprise";
 import { normalizeMapLocation } from "../../supabase/functions/_shared/location.ts";
 import { toStorageReference } from "../../supabase/functions/_shared/storageReferences.ts";
 import { captureAccountGuard } from "../lib/accountStorage";
@@ -162,8 +164,8 @@ export const SupabaseEnterpriseRepository = {
 
   async saveCurrentQuote(quote: CotizacionGuardadaRecord): Promise<{ savedInCloud: boolean; confirmedQuote?: CotizacionGuardadaRecord }> {
     const assertAccount = captureAccountGuard();
-    saveQuoteLocally(quote);
     assertQuoteFields({ company: quote.empresa_nombre, nit: quote.empresa_nit, email: quote.contacto_email, managerEmail: quote.canal === "ARL_SURA" ? quote.gestor_sura_email : "", location: quote.municipio_destino, participants: quote.aforo, hours: quote.duracion_horas });
+    saveQuoteLocally(quote);
     if (!isLiveSupabaseConfigured() || !await hasCloudSession()) return { savedInCloud: false };
     assertAccount();
     const client = getSupabaseClient();
@@ -174,17 +176,41 @@ export const SupabaseEnterpriseRepository = {
       contacto_email: quote.contacto_email.trim(), gestor_sura_email: quote.gestor_sura_email?.trim() || null
     };
     const liquidacion = (quote.propuesta_economica_payload?.liquidacion_final ?? {}) as Record<string, any>;
-    const subtotalHonorarios = Number(quote.subtotal_honorarios ?? 0) || 0;
-    const subtotalInsumos = Number(quote.subtotal_insumos ?? 0) || 0;
-    const costoTransporte = Number(quote.costo_transporte ?? 0) || 0;
-    const subtotalOperativo = Number(quote.propuesta_economica_payload?.subtotalOperativo ?? liquidacion.subtotal_operativo ?? (subtotalHonorarios + subtotalInsumos + costoTransporte)) || 0;
-    const defaultMargin = quote.canal === "ARL_SURA" ? 18 : 28;
-    const margenPorcentaje = Number(quote.propuesta_economica_payload?.margenPorcentaje ?? liquidacion.margen_comercial_porcentaje ?? defaultMargin) || defaultMargin;
-    const valorMargen = Number(quote.propuesta_economica_payload?.valorMargen ?? liquidacion.valor_margen_comercial ?? Math.round(subtotalOperativo * (margenPorcentaje / 100))) || 0;
-    const baseGravable = Number(quote.propuesta_economica_payload?.baseGravable ?? liquidacion.base_gravable ?? (subtotalOperativo + valorMargen)) || 0;
+    const finiteOr = (val: unknown, fallback: number) => {
+      const n = Number(val);
+      return val !== null && val !== undefined && val !== "" && Number.isFinite(n) ? n : fallback;
+    };
+    const subtotalHonorarios = finiteOr(quote.subtotal_honorarios, 0);
+    const subtotalInsumos = finiteOr(quote.subtotal_insumos, 0);
+    const costoTransporte = finiteOr(quote.costo_transporte, 0);
+    const subtotalOperativo = finiteOr(
+      quote.propuesta_economica_payload?.subtotalOperativo ?? liquidacion.subtotal_operativo,
+      subtotalHonorarios + subtotalInsumos + costoTransporte,
+    );
+    const derivedPrice = priceFromDirectCost(subtotalOperativo, quote.canal);
+    const margenPorcentaje = finiteOr(
+      quote.propuesta_economica_payload?.margenPorcentaje ?? liquidacion.margen_comercial_porcentaje,
+      derivedPrice.margenPorcentaje,
+    );
+    const valorMargen = finiteOr(
+      quote.propuesta_economica_payload?.valorMargen ?? liquidacion.valor_margen_comercial,
+      Math.round(subtotalOperativo * margenPorcentaje) / 100,
+    );
+    const baseGravable = finiteOr(
+      quote.propuesta_economica_payload?.baseGravable ?? liquidacion.base_gravable,
+      Math.round((subtotalOperativo + valorMargen) * 100) / 100,
+    );
     const ivaPorcentaje = quote.canal === "ARL_SURA" ? 0 : 19;
-    const valorIva = quote.canal === "ARL_SURA" ? 0 : (Number(quote.propuesta_economica_payload?.valorIva ?? liquidacion.valor_iva ?? Math.round(baseGravable * 0.19)) || 0);
-    const totalPropuesta = Number(quote.total_propuesta ?? liquidacion.total_neto_pagar ?? (baseGravable + valorIva)) || 0;
+    const valorIva = quote.canal === "ARL_SURA"
+      ? 0
+      : finiteOr(
+          quote.propuesta_economica_payload?.valorIva ?? liquidacion.valor_iva,
+          Math.round(baseGravable * 19) / 100,
+        );
+    const totalPropuesta = finiteOr(
+      quote.total_propuesta ?? liquidacion.total_neto_pagar,
+      Math.round((baseGravable + valorIva) * 100) / 100,
+    );
     const resolvedArl = quote.canal === "ARL_SURA" ? (quote.nombre_arl || "ARL SURA") : undefined;
     const fields = {
         codigo_consecutivo: quote.codigo_consecutivo,
@@ -744,6 +770,10 @@ export const SupabaseEnterpriseRepository = {
     fileForOcr?: File | null,
   ): Promise<{ syncedToCloud: boolean; error?: string }> {
     const assertAccount = captureAccountGuard();
+    const previousStored = readLocal<FacilitadorConPila[]>(STORAGE_KEYS.FACILITADORES, []);
+    const previousTarget = changedFacilitador
+      ? previousStored.find(person => person.id === changedFacilitador.id)
+      : undefined;
     writeLocal(STORAGE_KEYS.FACILITADORES, facilitadores);
     const actionKey = changedFacilitador ? `action:pila:${changedFacilitador.id}` : "";
     const isRevokingBlock = Boolean(
@@ -815,25 +845,19 @@ export const SupabaseEnterpriseRepository = {
       } catch (error) {
         assertAccount();
         if (actionKey) await deleteLocalRecord(actionKey).catch(() => {});
-        if (changedFacilitador.verificado_por_operaciones) {
-          writeLocal(
-            STORAGE_KEYS.FACILITADORES,
-            facilitadores.map(person =>
-              person.id === changedFacilitador.id
-                ? { ...person, verificado_por_operaciones: false, bloqueado_para_servicio: true }
-                : person,
-            ),
-          );
-        } else {
-          writeLocal(
-            STORAGE_KEYS.FACILITADORES,
-            facilitadores.map(person =>
-              person.id === changedFacilitador.id
-                ? { ...person, verificado_por_operaciones: true, bloqueado_para_servicio: false }
-                : person,
-            ),
-          );
-        }
+        const revertedVerified = isRevokingBlock && Boolean(previousTarget?.verificado_por_operaciones);
+        writeLocal(
+          STORAGE_KEYS.FACILITADORES,
+          facilitadores.map(person =>
+            person.id === changedFacilitador.id
+              ? {
+                  ...person,
+                  verificado_por_operaciones: revertedVerified,
+                  bloqueado_para_servicio: !revertedVerified,
+                }
+              : person,
+          ),
+        );
         return { syncedToCloud: false, error: error instanceof Error ? error.message : "No se pudo registrar el soporte en Supabase." };
       }
     }
@@ -1075,6 +1099,20 @@ export const SupabaseEnterpriseRepository = {
       STORAGE_KEYS.COTIZACIONES,
       DEFAULT_COTIZACIONES_SEED,
     );
+    const existingTarget = currentQuotes.find(
+      (c) => c.codigo_consecutivo === diff.cotizacion_codigo,
+    );
+    if (existingTarget && ["DESPACHADO", "EJECUTADO_AUDITADO"].includes(existingTarget.estado)) {
+      throw new Error("La cotización despachada o auditada ya está cerrada y no admite ediciones metodológicas.");
+    }
+    const firewallCheck = scanPayloadForMonetaryLeakage({
+      titulo: editedFields?.titulo ?? "",
+      objetivo: editedFields?.objetivo ?? "",
+      metodologia: editedFields?.metodologia ?? diff.salida_corregida_humano ?? "",
+    });
+    if (!firewallCheck.passed) {
+      throw new Error("Se detectaron términos o cifras financieras en la corrección metodológica.");
+    }
     const updatedQuotes = currentQuotes.map((c) => {
       if (c.codigo_consecutivo !== diff.cotizacion_codigo) return c;
       const existingTec = (c.propuesta_tecnica_payload ?? {}) as Record<
