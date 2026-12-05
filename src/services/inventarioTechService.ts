@@ -6,7 +6,7 @@
 // 2. Siggy Web (Samuel Henríquez): Supervisión ejecutiva, reservas automáticas desde Cotizaciones y RLS.
 // ========================================================================================
 
-import { appStorage as localStorage } from "../lib/accountStorage";
+import { appStorage as localStorage, captureAccountGuard } from "../lib/accountStorage";
 import { isDemoRecord } from "../lib/demoDataCleanup";
 import { getSupabaseClient, isLiveSupabaseConfigured } from "../lib/supabase";
 import {
@@ -26,6 +26,7 @@ const STORAGE_KEYS = {
 export const InventarioTechService = {
   // Obtener todo el inventario de activos tecnológicos
   async getInventarioTecnologico(): Promise<DispositivoTecnologico[]> {
+    const assertAccount = captureAccountGuard();
     let local: DispositivoTecnologico[] = [];
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.INVENTARIO);
@@ -47,6 +48,7 @@ export const InventarioTechService = {
             .from("inventario_tecnologico")
             .select("*")
             .order("codigo_activo", { ascending: true });
+          assertAccount();
 
           if (!error && data) {
             const remote: DispositivoTecnologico[] = data.filter((row: any) => !isDemoRecord(row)).map((row: any) => ({
@@ -91,7 +93,9 @@ export const InventarioTechService = {
 
   // Guardar o actualizar un activo tecnológico
   async saveDispositivo(dispositivo: DispositivoTecnologico): Promise<DispositivoTecnologico> {
+    const assertAccount = captureAccountGuard();
     const list = await this.getInventarioTecnologico();
+    assertAccount();
     const idx = list.findIndex((d) => d.id === dispositivo.id || d.codigo_activo === dispositivo.codigo_activo);
     let updated: DispositivoTecnologico[];
 
@@ -101,39 +105,38 @@ export const InventarioTechService = {
     };
 
     if (isLiveSupabaseConfigured()) {
-      try {
-        const client = getSupabaseClient();
-        if (client) {
-          const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(dispositivo.id);
-          const { data: savedRow } = await client
-            .from("inventario_tecnologico")
-            .upsert(
-              {
-                id: isUuid ? dispositivo.id : undefined,
-                codigo_activo: dispositivo.codigo_activo,
-                nombre_dispositivo: dispositivo.nombre_dispositivo,
-                tipo_tecnologia: dispositivo.tipo_tecnologia,
-                marca_modelo: dispositivo.marca_modelo,
-                serial: dispositivo.serial,
-                codigo_qr: dispositivo.codigo_qr,
-                estado_operativo: dispositivo.estado_operativo,
-                nivel_bateria_pct: dispositivo.nivel_bateria_pct,
-                custodio_actual_id: dispositivo.custodio_actual_id,
-                custodio_actual_nombre: dispositivo.custodio_actual_nombre,
-                ubicacion_actual: dispositivo.ubicacion_actual,
-                especificaciones: dispositivo.especificaciones || {},
-                foto_activo_url: dispositivo.foto_activo_url,
-                actualizado_en: confirmedDispositivo.actualizado_en,
-              },
-              { onConflict: "codigo_activo" },
-            )
-            .select("id")
-            .maybeSingle();
-          if (savedRow?.id) {
-            confirmedDispositivo = { ...confirmedDispositivo, id: savedRow.id };
-          }
-        }
-      } catch {}
+      const client = getSupabaseClient();
+      if (!client) throw new Error("No hay conexión con Supabase para guardar el dispositivo.");
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(dispositivo.id);
+      const { data: savedRow, error } = await client
+        .from("inventario_tecnologico")
+        .upsert(
+          {
+            id: isUuid ? dispositivo.id : undefined,
+            codigo_activo: dispositivo.codigo_activo,
+            nombre_dispositivo: dispositivo.nombre_dispositivo,
+            tipo_tecnologia: dispositivo.tipo_tecnologia,
+            marca_modelo: dispositivo.marca_modelo,
+            serial: dispositivo.serial,
+            codigo_qr: dispositivo.codigo_qr,
+            estado_operativo: dispositivo.estado_operativo,
+            nivel_bateria_pct: dispositivo.nivel_bateria_pct,
+            custodio_actual_id: dispositivo.custodio_actual_id,
+            custodio_actual_nombre: dispositivo.custodio_actual_nombre,
+            ubicacion_actual: dispositivo.ubicacion_actual,
+            especificaciones: dispositivo.especificaciones || {},
+            foto_activo_url: dispositivo.foto_activo_url,
+            actualizado_en: confirmedDispositivo.actualizado_en,
+          },
+          { onConflict: "codigo_activo" },
+        )
+        .select("id")
+        .maybeSingle();
+      assertAccount();
+      if (error || !savedRow?.id) {
+        throw new Error(error?.message || "No se pudo confirmar el guardado del activo tecnológico en Supabase.");
+      }
+      confirmedDispositivo = { ...confirmedDispositivo, id: savedRow.id };
     }
 
     if (idx >= 0) {
@@ -158,8 +161,44 @@ export const InventarioTechService = {
   async retornarDispositivoABodega(
     disp: DispositivoTecnologico,
   ): Promise<DispositivoTecnologico> {
+    const assertAccount = captureAccountGuard();
     const nowIso = new Date().toISOString();
     const custodias = await this.getCustodias();
+    assertAccount();
+
+    if (isLiveSupabaseConfigured()) {
+      const client = getSupabaseClient();
+      if (!client) throw new Error("No hay conexión con Supabase para registrar el retorno.");
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(disp.id)) {
+        const { error: custodyError } = await client
+          .from("custodia_dispositivos")
+          .update({
+            estado_prestamo: "RETORNADO",
+            fecha_devolucion_real: nowIso,
+            bateria_retorno_pct: disp.nivel_bateria_pct,
+            observaciones_retorno:
+              "Retorno a bodega registrado desde SIGGY Web.",
+            actualizado_en: nowIso,
+          })
+          .eq("dispositivo_id", disp.id)
+          .in("estado_prestamo", ["RESERVADO", "DESPACHADO", "EN_USO"]);
+        assertAccount();
+        if (custodyError) {
+          throw new Error(custodyError.message || "No se pudo cerrar la custodia activa en Supabase.");
+        }
+      }
+    }
+
+    const saved = await this.saveDispositivo({
+      ...disp,
+      estado_operativo: "DISPONIBLE",
+      custodio_actual_id: null,
+      custodio_actual_nombre: null,
+      ubicacion_actual: "Sede El Nuevo Bosque (Bodega Tech)",
+      ultimo_check_in: nowIso,
+    });
+    assertAccount();
+
     const activeStates = new Set<EstadoCustodiaPrestamo>([
       "RESERVADO",
       "DESPACHADO",
@@ -186,44 +225,18 @@ export const InventarioTechService = {
       );
     } catch {}
 
-    if (isLiveSupabaseConfigured()) {
-      try {
-        const client = getSupabaseClient();
-        if (client && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(disp.id)) {
-          await client
-            .from("custodia_dispositivos")
-            .update({
-              estado_prestamo: "RETORNADO",
-              fecha_devolucion_real: nowIso,
-              bateria_retorno_pct: disp.nivel_bateria_pct,
-              observaciones_retorno:
-                "Retorno a bodega registrado desde SIGGY Web.",
-              actualizado_en: nowIso,
-            })
-            .eq("dispositivo_id", disp.id)
-            .in("estado_prestamo", ["RESERVADO", "DESPACHADO", "EN_USO"]);
-        }
-      } catch {}
-    }
-
     if (typeof window !== "undefined") {
       window.dispatchEvent(
         new CustomEvent("siggy_custodias_updated", { detail: updatedCustodias }),
       );
     }
 
-    return this.saveDispositivo({
-      ...disp,
-      estado_operativo: "DISPONIBLE",
-      custodio_actual_id: null,
-      custodio_actual_nombre: null,
-      ubicacion_actual: "Sede El Nuevo Bosque (Bodega Tech)",
-      ultimo_check_in: nowIso,
-    });
+    return saved;
   },
 
   // Obtener historial de custodias y préstamos
   async getCustodias(): Promise<CustodiaDispositivo[]> {
+    const assertAccount = captureAccountGuard();
     let local: CustodiaDispositivo[] = [];
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.CUSTODIAS);

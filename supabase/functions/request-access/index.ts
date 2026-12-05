@@ -13,7 +13,11 @@ Deno.serve(async req => {
     const format = emailError(email, true);
     if (format || !name || name.length > 150 || !reason || reason.length > 1000 || !role || role === "gerencia_general") return jsonResponse({ message: format || "Completa nombre, área y motivo de la solicitud dentro de los límites indicados." }, 400);
     const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-    const ip = req.headers.get("cf-connecting-ip") || req.headers.get("x-real-ip") || req.headers.get("x-forwarded-for")?.split(",")[0] || "unknown";
+    const forwarded = (req.headers.get("x-forwarded-for") || "")
+      .split(",")
+      .map(part => part.trim())
+      .filter(Boolean);
+    const ip = req.headers.get("x-real-ip")?.trim() || forwarded.at(-1) || "unknown";
     const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${secret}:${ip}`));
     const clientKey = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
     const client = createClient(Deno.env.get("SUPABASE_URL") || "", secret, { auth: { persistSession: false, autoRefreshToken: false } });

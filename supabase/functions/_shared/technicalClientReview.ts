@@ -1,3 +1,29 @@
+import { parseStorageReference } from "./storageReferences.ts";
+
+const TECHNICAL_ATTACHMENT_BUCKETS = new Set([
+  "auditoria-operaciones",
+  "documentos-firmados",
+]);
+
+export function parseTechnicalAttachmentStorageRef(
+  value: string,
+  workspaceId: string,
+  projectUrl?: string,
+): { bucket: string; path: string } {
+  const object = parseStorageReference(value, projectUrl);
+  const parts = object.path.split("/");
+  if (
+    !TECHNICAL_ATTACHMENT_BUCKETS.has(object.bucket) ||
+    parts.length !== 4 ||
+    !/^[a-f0-9-]{36}$/i.test(parts[0]) ||
+    parts[1] !== "technical" ||
+    parts[2] !== workspaceId
+  ) {
+    throw new Error("El adjunto no pertenece al expediente técnico autorizado.");
+  }
+  return object;
+}
+
 export async function technicalTokenHash(token: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     "SHA-256",

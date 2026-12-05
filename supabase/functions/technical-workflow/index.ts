@@ -14,12 +14,14 @@ import {
   validateStandaloneObservation,
 } from "../_shared/technicalWorkflow.ts";
 import {
+  parseTechnicalAttachmentStorageRef,
   technicalReviewToken,
   technicalTokenHash,
   parseTechnicalReviewAccess,
 } from "../_shared/technicalClientReview.ts";
 import { emailError } from "../_shared/inputConstraints.ts";
 import { technicalQuotationSource } from "../_shared/technicalQuotationSource.ts";
+import { hasConfirmedQuotationBudget } from "../_shared/quotationBudgetGate.ts";
 import { technicalCalendarChangeIds } from "../_shared/technicalScheduling.ts";
 import type {
   TechnicalActor,
@@ -549,7 +551,17 @@ Deno.serve(async (req) => {
           sections: document.type === "visit_record" || document.type === "weekly_report"
             ? technicalRecordSections(document.type, document.recordData, document.recordRows, (id) => workspace.activities.find((a) => a.id === id)?.title || "Sin actividad vinculada")
             : [],
-          attachments: document.attachments,
+          attachments: document.attachments.map((file) => {
+            const object = parseTechnicalAttachmentStorageRef(
+              file.url,
+              workspace.core.id,
+              Deno.env.get("SUPABASE_URL") || "",
+            );
+            return {
+              name: file.name,
+              url: `storage://${object.bucket}/${object.path}`,
+            };
+          }),
         } : null;
         if (!snapshot) throw new AccessError("La versión seleccionada no está disponible.", 400);
         const { error } = await context.admin.rpc(
@@ -705,7 +717,7 @@ Deno.serve(async (req) => {
         const { data: quote, error } = await context.admin
           .from("cotizaciones")
           .select(
-            "id,estado,linea_operativa,codigo_consecutivo,propuesta_tecnica_payload,duracion_horas,activity_location,requires_financial_review,subtotal_operativo,base_gravable,iva_porcentaje,propuesta_economica_payload",
+            "id,estado,canal,linea_operativa,codigo_consecutivo,propuesta_tecnica_payload,duracion_horas,activity_location,requires_financial_review,subtotal_operativo,subtotal_insumos,subtotal_honorarios,costo_transporte,total_propuesta,base_gravable,iva_porcentaje,propuesta_economica_payload",
           )
           .eq("id", command.core.quoteId)
           .maybeSingle();
@@ -724,6 +736,9 @@ Deno.serve(async (req) => {
             "Selecciona una cotización técnica aprobada y sincronizada.",
             400,
           );
+        if (Array.isArray(quote.propuesta_tecnica_payload?.cantidades_ludica) && !hasConfirmedQuotationBudget(quote)) {
+          throw new AccessError("La matriz de la cotización no coincide con sus totales. Revisa la versión aprobada antes de recibirla en Técnica.", 409);
+        }
         if (quote.base_gravable != null && quote.iva_porcentaje != null) quotationPricing = { base: Number(quote.base_gravable), ivaPct: Number(quote.iva_porcentaje) };
         command.core = {
           ...command.core,

@@ -1024,6 +1024,32 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
         ),
         "Usa archivos del almacenamiento o enlaces HTTPS.",
       );
+      if (file.url.startsWith("storage://") || /\/storage\/v1\/object\//.test(file.url)) {
+        const storageMatch = file.url.startsWith("storage://")
+          ? file.url.match(/^storage:\/\/([^/]+)\/(.+)$/s)
+          : file.url.match(/\/storage\/v1\/object\/(?:sign|public|authenticated)\/([^/]+)\/([^?#]+)/);
+        const bucket = storageMatch?.[1] || "";
+        const rawPath = storageMatch?.[2] || "";
+        let decodedPath = "";
+        try {
+          decodedPath = file.url.startsWith("storage://") ? rawPath : decodeURIComponent(rawPath);
+        } catch {
+          decodedPath = "";
+        }
+        const parts = decodedPath.split("/");
+        requireCondition(
+          (bucket === "auditoria-operaciones" || bucket === "documentos-firmados") &&
+            parts.length === 4 &&
+            /^[a-f0-9-]{36}$/i.test(parts[0]) &&
+            parts[1] === "technical" &&
+            parts[2] === data.core.id &&
+            Boolean(parts[3]) &&
+            parts[3] !== "." &&
+            parts[3] !== ".." &&
+            !/[\x00-\x1f\x7f]/.test(decodedPath),
+          "Usa adjuntos almacenados dentro del expediente de este proyecto técnico.",
+        );
+      }
     }
     if (row.officialFormData) {
       const form = row.officialFormData;
@@ -1320,6 +1346,19 @@ export function applyTechnicalCommand(
             .filter((item) => item.orderId === command.item.id)
             .map((item) => item.id),
         );
+        const affectedAssignments = new Set(
+          data.assignments
+            .filter((item) => activities.has(item.activityId))
+            .map((item) => item.id),
+        );
+        requireCondition(
+          !data.executions.some(
+            (e) =>
+              affectedAssignments.has(e.assignmentId) &&
+              (e.review === "pending" || e.review === "returned"),
+          ),
+          "Resuelve las ejecuciones pendientes o devueltas de esta orden antes de cancelarla o retirarla.",
+        );
         data.assignments = data.assignments.map((item) =>
           activities.has(item.activityId)
             ? { ...item, status: "cancelled", reason: command.item.reason }
@@ -1372,6 +1411,19 @@ export function applyTechnicalCommand(
             .filter((item) => item.parentId === command.item.id)
             .map((item) => item.id),
         ]);
+        const affectedAssignments = new Set(
+          data.assignments
+            .filter((item) => ids.has(item.activityId))
+            .map((item) => item.id),
+        );
+        requireCondition(
+          !data.executions.some(
+            (e) =>
+              affectedAssignments.has(e.assignmentId) &&
+              (e.review === "pending" || e.review === "returned"),
+          ),
+          "Resuelve las ejecuciones pendientes o devueltas de esta actividad antes de cancelarla.",
+        );
         data.activities = data.activities.map((item) =>
           ids.has(item.id)
             ? { ...item, status: "cancelled", reason: command.item.reason }
@@ -1426,6 +1478,21 @@ export function applyTechnicalCommand(
         !documented || (old.start === command.item.start && old.end === command.item.end &&
           old.facilitatorId === command.item.facilitatorId && old.activityId === command.item.activityId),
         "La visita ya está incluida en un reporte semanal presentado. Conserva sus datos y crea otra asignación para reprogramar.",
+      );
+      const changedSchedule = old && (old.start !== command.item.start || old.end !== command.item.end);
+      requireCondition(!changedSchedule || command.item.status !== "cancelled",
+        "Cancela la visita con el horario que ya tiene registrado.");
+      requireCondition(!changedSchedule || !data.executions.some(item => item.assignmentId === old.id && item.review === "approved"),
+        "La visita ya tiene trabajo reconocido. Conserva su horario y crea otra asignación para el trabajo adicional.");
+      requireCondition(
+        !old ||
+          command.item.status !== "cancelled" ||
+          !data.executions.some(
+            (e) =>
+              e.assignmentId === old.id &&
+              (e.review === "pending" || e.review === "returned"),
+          ),
+        "Resuelve las ejecuciones pendientes o devueltas de esta asignación antes de cancelarla.",
       );
       requireCondition(
         !old ||
@@ -1827,7 +1894,8 @@ export function applyTechnicalCommand(
                     (execution) =>
                       execution.date >= item.from &&
                       execution.date <= item.to &&
-                      execution.outcome !== "cancelled",
+                      execution.outcome !== "cancelled" &&
+                      execution.review !== "returned",
                   )
                   .reduce((sum, execution) => sum + execution.actualHours, 0),
                 recognizedHours: data.executions
@@ -1894,6 +1962,21 @@ export function applyTechnicalCommand(
       throw new Error("Operación técnica no admitida.");
   }
   validateTechnicalWorkspace(data);
+  if (command.type === "assignment" || command.type === "activity" || command.type === "order") {
+    const activities = new Map(data.activities.map(row => [row.id, row]));
+    const orders = new Map(data.orders.map(row => [row.id, row]));
+    for (const visit of data.assignments) {
+      if (visit.status === "cancelled" || !visit.start) continue;
+      const activity = activities.get(visit.activityId);
+      const order = activity?.orderId ? orders.get(activity.orderId) : undefined;
+      if (!order || !(command.type === "assignment" && command.item.id === visit.id ||
+          command.type === "activity" && command.item.id === activity?.id ||
+          command.type === "order" && command.item.id === order.id)) continue;
+      const day = new Date(Date.parse(visit.start) - 5 * 3600000).toISOString().slice(0, 10);
+      requireCondition(day >= order.startDate && day <= order.endDate,
+        "La fecha de la visita debe quedar dentro de la vigencia de la orden de servicio.");
+    }
+  }
   const itemId =
     "item" in command
       ? command.item.id
@@ -1948,7 +2031,7 @@ export function technicalOrderControl(data: TechnicalWorkspace, order: Technical
   const ids = new Set(activities.map(a => a.id));
   const visits = data.assignments.filter(a => ids.has(a.activityId));
   const visitIds = new Set(visits.map(a => a.id));
-  const work = data.executions.filter(e => visitIds.has(e.assignmentId) && e.outcome !== "cancelled");
+  const work = data.executions.filter(e => visitIds.has(e.assignmentId) && e.outcome !== "cancelled" && e.review !== "returned");
   const docs = data.documents.filter(d => d.activityId && ids.has(d.activityId));
   const actual = work.reduce((s,e) => s + e.actualHours,0);
   return {
@@ -1988,7 +2071,7 @@ export function technicalSummary(data: TechnicalWorkspace) {
       (item) => !["cancelled", "withdrawn"].includes(item.status),
     ),
     active = data.assignments.filter((item) => item.status !== "cancelled"),
-    actual = data.executions.filter((item) => item.outcome !== "cancelled"),
+    actual = data.executions.filter((item) => item.outcome !== "cancelled" && item.review !== "returned"),
     assignmentMap = new Map(data.assignments.map((item) => [item.id, item]));
   const resource = data.periods
     .filter((item) => item.approved)
@@ -2143,7 +2226,7 @@ export function technicalConsultantEconomics(
   }
   const assignmentMap = new Map(data.assignments.map((item) => [item.id, item]));
   for (const execution of data.executions) {
-    if (execution.outcome === "cancelled") continue;
+    if (execution.outcome === "cancelled" || execution.review === "returned") continue;
     const assignment = assignmentMap.get(execution.assignmentId);
     if (!assignment) continue;
     const entry = ensure(assignment.facilitatorId, assignment.personName);

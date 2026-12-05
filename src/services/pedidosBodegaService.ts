@@ -6,7 +6,7 @@
 // arman un carrito/pedido para dotar la actividad de campo y llevar el inventario exacto.
 // ========================================================================================
 
-import { appStorage as localStorage } from "../lib/accountStorage";
+import { appStorage as localStorage, captureAccountGuard } from "../lib/accountStorage";
 import { isDemoRecord } from "../lib/demoDataCleanup";
 import { getSupabaseClient, isLiveSupabaseConfigured } from "../lib/supabase";
 
@@ -77,6 +77,7 @@ const STORAGE_KEYS = {
 export const PedidosBodegaService = {
   // 1. Obtener catálogo maestro de elementos con código
   async getCatalogoInsumos(): Promise<InsumoBodegaItem[]> {
+    const assertAccount = captureAccountGuard();
     let local: InsumoBodegaItem[] = [];
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.CATALOGO);
@@ -97,6 +98,7 @@ export const PedidosBodegaService = {
             .select("*")
             .order("categoria", { ascending: true })
             .order("sku", { ascending: true });
+          assertAccount();
 
           if (!error && data) {
             const cleanData = (data as InsumoBodegaItem[]).filter((row) => !isDemoRecord(row));
@@ -114,7 +116,32 @@ export const PedidosBodegaService = {
 
   // 2. Guardar o actualizar insumo en catálogo
   async saveInsumo(item: InsumoBodegaItem): Promise<InsumoBodegaItem> {
+    const assertAccount = captureAccountGuard();
     const list = await this.getCatalogoInsumos();
+    assertAccount();
+
+    if (isLiveSupabaseConfigured()) {
+      const client = getSupabaseClient();
+      if (!client) throw new Error("No hay conexión con Supabase para guardar el insumo.");
+      const { error } = await client.from("insumos_catalogo").upsert({
+        sku: item.sku,
+        nombre_insumo: item.nombre_insumo,
+        categoria: item.categoria,
+        unidad_medida: item.unidad_medida,
+        costo_unitario: item.costo_unitario,
+        stock_actual: item.stock_actual,
+        stock_seguridad: item.stock_seguridad,
+        ubicacion_bodega: item.ubicacion_bodega,
+        es_retornable: item.es_retornable,
+        codigo_barras_qr: item.codigo_barras_qr,
+        descripcion: item.descripcion,
+      }, { onConflict: "sku" });
+      assertAccount();
+      if (error) {
+        throw new Error(error.message || "No se pudo guardar el insumo en Supabase.");
+      }
+    }
+
     const idx = list.findIndex((i) => i.sku === item.sku || i.id === item.id);
     if (idx >= 0) {
       list[idx] = { ...list[idx], ...item };
@@ -123,35 +150,13 @@ export const PedidosBodegaService = {
     }
     localStorage.setItem(STORAGE_KEYS.CATALOGO, JSON.stringify(list));
 
-    if (isLiveSupabaseConfigured()) {
-      try {
-        const client = getSupabaseClient();
-        if (client) {
-          await client.from("insumos_catalogo").upsert({
-            sku: item.sku,
-            nombre_insumo: item.nombre_insumo,
-            categoria: item.categoria,
-            unidad_medida: item.unidad_medida,
-            costo_unitario: item.costo_unitario,
-            stock_actual: item.stock_actual,
-            stock_seguridad: item.stock_seguridad,
-            ubicacion_bodega: item.ubicacion_bodega,
-            es_retornable: item.es_retornable,
-            codigo_barras_qr: item.codigo_barras_qr,
-            descripcion: item.descripcion,
-          }, { onConflict: "sku" });
-        }
-      } catch (e) {
-        console.error("[PedidosBodegaService] Error guardando insumo remoto:", e);
-      }
-    }
-
     window.dispatchEvent(new CustomEvent("siggy_catalogo_insumos_updated"));
     return item;
   },
 
   // 3. Obtener pedidos de bodega
   async getPedidosBodega(eventId?: string): Promise<PedidoBodegaRecord[]> {
+    const assertAccount = captureAccountGuard();
     let local: PedidoBodegaRecord[] = [];
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.PEDIDOS);
@@ -174,6 +179,7 @@ export const PedidosBodegaService = {
           }
 
           const { data, error } = await query;
+          assertAccount();
           if (!error && data) {
             const remoteRows = data as PedidoBodegaRecord[];
             const mergedCache = eventId
@@ -207,12 +213,16 @@ export const PedidosBodegaService = {
       "id" | "numero_pedido" | "creado_en" | "actualizado_en" | "total_items_planeados" | "total_items_despachados" | "total_items_devueltos"
     >
   ): Promise<PedidoBodegaRecord> {
+    const assertAccount = captureAccountGuard();
     const anio = new Date().getFullYear();
-    const correlativo = Math.floor(1000 + Math.random() * 9000);
+    const correlativo = (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().slice(0, 8)
+      : Date.now().toString(36)
+    ).toUpperCase();
     const numeroPedido = `PED-BOD-${anio}-${correlativo}`;
 
     const totalPlaneados = datos.items_pedido.reduce(
-      (sum, item) => sum + (item.cantidad_solicitada || 1),
+      (sum, item) => sum + Math.max(1, Number(item.cantidad_solicitada) || 1),
       0
     );
 
@@ -238,57 +248,60 @@ export const PedidosBodegaService = {
       actualizado_en: new Date().toISOString(),
     };
 
-    // 4.1 Guardar local
-    const pedidos = await this.getPedidosBodega();
-    pedidos.unshift(nuevoPedido);
-    localStorage.setItem(STORAGE_KEYS.PEDIDOS, JSON.stringify(pedidos));
-
-    // 4.2 Sincronizar en Supabase (pedidos_bodega_actividad y event_inventory)
+    // 4.1 Sincronizar primero en Supabase (pedidos_bodega_actividad y event_inventory)
     if (isLiveSupabaseConfigured()) {
-      try {
-        const client = getSupabaseClient();
-        if (client) {
-          await client.from("pedidos_bodega_actividad").insert({
-            id: /^[0-9a-f-]{36}$/i.test(nuevoPedido.id) ? nuevoPedido.id : undefined,
-            numero_pedido: nuevoPedido.numero_pedido,
-            event_id: nuevoPedido.event_id,
-            consecutivo_siggy: nuevoPedido.consecutivo_siggy,
-            facilitador_id: nuevoPedido.facilitador_id,
-            facilitador_nombre: nuevoPedido.facilitador_nombre,
-            empresa_cliente: nuevoPedido.empresa_cliente,
-            actividad_titulo: nuevoPedido.actividad_titulo,
-            fecha_actividad: nuevoPedido.fecha_actividad,
-            estado_pedido: nuevoPedido.estado_pedido,
-            items_pedido: nuevoPedido.items_pedido,
-            total_items_planeados: nuevoPedido.total_items_planeados,
-            total_items_despachados: nuevoPedido.total_items_despachados,
-            total_items_devueltos: nuevoPedido.total_items_devueltos,
-            responsable_bodega: nuevoPedido.responsable_bodega,
-            observaciones: nuevoPedido.observaciones,
-            codigo_qr_remision: nuevoPedido.codigo_qr_remision,
-          });
+      const client = getSupabaseClient();
+      if (!client) throw new Error("No hay conexión con Supabase para crear el pedido.");
+      const { error: insertError } = await client.from("pedidos_bodega_actividad").insert({
+        id: /^[0-9a-f-]{36}$/i.test(nuevoPedido.id) ? nuevoPedido.id : undefined,
+        numero_pedido: nuevoPedido.numero_pedido,
+        event_id: nuevoPedido.event_id,
+        consecutivo_siggy: nuevoPedido.consecutivo_siggy,
+        facilitador_id: nuevoPedido.facilitador_id,
+        facilitador_nombre: nuevoPedido.facilitador_nombre,
+        empresa_cliente: nuevoPedido.empresa_cliente,
+        actividad_titulo: nuevoPedido.actividad_titulo,
+        fecha_actividad: nuevoPedido.fecha_actividad,
+        estado_pedido: nuevoPedido.estado_pedido,
+        items_pedido: nuevoPedido.items_pedido,
+        total_items_planeados: nuevoPedido.total_items_planeados,
+        total_items_despachados: nuevoPedido.total_items_despachados,
+        total_items_devueltos: nuevoPedido.total_items_devueltos,
+        responsable_bodega: nuevoPedido.responsable_bodega,
+        observaciones: nuevoPedido.observaciones,
+        codigo_qr_remision: nuevoPedido.codigo_qr_remision,
+      });
+      assertAccount();
+      if (insertError) {
+        throw new Error(insertError.message || "No se pudo registrar el pedido en Supabase.");
+      }
 
-          // Si el pedido está asociado a un evento de calendario, sincronizar event_inventory
-          if (nuevoPedido.event_id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(nuevoPedido.event_id)) {
-            const inventoryRows = nuevoPedido.items_pedido.map((it) => ({
-              event_id: nuevoPedido.event_id,
-              item_name: it.nombre_insumo,
-              sku_referencia: it.sku,
-              quantity_planned: it.cantidad_solicitada,
-              quantity_checked_out: 0,
-              quantity_returned: 0,
-              condition_on_return: "perfect",
-              notes: it.es_retornable ? "Retornable a bodega" : "Consumible en campo",
-            }));
+      // Si el pedido está asociado a un evento de calendario, sincronizar event_inventory
+      if (nuevoPedido.event_id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(nuevoPedido.event_id)) {
+        const inventoryRows = nuevoPedido.items_pedido.map((it) => ({
+          event_id: nuevoPedido.event_id,
+          item_name: it.nombre_insumo,
+          sku_referencia: it.sku,
+          quantity_planned: it.cantidad_solicitada,
+          quantity_checked_out: 0,
+          quantity_returned: 0,
+          condition_on_return: "perfect",
+          notes: it.es_retornable ? "Retornable a bodega" : "Consumible en campo",
+        }));
 
-            // Insertar o actualizar en event_inventory
-            await client.from("event_inventory").insert(inventoryRows);
-          }
+        const { error: invError } = await client.from("event_inventory").insert(inventoryRows);
+        assertAccount();
+        if (invError) {
+          throw new Error(invError.message || "El pedido se registró, pero no se pudo sincronizar el inventario del evento.");
         }
-      } catch (err) {
-        console.error("[PedidosBodegaService] Error sincronizando pedido a Supabase:", err);
       }
     }
+
+    // 4.2 Guardar local tras confirmar en servidor
+    const pedidos = await this.getPedidosBodega();
+    assertAccount();
+    pedidos.unshift(nuevoPedido);
+    localStorage.setItem(STORAGE_KEYS.PEDIDOS, JSON.stringify(pedidos));
 
     window.dispatchEvent(new CustomEvent("siggy_pedidos_bodega_updated", { detail: nuevoPedido }));
     return nuevoPedido;
@@ -296,73 +309,77 @@ export const PedidosBodegaService = {
 
   // 5. Despachar pedido en Bodega (Entrega al facilitador)
   async despacharPedido(pedidoId: string, responsableBodega?: string): Promise<boolean> {
+    const assertAccount = captureAccountGuard();
     const pedidos = await this.getPedidosBodega();
+    assertAccount();
     const pedido = pedidos.find((p) => p.id === pedidoId || p.numero_pedido === pedidoId);
     if (
       !pedido ||
-      pedido.estado_pedido === "DESPACHADO_BODEGA" ||
-      pedido.estado_pedido === "EN_CAMPO" ||
-      pedido.estado_pedido === "DEVUELTO_COMPLETO" ||
-      pedido.estado_pedido === "NOVEDAD_PENDIENTE"
+      (pedido.estado_pedido !== "CARRITO_BORRADOR" && pedido.estado_pedido !== "SOLICITADO")
     ) {
       return false;
     }
 
-    pedido.estado_pedido = "DESPACHADO_BODEGA";
-    pedido.fecha_despacho = new Date().toISOString();
-    pedido.total_items_despachados = pedido.total_items_planeados;
-    if (responsableBodega) pedido.responsable_bodega = responsableBodega;
+    const nowIso = new Date().toISOString();
+    const nextResponsable = responsableBodega || pedido.responsable_bodega;
 
-    localStorage.setItem(STORAGE_KEYS.PEDIDOS, JSON.stringify(pedidos));
+    // Transicionar estado primero en Supabase con guardia de estado previo para evitar doble descuento de stock
+    if (isLiveSupabaseConfigured()) {
+      const client = getSupabaseClient();
+      if (!client) throw new Error("No hay conexión con Supabase para despachar el pedido.");
+      const { data: updatedRow, error: dispatchError } = await client
+        .from("pedidos_bodega_actividad")
+        .update({
+          estado_pedido: "DESPACHADO_BODEGA",
+          fecha_despacho: nowIso,
+          total_items_despachados: pedido.total_items_planeados,
+          responsable_bodega: nextResponsable,
+          actualizado_en: nowIso,
+        })
+        .match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pedido.id) ? { id: pedido.id } : { numero_pedido: pedido.numero_pedido })
+        .in("estado_pedido", ["CARRITO_BORRADOR", "SOLICITADO"])
+        .select("id")
+        .maybeSingle();
+      assertAccount();
+      if (dispatchError) {
+        throw new Error(dispatchError.message || "No se pudo despachar el pedido en Supabase.");
+      }
+      if (!updatedRow) {
+        return false;
+      }
 
-    // Descontar stock_actual de los elementos despachados en el catálogo de bodega
-    try {
-      const catalogo = await this.getCatalogoInsumos();
-      for (const item of pedido.items_pedido) {
-        const catItem = catalogo.find((c) => c.sku === item.sku);
-        if (catItem) {
-          const nuevoStock = Math.max(
-            0,
-            (Number(catItem.stock_actual) || 0) - (Number(item.cantidad_solicitada) || 0),
-          );
-          await this.saveInsumo({ ...catItem, stock_actual: nuevoStock });
+      // Sincronizar checkout en event_inventory
+      if (pedido.event_id) {
+        for (const item of pedido.items_pedido) {
+          await client
+            .from("event_inventory")
+            .update({
+              quantity_checked_out: item.cantidad_solicitada,
+              updated_at: nowIso,
+            })
+            .eq("event_id", pedido.event_id)
+            .eq("sku_referencia", item.sku);
         }
       }
-    } catch (err) {
-      console.warn("[PedidosBodegaService] No se pudo descontar stock al despachar:", err);
     }
 
-    if (isLiveSupabaseConfigured()) {
-      try {
-        const client = getSupabaseClient();
-        if (client) {
-          await client
-            .from("pedidos_bodega_actividad")
-            .update({
-              estado_pedido: "DESPACHADO_BODEGA",
-              fecha_despacho: pedido.fecha_despacho,
-              total_items_despachados: pedido.total_items_despachados,
-              responsable_bodega: pedido.responsable_bodega,
-              actualizado_en: new Date().toISOString(),
-            })
-            .match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pedido.id) ? { id: pedido.id } : { numero_pedido: pedido.numero_pedido });
+    pedido.estado_pedido = "DESPACHADO_BODEGA";
+    pedido.fecha_despacho = nowIso;
+    pedido.total_items_despachados = pedido.total_items_planeados;
+    pedido.responsable_bodega = nextResponsable;
+    localStorage.setItem(STORAGE_KEYS.PEDIDOS, JSON.stringify(pedidos));
 
-          // Sincronizar checkout en event_inventory
-          if (pedido.event_id) {
-            for (const item of pedido.items_pedido) {
-              await client
-                .from("event_inventory")
-                .update({
-                  quantity_checked_out: item.cantidad_solicitada,
-                  updated_at: new Date().toISOString(),
-                })
-                .eq("event_id", pedido.event_id)
-                .eq("sku_referencia", item.sku);
-            }
-          }
-        }
-      } catch (err) {
-        console.error("[PedidosBodegaService] Error despachando pedido remoto:", err);
+    // Descontar stock_actual solo tras confirmar la transición de estado
+    const catalogo = await this.getCatalogoInsumos();
+    assertAccount();
+    for (const item of pedido.items_pedido) {
+      const catItem = catalogo.find((c) => c.sku === item.sku);
+      if (catItem) {
+        const nuevoStock = Math.max(
+          0,
+          (Number(catItem.stock_actual) || 0) - Math.max(0, Number(item.cantidad_solicitada) || 0),
+        );
+        await this.saveInsumo({ ...catItem, stock_actual: nuevoStock });
       }
     }
 
@@ -376,85 +393,101 @@ export const PedidosBodegaService = {
     itemsDevueltos: Array<{ sku: string; cantidadDevuelta: number; condicion: string; notas?: string }>,
     observacionesGenerales?: string
   ): Promise<boolean> {
+    const assertAccount = captureAccountGuard();
     const pedidos = await this.getPedidosBodega();
+    assertAccount();
     const pedido = pedidos.find((p) => p.id === pedidoId || p.numero_pedido === pedidoId);
     if (
       !pedido ||
-      pedido.estado_pedido === "DEVUELTO_COMPLETO" ||
-      pedido.estado_pedido === "CANCELADO"
+      (pedido.estado_pedido !== "DESPACHADO_BODEGA" && pedido.estado_pedido !== "EN_CAMPO")
     ) {
       return false;
     }
 
+    const plannedBySku = new Map<string, number>();
+    for (const item of pedido.items_pedido) {
+      plannedBySku.set(item.sku, (plannedBySku.get(item.sku) || 0) + Math.max(0, Number(item.cantidad_solicitada) || 0));
+    }
+
     let totalDevueltos = 0;
     let hayNovedad = false;
-
-    for (const ret of itemsDevueltos) {
-      totalDevueltos += ret.cantidadDevuelta;
+    const normalizedReturns = itemsDevueltos.map((ret) => {
+      const maxAllowed = plannedBySku.get(ret.sku) ?? 0;
+      const cant = Number(ret.cantidadDevuelta);
+      if (!Number.isFinite(cant) || cant < 0 || cant > maxAllowed) {
+        throw new Error(`La cantidad devuelta para ${ret.sku} debe estar entre 0 y ${maxAllowed}.`);
+      }
+      totalDevueltos += cant;
       if (ret.condicion !== "perfect" && ret.condicion !== "excellent") {
         hayNovedad = true;
+      }
+      return { ...ret, cantidadDevuelta: cant };
+    });
+
+    const nowIso = new Date().toISOString();
+    const nextEstado = hayNovedad ? "NOVEDAD_PENDIENTE" : "DEVUELTO_COMPLETO";
+    const nextObs = observacionesGenerales
+      ? (pedido.observaciones ? pedido.observaciones + " | " : "") + observacionesGenerales
+      : pedido.observaciones;
+
+    // Transicionar estado primero en Supabase con guardia de estado previo para evitar reintegros duplicados
+    if (isLiveSupabaseConfigured()) {
+      const client = getSupabaseClient();
+      if (!client) throw new Error("No hay conexión con Supabase para registrar la devolución.");
+      const { data: updatedRow, error: returnError } = await client
+        .from("pedidos_bodega_actividad")
+        .update({
+          estado_pedido: nextEstado,
+          fecha_devolucion: nowIso,
+          total_items_devueltos: totalDevueltos,
+          observaciones: nextObs,
+          actualizado_en: nowIso,
+        })
+        .match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pedido.id) ? { id: pedido.id } : { numero_pedido: pedido.numero_pedido })
+        .in("estado_pedido", ["DESPACHADO_BODEGA", "EN_CAMPO"])
+        .select("id")
+        .maybeSingle();
+      assertAccount();
+      if (returnError) {
+        throw new Error(returnError.message || "No se pudo registrar la devolución en Supabase.");
+      }
+      if (!updatedRow) {
+        return false;
+      }
+
+      // Sincronizar check-in en event_inventory
+      if (pedido.event_id) {
+        for (const ret of normalizedReturns) {
+          await client
+            .from("event_inventory")
+            .update({
+              quantity_returned: ret.cantidadDevuelta,
+              condition_on_return: ret.condicion,
+              notes: ret.notas || null,
+              updated_at: nowIso,
+            })
+            .eq("event_id", pedido.event_id)
+            .eq("sku_referencia", ret.sku);
+        }
       }
     }
 
     pedido.total_items_devueltos = totalDevueltos;
-    pedido.fecha_devolucion = new Date().toISOString();
-    pedido.estado_pedido = hayNovedad ? "NOVEDAD_PENDIENTE" : "DEVUELTO_COMPLETO";
-    if (observacionesGenerales) {
-      pedido.observaciones = (pedido.observaciones ? pedido.observaciones + " | " : "") + observacionesGenerales;
-    }
-
+    pedido.fecha_devolucion = nowIso;
+    pedido.estado_pedido = nextEstado;
+    pedido.observaciones = nextObs;
     localStorage.setItem(STORAGE_KEYS.PEDIDOS, JSON.stringify(pedidos));
 
-    // Reintegrar al stock_actual los elementos retornables devueltos en buen estado
-    try {
-      const catalogo = await this.getCatalogoInsumos();
-      for (const ret of itemsDevueltos) {
-        const cant = Number(ret.cantidadDevuelta) || 0;
-        if (cant <= 0) continue;
-        if (ret.condicion === "damaged" || ret.condicion === "lost") continue;
-        const catItem = catalogo.find((c) => c.sku === ret.sku);
-        if (catItem && catItem.es_retornable !== false) {
-          const nuevoStock = (Number(catItem.stock_actual) || 0) + cant;
-          await this.saveInsumo({ ...catItem, stock_actual: nuevoStock });
-        }
-      }
-    } catch (err) {
-      console.warn("[PedidosBodegaService] No se pudo reintegrar stock en devolución:", err);
-    }
-
-    if (isLiveSupabaseConfigured()) {
-      try {
-        const client = getSupabaseClient();
-        if (client) {
-          await client
-            .from("pedidos_bodega_actividad")
-            .update({
-              estado_pedido: pedido.estado_pedido,
-              fecha_devolucion: pedido.fecha_devolucion,
-              total_items_devueltos: pedido.total_items_devueltos,
-              observaciones: pedido.observaciones,
-              actualizado_en: new Date().toISOString(),
-            })
-            .match(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(pedido.id) ? { id: pedido.id } : { numero_pedido: pedido.numero_pedido });
-
-          // Sincronizar check-in en event_inventory
-          if (pedido.event_id) {
-            for (const ret of itemsDevueltos) {
-              await client
-                .from("event_inventory")
-                .update({
-                  quantity_returned: ret.cantidadDevuelta,
-                  condition_on_return: ret.condicion,
-                  notes: ret.notas || null,
-                  updated_at: new Date().toISOString(),
-                })
-                .eq("event_id", pedido.event_id)
-                .eq("sku_referencia", ret.sku);
-            }
-          }
-        }
-      } catch (err) {
-        console.error("[PedidosBodegaService] Error recibiendo devolución remota:", err);
+    // Reintegrar al stock_actual solo tras confirmar la transición de estado
+    const catalogo = await this.getCatalogoInsumos();
+    assertAccount();
+    for (const ret of normalizedReturns) {
+      if (ret.cantidadDevuelta <= 0) continue;
+      if (ret.condicion === "damaged" || ret.condicion === "lost") continue;
+      const catItem = catalogo.find((c) => c.sku === ret.sku);
+      if (catItem && catItem.es_retornable !== false) {
+        const nuevoStock = (Number(catItem.stock_actual) || 0) + ret.cantidadDevuelta;
+        await this.saveInsumo({ ...catItem, stock_actual: nuevoStock });
       }
     }
 

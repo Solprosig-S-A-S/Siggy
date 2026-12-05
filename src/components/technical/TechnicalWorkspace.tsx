@@ -154,14 +154,15 @@ export function TechnicalWorkspace({
   const [destination, setDestination] = useState<TechnicalProjectDestination & { projectId: string }>();
   useEffect(() => {
     if (focusWorkspace) {
+      const targetSection = focusWorkspace.reviewSection || (focusWorkspace.assignmentId ? "assignments" : "overview");
       setSelected(focusWorkspace.id);
-      setSection(focusWorkspace.reviewSection || (focusWorkspace.assignmentId ? "assignments" : "overview"));
+      setSection(targetSection);
       resetSectionFilters();
-      if (focusWorkspace.reviewSection) setDestination({
-        section: focusWorkspace.reviewSection,
-        recordId: focusWorkspace.reviewRecordId,
+      setDestination(focusWorkspace.id ? {
+        section: targetSection,
+        recordId: focusWorkspace.reviewSection ? focusWorkspace.reviewRecordId : focusWorkspace.assignmentId,
         projectId: focusWorkspace.id,
-      });
+      } : undefined);
     }
   }, [focusWorkspace?.request]);
   const [busy, setBusy] = useState(false),
@@ -1150,9 +1151,7 @@ export function TechnicalWorkspace({
                 onCommand={command}
                 onReview={openReview}
                 onSection={(section, recordId) => openSection({ section, recordId })}
-                onOpenCalendar={
-                  record?.source === "cloud" ? onOpenCalendar : undefined
-                }
+                onOpenCalendar={record?.source === "cloud" && !record.pending.length ? onOpenCalendar : undefined}
               />
             </div>
           </div>

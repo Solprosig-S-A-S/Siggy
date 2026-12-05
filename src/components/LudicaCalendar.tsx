@@ -46,6 +46,7 @@ interface Props {
   facilitadores?: FacilitadorConPila[];
   actorName?: string | null;
   requestQuote?: string | null;
+  visibleQuoteCodes?: readonly string[];
   onOpenQuote?: (code: string) => void;
   focusActivityId?: string | null;
   logisticsOrders?: ReadonlyArray<Pick<OrdenLogisticaRecord, "cotizacion_codigo" | "estado_logistica">>;
@@ -96,6 +97,7 @@ export const LudicaCalendar: React.FC<Props> = ({
   facilitadores = [],
   actorName,
   requestQuote,
+  visibleQuoteCodes = [],
   onOpenQuote,
   focusActivityId,
   logisticsOrders,
@@ -171,6 +173,7 @@ export const LudicaCalendar: React.FC<Props> = ({
   }
   const dialog = useRef<HTMLDialogElement>(null);
   const newEventId = useRef<string | null>(null);
+  const revealedActivityId = useRef<string | null>(null);
   const refreshRevision = useRef(0);
   const [connectionRevision, setConnectionRevision] = useState(0);
   const role = normalizeRole(currentRole);
@@ -184,7 +187,9 @@ export const LudicaCalendar: React.FC<Props> = ({
         ? row.linea === "LUDICA_VIVENCIAL"
         : true,
   );
-  const visibleBacklog = backlog.filter((row) => canEditCategory(row.category));
+  const quoteCodes = new Set(visibleQuoteCodes);
+  const visibleBacklog = backlog.filter(row => canEditCategory(row.category) ||
+    (row.technicalPlanning && quoteCodes.has(row.consecutivo_siggy)));
   const refresh = async () => {
     const revision = ++refreshRevision.current;
     setLoading(true);
@@ -280,15 +285,16 @@ export const LudicaCalendar: React.FC<Props> = ({
     if (form && dialog.current && !dialog.current.open)
       dialog.current.showModal();
   }, [Boolean(form)]);
+  const focusedActivity = focusActivityId ? events.find(row =>
+    row.id === focusActivityId || row.technical_assignment_id === focusActivityId) : undefined;
   useEffect(() => {
-    if (!focusActivityId) return;
-    const activity = events.find(
-      (row) =>
-        row.id === focusActivityId ||
-        row.technical_assignment_id === focusActivityId,
-    );
-    if (activity) setFocusDate(bogotaDate(new Date(activity.start_time)));
-  }, [focusActivityId, events]);
+    if (!focusedActivity || revealedActivityId.current === focusActivityId) return;
+    revealedActivityId.current = focusActivityId ?? null;
+    setFocusDate(bogotaDate(new Date(focusedActivity.start_time)));
+    setSearch("");
+    setFacilitatorFilter("");
+    if (focusedActivity.status === "cancelled") setIncludeCancelled(true);
+  }, [focusActivityId, focusedActivity]);
   const openForm = (
     date: string,
     event?: LudicaCalendarEvent,
@@ -727,6 +733,9 @@ export const LudicaCalendar: React.FC<Props> = ({
         canManage={canManage}
         canEditEvent={(event) => canEditCategory(event.category)}
         requestQuote={requestQuote}
+        canPlanAcceptedQuote={Boolean(onPlanAcceptedQuote)}
+        focusedEventId={focusedActivity?.id}
+        onOpenTechnical={onOpenTechnical}
         onSelectDate={setFocusDate}
         onCreate={(day, time) => openForm(day, undefined, undefined, time)}
         onEdit={(event) =>

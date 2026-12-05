@@ -1,4 +1,4 @@
-﻿// ========================================================================================
+// ========================================================================================
 // SUPABASE EDGE FUNCTIONS - COMMERCIAL FIREWALL & ZERO-PRICE COMPILER GUARD
 // ========================================================================================
 // REGLA DE SEGURIDAD ABSOLUTA: ARL SURA prohíbe taxativamente que la empresa usuaria
@@ -42,12 +42,12 @@ const MONETARY_PROHIBITION_RULES: ProhibitionRule[] = [
     id: "FINANCIAL_TERMS",
     description: "Términos financieros o de facturación prohibidos en documento pedagógico",
     regex:
-      /\b(TARIFA|PRECIO|COSTO\s+UNITARIO|VALOR\s+TOTAL|SUBTOTAL|FACTURA|COTIZACI[ÓO]N\s+ECON[ÓO]MICA|HONORARIOS|IVA|IMPUESTO|MARGEN\s+COMERCIAL|DESCUENTO| VI[ÁA]TICOS\s+PAGADOS)\b/gi,
+      /\b(TARIFAS?|PRECIOS?|COSTOS?(?:\s+UNITARIOS?)?|VALOR\s+TOTAL|SUBTOTAL(?:ES)?|FACTURAS?|COTIZACI[ÓO]N\s+ECON[ÓO]MICA|HONORARIOS|IVA|IMPUESTOS?|MARGEN\s+COMERCIAL|DESCUENTOS?|VI[ÁA]TICOS(?:\s+PAGADOS)?)\b/gi,
   },
   {
     id: "FORMATTED_THOUSANDS_AMOUNT",
     description: "Cifras numéricas con formato de miles/millones monetarios (ej. 1.250.000 o 450,000)",
-    regex: /\b\d{1,3}(?:[.,]\d{3}){2,}(?:[.,]\d{2})?\b/g,
+    regex: /\b\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?\b/g,
   },
 ];
 

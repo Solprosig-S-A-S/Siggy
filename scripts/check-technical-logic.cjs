@@ -165,7 +165,7 @@ module.exports = function checkTechnicalLogic({
       results: "Actual results",
       commitments: "",
       attachments: [
-        { name: "file.pdf", url: "storage://auditoria-operaciones/test-only" },
+        { name: "file.pdf", url: `storage://auditoria-operaciones/${worker.id}/technical/${versioned.core.id}/file.pdf` },
       ],
       templateName: "Provided fixture format",
       officialTemplatePending: false,

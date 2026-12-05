@@ -1,11 +1,28 @@
 import { parseStorageReference } from "./storageReferences.ts";
 
-export function quotationPdfPath(reference: string, projectUrl: string, quoteId: string, type: "technical" | "economic"): string {
+export function quotationPdfPath(
+  reference: string,
+  projectUrl: string,
+  quoteId: string,
+  type: "technical" | "economic",
+  quoteCode?: string,
+): string {
   const { bucket, path } = parseStorageReference(reference, projectUrl);
-  const [owner, fingerprint, file, ...extra] = path.split("/");
+  const parts = path.split("/");
   const expected = type === "technical" ? "PROPUESTA_METODOLOGICA.pdf" : "PROPUESTA_ECONOMICA.pdf";
-  if (bucket !== "propuestas-pdf" || owner !== quoteId || !/^[a-f0-9]{64}$/.test(fingerprint ?? "") ||
-      file !== expected || extra.length) throw new Error("El PDF no pertenece a esta versión de la cotización.");
+  const versionedMatch =
+    parts.length === 3 &&
+    parts[0] === quoteId &&
+    /^[a-f0-9]{64}$/.test(parts[1] ?? "") &&
+    parts[2] === expected;
+  const legacyMatch =
+    Boolean(quoteCode) &&
+    parts.length === 2 &&
+    parts[0] === quoteCode &&
+    parts[1] === expected;
+  if (bucket !== "propuestas-pdf" || (!versionedMatch && !legacyMatch)) {
+    throw new Error("El PDF no pertenece a esta versión de la cotización.");
+  }
   return path;
 }
 

@@ -1,5 +1,5 @@
 import { hasCoordinates, openStreetMapUrl } from "../../supabase/functions/_shared/location.ts";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { BacklogOrderCard } from "../services/calendarBridgeService";
 import { bogotaDate, bogotaTime, calendarDays, layoutDayEvents, LudicaCalendarEvent } from "../services/ludicaCalendarService";
 
@@ -8,6 +8,9 @@ const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 interface Props {
   events: LudicaCalendarEvent[]; backlog: BacklogOrderCard[];
   focusDate: string; view: "week" | "month"; canManage: boolean; canEditEvent?: (event: LudicaCalendarEvent) => boolean; requestQuote?: string | null;
+  focusedEventId?: string;
+  canPlanAcceptedQuote?: boolean;
+  onOpenTechnical?: (workspaceId: string, assignmentId: string) => void;
   onSelectDate: (day: string) => void;
   onCreate: (day: string, time?: string) => void;
   onEdit: (event: LudicaCalendarEvent) => void;
@@ -15,12 +18,24 @@ interface Props {
   onOpenQuote?: (code: string) => void;
 }
 
-export function LudicaCalendarView({ events, backlog, focusDate, view, canManage, canEditEvent, requestQuote, onSelectDate, onCreate, onEdit, onSchedule, onOpenQuote }: Props) {
+export function LudicaCalendarView({ events, backlog, focusDate, view, canManage, canEditEvent, requestQuote, focusedEventId, canPlanAcceptedQuote, onOpenTechnical, onSelectDate, onCreate, onEdit, onSchedule, onOpenQuote }: Props) {
   const [panel, setPanel] = useState<"day" | "pending">(requestQuote ? "pending" : "day");
-  useEffect(() => { if (requestQuote) setPanel("pending"); }, [requestQuote]);
+  const focusedCard = useRef<HTMLElement>(null);
+  const scrolledEventId = useRef<string>();
+  useEffect(() => {
+    if (focusedEventId) setPanel("day");
+    else if (requestQuote) setPanel("pending");
+  }, [requestQuote, focusedEventId]);
   const days = calendarDays(focusDate, view);
   const today = bogotaDate();
   const dayRows = layoutDayEvents(events, focusDate);
+  const showsFocusedEvent = panel === "day" && dayRows.some(({ event }) => event.id === focusedEventId);
+  useEffect(() => {
+    if (!showsFocusedEvent || !focusedCard.current || scrolledEventId.current === focusedEventId) return;
+    scrolledEventId.current = focusedEventId;
+    focusedCard.current.focus({ preventScroll: true });
+    focusedCard.current.scrollIntoView({ block: "nearest" });
+  }, [focusedEventId, showsFocusedEvent]);
   const segments = days.flatMap(day => layoutDayEvents(events, day));
   const startHour = Math.min(7, ...segments.map(row => Math.floor(row.start / 60)));
   const endHour = Math.max(20, ...segments.map(row => Math.ceil(row.end / 60)));
@@ -61,14 +76,30 @@ export function LudicaCalendarView({ events, backlog, focusDate, view, canManage
       <div className="ludica-panel-tabs"><button type="button" aria-pressed={panel === "day"} onClick={() => setPanel("day")}>Agenda del día</button><button type="button" aria-pressed={panel === "pending"} onClick={() => setPanel("pending")}>Por agendar <span>{backlog.length}</span></button></div>
       {panel === "day" ? <div className="ludica-panel-content">
         <p className="ludica-selected-date">{dayLabel}</p>
-        {dayRows.length === 0 ? <div className="ludica-day-empty"><span aria-hidden="true">□</span><h3>Día disponible</h3><p>No hay actividades registradas para esta fecha.</p>{canManage && focusDate >= today && <button type="button" className="action-btn-outline" onClick={() => onCreate(focusDate)}>Agendar en este día</button>}</div> : dayRows.map(({ event }) => <article className="ludica-agenda-card" key={event.id}>
+        {dayRows.length === 0 ? <div className="ludica-day-empty"><span aria-hidden="true">□</span><h3>Día disponible</h3><p>No hay actividades registradas para esta fecha.</p>{canManage && focusDate >= today && <button type="button" className="action-btn-outline" onClick={() => onCreate(focusDate)}>Agendar en este día</button>}</div> : dayRows.map(({ event }) => <article key={event.id}
+          className={`ludica-agenda-card${event.id === focusedEventId ? " is-highlighted" : ""}`}
+          tabIndex={event.id === focusedEventId ? -1 : undefined} ref={event.id === focusedEventId ? focusedCard : undefined}>
           <div className="ludica-agenda-time"><time>{bogotaTime(event.start_time)}–{bogotaTime(event.end_time)}</time><span data-status={event.status}>{STATUS[event.status]}</span></div>
           <h3>{event.title}</h3><p>{event.company_name_snapshot}</p><dl>{event.arl_name && <div><dt>ARL</dt><dd>{event.arl_name}</dd></div>}<div><dt>Facilitador</dt><dd>{event.assigned_worker_name || "Pendiente de asignar"}</dd></div><div><dt>Lugar</dt><dd>{event.location_address}</dd></div></dl>
-          <div className="ludica-agenda-card-actions">{hasCoordinates(event) && <a className="ludica-text-button" href={openStreetMapUrl(event)} target="_blank" rel="noopener noreferrer">Ver ubicación ↗</a>}{(canEditEvent ? canEditEvent(event) : canManage) && <button type="button" className="action-btn-outline" onClick={() => onEdit(event)}>Editar actividad</button>}{event.consecutivo_siggy && onOpenQuote && <button type="button" className="ludica-text-button" onClick={() => onOpenQuote(event.consecutivo_siggy!)}>Ver propuesta ↗</button>}</div>
+          <div className="ludica-agenda-card-actions">
+            {hasCoordinates(event) && <a className="ludica-text-button" href={openStreetMapUrl(event)} target="_blank" rel="noopener noreferrer">Ver ubicación ↗</a>}
+            {event.technical_workspace_id ? (event.technical_assignment_id && onOpenTechnical &&
+              <button type="button" className="action-btn-outline"
+                onClick={() => onOpenTechnical(event.technical_workspace_id!, event.technical_assignment_id!)}>Ver asignación técnica</button>
+            ) : ((canEditEvent ? canEditEvent(event) : canManage) &&
+              <button type="button" className="action-btn-outline" onClick={() => onEdit(event)}>Editar actividad</button>)}
+            {event.consecutivo_siggy && onOpenQuote && <button type="button" className="ludica-text-button" onClick={() => onOpenQuote(event.consecutivo_siggy!)}>Ver propuesta ↗</button>}
+          </div>
         </article>)}
       </div> : <div className="ludica-panel-content"><p className="ludica-selected-date">Solicitudes del cotizador</p>{backlog.length === 0 ? <div className="ludica-day-empty"><h3>Todo al día</h3><p>No hay solicitudes pendientes de programación.</p></div> : backlog.map(order => <article className={`ludica-agenda-card ${order.consecutivo_siggy === requestQuote ? "is-highlighted" : ""}`} key={order.id}>
         <small>{order.consecutivo_siggy}</small><h3>{order.title}</h3><p>{order.company}</p><dl>{order.arl && <div><dt>ARL</dt><dd>{order.arl}</dd></div>}<div><dt>Duración</dt><dd>{order.durationMinutes} minutos</dd></div><div><dt>Facilitador</dt><dd>{order.facilitatorName || "Pendiente de asignar"}</dd></div></dl>
-        <div className="ludica-agenda-card-actions">{canManage && <button type="button" className="action-btn-primary" onClick={() => onSchedule(order)}>{order.technicalPlanning ? "Asignar desde Técnica" : "Elegir fecha y hora"}</button>}{onOpenQuote && <button type="button" className="ludica-text-button" onClick={() => onOpenQuote(order.consecutivo_siggy)}>Ver propuesta ↗</button>}</div>
+        <div className="ludica-agenda-card-actions">
+          {order.technicalPlanning && !canPlanAcceptedQuote ? <small>Pendiente de asignación en Técnica</small> : canManage &&
+            <button type="button" className="action-btn-primary" onClick={() => onSchedule(order)}>
+              {order.technicalPlanning ? "Asignar desde Técnica" : "Elegir fecha y hora"}
+            </button>}
+          {onOpenQuote && <button type="button" className="ludica-text-button" onClick={() => onOpenQuote(order.consecutivo_siggy)}>Ver propuesta ↗</button>}
+        </div>
       </article>)}</div>}
     </aside>
   </div>;

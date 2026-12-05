@@ -31,6 +31,7 @@ interface LineaLudicaStudioProps {
   currentRole?: RolSistema;
   actorName?: string | null;
   requestQuote?: string | null;
+  visibleQuoteCodes?: readonly string[];
   focusActivityId?: string | null;
   logisticsOrders?: ReadonlyArray<Pick<OrdenLogisticaRecord, "cotizacion_codigo" | "estado_logistica">>;
   onOpenQuote?: (code: string) => void;
@@ -53,6 +54,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
   currentRole = "ludica_vivencial",
   actorName,
   requestQuote,
+  visibleQuoteCodes,
   focusActivityId,
   logisticsOrders,
   onOpenQuote,
@@ -243,6 +245,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
           currentRole={currentRole}
           actorName={actorName}
           requestQuote={requestQuote}
+          visibleQuoteCodes={visibleQuoteCodes}
           focusActivityId={focusActivityId}
           logisticsOrders={logisticsOrders}
           onOpenQuote={onOpenQuote}

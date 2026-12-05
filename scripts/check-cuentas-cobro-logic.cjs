@@ -170,7 +170,9 @@ const assert = require("node:assert/strict"),
     "An offline draft is not a submitted shared account",
   );
   live = true;
-  let workItems = [{ event_id: crypto.randomUUID(), technical_execution_id: crypto.randomUUID(), titulo: "Servicio técnico aprobado", fecha: "2026-11-10", horas: 1.5, tarifa_hora: 125, eligible: true, rate_source: "technical_assignment" }];
+  let workItems = [{ event_id: crypto.randomUUID(), technical_execution_id: crypto.randomUUID(),
+    technical_workspace_id: crypto.randomUUID(), technical_assignment_id: crypto.randomUUID(),
+    titulo: "Servicio técnico aprobado", fecha: "2026-11-10", horas: 1.5, tarifa_hora: 125, eligible: true, rate_source: "technical_assignment" }];
   client.rpc = async (name, params) => {
     assert.equal(name, "get_calendar_facilitator_work_items");
     assert.equal(params.p_facilitator, person.id);
@@ -182,6 +184,8 @@ const assert = require("node:assert/strict"),
   assert.equal(technicalClaim.total_liquidado, 207.5);
   assert.equal(technicalClaim.items[0].tarifa_hora, 125, "Technical billing keeps the assignment rate instead of the entered default");
   assert.equal(technicalClaim.items[0].technical_execution_id, workItems[0].technical_execution_id);
+  assert.equal(technicalClaim.items[0].technical_workspace_id, workItems[0].technical_workspace_id);
+  assert.equal(technicalClaim.items[0].technical_assignment_id, workItems[0].technical_assignment_id);
   workItems = [{ ...workItems[0], eligible: false }];
   await assert.rejects(service.generarDesdeEventosCalendario(person.id, "Persona de prueba", "", "2026-11", [], 999), /tarifa pendiente/);
   let release;

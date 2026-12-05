@@ -32,6 +32,8 @@ const STORAGE_KEYS = {
   NOTIFICACIONES: "siggy_v45_notificaciones_facilitador",
 };
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 // Tarifa por hora de honorarios de facilitador por defecto (sin valor inventado)
 export const TARIFA_HORA_FACILITADOR_DEFECTO = 0;
 
@@ -70,7 +72,7 @@ export const CuentasCobroService = {
             .from("cuentas_cobro_facilitadores")
             .select("*")
             .order("creado_en", { ascending: false });
-          if (facilitadorId) {
+          if (facilitadorId && UUID_REGEX.test(facilitadorId)) {
             const { data: person, error: personError } = await client
               .from("facilitadores")
               .select("id,user_id")
@@ -87,6 +89,8 @@ export const CuentasCobroService = {
               filterParts.add(`assigned_worker_id.eq.${linkedUserId}`);
             }
             query = query.or([...filterParts].join(","));
+          } else if (facilitadorId) {
+            query = query.eq("facilitador_id", facilitadorId);
           }
           const { data, error } = await query;
           guard();
@@ -208,7 +212,7 @@ export const CuentasCobroService = {
             assigned_worker_id:
               cuenta.estado === "PAGADA"
                 ? (cuenta.assigned_worker_id ?? null)
-                : person?.user_id || null,
+                : (person?.user_id ?? cuenta.assigned_worker_id ?? null),
             periodo_mes_anio: cuenta.periodo_mes_anio,
             fecha_radicacion: cuenta.fecha_radicacion,
             banco_nombre: cuenta.banco_nombre,
@@ -284,20 +288,67 @@ export const CuentasCobroService = {
     if (!target) return null;
 
     const fechaRev = new Date().toISOString();
+    const resolvedMotivo =
+      nuevoEstado === "APROBADA"
+        ? motivoObservacion ?? undefined
+        : motivoObservacion || target.motivo_observacion;
+    const resolvedSoporte =
+      soporteObservacionUrl || target.soporte_observacion_url;
     const updatedCuenta: CuentaCobroFacilitador = {
       ...target,
       estado: nuevoEstado,
-      motivo_observacion:
-        nuevoEstado === "APROBADA"
-          ? motivoObservacion ?? undefined
-          : motivoObservacion || target.motivo_observacion,
-      soporte_observacion_url:
-        soporteObservacionUrl || target.soporte_observacion_url,
+      motivo_observacion: resolvedMotivo,
+      soporte_observacion_url: resolvedSoporte,
       revisado_por: revisorNombre,
       fecha_revision: fechaRev,
     };
 
-    const confirmed = await this.saveCuentaCobro(updatedCuenta);
+    let confirmed: CuentaCobroFacilitador;
+    if (isLiveSupabaseConfigured()) {
+      const guard = captureAccountGuard();
+      const client = getSupabaseClient();
+      if (!client) throw new Error("No hay conexión para confirmar la revisión.");
+      const { data: savedRow, error } = await client
+        .from("cuentas_cobro_facilitadores")
+        .update({
+          estado: nuevoEstado,
+          motivo_observacion: resolvedMotivo ?? null,
+          soporte_observacion_url: resolvedSoporte ?? null,
+          revisado_por: revisorNombre,
+          fecha_revision: fechaRev,
+        })
+        .eq("id", cuentaId)
+        .eq("estado", target.estado)
+        .select("id,facilitador_id,assigned_worker_id,detalles_actividades,estado,motivo_observacion,soporte_observacion_url,revisado_por,fecha_revision")
+        .single();
+      guard();
+      if (error || !savedRow) {
+        throw new Error(
+          error?.code === "PGRST116"
+            ? "La cuenta cambió de estado en otra sesión. Actualiza antes de volver a revisarla."
+            : error?.message || "No se pudo confirmar la revisión de la cuenta.",
+        );
+      }
+      confirmed = {
+        ...updatedCuenta,
+        facilitador_id: savedRow.facilitador_id,
+        assigned_worker_id: savedRow.assigned_worker_id,
+        items: Array.isArray(savedRow.detalles_actividades)
+          ? savedRow.detalles_actividades
+          : updatedCuenta.items,
+      };
+      const nextList = cuentas.map((c) => (c.id === confirmed.id ? confirmed : c));
+      try {
+        localStorage.setItem(STORAGE_KEYS.CUENTAS, JSON.stringify(nextList));
+      } catch {
+        // Conservado en servidor
+      }
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("siggy_cuentas_cobro_updated"));
+      }
+    } else {
+      confirmed = await this.saveCuentaCobro(updatedCuenta);
+    }
 
     // Crear notificación para el facilitador
     let tituloNotif = "";
@@ -432,6 +483,8 @@ export const CuentasCobroService = {
         actividad_titulo: String(row.titulo),
         categoria: String(row.categoria || ""),
         technical_execution_id: row.technical_execution_id || undefined,
+        technical_workspace_id: row.technical_workspace_id || undefined,
+        technical_assignment_id: row.technical_assignment_id || undefined,
         tarifa_hora: Number(rate),
         subtotal: hours * Number(rate),
       };
@@ -500,8 +553,9 @@ export const CuentasCobroService = {
 
     const escapeCsv = (val: unknown) => {
       if (val === null || val === undefined) return '""';
-      const str = String(val).replace(/"/g, '""');
-      return `"${str}"`;
+      let str = String(val);
+      if (/^[=+\-@\t\r]/.test(str)) str = "'" + str;
+      return `"${str.replace(/"/g, '""')}"`;
     };
 
     const rows = list.map((ev) => {
@@ -580,7 +634,7 @@ export const CuentasCobroService = {
             .from("notificaciones_facilitador")
             .select("*")
             .order("creado_en", { ascending: false });
-          if (facilitadorId) {
+          if (facilitadorId && UUID_REGEX.test(facilitadorId)) {
             try {
               const { data: person } = await client
                 .from("facilitadores")
@@ -599,6 +653,8 @@ export const CuentasCobroService = {
               filterParts.add(`user_id.eq.${linkedUserId}`);
             }
             query = query.or([...filterParts].join(","));
+          } else if (facilitadorId) {
+            query = query.eq("facilitador_id", facilitadorId);
           }
           const { data, error } = await query;
           guard();

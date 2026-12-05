@@ -3,7 +3,6 @@ import { hasCoordinates, openStreetMapUrl } from "../../supabase/functions/_shar
 import { isLocalFileUrl } from "../services/localPersistence";
 import { EMPTY_FACILITADOR } from "../lib/emptyEnterpriseData";
 import { bogotaDate, bogotaTime, LudicaCalendarEvent } from "../services/ludicaCalendarService";
-const ModuloCuentasCobroFacilitador = React.lazy(() => import("./ModuloCuentasCobroFacilitador").then(module => ({ default: module.ModuloCuentasCobroFacilitador })));
 import { ModuloCarritoBodega } from "./ModuloCarritoBodega";
 // ========================================================================================
 // PORTAL DEL FACILITADOR EXTERNO (`facilitador_externo` - CIERRE DE BRECHAS #3 y #5)
@@ -22,10 +21,14 @@ import {
   SupabaseEnterpriseRepository,
 } from "../services/supabaseRepository";
 
+const ModuloCuentasCobroFacilitador = React.lazy(() => import("./ModuloCuentasCobroFacilitador")
+  .then(module => ({ default: module.ModuloCuentasCobroFacilitador })));
+
 interface PortalFacilitadorExternoProps {
   homeSection?: HomeSectionRequest;
   technicalProjects?: React.ReactNode;
   technicalFocusKey?:string;
+  onOpenTechnical?: (workspaceId: string, assignmentId: string, executionId?: string) => void;
   lockedFacilitatorId?: string;
   facilitadores: FacilitadorConPila[];
   agendaServicios: FacilitatorAgendaItem[];
@@ -53,6 +56,7 @@ export const PortalFacilitadorExterno: React.FC<
   homeSection,
   technicalProjects,
   technicalFocusKey,
+  onOpenTechnical,
   lockedFacilitatorId,
   facilitadores,
   agendaServicios,
@@ -500,6 +504,7 @@ export const PortalFacilitadorExterno: React.FC<
             currentFacilitadorId={facilitadorActual.id}
             facilitadores={facilitadores}
             calendarEvents={agendaProgramada}
+            onOpenTechnical={onOpenTechnical}
           />
         </React.Suspense>
         </div>

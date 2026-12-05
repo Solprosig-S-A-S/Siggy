@@ -1,5 +1,5 @@
-import { FaseCronograma } from "./enterprise";
-import type { DocumentLayout } from "./documentLayout";
+import type { FaseCronograma } from "./enterprise.ts";
+import type { DocumentLayout } from "./documentLayout.ts";
 
 export type ProposalApproach = "operativo" | "liderazgo" | "gamificacion" | "normativo" | "personalizado";
 export type ProposalSourceMode = "nuevo" | "catalogo_existente" | "mejorar_actual";

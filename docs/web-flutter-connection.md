@@ -1,5 +1,7 @@
 # Conexión entre SIGGY y Flutter
 
+Al volver a Flutter, la agenda vuelve a consultar los cambios compartidos. Cuando está abierta la vista del expediente o de una cuenta de cobro, se recupera su estado vigente de SIGGY. Las partidas técnicas conservan la referencia al proyecto, la asignación y la ejecución reconocida para abrir el registro exacto desde la cuenta. El detalle de la visita y los períodos del cobro usan la hora de Cartagena.
+
 ## Jornada y seguimiento desde Flutter
 
 Los avisos técnicos de Flutter abren el registro exacto que identifica SIGGY mediante `subject_id`. Desde una devolución, el facilitador ve la observación y puede corregir el mismo documento o ejecución. **Mi jornada** consulta los proyectos técnicos autorizados y muestra ejecuciones pendientes después de la visita, devoluciones y documentos que vencen hoy o ya vencieron, aunque la visita se haya realizado en otra fecha. Aplica la hora local de Cartagena y la cobertura de los reportes semanales. La agenda del día sigue disponible si falla la consulta de pendientes.

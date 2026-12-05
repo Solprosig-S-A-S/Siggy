@@ -15,8 +15,8 @@ import { quoteFieldErrors } from "../../supabase/functions/_shared/inputConstrai
 // ========================================================================================
 
 import React, { useState } from "react";
+import { BANCO_RAG_SEED } from "../data/catalogSeed";
 import {
-  BANCO_RAG_SEED,
   CanalCliente,
   DinamicaRagItem,
   FACILITADORES_PILA_SEED,

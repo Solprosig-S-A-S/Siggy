@@ -74,7 +74,7 @@ async function synchronizeAccountChanges(): Promise<string> {
       );
     }
   }
-  const { getLocalBacklogOrders } = await import("./calendarBridgeService");
+  const { getLocalBacklogOrders, removeLocalBacklogOrder } = await import("./calendarBridgeService");
   assertAccount();
   for (const card of getLocalBacklogOrders()) {
     try {
@@ -103,6 +103,7 @@ async function synchronizeAccountChanges(): Promise<string> {
           );
         records++;
       }
+      removeLocalBacklogOrder(card.id);
     } catch (error) {
       assertAccount();
       errors.push(
@@ -125,9 +126,12 @@ async function synchronizeAccountChanges(): Promise<string> {
         assertAccount();
         if (isLocalFileUrl(person.soporte_pago_url))
           throw new Error("El soporte PILA todavía está pendiente de subida.");
-        const people = JSON.parse(
+        const storedPeople: any[] = JSON.parse(
           localStorage.getItem("siggy_v45_facilitadores_pila") || "[]",
-        ).map((row: any) => (row.id === person.id ? person : row));
+        );
+        const people = storedPeople.some((row: any) => row.id === person.id)
+          ? storedPeople.map((row: any) => (row.id === person.id ? person : row))
+          : [...storedPeople, person];
         const result = await repository.saveFacilitadoresPilaState(
           people,
           person,

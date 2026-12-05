@@ -316,29 +316,40 @@ serve(async (req: Request) => {
       const codigoConsecutivo = `COT-${item.cliente.canal === "ARL_SURA" ? arlTag : "PART"}-B${Date.now().toString().slice(-4)}-${idx + 1}`;
 
       // Persistir transaccionalmente en `empresas`, `cotizaciones` y `ordenes_logistica_insumos`
-      const { data: empRow, error: companyError } = await supabase
+      const { data: existingEmpresa, error: existingEmpresaError } = await supabase
         .from("empresas")
-        .upsert(
-          {
-            nit: item.cliente.nit,
-            nombre_razon_social: item.cliente.empresa_usuaria_nombre,
-            canal: item.cliente.canal,
-            municipio_predeterminado: item.parametros_evento.municipio_zona,
-            contacto_nombre: item.cliente.contacto_nombre,
-            contacto_email: item.cliente.contacto_email,
-            gestor_sura_email: item.cliente.gestor_sura_email,
-          },
-          { onConflict: "nit" },
-        )
         .select("id")
+        .eq("nit", item.cliente.nit)
         .maybeSingle();
+      if (existingEmpresaError) throw new Error(`No se pudo consultar la empresa de la fila ${idx + 1}.`);
 
-      if (companyError || !empRow?.id) throw new Error(`No se guardó la empresa de la fila ${idx + 1}.`);
+      let empresaId = existingEmpresa?.id ?? null;
+      if (!empresaId || canSeeEconomics(accessContext.role, lineaMisional)) {
+        const { data: empRow, error: companyError } = await supabase
+          .from("empresas")
+          .upsert(
+            {
+              nit: item.cliente.nit,
+              nombre_razon_social: item.cliente.empresa_usuaria_nombre,
+              canal: item.cliente.canal,
+              municipio_predeterminado: item.parametros_evento.municipio_zona,
+              contacto_nombre: item.cliente.contacto_nombre,
+              contacto_email: item.cliente.contacto_email,
+              gestor_sura_email: item.cliente.gestor_sura_email,
+            },
+            { onConflict: "nit" },
+          )
+          .select("id")
+          .maybeSingle();
+
+        if (companyError || !empRow?.id) throw new Error(`No se guardó la empresa de la fila ${idx + 1}.`);
+        empresaId = empRow.id;
+      }
       const { data: savedCot, error: quoteError } = await supabase
         .from("cotizaciones")
         .insert({
           codigo_consecutivo: codigoConsecutivo,
-          empresa_id: empRow?.id ?? null,
+          empresa_id: empresaId,
           canal: item.cliente.canal,
           nombre_arl: arlName ?? null,
           linea_operativa: lineaMisional,

@@ -368,6 +368,12 @@ console.log("Reviewer routing checks passed: training, consulting, linked suppor
     /anteriores/,
   );
   send({ type: "assignment", item: assignment });
+  assert.throws(() => apply(
+    data, { type: "order", item: { ...order, startDate: "2027-01-16" } }, admin, now
+  ), /vigencia de la orden/);
+  const narrower = { ...data, orders: [{ ...order, endDate: "2027-01-17" }] };
+  assert.throws(() => apply(narrower, { type: "assignment", item: { ...assignment,
+    start: "2027-01-18T08:00:00-05:00", end: "2027-01-18T12:00:00-05:00" } }, admin, now), /vigencia de la orden/);
   assert.throws(
     () =>
       apply(
@@ -625,7 +631,7 @@ console.log("Reviewer routing checks passed: training, consulting, linked suppor
     attachments: [
       {
         name: "Test attachment",
-        url: "storage://auditoria-operaciones/test-only",
+        url: `storage://auditoria-operaciones/${worker.id}/technical/${data.core.id}/test-only.pdf`,
       },
     ],
     templateName: "",

@@ -3,8 +3,7 @@ import type { MapLocation } from "../../supabase/functions/_shared/location.ts";
 // SIGGY SST ENTERPRISE v4.5 — TIPOS ESTRICTOS, FIREWALL CLIENT-SIDE Y CATÁLOGOS BASE
 // ========================================================================================
 
-import type { DocumentImage } from "./proposal";
-import { SOLPROSIG_BANCO_RAG } from "../data/solprosigBancoRag";
+import type { DocumentImage } from "./proposal.ts";
 
 export type CanalCliente = "ARL_SURA" | "PARTICULAR";
 
@@ -131,6 +130,7 @@ export interface FacilitadorConPila {
 }
 
 export interface CotizacionGuardadaRecord {
+  actualizado_en?: string;
   activity_location?: MapLocation | null;
   requires_financial_review?: boolean;
   document_images?: DocumentImage[];
@@ -251,6 +251,8 @@ export type EstadoCuentaCobro =
 
 export interface ItemCuentaCobro {
   technical_execution_id?: string;
+  technical_workspace_id?: string;
+  technical_assignment_id?: string;
   id: string;
   evento_id?: string;
   consecutivo_siggy?: string;
@@ -336,7 +338,6 @@ export type { FirewallScanResult } from "../../supabase/functions/_shared/propos
 export const ZONAS_TRANSPORTE_SEED: ZonaTransporte[] = [];
 
 export const INSUMOS_CATALOGO_SEED: InsumoHomologado[] = [];
-export const BANCO_RAG_SEED: DinamicaRagItem[] = SOLPROSIG_BANCO_RAG;
 export const FACILITADORES_PILA_SEED: FacilitadorConPila[] = [];
 
 // ========================================================================================

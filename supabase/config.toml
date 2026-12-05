@@ -84,3 +84,6 @@ verify_jwt = false
 
 [functions.billing-scan]
 verify_jwt = false
+
+[functions.dropbox-storage-backup]
+verify_jwt = false

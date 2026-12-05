@@ -14,11 +14,11 @@ const PROHIBITED_MONETARY_PATTERNS: Array<{ reason: string; regex: RegExp }> = [
   {
     reason: "Término financiero prohibido para Empresa Usuaria SURA",
     regex:
-      /\b(TARIFA|PRECIO|COSTO|VALOR\s+TOTAL|SUBTOTAL|FACTURA|HONORARIOS|IVA|MARGEN\s+COMERCIAL)\b/gi,
+      /\b(TARIFAS?|PRECIOS?|COSTOS?|VALOR\s+TOTAL|SUBTOTAL(?:ES)?|FACTURAS?|HONORARIOS|IVA|IMPUESTOS?|MARGEN\s+COMERCIAL|DESCUENTOS?|VI[ÁA]TICOS)\b/gi,
   },
   {
     reason: "Cifra monetaria formateada en miles/millones",
-    regex: /\b\d{1,3}(?:[.,]\d{3}){2,}\b/g,
+    regex: /\b\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?\b/g,
   },
 ];
 

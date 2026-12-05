@@ -44,6 +44,8 @@ const checks = [
   ["Imágenes y PDF", process.execPath, ["scripts/check-document-images.cjs"]],
   ["Seguridad HTTP y SQL", process.execPath, ["scripts/check-security.cjs"]],
   ["Conexión de calendario aislada", process.execPath, ["scripts/check-calendar-connection.cjs"]],
+  ["Cola de copias Dropbox", process.execPath, ["scripts/check-dropbox-storage-backup.cjs"]],
+  ["Envío de copias Dropbox", process.execPath, ["scripts/check-dropbox-worker.cjs"]],
   ["Contratos SQL técnicos y de facilitadores", process.execPath, ["scripts/check-technical-db.cjs"]],
 ];
 

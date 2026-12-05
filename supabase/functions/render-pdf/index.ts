@@ -21,7 +21,7 @@ Deno.serve(async req => {
     assertLine(accessContext.role, quote.linea_operativa);
     const includeEconomic = canSeeEconomics(accessContext.role, quote.linea_operativa);
     const technical = quote.propuesta_tecnica_payload || {}, economic = quote.propuesta_economica_payload || {};
-    if (technical.flujo_presupuesto === true && ["DESPACHADO", "EJECUTADO_AUDITADO"].includes(quote.estado)) {
+    if (["DESPACHADO", "EJECUTADO_AUDITADO"].includes(quote.estado)) {
       if (!["1A", "1B"].includes(body.variant)) return jsonResponse({ message: "Elige un PDF de la versión despachada." }, 409);
       const kind = body.variant === "1A" ? "technical" : "economic";
       if (kind === "economic" && !includeEconomic) throw new AccessError("Tu perfil no permite descargar la propuesta económica.", 403);
@@ -32,7 +32,7 @@ Deno.serve(async req => {
         ? original?.technical_pdf_url ?? quote.pdf_tecnico_url
         : original?.economic_pdf_url ?? quote.pdf_economico_url;
       if (!reference) return jsonResponse({ message: "Esta versión no tiene un PDF archivado." }, 404);
-      const path = quotationPdfPath(reference, Deno.env.get("SUPABASE_URL") || "", quote.id, kind);
+      const path = quotationPdfPath(reference, Deno.env.get("SUPABASE_URL") || "", quote.id, kind, quote.codigo_consecutivo);
       const options = body.download === true ? { download: quote.codigo_consecutivo + "_" + path.split("/").at(-1) } : undefined;
       const { data: signed, error: signError } = await client.storage.from("propuestas-pdf").createSignedUrl(path, 300, options);
       if (signError || !signed?.signedUrl) throw new Error("No se pudo abrir el PDF archivado.");
