@@ -66,7 +66,7 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
               type="button"
               className="mobile-role-trigger"
               onClick={onOpenMobileSheet}
-              title="Abrir navegacion"
+              title="Abrir navegación"
             >
               <span>{ROLE_SHORT_LABELS[currentRole] || "Rol"}</span>
               <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}><polyline points="6 9 12 15 18 9"/></svg>
@@ -99,7 +99,7 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
               onClick={() => setActiveModule("COTIZADOR_TRI_PANEL")}
             >
               <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 6 }}><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              <span title="Cotizador Tri-Panel">Cotizador</span>
+              <span title="Cotizaciones y propuestas">Cotizador</span>
               <span className="nav-badge">{cotizacionesCount}</span>
             </button>
             <button
@@ -164,7 +164,7 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
               onClick={() => setActiveModule("LOGISTICA_TRANSPORTE")}
             >
               <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 6 }}><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
-              <span title="Logística a Domicilio">Logística</span>
+              <span title="Logística y bodega">Logística</span>
               <span className="nav-badge">{ordenesLogisticaCount}</span>
             </button>
 
@@ -189,7 +189,7 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
               aria-current={activeModule === "DIRECCION_GOBERNANZA_RAG" ? "page" : undefined}
             onClick={() => setActiveModule("DIRECCION_GOBERNANZA_RAG")}
           >
-            <span title="Gobernanza IA & RAG">Gobernanza IA</span>
+            <span title="Catálogo, IA e indicadores">Gobernanza IA</span>
             <span className="nav-badge" data-tone="safe">
               {trainingDiffsCount}
             </span>
@@ -214,7 +214,7 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
           type="button"
           className="action-btn-outline"
           onClick={onOpenAuthModal}
-          title="Autenticación y Permisos JWT"
+          title="Mi cuenta y permisos"
           style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
         >
           <span>Mi cuenta ({ROLE_SHORT_LABELS[currentRole]})</span>
@@ -223,7 +223,7 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
           type="button"
           className="theme-btn"
           onClick={onToggleTheme}
-          title="Alternar entre Tema Claro y Oscuro"
+          title="Cambiar tema"
           aria-label="Alternar tema"
           style={{ width: 34, height: 34, borderRadius: 7 }}
         >

@@ -293,7 +293,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
           );
         if (isLiveSupabaseConfigured() && !uploadRes.uploadedToCloud) {
           throw new Error(
-            "No se pudo subir el archivo de soporte de devolución a Supabase Storage. Verifica tu conexión o permisos.",
+            "No se pudo subir el archivo de soporte de devolución. Verifica tu conexión o permisos.",
           );
         }
         archivoObservacionUrl = uploadRes.url;
@@ -403,7 +403,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
 
       await CuentasCobroService.saveCuentaCobro(cuentaFinal);
       setFeedbackMsg(
-        `¡Cuenta de cobro ${cuentaFinal.numero_consecutivo} radicada con éxito! Queda disponible para revisión en SIGGY Cloud.`,
+        `Cuenta de cobro ${cuentaFinal.numero_consecutivo} radicada con éxito. Queda disponible para revisión de Operaciones.`,
       );
       setIsCreatingDraft(false);
       setSelectedCuenta(null);
@@ -593,7 +593,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
           <div>
             <span className="panel-step-badge">
               {mode === "OPERACIONES"
-                ? "SIGGY CLOUD · MESA DE CONTROL"
+                ? "MESA DE CONTROL · OPERACIONES"
                 : "PORTAL FACILITADOR"}
             </span>
             <h2 style={{ fontSize: 17, marginTop: 4 }}>
@@ -1131,7 +1131,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                               cursor: "help",
                               padding: "2px 6px",
                             }}
-                            title="Soportes físicos purgados (> 90 días) para optimizar almacenamiento. La cuenta y sus valores permanecen inalterables en PostgreSQL."
+                            title="Soportes antiguos depurados (> 90 días) para liberar espacio. La cuenta y sus valores permanecen intactos en el historial."
                           >
                             Purgado (&gt;90d)
                           </span>
@@ -2693,7 +2693,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                       data-tone="warning"
                       style={{ fontSize: 11, marginBottom: 6 }}
                     >
-                      GESTIÓN DE ESPACIO CLOUD
+                      GESTIÓN DE ALMACENAMIENTO
                     </span>
                     <h3
                       style={{
@@ -2724,9 +2724,9 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   }}
                 >
                   Los facilitadores suben fotos y escaneos de asistencia que
-                  pueden pesar entre 8 y 20 MB cada uno. Para evitar exceder la
-                  cuota de Supabase Storage, esta directiva purga los archivos
-                  binarios pesados de cuentas que ya fueron{" "}
+                  pueden pesar entre 8 y 20 MB cada uno. Para optimizar el espacio
+                  de almacenamiento, esta regla depura los archivos adjuntos
+                  pesados de cuentas que ya fueron{" "}
                   <strong>PAGADAS</strong> o <strong>APROBADAS</strong> tras
                   cumplirse el periodo de retención.
                 </p>
@@ -2745,8 +2745,8 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   <strong>Garantía de Auditoría:</strong> El registro contable,
                   fechas, nombres, horas trabajadas, totales liquidados y firmas
                   del facilitador quedan{" "}
-                  <strong>permanentemente blindados</strong> en la base de datos
-                  PostgreSQL.
+                  <strong>resguardados permanentemente</strong> en el historial
+                  del sistema.
                 </div>
 
                 <div style={{ marginBottom: 16 }}>

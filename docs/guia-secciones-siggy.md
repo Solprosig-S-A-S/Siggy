@@ -44,6 +44,7 @@ Funciona como tablero ejecutivo de entrada (`MapaProcesosSolprosig`) bajo enfoqu
 - **Procesos de Apoyo**: `Gestión administrativa` (logística, inventario, presupuestos, despachos) y `Gestión humana` (habilitación PILA, consultores, cuentas de cobro).
 - **Salidas (columna derecha)**: `SATISFACCIÓN`, `RESULTADOS` y `Productos y servicios`.
 - **Acciones y métricas en vivo**: incluye botón superior `+ Crear cotización`, visualización de indicadores reales calculados desde `App.tsx` (cotizaciones por línea/canal, ARL distintas, PDFs emitidos, facilitadores habilitados, agenda activa) y objetivos editables por proceso guardados en el navegador (`siggy_process_objectives_v1`).
+- **Pendientes y Seguimiento de servicios (`WebHomeQueue` + `ServiceLifecycleTracker`)**: justo encima del mapa, muestra los pendientes accionables del perfil activo y una vista consolidada de trazabilidad por servicio (`Cotizada → Enviada/Aceptada → Agendada → Ejecutada → Auditada`), con buscador, filtro por etapa, estado logístico y salto directo al módulo correspondiente.
 
 **Acceso por rol:** todos los perfiles internos (`Dirección`, `Operaciones`, `Línea A · Lúdica`, `Línea B · Técnica`).
 

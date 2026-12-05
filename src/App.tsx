@@ -8,6 +8,10 @@ import { appStorage as localStorage, getAccountScope, captureAccountGuard } from
 import { assertQuoteFields } from "../supabase/functions/_shared/inputConstraints.ts";
 import type { WorkspaceDraft } from "./types/workspace";
 import { useWorkspaceDraft } from "./hooks/useWorkspaceDraft";
+import { useThemePreference } from "./hooks/useThemePreference";
+import { useCalendarSync } from "./hooks/useCalendarSync";
+import { useEnterpriseState } from "./hooks/useEnterpriseState";
+import { errorMessage } from "./lib/errors";
 import { budgetGenerationKey, composeLudicaDraft, composeManualTechnicalQuote, composeQuotationSnapshot } from "./services/quotationSnapshotService";
 import { prepareCatalogDocumentImage } from "./services/documentImageService";
 import { exportQuotationDocument } from "./services/documentExportService";
@@ -96,6 +100,7 @@ const ModuloLogisticaTransporte = React.lazy(() => import("./components/ModuloLo
 const PortalFacilitadorExterno = React.lazy(() => import("./components/PortalFacilitadorExterno").then(module => ({ default: module.PortalFacilitadorExterno })));
 const ModuloGobernanzaRag = React.lazy(() => import("./components/ModuloGobernanzaRag").then(module => ({ default: module.ModuloGobernanzaRag })));
 const WebHomeQueue = React.lazy(() => import("./components/WebHomeQueue").then(module => ({ default: module.WebHomeQueue })));
+const ServiceLifecycleTracker = React.lazy(() => import("./components/ServiceLifecycleTracker").then(module => ({ default: module.ServiceLifecycleTracker })));
 
 const TEMATICAS_SST_CHIPS = [
   "Trabajo en Equipo y Prevención de Accidentes",
@@ -140,11 +145,9 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     };
   }, [currentRole]);
   const [homeSection, setHomeSection] = useState<HomeSectionRequest>();
-  const [enterpriseLoaded, setEnterpriseLoaded] = useState(false);
   const [agendaRequestCode, setAgendaRequestCode] = useState<string | null>(null);
   const [technicalFocus, setTechnicalFocus] = useState<TechnicalWorkspaceFocus | null>(null);
   const [agendaFocusId, setAgendaFocusId] = useState<string | null>(null);
-  const [scheduledActivities, setScheduledActivities] = useState<LudicaCalendarEvent[]>(getActualLocalEvents);
 
   const setActiveModule = (module: ActiveModule) => {
     if (!canAccessModule(currentRole, module)) {
@@ -169,30 +172,28 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   };
 
   // Estado hidratado desde Supabase / Persistencia Local
-  const [bancoRag, setBancoRag] = useState<DinamicaRagItem[]>(BANCO_RAG_SEED);
-  const [facilitadores, setFacilitadores] = useState<FacilitadorConPila[]>(
-    FACILITADORES_PILA_SEED,
-  );
-  const [zonasTransporte, setZonasTransporte] = useState<ZonaTransporte[]>(
-    ZONAS_TRANSPORTE_SEED,
-  );
-  const [catalogoInsumos, setCatalogoInsumos] = useState<InsumoHomologado[]>(
-    INSUMOS_CATALOGO_SEED,
-  );
-  const [cotizacionesGuardadas, setCotizacionesGuardadas] = useState<
-    CotizacionGuardadaRecord[]
-  >([]);
-  const [ordenesLogistica, setOrdenesLogistica] = useState<OrdenLogisticaRecord[]>(
-    [],
-  );
-  const [bandejaOperaciones, setBandejaOperaciones] = useState<
-    BandejaCorreoOperacionesRecord[]
-  >([]);
-  const [paquetesRadicadosSura, setPaquetesRadicadosSura] = useState<
-    PaqueteAuditoriaSuraRecord[]
-  >([]);
-  const [facilitatorAgenda, setFacilitatorAgenda] = useState<FacilitatorAgendaItem[]>([]);
-  const [trainingDiffs, setTrainingDiffs] = useState<AiTrainingDiffRecord[]>([]);
+  const {
+    enterpriseLoaded,
+    bancoRag,
+    setBancoRag,
+    facilitadores,
+    setFacilitadores,
+    zonasTransporte,
+    setZonasTransporte,
+    catalogoInsumos,
+    cotizacionesGuardadas,
+    setCotizacionesGuardadas,
+    ordenesLogistica,
+    setOrdenesLogistica,
+    bandejaOperaciones,
+    setBandejaOperaciones,
+    paquetesRadicadosSura,
+    setPaquetesRadicadosSura,
+    facilitatorAgenda,
+    trainingDiffs,
+    setTrainingDiffs,
+    refreshEnterpriseState,
+  } = useEnterpriseState(identity);
 
   // Configuración Cloud (Supabase + Gemini API Key)
   const [showCloudModal, setShowCloudModal] = useState<boolean>(false);
@@ -282,13 +283,10 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     text: string;
   } | null>(null);
 
-  const [themeMode, setThemeMode] = useState<"light" | "dark">(() => {
-    try {
-      return localStorage.getItem("siggy_v45_theme") === "dark" ? "dark" : "light";
-    } catch {
-      return "light";
-    }
-  });
+  const { themeMode, handleToggleTheme } = useThemePreference();
+  const { scheduledActivities } = useCalendarSync(identity.id, (message) =>
+    setOperationBanner({ tone: "warning", text: message }),
+  );
   const [isEditingTimelinePhases, setIsEditingTimelinePhases] = useState<boolean>(false);
   const workspaceSnapshot: WorkspaceDraft = { version: 1, savedAt: "", parameters: {
     canal, nombreArl, empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, tipoActividad, tematicaSst, aforoPersonas, espacio,
@@ -313,93 +311,18 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         setProposalRequirements(d.proposalRequirements); setCustomMethodologicalNotes(d.customMethodologicalNotes || "");
   }, assertAccount);
 
-  const handleToggleTheme = () => {
-    const next = themeMode === "light" ? "dark" : "light";
-    setThemeMode(next);
-    try {
-      localStorage.setItem("siggy_v45_theme", next);
-    } catch {
-      // Ignore storage error
-    }
-  };
-
-  const refreshEnterpriseState = async () => {
-    const state = await SupabaseEnterpriseRepository.loadInitialEnterpriseState(identity);
-      setFacilitatorAgenda(state.facilitatorAgenda || []);
-      setBancoRag(state.bancoRag);
-      setFacilitadores(state.facilitadores);
-      setZonasTransporte(state.zonasTransporte);
-      setCatalogoInsumos(state.catalogoInsumos);
-      setCotizacionesGuardadas(state.cotizaciones);
-      setOrdenesLogistica(state.ordenesLogistica);
-      setBandejaOperaciones(state.bandejaOperaciones);
-      setPaquetesRadicadosSura(state.paquetesSura);
-      setTrainingDiffs(state.trainingDiffs);
-      setEnterpriseLoaded(true);
-      void LogisticaInsumosAiService.purgarPlanesDemo(state.cotizaciones.map((c) => c.codigo_consecutivo));
-  };
-
   useEffect(() => {
     const cfg = getRuntimeConfig();
     setCfgSupabaseUrl(cfg.supabaseUrl);
     setCfgSupabaseKey(cfg.supabaseAnonKey);
 
-    void refreshEnterpriseState().catch(error => setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "No se pudieron cargar los datos de tu cuenta." }));
+    void refreshEnterpriseState().catch((error) =>
+      setOperationBanner({
+        tone: "danger",
+        text: errorMessage(error, "No se pudieron cargar los datos de tu cuenta."),
+      }),
+    );
   }, []);
-
-  useEffect(() => {
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const update = () => {
-      if (!stopped) setScheduledActivities(getActualLocalEvents());
-    };
-    const refresh = () => {
-      void loadLudicaCalendar()
-        .then((result) => {
-          if (!stopped) setScheduledActivities(result.events);
-        })
-        .catch((error) => {
-          if (!stopped)
-            setOperationBanner({
-              tone: "warning",
-              text:
-                error instanceof Error
-                  ? error.message
-                  : "No se pudo consultar la agenda.",
-            });
-        });
-    };
-    refresh();
-    window.addEventListener("siggy_technical_updated", refresh);
-    window.addEventListener("online", refresh);
-    window.addEventListener("siggy_calendar_updated", update);
-    window.addEventListener("storage", update);
-    window.addEventListener("siggy_connection_updated", refresh);
-    const client = getSupabaseClient();
-    const channel = client
-      ?.channel(`siggy-app-calendar-${crypto.randomUUID()}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "calendar_events" },
-        () => {
-          clearTimeout(timer);
-          timer = setTimeout(() => {
-            if (!stopped) refresh();
-          }, 300);
-        },
-      )
-      .subscribe();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      if (channel) void client?.removeChannel(channel);
-      window.removeEventListener("siggy_technical_updated", refresh);
-      window.removeEventListener("online", refresh);
-      window.removeEventListener("siggy_calendar_updated", update);
-      window.removeEventListener("storage", update);
-      window.removeEventListener("siggy_connection_updated", refresh);
-    };
-  }, [identity.id]);
 
   const activeQuoteHasFinalLocation = isDispatchedBudgetQuote(cotizacionesGuardadas.find(quote => quote.codigo_consecutivo === consecutivoActual));
   useEffect(() => {
@@ -2130,6 +2053,21 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             if (notification) openTechnicalNotification(notification);
             else setActiveModule(module);
           }} />
+      )}
+      {activeModule === "MAPA_PROCESOS" && currentRole !== "facilitador_externo" && (
+        <ServiceLifecycleTracker
+          role={currentRole}
+          quotes={cotizacionesGuardadas}
+          dispatches={bandejaOperaciones}
+          events={scheduledActivities}
+          orders={ordenesLogistica}
+          auditPackages={paquetesRadicadosSura}
+          onOpenQuote={(quote) => {
+            handleLoadSavedQuoteIntoTriPanel(quote);
+            setActiveModule("COTIZADOR_TRI_PANEL");
+          }}
+          onNavigateModule={(mod) => setActiveModule(mod)}
+        />
       )}
       {activeModule === "MAPA_PROCESOS" && canAccessModule(currentRole, "MAPA_PROCESOS") && (
         <main className="module-container">

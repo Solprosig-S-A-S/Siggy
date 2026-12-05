@@ -9,211 +9,83 @@ interface ModuleGuideConfig {
 
 const MODULE_GUIDES: Record<string, ModuleGuideConfig> = {
   COTIZADOR_TRI_PANEL: {
-    eyebrow: "Guía rápida · Cotizador Tri-Panel",
-    title: "Cómo cotizar y despachar propuestas técnicas y económicas",
+    eyebrow: "Guía rápida · Cotizador",
+    title: "Prepara y envía propuestas técnicas y económicas",
     steps: [
-      {
-        label: "1. Cliente y ARL",
-        detail:
-          "Elige convenio ARL (SURA u otra ARL editable) o Particular, e ingresa empresa, NIT, aforo y horas.",
-      },
-      {
-        label: "2. Generación con IA",
-        detail:
-          "Ajusta metodología o enfoque y genera la propuesta técnica (sin precios) y la económica.",
-      },
-      {
-        label: "3. Editor y PDF",
-        detail:
-          "Revisa bloques, imágenes y diseño en la vista previa antes de aprobar el documento.",
-      },
-      {
-        label: "4. Aceptación y proyecto",
-        detail:
-          "Cuando la propuesta es aceptada y despachada, pasa a convertirse en proyecto con presupuesto operativo.",
-      },
+      { label: "1. Cliente y ARL", detail: "Define canal (ARL o Particular), empresa, NIT, aforo y horas." },
+      { label: "2. Propuesta", detail: "Genera el borrador técnico (sin precios) y la liquidación económica." },
+      { label: "3. Diseño y PDF", detail: "Ajusta bloques e imágenes antes de aprobar el documento." },
+      { label: "4. Aceptación", detail: "Tras despachar y confirmar aceptación, pasa a proyecto." },
     ],
   },
   BATCH_MASIVO_SURA: {
-    eyebrow: "Guía rápida · Lotes masivos ARL",
-    title: "Cómo procesar cotizaciones masivas por lote",
+    eyebrow: "Guía rápida · Lotes masivos",
+    title: "Procesa múltiples cotizaciones en bloque",
     steps: [
-      {
-        label: "1. Carga de filas",
-        detail:
-          "Importa o pega solicitudes con ARL/canal, empresa, NIT, municipio, aforo y horas.",
-      },
-      {
-        label: "2. Validación previa",
-        detail:
-          "Verifica que cada fila cruce con un servicio/dinámica vigente y una zona de transporte.",
-      },
-      {
-        label: "3. Procesamiento",
-        detail:
-          "Genera en bloque las salidas técnicas (sin precios) y económicas respetando las tarifas.",
-      },
-      {
-        label: "4. Descarga y envío",
-        detail:
-          "Exporta los PDFs binarios y el resumen CSV o revisa el estado de cada consecutivo.",
-      },
+      { label: "1. Cargar filas", detail: "Importa o pega solicitudes con empresa, NIT, municipio, aforo y horas." },
+      { label: "2. Validar datos", detail: "Confirma el cruce con el catálogo vigente y la zona de transporte." },
+      { label: "3. Liquidar lote", detail: "Genera las salidas técnicas (sin precios) y económicas." },
+      { label: "4. Exportar", detail: "Descarga los PDF y el resumen CSV por consecutivo." },
     ],
   },
   LUDICA_ESTUDIO_PEDAGOGICO: {
     eyebrow: "Guía rápida · Línea Lúdica y Agenda",
-    title: "Cómo administrar experiencias y programar actividades",
+    title: "Administra experiencias y programa actividades",
     steps: [
-      {
-        label: "1. Banco de experiencias",
-        detail:
-          "Consulta o crea dinámicas con objetivos, metodología, duración y tarifas de referencia.",
-      },
-      {
-        label: "2. Solicitudes por agendar",
-        detail:
-          "Abre la pestaña Por agendar para tomar órdenes enviadas desde el cotizador.",
-      },
-      {
-        label: "3. Programación",
-        detail:
-          "Asigna fecha, horario de Cartagena, facilitador habilitado y ubicación exacta en el mapa.",
-      },
-      {
-        label: "4. Cambios y control",
-        detail:
-          "Edita o cancela indicando motivo para mantener sincronizada la agenda de campo.",
-      },
+      { label: "1. Catálogo", detail: "Consulta o crea experiencias con metodología y duración." },
+      { label: "2. Por agendar", detail: "Toma solicitudes aprobadas desde la bandeja pendiente." },
+      { label: "3. Programación", detail: "Elige fecha, hora de Cartagena, facilitador y punto en el mapa." },
+      { label: "4. Cambios", detail: "Registra el motivo al reprogramar o cancelar." },
     ],
   },
   OPERACIONES_PILA_AUDITORIA: {
     eyebrow: "Guía rápida · Operaciones y PILA",
-    title: "Cómo auditar seguridad social, evidencias y pagos",
+    title: "Audita seguridad social, evidencias y cobros",
     steps: [
-      {
-        label: "1. Verificación PILA",
-        detail:
-          "Revisa planilla, periodo y ARL de cada facilitador para habilitarlo o bloquearlo.",
-      },
-      {
-        label: "2. Soportes de campo",
-        detail:
-          "Valida las evidencias cargadas tras cada jornada antes de autorizar novedades.",
-      },
-      {
-        label: "3. Cuentas de cobro",
-        detail:
-          "Aprueba, devuelve con observación o registra pagos de las cuentas radicadas.",
-      },
-      {
-        label: "4. Trazabilidad",
-        detail:
-          "Controla el estado de habilitación antes de confirmar nuevas asignaciones.",
-      },
+      { label: "1. PILA", detail: "Verifica planilla, período y ARL para habilitar facilitadores." },
+      { label: "2. Evidencias", detail: "Revisa actas y fotos de campo antes de cerrar auditoría." },
+      { label: "3. Cuentas de cobro", detail: "Aprueba, devuelve con observación o registra pagos." },
+      { label: "4. Control", detail: "Confirma la habilitación vigente antes de nuevas asignaciones." },
     ],
   },
   LOGISTICA_TRANSPORTE: {
     eyebrow: "Guía rápida · Logística y Bodega",
-    title: "Cómo coordinar transporte, insumos y tecnología",
+    title: "Coordina transporte, insumos y equipos",
     steps: [
-      {
-        label: "1. Despachos y zonas",
-        detail:
-          "Gestiona órdenes a domicilio y actualiza tarifas base por zona geográfica.",
-      },
-      {
-        label: "2. Inventario tecnológico",
-        detail:
-          "Controla disponibilidad, batería y custodias entregadas o devueltas de equipos VR/tablets.",
-      },
-      {
-        label: "3. Carrito y bodega",
-        detail:
-          "Arma pedidos por actividad, despacha insumos y registra devoluciones con estado físico.",
-      },
-      {
-        label: "4. Plan logístico IA",
-        detail:
-          "Genera o edita listas de compras y equipos obligatorios por cotización.",
-      },
+      { label: "1. Transporte", detail: "Gestiona despachos y tarifas base por zona." },
+      { label: "2. Equipos", detail: "Controla disponibilidad, batería y custodias en campo." },
+      { label: "3. Bodega", detail: "Arma pedidos por actividad, despacha y recibe devoluciones." },
+      { label: "4. Plan logístico", detail: "Organiza compras y alistamiento por cotización." },
     ],
   },
   FACILITADOR_PORTAL: {
-    eyebrow: "Guía rápida · Portal de Facilitadores y Consultores",
-    title: "Cómo gestionar tu habilitación, entregas y cobros",
+    eyebrow: "Guía rápida · Portal de Facilitadores",
+    title: "Gestiona tu PILA, agenda y cobros",
     steps: [
-      {
-        label: "1. Planilla PILA",
-        detail:
-          "Carga tu soporte vigente al inicio de cada periodo para mantener habilitada tu agenda.",
-      },
-      {
-        label: "2. Agenda y campo",
-        detail:
-          "Consulta tus actividades asignadas, horarios y ubicaciones, y sube evidencias.",
-      },
-      {
-        label: "3. Proyectos técnicos",
-        detail:
-          "Si tienes asignaciones técnicas, reporta horas reales, avances y entregables.",
-      },
-      {
-        label: "4. Cuentas de cobro",
-        detail:
-          "Radica tus cuentas por actividades ejecutadas y haz seguimiento a su aprobación y pago.",
-      },
+      { label: "1. Planilla PILA", detail: "Sube tu soporte vigente al inicio de cada mes." },
+      { label: "2. Agenda", detail: "Consulta visitas asignadas, horarios y evidencias." },
+      { label: "3. Línea técnica", detail: "Reporta horas reales, avances y entregables." },
+      { label: "4. Cobros", detail: "Radica tu cuenta y sigue su aprobación y pago." },
     ],
   },
   DIRECCION_GOBERNANZA_RAG: {
-    eyebrow: "Guía rápida · Dirección y Gobernanza",
-    title: "Cómo supervisar indicadores, conocimiento y aprobaciones",
+    eyebrow: "Guía rápida · Dirección",
+    title: "Supervisa indicadores, catálogo y aprobaciones",
     steps: [
-      {
-        label: "1. Tablero gerencial",
-        detail:
-          "Monitorea cotizaciones pendientes, actividad operativa y estado general.",
-      },
-      {
-        label: "2. Base de conocimiento",
-        detail:
-          "Administra el banco de experiencias y servicios que alimenta las propuestas con IA.",
-      },
-      {
-        label: "3. Revisión financiera",
-        detail:
-          "Autoriza decisiones clave, cuentas de cobro y seguimiento presupuestal.",
-      },
-      {
-        label: "4. Trazabilidad",
-        detail:
-          "Supervisa cambios y consistencia operativa entre las distintas líneas.",
-      },
+      { label: "1. Indicadores", detail: "Consulta cotizaciones, operación y estado general." },
+      { label: "2. Catálogo", detail: "Administra experiencias y servicios que usa la IA." },
+      { label: "3. Aprobaciones", detail: "Autoriza cuentas de cobro, compras y presupuestos." },
+      { label: "4. Trazabilidad", detail: "Revisa cambios entre las líneas operativas." },
     ],
   },
   USUARIOS_ACCESOS: {
-    eyebrow: "Guía rápida · Usuarios y Accesos",
-    title: "Cómo administrar cuentas, roles y vinculaciones",
+    eyebrow: "Guía rápida · Usuarios y permisos",
+    title: "Administra cuentas, perfiles y vinculaciones",
     steps: [
-      {
-        label: "1. Crear usuarios",
-        detail:
-          "Registra integrantes internos, facilitadores o consultores con su rol operativo.",
-      },
-      {
-        label: "2. Vincular perfiles",
-        detail:
-          "Asocia cada cuenta a su ficha de facilitador o consultor para habilitar su agenda.",
-      },
-      {
-        label: "3. Estado de acceso",
-        detail:
-          "Activa, suspende o restablece accesos según la operación vigente.",
-      },
-      {
-        label: "4. Aislamiento por cuenta",
-        detail:
-          "Cada perfil visualiza únicamente los módulos y datos autorizados.",
-      },
+      { label: "1. Solicitudes", detail: "Aprueba o rechaza solicitudes de acceso pendientes." },
+      { label: "2. Vinculación", detail: "Asocia cada cuenta de facilitador a su ficha activa." },
+      { label: "3. Estado", detail: "Activa, suspende o reenvía enlaces de contraseña." },
+      { label: "4. Alcance", detail: "Cada perfil ve solo sus módulos y datos autorizados." },
     ],
   },
 };
@@ -328,16 +200,6 @@ export const ModuleQuickGuideBanner: React.FC<{
             >
               {guide.title}
             </h3>
-            <p
-              style={{
-                margin: "4px 0 0",
-                fontSize: 12,
-                color: "var(--ink-secondary, #526576)",
-              }}
-            >
-              <strong>Flujo general:</strong> Propuesta → Aceptación → Proyecto
-              → Presupuesto → Compras, pagos y operación
-            </p>
           </div>
           <button
             type="button"

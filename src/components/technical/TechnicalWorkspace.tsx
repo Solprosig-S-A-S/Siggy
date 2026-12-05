@@ -428,8 +428,8 @@ export function TechnicalWorkspace({
         setSelected(saved.data.core.id);
         setNotice(
           saved.source === "cloud"
-            ? "Proyecto guardado y agenda relacionada confirmados en Supabase."
-            : "Guardado en este navegador; pendiente de compartir con otros dispositivos.",
+            ? "Proyecto guardado y agenda sincronizada."
+            : "Guardado en este equipo; pendiente de sincronizar con otros dispositivos.",
         );
         window.dispatchEvent(new Event("siggy_technical_updated"));
       }
@@ -481,7 +481,7 @@ export function TechnicalWorkspace({
           ),
         );
         setNotice(
-          "Cambios confirmados en Supabase. La agenda comparte las mismas asignaciones.",
+          "Cambios sincronizados. La agenda ya refleja las mismas asignaciones.",
         );
         window.dispatchEvent(new Event("siggy_technical_updated"));
       }
@@ -777,8 +777,8 @@ export function TechnicalWorkspace({
         <span>
           {record
             ? record.source === "cloud"
-              ? "Guardado compartido en Supabase"
-              : `${record.pending.length} cambio(s) en este navegador`
+              ? "Sincronizado en línea"
+              : `${record.pending.length} cambio(s) en este equipo`
             : "Datos operativos registrados"}
         </span>
         <label className="technical-check">
@@ -814,7 +814,7 @@ export function TechnicalWorkspace({
               type="button"
               onClick={() => exportTechnicalWorkspace(record)}
             >
-              Exportar expediente JSON
+              Exportar respaldo (.json)
             </button>
             <button
               type="button"

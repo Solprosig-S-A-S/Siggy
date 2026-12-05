@@ -317,7 +317,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
 
         <div className="panel-body">
           <p className="text-muted">
-            Ningún facilitador puede ser asignado ni pisar una empresa usuaria si su Planilla PILA del mes en curso no ha sido validada por Coordinación de Operaciones. La tabla <code>public.validaciones_seguridad_social</code> bloquea a nivel de PostgreSQL cualquier intento de programación sin soporte.
+            Ningún facilitador puede ser asignado ni asistir a una empresa usuaria si su planilla PILA del mes en curso no ha sido validada por Operaciones. El sistema bloquea automáticamente cualquier programación sin soporte vigente.
           </p>
 
           <div className="filter-search-bar">
@@ -352,7 +352,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                   <th>Especialidad</th>
                   <th>Licencia SST</th>
                   <th>Periodo PILA</th>
-                  <th>Planilla / ARL / Soporte Storage</th>
+                  <th>Planilla / ARL / Soporte</th>
                   <th>Estado Bloqueante</th>
                   <th>Acción de Auditoría</th>
                 </tr>

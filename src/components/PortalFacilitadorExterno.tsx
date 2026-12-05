@@ -177,7 +177,7 @@ export const PortalFacilitadorExterno: React.FC<
         pilaFile,
       );
       setOcrStatusText(
-        result.uploadedToCloud ? "Archivo subido a Supabase. La planilla requiere revisión de Operaciones." : "Archivo conservado en este navegador. Pendiente de subir y sincronizar con Supabase.",
+        result.uploadedToCloud ? "Archivo subido. La planilla queda pendiente de revisión por Operaciones." : "Archivo guardado en este equipo; pendiente de subir cuando vuelva la conexión.",
       );
     } catch (error) { setOcrStatusText(error instanceof Error ? error.message : "No se pudo guardar la planilla."); } finally {
       setIsUploadingPila(false);
@@ -210,7 +210,7 @@ export const PortalFacilitadorExterno: React.FC<
         observacionesCampo,
       );
       setOcrStatusText(
-        isLocalFileUrl(actaUrl) || isLocalFileUrl(fotoUrl) ? "Evidencias conservadas en este navegador; pendientes de sincronizar con Supabase." : "Archivos subidos y evidencias registradas para revisión de Operaciones. La radicación ante la ARL es un paso posterior.",
+        isLocalFileUrl(actaUrl) || isLocalFileUrl(fotoUrl) ? "Evidencias guardadas en este equipo; pendientes de sincronizar." : "Archivos subidos y evidencias registradas para revisión de Operaciones. La radicación ante la ARL es un paso posterior.",
       );
     } catch (error) { setOcrStatusText(error instanceof Error ? error.message : "No se pudo registrar la evidencia."); } finally {
       setIsSubmittingEvidence(false);
@@ -351,7 +351,7 @@ export const PortalFacilitadorExterno: React.FC<
             <div className="field-group">
               <label className="field-label">
                 <span>
-                  Archivo PDF / Imagen del Soporte de Pago PILA (Subida Real)
+                  Archivo PDF o imagen del soporte de pago PILA
                 </span>
               </label>
               <input
@@ -368,8 +368,8 @@ export const PortalFacilitadorExterno: React.FC<
               disabled={isUploadingPila}
             >
               {isUploadingPila
-                ? "Subiendo a Supabase Storage y ejecutando OCR..."
-                : "Subir Soporte PILA al Bucket auditoria-operaciones"}
+                ? "Subiendo y leyendo planilla..."
+                : "Subir soporte PILA"}
             </button>
           </form>
         </section>
@@ -418,8 +418,7 @@ export const PortalFacilitadorExterno: React.FC<
             <div className="field-group">
               <label className="field-label">
                 <span>
-                  2. Subir Fotografía Evidencia de la Intervención (Bucket:{" "}
-                  <code>dinamicas-galeria</code>)
+                  2. Subir fotografía de evidencia de la actividad
                 </span>
               </label>
               <input
