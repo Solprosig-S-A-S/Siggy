@@ -166,10 +166,10 @@ export const AuthGateModal: React.FC<Props> = ({
   if (identity) {
     const capabilities = [
       { label: "Generación y edición de propuestas", allowed: hasPermission(identity.role, "generate") },
-      { label: "Visualización de costos y documento financiero (1B)", allowed: canSeeEconomics(identity.role, "LUDICA_VIVENCIAL") || canSeeEconomics(identity.role, "TECNICA_HIGIENE") },
+      { label: "Costos y propuesta económica", allowed: canSeeEconomics(identity.role, "LUDICA_VIVENCIAL") || canSeeEconomics(identity.role, "TECNICA_HIGIENE") },
       { label: "Despacho comercial y verificación PILA", allowed: hasPermission(identity.role, "verify_pila") },
-      { label: "Órdenes logísticas y cierre de auditoría ARL", allowed: hasPermission(identity.role, "audit") },
-      { label: "Gobernanza IA, usuarios y permisos", allowed: hasPermission(identity.role, "manage_users") },
+      { label: "Logística y cierre de auditoría ARL", allowed: hasPermission(identity.role, "audit") },
+      { label: "Catálogo, IA y administración de usuarios", allowed: hasPermission(identity.role, "manage_users") },
     ];
 
     const accountCard = (
@@ -208,8 +208,8 @@ export const AuthGateModal: React.FC<Props> = ({
 
         {onOpenTutorial && <section className="auth-permissions-box" aria-label="Tutorial">
           <h2>Tutorial</h2>
-          <p>Consulta instrucciones paso a paso para cotizar, planificar, ejecutar, revisar documentos, cobrar y cerrar proyectos según tu perfil.</p>
-          <button type="button" className="action-btn-primary" onClick={onOpenTutorial}>Abrir Tutorial completo</button>
+          <p>Consulta el paso a paso de tu perfil en SIGGY.</p>
+          <button type="button" className="action-btn-primary" onClick={onOpenTutorial}>Abrir tutorial</button>
         </section>}
 
         <div className="auth-permissions-box">
@@ -227,7 +227,7 @@ export const AuthGateModal: React.FC<Props> = ({
         </div>
 
         <p className="auth-help">
-          Los permisos se validan en el servidor en cada solicitud. Cambiar de pantalla no modifica tu perfil.
+          Tus permisos se verifican en el servidor en cada acción.
         </p>
 
         {changingPassword ? (
@@ -331,7 +331,7 @@ export const AuthGateModal: React.FC<Props> = ({
           {effectiveTabMode === "request"
             ? "Solicitar acceso"
             : effectiveTabMode === "connection"
-              ? "Conexión Cloud"
+              ? "Conexión con el servidor"
               : "Iniciar sesión en SIGGY"}
         </h1>
       </header>

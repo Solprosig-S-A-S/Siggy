@@ -769,7 +769,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               type="button"
               className="btn-toggle-col"
               onClick={() => setIsCol1Collapsed(!isCol1Collapsed)}
-              title="Colapsar u ocultar panel de configuración para ampliar aún más el documento"
+              title="Ocultar panel"
             >
               <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
                 {isCol1Collapsed ? <polyline points="9 18 15 12 9 6"/> : <polyline points="15 18 9 12 15 6"/>}
@@ -1224,7 +1224,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       setTematicaSst(e.target.value);
                       handleTextAdaptiveCheck(e.target.value);
                     }}
-                    placeholder="Escribe la temática o déjalo vacío para que Gemini la proponga..."
+                    placeholder="Escribe la temática o déjala vacía para sugerencia automática…"
                     style={{ fontWeight: 600, flex: 1 }}
                   />
                   <datalist id="tematicas-sst-datalist">
@@ -1259,13 +1259,13 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       data-tone="safe"
                       style={{ fontSize: 10.5, border: "none", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 }}
                       onClick={() => setParamLocked((prev) => ({ ...prev, aforo: false }))}
-                      title="Fijado manualmente por ti en el menú. Haz clic para que la IA lo adapte automáticamente si escribes en las instrucciones"
+                      title="Valor fijo · Clic para dejar en modo automático"
                     >
                       <span>Fijado en menú · Dejar a IA</span>
                     </button>
                   )}
                 </div>
-                <div className="number-input-badge" title="Escribe directamente cualquier número o usa el slider">
+                <div className="number-input-badge" title="Escribe el número o ajusta el control">
                   <input
                     type="number"
                     className="input-number-inline"
@@ -1353,13 +1353,13 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       data-tone="safe"
                       style={{ fontSize: 10.5, border: "none", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 }}
                       onClick={() => setParamLocked((prev) => ({ ...prev, duracion: false }))}
-                      title="Fijado manualmente por ti en el menú. Haz clic para que la IA lo adapte automáticamente si escribes en las instrucciones"
+                      title="Valor fijo · Clic para dejar en modo automático"
                     >
                       <span>Fijado en menú · Dejar a IA</span>
                     </button>
                   )}
                 </div>
-                <div className="number-input-badge" title="Escribe directamente cualquier duración (ej. 1.5, 2, 4.5, 8)">
+                <div className="number-input-badge" title="Duración en horas (ej. 2 o 4.5)">
                   <input
                     type="number"
                     className="input-number-inline"
@@ -1453,7 +1453,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       data-tone="safe"
                       style={{ fontSize: 10.5, border: "none", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4 }}
                       onClick={() => setParamLocked((prev) => ({ ...prev, espacio: false }))}
-                      title="Fijado manualmente en menú. Haz clic para dejar a la IA"
+                      title="Valor fijo · Clic para dejar en modo automático"
                     >
                       <span>Fijado en menú · Dejar a IA</span>
                     </button>
@@ -1527,7 +1527,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   )}
                 </div>
                 <div className="text-muted" style={{ fontSize: 11.5, marginTop: 4 }}>
-                  Ajusta la tarifa libremente basada en el recorrido desde nuestra sede en El Nuevo Bosque.
+                  Ajusta la tarifa según el recorrido desde El Nuevo Bosque.
                 </div>
               </div>
               )}
@@ -1616,7 +1616,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   </div>
                 ) : (
                   <div style={{ marginTop: 8, padding: "8px 12px", background: "var(--bg-surface-subtle)", border: "1px dashed var(--border-hairline)", borderRadius: 6, fontSize: 11.5, color: "var(--ink-muted)" }}>
-                    Selecciona un facilitador registrado para validar automáticamente su habilitación PILA ante la ARL y calcular su liquidación de honorarios.
+                    Elige un facilitador para validar su PILA y calcular honorarios.
                   </div>
                 )}
               </div>
@@ -1658,7 +1658,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   {requiereInsumos
                     ? (resolvedInsumos.length > 0
                         ? resolvedInsumos.map((i) => `${i.cantidad}x ${i.nombre_insumo}`).join(", ") + " despachados con anticipación a sede."
-                        : "Pelotas antiestrés SST, cuerdas de rescate y cintas perimetrales despachadas con anticipación a sede.")
+                        : "Insumos homologados despachados con anticipación a la sede.")
                     : "La empresa usuaria o el facilitador proveerán insumos básicos en sede."}
                 </div>
 
@@ -1697,9 +1697,9 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                           });
                         }}
                         disabled={isSugerirIaLoading}
-                        title="Pedir a Gemini que sugiera los materiales según temática y aforo"
+                        title="Sugerir materiales según temática y aforo"
                       >
-                        <span>{isSugerirIaLoading ? "Analizando con Gemini..." : "Sugerir Materiales con IA"}</span>
+                        <span>{isSugerirIaLoading ? "Analizando…" : "Sugerir materiales con IA"}</span>
                       </button>
 
                       <button
@@ -1713,10 +1713,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                             documentPanelRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
                           });
                         }}
-                        title="Ver costeo de materiales, opciones y pagos al facilitador"
+                        title="Abrir costeo y presupuesto"
                       >
                         <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.3}><circle cx={11} cy={11} r={8}/><line x1={21} y1={21} x2={16.65} y2={16.65}/></svg>
-                        <span>Ficha de Costeo, Opciones &amp; Presupuesto ↗</span>
+                        <span>Ver costeo y presupuesto ↗</span>
                       </button>
                     </div>
                   )}
