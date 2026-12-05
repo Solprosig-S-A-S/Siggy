@@ -73,6 +73,21 @@ export interface FaseCronograma {
   descripcion_vivencial: string;
 }
 
+export interface ServicioTecnicoHigiene {
+  codigo: string;
+  titulo: string;
+  norma: string;
+  perfilProfesional: string;
+  horasMinimas: number;
+  tarifaHoraSura?: number;
+  tarifaHoraParticular?: number;
+  requiereEquiposOnac: boolean;
+  certificadoOnacLab: string;
+  entregables: string[];
+  tematica_sst?: string;
+  alcanceMetodologico?: string;
+}
+
 export interface DinamicaRagItem {
   id: string;
   codigo_dinamica: string;

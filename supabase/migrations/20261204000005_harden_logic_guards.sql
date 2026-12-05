@@ -208,9 +208,36 @@ BEGIN
 END;
 $$;
 
+-- 6. Prevent facilitador_externo (Web or Flutter) from un-cancelling a cancelled visit or reverting a completed visit
+CREATE OR REPLACE FUNCTION public.guard_mobile_worker_changes() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
+BEGIN
+  IF public.current_app_role()='facilitador_externo' THEN
+    IF TG_OP<>'UPDATE' OR NOT(COALESCE(OLD.assigned_worker_id=auth.uid(),false) OR COALESCE(auth.uid()=ANY(OLD.co_workers),false)) THEN
+      RAISE EXCEPTION 'Solo puedes informar el estado de actividades asignadas.';
+    END IF;
+    IF OLD.status::text='cancelled' THEN
+      RAISE EXCEPTION 'La actividad fue cancelada por coordinación y no admite cambios de estado.';
+    END IF;
+    IF OLD.status::text='completed' AND NEW.status::text<>'completed' THEN
+      RAISE EXCEPTION 'La actividad ya fue marcada como completada.';
+    END IF;
+    IF (to_jsonb(NEW)-ARRAY['status','updated_at','updated_by']) IS DISTINCT FROM (to_jsonb(OLD)-ARRAY['status','updated_at','updated_by']) OR NEW.status::text='cancelled' THEN
+      RAISE EXCEPTION 'Coordinación administra fechas, lugares y asignaciones; el facilitador reporta ejecución.';
+    END IF;
+  ELSIF public.current_app_role()='ludica_vivencial' AND NEW.category::text NOT IN ('ludica_arl','pausa_activa') THEN
+    RAISE EXCEPTION 'La actividad pertenece a otra línea de servicio.';
+  ELSIF public.current_app_role()='tecnica_higiene' AND NEW.category::text NOT IN ('capacitacion','inspeccion','auditoria','reunion_coordinacion','despacho') THEN
+    RAISE EXCEPTION 'La actividad pertenece a otra línea de servicio.';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
 REVOKE ALL ON FUNCTION public.guard_quotation_economic_review(),
   public.guard_quote_state_permission(),
   public.guard_technical_calendar_move(),
+  public.guard_mobile_worker_changes(),
   public.submit_app_access_request(text,text,text,text,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.submit_app_access_request(text,text,text,text,text) TO service_role;
 REVOKE ALL ON FUNCTION public.save_ludica_quotation_draft(jsonb,jsonb,timestamptz) FROM PUBLIC, anon;

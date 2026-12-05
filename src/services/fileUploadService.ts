@@ -20,7 +20,8 @@ export async function uploadStoredFile(record: PendingFile): Promise<string> {
     if (signError || !data?.signedUrl) throw new Error("El archivo se subió, pero no se pudo obtener un enlace de acceso.");
     url = data.signedUrl;
   }
-  await writeLocalRecord(`file:${record.id}`, { ...record, cloudUrl: url, lastError: undefined });
+  const canonicalRef = `storage://${record.bucket}/${record.path}`;
+  await writeLocalRecord(`file:${record.id}`, { ...record, cloudUrl: canonicalRef, lastError: undefined });
   assertAccount();
   return url;
 }

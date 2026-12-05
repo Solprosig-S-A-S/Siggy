@@ -31,12 +31,23 @@ export function getRuntimeConfig(): RuntimeCloudConfig {
 
 export function saveRuntimeConfig(config: RuntimeCloudConfig): void {
   if (import.meta.env.MODE === "qa") throw new Error("La conexión del entorno de pruebas es local y fija.");
-  if (config.supabaseAnonKey.startsWith("sb_secret_")) throw new Error("Utiliza la clave pública de Supabase; la clave secreta pertenece al servidor.");
+  const trimmedUrl = config.supabaseUrl.trim();
+  const trimmedKey = config.supabaseAnonKey.trim();
+  if (trimmedUrl) {
+    let parsedUrl: URL;
+    try { parsedUrl = new URL(trimmedUrl); } catch { throw new Error("La URL de Supabase no es válida."); }
+    if (parsedUrl.protocol !== "https:" || parsedUrl.username || parsedUrl.password) {
+      throw new Error("La URL de Supabase debe usar HTTPS sin credenciales embebidas.");
+    }
+  }
+  if (trimmedKey.startsWith("sb_secret_")) throw new Error("Utiliza la clave pública de Supabase; la clave secreta pertenece al servidor.");
   try {
-    const payload = JSON.parse(atob(config.supabaseAnonKey.split(".")[1] || ""));
+    const segment = (trimmedKey.split(".")[1] || "").replace(/-/g, "+").replace(/_/g, "/");
+    const padded = segment + "=".repeat((4 - (segment.length % 4)) % 4);
+    const payload = JSON.parse(atob(padded));
     if (payload.role === "service_role") throw new Error("La clave service_role no se puede guardar en el navegador. Utiliza la clave pública anon.");
   } catch (error) { if (error instanceof Error && error.message.includes("service_role")) throw error; }
-  localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(config));
+  localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify({ supabaseUrl: trimmedUrl, supabaseAnonKey: trimmedKey }));
   cachedClient = null;
 }
 

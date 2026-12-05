@@ -96,6 +96,10 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setStatusMessage("El archivo supera el límite de 5 MB para carga masiva.");
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
@@ -131,30 +135,32 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
       "Firewall_Cero_Precios_1A",
     ].filter((col, idx, arr) => arr.indexOf(col) === idx).join(";");
 
+    const escapeCsv = (value: unknown) => {
+      let str = String(value ?? "");
+      if (/^[=+\-@\t\r]/.test(str)) str = "'" + str;
+      return `"${str.replace(/"/g, '""')}"`;
+    };
+
     const lines = processedRows.map((r) =>
       [
-        r.consecutivo,
-        r.canal === "ARL_SURA" ? (r.nombreArl || "ARL SURA") : "PARTICULAR",
-        `"${r.empresaNombre.replace(/"/g, '""')}"`,
-        r.nit,
-        r.emailEmpresa,
-        r.municipio,
-        r.codigoZona,
-        r.linea,
-        `"${r.tematica.replace(/"/g, '""')}"`,
-        r.aforo,
-        r.espacio,
-        r.horas,
-        canSeeFinancials ? r.honorarios : "RLS_OCULTO",
-        canSeeFinancials ? r.insumosDomicilio : "RLS_OCULTO",
-        canSeeFinancials ? r.transporteFijo : "RLS_OCULTO",
-        canSeeFinancials ? `${r.ivaPct}%` : "RLS_OCULTO",
-        canSeeFinancials ? r.totalPropuesta : "RLS_OCULTO",
-
-
-
-
-        r.firewallVerificado ? "VERIFICADO_SIN_PRECIOS" : "BLOQUEADO",
+        escapeCsv(r.consecutivo),
+        escapeCsv(r.canal === "ARL_SURA" ? (r.nombreArl || "ARL SURA") : "PARTICULAR"),
+        escapeCsv(r.empresaNombre),
+        escapeCsv(r.nit),
+        escapeCsv(r.emailEmpresa),
+        escapeCsv(r.municipio),
+        escapeCsv(r.codigoZona),
+        escapeCsv(r.linea),
+        escapeCsv(r.tematica),
+        escapeCsv(r.aforo),
+        escapeCsv(r.espacio),
+        escapeCsv(r.horas),
+        escapeCsv(canSeeFinancials ? r.honorarios : "RLS_OCULTO"),
+        escapeCsv(canSeeFinancials ? r.insumosDomicilio : "RLS_OCULTO"),
+        escapeCsv(canSeeFinancials ? r.transporteFijo : "RLS_OCULTO"),
+        escapeCsv(canSeeFinancials ? `${r.ivaPct}%` : "RLS_OCULTO"),
+        escapeCsv(canSeeFinancials ? r.totalPropuesta : "RLS_OCULTO"),
+        escapeCsv(r.firewallVerificado ? "VERIFICADO_SIN_PRECIOS" : "BLOQUEADO"),
       ].join(";"),
     );
 

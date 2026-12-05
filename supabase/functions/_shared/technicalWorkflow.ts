@@ -1039,13 +1039,11 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
         const parts = decodedPath.split("/");
         requireCondition(
           (bucket === "auditoria-operaciones" || bucket === "documentos-firmados") &&
-            parts.length === 4 &&
+            parts.length >= 4 &&
             /^[a-f0-9-]{36}$/i.test(parts[0]) &&
             parts[1] === "technical" &&
             parts[2] === data.core.id &&
-            Boolean(parts[3]) &&
-            parts[3] !== "." &&
-            parts[3] !== ".." &&
+            parts.slice(3).every((seg) => Boolean(seg) && seg !== "." && seg !== "..") &&
             !/[\x00-\x1f\x7f]/.test(decodedPath),
           "Usa adjuntos almacenados dentro del expediente de este proyecto técnico.",
         );
