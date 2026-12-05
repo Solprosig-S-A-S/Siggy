@@ -1,11 +1,18 @@
 import { z } from "zod";
 import type { CanalCliente, CotizacionGuardadaRecord } from "../types/enterprise";
+import { maxPersistedQuoteTotal, priceFromDirectCost } from "../../supabase/functions/_shared/quotationBudgetGate.ts";
 
-const maxAmount = 1_000_000_000_000;
-const maxPersistedQuoteTotal = 9_999_999_999; // Whole pesos supported by the NUMERIC(12, 2) column.
+const maxAmount = Math.floor(maxPersistedQuoteTotal);
 const positiveQuantity = z.number().int().min(1).max(100_000);
 const money = z.number().int().min(0).max(maxAmount);
 export const budgetKinds = ["material", "personal", "transporte", "otro"] as const;
+const requestedRowsSchema = z.array(z.object({
+  id: z.string().regex(/^alcance-[a-f0-9-]{36}$/),
+  kind: z.enum(budgetKinds),
+  description: z.string().max(180),
+  quantity: positiveQuantity.nullable(),
+})).max(100).refine(rows => new Set(rows.map(row => row.id)).size === rows.length);
+export type RequestedQuoteRow = z.infer<typeof requestedRowsSchema>[number];
 const rowSchema = z.object({
   id: z.string().min(1).max(100),
   kind: z.enum(budgetKinds),
@@ -29,10 +36,35 @@ export const budgetSchema = z.object({
   experience: experienceSchema.optional(),
   clientAmount: money.nullable(),
   rows: z.array(rowSchema).max(100),
+  requestedRows: requestedRowsSchema.optional(),
   reviewed: z.boolean(),
 }).refine(plan => new Set(plan.rows.map(row => row.id)).size === plan.rows.length);
 export type QuoteBudget = z.infer<typeof budgetSchema>;
 export type BudgetRow = z.infer<typeof rowSchema>;
+
+export function readRequestedQuoteRows(value: unknown): RequestedQuoteRow[] {
+  const parsed = requestedRowsSchema.safeParse(value);
+  return parsed.success ? parsed.data : [];
+}
+
+export function budgetFromRequestedRows(value: unknown, stored: unknown): QuoteBudget | null {
+  const plan = readQuoteBudget(stored);
+  if (value === undefined) return plan;
+  const requestedRows = readRequestedQuoteRows(value);
+  if (!plan && !requestedRows.length) return null;
+  if (plan && JSON.stringify(plan.requestedRows) === JSON.stringify(requestedRows)) return plan;
+  const previousRows = new Map(plan?.requestedRows?.map(row => [row.id, row]));
+  const existing = new Map(plan?.rows.map(row => [row.id, row]));
+  const imported = requestedRows.map(row => {
+    const priced = existing.get(row.id);
+    const previous = previousRows.get(row.id);
+    return priced && previous && previous.kind === row.kind && previous.description === row.description
+      ? { ...priced, quantity: row.quantity }
+      : { ...row, unitCost: null, category: "", group: "", shift: "", level: "", estimate: false };
+  });
+  const additions = plan?.rows.filter(row => !previousRows.has(row.id) && !requestedRows.some(item => item.id === row.id)) ?? [];
+  return { ...plan, clientAmount: plan?.clientAmount ?? null, rows: [...imported, ...additions], requestedRows, reviewed: false };
+}
 
 export function readQuoteBudget(value: unknown): QuoteBudget | null {
   const parsed = budgetSchema.safeParse(value);
@@ -49,17 +81,8 @@ export function budgetNumber(value: string, quantity = false): number | null {
   return parsed.success ? parsed.data : null;
 }
 
-function priceFromDirectCost(subtotalOperativo: number, channel: CanalCliente) {
-  const margenPorcentaje = channel === "ARL_SURA" ? 18 : 28;
-  const valorMargen = Math.round(subtotalOperativo * (margenPorcentaje / 100));
-  const baseGravable = subtotalOperativo + valorMargen;
-  const ivaPorcentaje = channel === "ARL_SURA" ? 0 : 19;
-  const valorIva = Math.round(baseGravable * (ivaPorcentaje / 100));
-  return { margenPorcentaje, valorMargen, baseGravable, ivaPorcentaje, valorIva, totalPropuesta: baseGravable + valorIva };
-}
-
 export function maximumDirectCost(clientAmount: number, channel: CanalCliente): number {
-  const ceiling = Math.min(clientAmount, maxPersistedQuoteTotal);
+  const ceiling = Math.floor(Math.min(clientAmount, maxPersistedQuoteTotal));
   let low = 0, high = ceiling;
   while (low < high) {
     const trial = Math.ceil((low + high) / 2);
@@ -72,15 +95,20 @@ export function maximumDirectCost(clientAmount: number, channel: CanalCliente): 
 export function budgetCosts(plan: QuoteBudget, channel: CanalCliente) {
   const costs = { material: 0, personal: 0, transporte: 0, otro: 0 };
   let pending = 0;
+  let overflow = false;
   for (const row of plan.rows) {
     if (!row.description.trim() || row.quantity === null || row.unitCost === null || row.estimate ||
         (row.kind === "personal" && !row.level.trim())) pending++;
-    if (row.quantity !== null && row.unitCost !== null) costs[row.kind] += row.quantity * row.unitCost;
+    if (row.quantity !== null && row.unitCost !== null) {
+      const lineTotal = row.quantity * row.unitCost;
+      if (!Number.isSafeInteger(lineTotal) || lineTotal > maxPersistedQuoteTotal) overflow = true;
+      costs[row.kind] += lineTotal;
+    }
   }
   const subtotalOperativo = costs.material + costs.personal + costs.transporte + costs.otro;
   const price = priceFromDirectCost(subtotalOperativo, channel);
   const { totalPropuesta } = price;
-  const valid = plan.rows.length > 0 && pending === 0 && totalPropuesta > 0 && totalPropuesta <= maxPersistedQuoteTotal;
+  const valid = !overflow && Number.isSafeInteger(subtotalOperativo) && plan.rows.length > 0 && plan.rows.length <= 100 && pending === 0 && totalPropuesta > 0 && totalPropuesta <= maxPersistedQuoteTotal;
   return {
     pending, valid,
     financial: {

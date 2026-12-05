@@ -31,7 +31,6 @@ import {
 } from "../lib/supabase";
 import {
   AiTrainingDiffRecord,
-  BANCO_RAG_SEED,
   CanalCliente,
   CotizacionGuardadaRecord,
   DinamicaRagItem,
@@ -43,6 +42,7 @@ import {
   TipoLineaMisional,
   ZonaTransporte,
 } from "../types/enterprise";
+import { BANCO_RAG_SEED } from "../data/catalogSeed";
 import { generateRealOrDeterministicEmbedding768 } from "./geminiMultiAgentEngine";
 
 export type { CotizacionGuardadaRecord, OrdenLogisticaRecord, PaqueteAuditoriaSuraRecord };
@@ -160,7 +160,7 @@ export const SupabaseEnterpriseRepository = {
     return result.data.url;
   },
 
-  async saveCurrentQuote(quote: CotizacionGuardadaRecord): Promise<{ savedInCloud: boolean }> {
+  async saveCurrentQuote(quote: CotizacionGuardadaRecord): Promise<{ savedInCloud: boolean; confirmedQuote?: CotizacionGuardadaRecord }> {
     const assertAccount = captureAccountGuard();
     saveQuoteLocally(quote);
     assertQuoteFields({ company: quote.empresa_nombre, nit: quote.empresa_nit, email: quote.contacto_email, managerEmail: quote.canal === "ARL_SURA" ? quote.gestor_sura_email : "", location: quote.municipio_destino, participants: quote.aforo, hours: quote.duracion_horas });
@@ -168,13 +168,11 @@ export const SupabaseEnterpriseRepository = {
     assertAccount();
     const client = getSupabaseClient();
     if (!client) throw new Error("No hay conexión con Supabase.");
-    const { data: company, error: companyError } = await client.from("empresas").upsert({
+    const companyFields = {
       nit: quote.empresa_nit,
       nombre_razon_social: quote.empresa_nombre, canal: quote.canal, municipio_predeterminado: quote.municipio_destino,
       contacto_email: quote.contacto_email.trim(), gestor_sura_email: quote.gestor_sura_email?.trim() || null
-    }, { onConflict: "nit" }).select("id").single();
-    assertAccount();
-    if (companyError || !company?.id) throw new Error("No se pudo guardar la empresa de la propuesta.");
+    };
     const liquidacion = (quote.propuesta_economica_payload?.liquidacion_final ?? {}) as Record<string, any>;
     const subtotalHonorarios = Number(quote.subtotal_honorarios ?? 0) || 0;
     const subtotalInsumos = Number(quote.subtotal_insumos ?? 0) || 0;
@@ -188,9 +186,8 @@ export const SupabaseEnterpriseRepository = {
     const valorIva = quote.canal === "ARL_SURA" ? 0 : (Number(quote.propuesta_economica_payload?.valorIva ?? liquidacion.valor_iva ?? Math.round(baseGravable * 0.19)) || 0);
     const totalPropuesta = Number(quote.total_propuesta ?? liquidacion.total_neto_pagar ?? (baseGravable + valorIva)) || 0;
     const resolvedArl = quote.canal === "ARL_SURA" ? (quote.nombre_arl || "ARL SURA") : undefined;
-    const { error } = await client.rpc("save_app_quotation", {
-      p_quote: {
-        codigo_consecutivo: quote.codigo_consecutivo, empresa_id: company.id,
+    const fields = {
+        codigo_consecutivo: quote.codigo_consecutivo,
         facilitador_asignado_id: UUID_REGEX.test(quote.facilitador_id) ? quote.facilitador_id : null,
         canal: quote.canal, nombre_arl: resolvedArl ?? null, linea_operativa: quote.linea_operativa, tematica: quote.tematica, espacio: quote.espacio, aforo: quote.aforo,
         duracion_horas: quote.duracion_horas, municipio_destino: quote.municipio_destino,
@@ -205,7 +202,31 @@ export const SupabaseEnterpriseRepository = {
         base_gravable: baseGravable,
         valor_iva: valorIva,
         firewall_precios_verificado: Boolean(quote.firewall_precios_verificado), hash_integridad_firewall: quote.hash_integridad_firewall || "", estado: quote.estado,
+    };
+    if (Array.isArray(quote.propuesta_tecnica_payload.cantidades_ludica) && quote.estado === "BORRADOR_IA") {
+      const { data, error } = await client.rpc("save_ludica_quotation_draft", {
+        p_quote: fields, p_company: companyFields, p_expected_updated_at: quote.actualizado_en ?? null,
+      });
+      assertAccount();
+      if (error || typeof data?.id !== "string" || typeof data?.actualizado_en !== "string" ||
+          typeof data?.requires_financial_review !== "boolean") {
+        if (error?.code === "40001") {
+          throw new Error("El borrador cambió en Supabase. Tu edición sigue en este navegador. Recarga y abre el consecutivo desde el historial para revisar la última versión.");
+        }
+        throw new Error(error?.message || "Supabase no confirmó el guardado del borrador de Línea A.");
       }
+      const confirmedQuote = { ...quote, id: data.id, actualizado_en: data.actualizado_en,
+        requires_financial_review: data.requires_financial_review };
+      markQuoteSynced(quote.codigo_consecutivo, quote, confirmedQuote);
+      return { savedInCloud: true, confirmedQuote };
+    }
+    const { data: company, error: companyError } = await client.from("empresas").upsert(
+      companyFields, { onConflict: "nit" }
+    ).select("id").single();
+    assertAccount();
+    if (companyError || !company?.id) throw new Error("No se pudo guardar la empresa de la propuesta.");
+    const { error } = await client.rpc("save_app_quotation", {
+      p_quote: { ...fields, empresa_id: company.id },
     });
     assertAccount();
     if (error) throw new Error(`La propuesta quedó guardada en este navegador, pero no se pudo enviar a Supabase: ${error.message}`);
@@ -580,7 +601,6 @@ export const SupabaseEnterpriseRepository = {
   }> {
     const assertAccount = captureAccountGuard();
     if (!isLiveSupabaseConfigured()) throw new Error("La radicación requiere una conexión con Supabase y evidencias reales.");
-    if (!params.aprobacionEmailId) throw new Error("Falta el comprobante real de aprobación del cliente.");
     assertAccount();
     const client = getSupabaseClient();
     if (!client) throw new Error("No hay conexión con Supabase.");
@@ -597,7 +617,7 @@ export const SupabaseEnterpriseRepository = {
       p_calificacion_satisfaccion: null, p_usuario_radicador: params.usuarioRadicador, p_aprobacion_email_id: params.aprobacionEmailId,
     });
     assertAccount();
-    if (error || !rpcRes?.numero_radicado_sura) throw new Error("Supabase no confirmó la radicación. No se creó un radicado local.");
+    if (error || !rpcRes?.numero_radicado_sura) throw new Error(error?.message || "Supabase no confirmó la radicación. No se creó un radicado local.");
     const actaUrl = await resolveStoredFileUrl(actaReference);
     assertAccount();
     const radicadoCodigo = rpcRes.numero_radicado_sura;
@@ -611,7 +631,7 @@ export const SupabaseEnterpriseRepository = {
       empresa: params.empresaNombre,
       facilitador: params.facilitadorNombre,
       planillaPila: params.planillaPila,
-      aprobacionEmailId: params.aprobacionEmailId,
+      aprobacionEmailId: rpcRes.approval_reference || params.aprobacionEmailId,
       actaAsistenciaUrl: actaUrl,
       fecha: new Date().toISOString().slice(0, 16).replace("T", " "),
     };

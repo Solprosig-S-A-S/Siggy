@@ -8,7 +8,7 @@ import "./QuoteBudgetPlanner.css";
 
 const emptyBudget: QuoteBudget = { clientAmount: null, rows: [], reviewed: false };
 const kindLabels: Record<BudgetRow["kind"], string> = { material: "Insumo", personal: "Personal", transporte: "Transporte", otro: "Otro gasto" };
-const cop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
+const cop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
 interface Props {
   plan: QuoteBudget | null;

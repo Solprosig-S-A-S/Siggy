@@ -2,13 +2,14 @@ import { z } from "zod";
 import { normalizeDocumentLayout } from "../../supabase/functions/_shared/documentLayout.ts";
 import { normalizeMapLocation } from "../../supabase/functions/_shared/location.ts";
 import type { WorkspaceDraft } from "../types/workspace";
-import { readQuoteBudget } from "./quoteBudget";
+import { readQuoteBudget, readRequestedQuoteRows } from "./quoteBudget";
 const text = z.string(), finite = z.number().finite();
 const parameters = z.object({
   canal: z.enum(["ARL_SURA", "PARTICULAR"]), nombreArl: text.optional(), empresaNombre: text, empresaNit: text, contactoEmail: text, gestorSuraEmail: text,
   tipoActividad: z.enum(["LUDICA", "NO_LUDICA", "MIXTA"]), tematicaSst: text, aforoPersonas: finite, espacio: z.enum(["ABIERTO", "CERRADO", "MIXTO", "CANCHA", "AUDITORIO"]), municipioZona: text,
   activityLocation: z.unknown().transform(value => normalizeMapLocation(value)), costoTransporteCustom: finite.nullable(), duracionHoras: finite, requiereInsumos: z.boolean(),
   quoteBudget: z.unknown().transform(readQuoteBudget),
+  requestedQuoteRows: z.unknown().transform(readRequestedQuoteRows),
   selectedFacilitadorId: text, consecutivoActual: text, generationOptions: z.object({ approach: z.enum(["operativo", "liderazgo", "gamificacion", "normativo", "personalizado"]).optional(), instructions: text.optional() }),
 });
 const phase = z.object({ minuto_inicio: finite, minuto_fin: finite, fase: text, objetivo_momento: text, descripcion_vivencial: text });

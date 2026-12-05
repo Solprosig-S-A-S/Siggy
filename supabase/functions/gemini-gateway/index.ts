@@ -9,8 +9,11 @@ Deno.serve(async req => {
   if (preflight) return preflight;
   if (!["POST", "GET"].includes(req.method)) return jsonResponse({ message: "Método no permitido." }, 405);
   try {
-    await requireAccess(req);
-    if (req.method === "GET") return jsonResponse({ geminiConfigured: !!Deno.env.get("GEMINI_API_KEY"), mailConfigured: !!(Deno.env.get("RESEND_API_KEY") && Deno.env.get("RESEND_FROM")) });
+    if (req.method === "GET") {
+      await requireAccess(req);
+      return jsonResponse({ geminiConfigured: !!Deno.env.get("GEMINI_API_KEY"), mailConfigured: !!(Deno.env.get("RESEND_API_KEY") && Deno.env.get("RESEND_FROM")) });
+    }
+    await requireAccess(req, ["gerencia_general", "admin_operaciones", "ludica_vivencial", "tecnica_higiene"]);
     const raw = await readRequestText(req, 16 * 1024 * 1024);
     if (raw.length > 16 * 1024 * 1024) return jsonResponse({ message: "El archivo es demasiado grande. Máximo 10 MB." }, 413);
     return jsonResponse(await executeGemini(JSON.parse(raw), Deno.env.get("GEMINI_API_KEY") || "", req.signal));

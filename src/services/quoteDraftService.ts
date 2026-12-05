@@ -76,9 +76,11 @@ export function saveQuoteLocally(quote: CotizacionGuardadaRecord): void {
   globalThis.window?.dispatchEvent(new Event("siggy_pending_files_updated"));
 }
 
-export function markQuoteSynced(code: string, expected?: CotizacionGuardadaRecord): void {
-  const current = JSON.parse(localStorage.getItem("siggy_v45_cotizaciones") || "[]").find((row: CotizacionGuardadaRecord) => row.codigo_consecutivo === code);
+export function markQuoteSynced(code: string, expected?: CotizacionGuardadaRecord, received?: CotizacionGuardadaRecord): void {
+  const rows: CotizacionGuardadaRecord[] = JSON.parse(localStorage.getItem("siggy_v45_cotizaciones") || "[]");
+  const current = rows.find(row => row.codigo_consecutivo === code);
   if (expected && JSON.stringify(current) !== JSON.stringify(expected)) return;
+  if (received) localStorage.setItem("siggy_v45_cotizaciones", JSON.stringify(rows.map(row => row.codigo_consecutivo === code ? received : row)));
   const pending = JSON.parse(localStorage.getItem("siggy_quote_pending_sync") || "{}");
   if (!Object.hasOwn(pending, code)) return;
   delete pending[code];
@@ -89,8 +91,13 @@ export function markQuoteSynced(code: string, expected?: CotizacionGuardadaRecor
 export function mergeSavedQuotes(local: CotizacionGuardadaRecord[], remote: CotizacionGuardadaRecord[]): CotizacionGuardadaRecord[] {
   const pending = JSON.parse(localStorage.getItem("siggy_quote_pending_sync") || "{}");
   const deleted = deletedDraftCodes();
-  return [...remote.map(row => !isDispatchedBudgetQuote(row) && pending[row.codigo_consecutivo]
-    ? local.find(item => item.codigo_consecutivo === row.codigo_consecutivo) ?? row : row),
+  return [...remote.map(row => {
+    if (isDispatchedBudgetQuote(row) || !pending[row.codigo_consecutivo]) return row;
+    const draft = local.find(item => item.codigo_consecutivo === row.codigo_consecutivo);
+    if (draft && Array.isArray(draft.propuesta_tecnica_payload.cantidades_ludica) &&
+      draft.actualizado_en !== row.actualizado_en) return row;
+    return draft ?? row;
+  }),
   ...local.filter(row => !remote.some(item => item.codigo_consecutivo === row.codigo_consecutivo))]
     .filter(row => !deleted.has(row.codigo_consecutivo));
 }

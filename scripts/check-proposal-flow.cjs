@@ -55,6 +55,11 @@ function find(node, predicate) {
     assert.equal(mergeSavedQuotes([stale], [sameDraft])[0], stale);
     const sent = { ...sameDraft, estado: "DESPACHADO" };
     assert.equal(mergeSavedQuotes([stale], [sent])[0], sent);
+    const staleHandoff = { ...stale, actualizado_en: "2026-12-04T13:00:00Z",
+      propuesta_tecnica_payload: { flujo_presupuesto: true, cantidades_ludica: [] } };
+    const currentHandoff = { ...staleHandoff, actualizado_en: "2026-12-04T14:00:00Z" };
+    saveQuoteLocally(staleHandoff);
+    assert.equal(mergeSavedQuotes([staleHandoff], [currentHandoff])[0], currentHandoff);
   } finally {
     setAccountScope(null);
     if (originalStorage) Object.defineProperty(global, "localStorage", originalStorage);
@@ -183,14 +188,23 @@ function find(node, predicate) {
   const marketReferences = [{ item: "Cartulina x 10", price: 3703, unit: "Paquete", date: "2026-11-26" }];
   const { hasConfirmedQuotationBudget } = load("supabase/functions/_shared/quotationBudgetGate.ts");
   const confirmedQuote = {
+    canal: "ARL_SURA",
     requires_financial_review: false,
     propuesta_tecnica_payload: { flujo_presupuesto: true },
-    propuesta_economica_payload: { matriz_presupuesto: { reviewed: true }, matriz_generada: "version" },
+    propuesta_economica_payload: { matriz_presupuesto: budget, matriz_generada: "version" },
+    subtotal_insumos: 60000, subtotal_honorarios: 200000, costo_transporte: 0, subtotal_operativo: 260000, total_propuesta: 306800,
   };
   assert.equal(hasConfirmedQuotationBudget(confirmedQuote), true);
   assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, requires_financial_review: true }), false);
   assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, propuesta_economica_payload: {} }), false);
   assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, propuesta_tecnica_payload: {} }), false);
+  assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, total_propuesta: 306799 }), false);
+  assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, propuesta_economica_payload: {
+    ...confirmedQuote.propuesta_economica_payload, matriz_presupuesto: { ...budget, rows: [{ ...supplies, estimate: true }] },
+  } }), false);
+  const fractionalTax = budgetCosts({ ...budget, rows: [{ ...supplies, quantity: 1, unitCost: 99 }] }, "PARTICULAR").financial;
+  assert.equal(fractionalTax.valorIva, 24.08);
+  assert.equal(fractionalTax.totalPropuesta, 150.8);
   global.fetch = async (url, options) => {
     const body = JSON.parse(options.body);
     requests.push({ url, body });
@@ -335,7 +349,8 @@ function find(node, predicate) {
     };
     const pdf = new TextDecoder().decode(generateBinaryPdfSalida1A(documentInput));
     for (const text of ["Titulo editado", "Objetivo editado", "Metodo editado", "Impacto editado", "Actividad editada en campo"]) assert.ok(pdf.includes(text), text);
-    const { budgetGenerationKey, composeManualTechnicalQuote, composeQuotationSnapshot } = load("src/services/quotationSnapshotService.ts");
+    const { budgetGenerationKey, composeLudicaDraft, composeManualTechnicalQuote, composeQuotationSnapshot } = load("src/services/quotationSnapshotService.ts");
+    const { budgetFromRequestedRows } = load("src/services/quoteBudget.ts");
     const quoteFromMatrix = { ...documentInput, quoteFromBudget: true, equipoPrevisto: ["2 × Facilitación · Profesional · Mañana"] };
     const quoteTopic = "Alimentación saludable";
     const line = "LUDICA_VIVENCIAL";
@@ -346,6 +361,31 @@ function find(node, predicate) {
     };
     const context = { input: { ...quoteFromMatrix, insumosIncluidos: inputSupplies }, budget, role: "admin_operaciones", line, topic: quoteTopic, supplies: inputSupplies };
     const saved = composeQuotationSnapshot(before, draft, context);
+    // The server omits the economic payload from the line profile's projection.
+    const { propuesta_economica_payload: omitted, ...lineDraft } = before;
+    const lineSnapshot = composeQuotationSnapshot(lineDraft, draft, { ...context, role: "ludica_vivencial" });
+    assert.equal(lineSnapshot.requires_financial_review, true);
+    assert.equal(lineSnapshot.propuesta_economica_payload.matriz_presupuesto, undefined);
+    assert.equal(lineSnapshot.propuesta_tecnica_payload.titulo, draft.title);
+    const requested = [{ id: "alcance-1a5f777c-4183-48fd-881d-13c1d690dcad", kind: "material", description: "Tarjetas", quantity: 12 }];
+    const handoffContext = { ...context, role: "ludica_vivencial", input: { ...context.input, consecutivo: "", empresaNit: "900000001" } };
+    const handoff = composeLudicaDraft(undefined, draft, handoffContext, requested);
+    assert.deepEqual(handoff.propuesta_tecnica_payload.cantidades_ludica, requested);
+    assert.equal(handoff.requires_financial_review, true);
+    assert.equal(handoff.total_propuesta, 0);
+    assert.equal(handoff.propuesta_economica_payload.matriz_presupuesto, undefined);
+    assert.throws(() => composeLudicaDraft(handoff, draft, handoffContext, [{ ...requested[0], quantity: null }]), /cantidad/);
+    const planning = budgetFromRequestedRows(handoff.propuesta_tecnica_payload.cantidades_ludica, null);
+    assert.equal(planning.rows[0].quantity, 12);
+    assert.equal(planning.rows[0].unitCost, null);
+    const reviewed = { ...planning, reviewed: true, rows: [{ ...planning.rows[0], unitCost: 7500 }] };
+    assert.deepEqual(budgetFromRequestedRows(requested, reviewed), reviewed);
+    const changed = budgetFromRequestedRows([{ ...requested[0], quantity: 14 }], reviewed);
+    assert.equal(changed.rows[0].quantity, 14);
+    assert.equal(changed.rows[0].unitCost, 7500);
+    assert.equal(changed.reviewed, false);
+    assert.equal(budgetFromRequestedRows([{ ...requested[0], description: "Marcadores" }], reviewed).rows[0].unitCost, null);
+    assert.deepEqual(budgetFromRequestedRows([], reviewed).rows, []);
     const manualContext = { ...context, line: "TECNICA_HIGIENE", input: { ...context.input, consecutivo: "", empresaNit: "900000001" } };
     const manual = composeManualTechnicalQuote(undefined, draft, manualContext);
     assert.match(manual.codigo_consecutivo, /^COT-SURA-[A-F0-9]{8}$/);
@@ -365,6 +405,11 @@ function find(node, predicate) {
     assert.equal(saved.propuesta_tecnica_payload.matriz_presupuesto, undefined);
     assert.equal(saved.total_propuesta, 306800);
     assert.equal(composeQuotationSnapshot(before, draft, { ...context, topic: "Otra actividad" }).requires_financial_review, true);
+    const movedDraft = composeQuotationSnapshot(handoff, draft, { ...context, line: "TECNICA_HIGIENE" });
+    assert.equal(movedDraft.linea_operativa, "TECNICA_HIGIENE");
+    assert.equal(movedDraft.propuesta_tecnica_payload.linea_misional, "TECNICA_HIGIENE");
+    assert.deepEqual(movedDraft.propuesta_tecnica_payload.cantidades_ludica, requested);
+    assert.equal(movedDraft.requires_financial_review, true);
     assert.equal(composeQuotationSnapshot(before, draft, { ...context, budget: { ...budget, rows: [staff] } }).requires_financial_review, true);
     const dispatched = { ...saved, estado: "DESPACHADO" };
     assert.equal(composeQuotationSnapshot(dispatched, { ...draft, title: "Otra propuesta" }, context), dispatched);

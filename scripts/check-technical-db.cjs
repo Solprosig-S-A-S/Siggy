@@ -111,6 +111,7 @@ const uuid = () => crypto.randomUUID();
       scheduled_event_id uuid REFERENCES public.calendar_events(id),updated_at timestamptz DEFAULT now());`);
     await db.exec(fs.readFileSync("supabase/migrations/20261202000001_accepted_quote_calendar_bridge.sql", "utf8"));
     await db.exec(fs.readFileSync("supabase/migrations/20261202000002_calendar_account_for_technical.sql", "utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261204000004_guard_technical_calendar_moves.sql", "utf8"));
     const admin = uuid(),
       tech = uuid(),
       worker = uuid(),
@@ -273,6 +274,23 @@ const uuid = () => crypto.randomUUID();
       (await current()).payload.assignments[0].start,
       "2027-01-21T13:00:00Z",
     );
+    await assert.rejects(db.query("UPDATE public.calendar_events SET status='cancelled',cancellation_reason='Prueba',start_time=start_time+interval '1 day',end_time=end_time+interval '1 day' WHERE id=$1", [visit]), /horario que ya tiene/);
+    for (const [lock, message] of [
+      [{ documents: [{ id: uuid(), title: "Informe de prueba", type: "weekly_report", status: "submitted", coveredAssignmentIds: [visit] }] }, /reporte semanal/],
+      [{ executions: [{ id: uuid(), review: "approved", assignmentId: visit }] }, /trabajo reconocido/],
+      [{ orders: [{ id: "fixture-order", startDate: "2027-01-01", endDate: "2027-01-21" }],
+        activities: [{ ...data.activities[0], orderId: "fixture-order" }] }, /vigencia de la orden/],
+    ]) {
+      await db.exec("BEGIN");
+      await session(admin, "service_role");
+      const previous = await current();
+      await commit({ ...previous.payload, ...lock }, previous.revision);
+      await session(tech, "authenticated");
+      await assert.rejects(db.query("UPDATE public.calendar_events SET start_time='2027-01-22T13:00:00Z',end_time='2027-01-22T15:00:00Z' WHERE id=$1", [visit]), message);
+      await db.exec("ROLLBACK");
+      await session(tech, "authenticated");
+      assert.equal((await current()).revision, previous.revision);
+    }
     await assert.rejects(
       db.query(
         "UPDATE public.calendar_events SET start_time='2027-02-01T13:00:00Z',end_time='2027-02-01T15:00:00Z' WHERE id=$1",
@@ -516,6 +534,20 @@ const uuid = () => crypto.randomUUID();
     await assert.rejects(rpcVersion("DUAL"), /ya tiene una versión aceptada/);
     await db.query("UPDATE public.quotation_acceptance_links SET expires_at=now()-interval '1 minute' WHERE quote_id=$1", [dual]);
     assert.equal(await rpc("quotation_link_access", [links[0].hash, false]), null);
+
+    await db.exec("BEGIN");
+    const ludica = uuid();
+    await db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,requires_financial_review,propuesta_tecnica_payload) VALUES ($1,'LUDICA','DESPACHADO','LUDICA_VIVENCIAL',false,$2::jsonb)", [
+      ludica, JSON.stringify({ flujo_presupuesto: true, titulo: "Pausas activas de prueba" }),
+    ]);
+    await rpc("record_quotation_acceptance", ["LUDICA", "empresa", "Aceptación de prueba"]);
+    const ludicaRequest = (await db.query("SELECT state,payload FROM public.activity_scheduling_requests WHERE quote_code='LUDICA'")).rows[0];
+    assert.equal(ludicaRequest.state, "pending");
+    assert.equal(ludicaRequest.payload.quoteId, ludica);
+    assert.equal(ludicaRequest.payload.technicalPlanning, true);
+    const ludicaEntry = (await db.query("SELECT payload FROM public.query_technical_collection($1,'entries') WHERE id=$2", [tech, ludica])).rows[0].payload;
+    assert.equal(ludicaEntry.linea_operativa, "LUDICA_VIVENCIAL");
+    await db.exec("ROLLBACK");
 
     const individual = uuid();
     await db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,requires_financial_review,propuesta_tecnica_payload) VALUES ($1,'DIRECT','DESPACHADO','TECNICA_HIGIENE',false,$2::jsonb)", [

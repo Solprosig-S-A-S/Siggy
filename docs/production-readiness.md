@@ -16,6 +16,10 @@ Los archivos pendientes se guardan como binarios en IndexedDB. `local-files-sw.j
 
 En **Conexiones → Sincronizar pendientes** se reintentan las subidas y después los registros de PILA, evidencias y cotizaciones. Nunca se envía un enlace local como si fuera un documento disponible en Supabase.
 
+El perfil **Línea A · Lúdica** puede registrar partidas y cantidades en **Cotizador → Cantidades para cotizar**. **Guardar borrador para Operaciones** lo deja disponible con el mismo consecutivo en el historial compartido. Operaciones o Dirección abre ese borrador y completa costos en la matriz. Una corrección de cantidades requiere volver a confirmar el presupuesto. El guardado compara la versión abierta con Supabase para evitar que dos cuentas se sobrescriban. El flujo requiere la migración `20261204000003_ludica_quotation_handoff.sql` antes de publicar la interfaz que la usa.
+
+Cuando Operaciones o Dirección cambia la línea de un borrador, el guardado conserva el consecutivo, las cantidades de origen y la versión abierta. El cambio exige revisar el presupuesto bajo la nueva línea. El cálculo del cotizador conserva centavos como PostgreSQL. Antes de emitir un PDF o despachar, el servidor recalcula el total a partir de las partidas confirmadas y comprueba que coincida con los importes guardados.
+
 ## PDF y correo
 
 El PDF local y el remoto usan `supabase/functions/_shared/pdfCompiler.ts`: misma paginación, imágenes y codificación de caracteres españoles. Los documentos incompletos no se rellenan con empresas, tarifas ni proveedores de ejemplo.

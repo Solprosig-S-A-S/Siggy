@@ -2,10 +2,10 @@ import { readRequestText } from "../_shared/requestBody.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
 import {
+  parseTechnicalAttachmentStorageRef,
   parseTechnicalReviewAccess,
   technicalTokenHash,
 } from "../_shared/technicalClientReview.ts";
-import { parseStorageReference } from "../_shared/storageReferences.ts";
 Deno.serve(async (req) => {
   const preflight = handleCorsPreflight(req);
   if (preflight) return preflight;
@@ -30,7 +30,7 @@ Deno.serve(async (req) => {
     const { data: row, error } = await admin
       .from("technical_client_reviews")
       .select(
-        "id,snapshot,status,response_notes,responded_at,expires_at,decision_deadline,recipient_email",
+        "id,workspace_id,snapshot,status,response_notes,responded_at,expires_at,decision_deadline,recipient_email",
       )
       .eq("id", id)
       .eq("token_hash", hash)
@@ -102,8 +102,9 @@ Deno.serve(async (req) => {
     snapshot.attachments = [];
     if (!expired)
       for (const file of row.snapshot.attachments || []) {
-        const object = parseStorageReference(
+        const object = parseTechnicalAttachmentStorageRef(
           file.url,
+          row.workspace_id,
           Deno.env.get("SUPABASE_URL") || "",
         );
         const { data, error } = await admin.storage

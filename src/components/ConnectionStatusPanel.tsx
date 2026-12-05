@@ -105,6 +105,17 @@ export function ConnectionStatusPanel({ offline, onClose }: { offline: boolean; 
         })(),
       ]);
       const results = [access, ...remote, ...shared];
+      // The RPC authorizes managers on the server; other profiles simply do not
+      // receive backup status or names of private files.
+      try {
+        const { data: backup, error } = await client.rpc("dropbox_storage_backup_status").abortSignal(AbortSignal.timeout(10000));
+        if (!error && backup && typeof backup === "object") {
+          const queued = Number(backup.queued) || 0, processing = Number(backup.processing) || 0;
+          const archived = Number(backup.archived) || 0, errors = Number(backup.withErrors) || 0;
+          results.push({ name: "Copia Dropbox", ok: errors === 0 && queued === 0 && processing === 0 && archived > 0,
+            message: `${archived} copias confirmadas · ${queued} pendientes · ${processing} en proceso · ${errors} con error. Solo incluye objetos registrados de Storage; requiere configuración y revisión de activación.` });
+        }
+      } catch { /* The optional status does not grant access or assert activation. */ }
       setChecks(results);
       setStatus({ message: results.every(row => row.ok) ? "Servicios disponibles." : "Revisa los servicios marcados como no disponibles." });
     } catch (error) {

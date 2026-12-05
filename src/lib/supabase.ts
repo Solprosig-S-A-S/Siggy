@@ -13,6 +13,11 @@ const CONFIG_STORAGE_KEY = "siggy_v45_cloud_credentials";
 
 export function getRuntimeConfig(): RuntimeCloudConfig {
   const env = import.meta.env;
+  if (env.MODE === "qa") {
+    return env.VITE_SUPABASE_URL === "https://localhost:5188"
+      ? { supabaseUrl: env.VITE_SUPABASE_URL, supabaseAnonKey: env.VITE_SUPABASE_ANON_KEY || "" }
+      : { supabaseUrl: "", supabaseAnonKey: "" };
+  }
   let parsed: Partial<RuntimeCloudConfig> = {};
   try {
     const previous = JSON.parse(localStorage.getItem(CONFIG_STORAGE_KEY) || "{}");
@@ -25,6 +30,7 @@ export function getRuntimeConfig(): RuntimeCloudConfig {
 }
 
 export function saveRuntimeConfig(config: RuntimeCloudConfig): void {
+  if (import.meta.env.MODE === "qa") throw new Error("La conexión del entorno de pruebas es local y fija.");
   if (config.supabaseAnonKey.startsWith("sb_secret_")) throw new Error("Utiliza la clave pública de Supabase; la clave secreta pertenece al servidor.");
   try {
     const payload = JSON.parse(atob(config.supabaseAnonKey.split(".")[1] || ""));

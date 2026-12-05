@@ -1,6 +1,7 @@
 import { MapLocation } from "../../supabase/functions/_shared/location.ts";
 import { canUseLine, hasPermission, normalizeRole } from "../../supabase/functions/_shared/accessControl.ts";
 import { QuoteBudgetPlanner } from "./QuoteBudgetPlanner";
+import { LudicaQuoteQuantities } from "./LudicaQuoteQuantities";
 import type { QuoteBudget, budgetHistory } from "../services/quoteBudget";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
 import type { ProposalEditorTarget, ProposalGenerationFeedback } from "../types/proposal";
@@ -148,6 +149,7 @@ interface CotizadorTriPanelProps {
   onChangeBudget: (budget: QuoteBudget) => void;
   onUpdateProposal: (patch: Partial<StructuredProposalDraft>) => void;
   onSaveManualTechnicalQuote: () => Promise<void>;
+  ludicaQuantities?: React.ComponentProps<typeof LudicaQuoteQuantities>;
   generationOptions: ProposalGenerationOptions;
   onChangeGenerationOptions: (options: ProposalGenerationOptions) => void;
   cosineSimilarityScore: number;
@@ -241,7 +243,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   buildDocumentInput,
   proposalDraft,
   quoteBudget, budgetCategories, budgetExamples, budgetFlow, budgetConfirmed, quoteArchived, budgetLocked, onChangeBudget, onNewQuote, catalogPhotos, quoteVersions,
-  onUpdateProposal, onSaveManualTechnicalQuote,
+  onUpdateProposal, onSaveManualTechnicalQuote, ludicaQuantities,
   generationOptions,
   onChangeGenerationOptions,
   cosineSimilarityScore,
@@ -828,6 +830,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
       </div>
 
       {quoteVersions}
+      {ludicaQuantities && <LudicaQuoteQuantities {...ludicaQuantities} />}
       {!budgetConfirmed && !quoteArchived && <p className="quote-budget-gate" role="status">
         {canSeeFinancials ? "Confirma el presupuesto para habilitar la generación y exportación de la cotización."
           : "Operaciones o Dirección debe confirmar el presupuesto y generar la cotización."}

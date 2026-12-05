@@ -1,4 +1,5 @@
 import { readRequestText } from "../_shared/requestBody.ts";
+import { canSeeEconomics } from "../_shared/accessControl.ts";
 import { requireAccess, assertLine, assertFacilitator, AccessError } from "../_shared/authorization.ts";
 import { executeGemini } from "../_shared/geminiGateway.ts";
 ﻿// ========================================================================================
@@ -64,13 +65,41 @@ serve(async (req: Request) => {
     const input = IngestDinamicaSchema.parse(JSON.parse(await readRequestText(req, 2_000_000)));
     assertLine(accessContext.role, input.linea);
     const supabase = accessContext.admin;
+    const allowEconomics = canSeeEconomics(accessContext.role, input.linea);
 
     const corpusToEmbed = `${input.titulo} | ${input.tematica_sst} | ${input.espacio_requerido} | ${input.descripcion_metodologica} | ${input.objetivo_pedagogico}`;
     const embedding =
       input.embedding ?? (await computeEmbedding768(corpusToEmbed));
 
     if (input.linea === "TECNICA_HIGIENE") {
-      if (!input.perfil_profesional_requerido || !input.tarifa_sura_base || !input.tarifa_particular_base) throw new Error("Completa el perfil profesional y las tarifas del servicio técnico antes de indexarlo.");
+      let existingQuery = supabase
+        .from("servicios_tecnicos_no_ludicos")
+        .select("id,tarifa_hora_sura,tarifa_hora_particular,costo_alquiler_equipos");
+      existingQuery = input.id
+        ? existingQuery.eq("id", input.id)
+        : existingQuery.eq("codigo_servicio", input.codigo_dinamica);
+      const { data: existingService } = await existingQuery.maybeSingle();
+
+      if (!allowEconomics && !existingService) {
+        throw new AccessError(
+          "Solo Dirección u Operaciones pueden crear servicios técnicos nuevos con tarifas comerciales.",
+          403,
+        );
+      }
+
+      const tarifaHoraSura = allowEconomics
+        ? input.tarifa_sura_base
+        : existingService?.tarifa_hora_sura;
+      const tarifaHoraParticular = allowEconomics
+        ? input.tarifa_particular_base
+        : existingService?.tarifa_hora_particular;
+      const costoAlquilerEquipos = allowEconomics
+        ? input.costo_alquiler_equipos
+        : existingService?.costo_alquiler_equipos;
+
+      if (!input.perfil_profesional_requerido || !tarifaHoraSura || !tarifaHoraParticular) {
+        throw new Error("Completa el perfil profesional y las tarifas del servicio técnico antes de indexarlo.");
+      }
       const { data, error } = await supabase
         .from("servicios_tecnicos_no_ludicos")
         .upsert(
@@ -86,10 +115,10 @@ serve(async (req: Request) => {
             ),
             entregables_documentales: input.entregables_documentales ?? input.requerimientos_empresa,
             perfil_profesional_requerido: input.perfil_profesional_requerido,
-            tarifa_hora_sura: input.tarifa_sura_base,
-            tarifa_hora_particular: input.tarifa_particular_base,
+            tarifa_hora_sura: tarifaHoraSura,
+            tarifa_hora_particular: tarifaHoraParticular,
             requiere_equipos_calibrados: input.requiere_equipos_calibrados,
-            costo_alquiler_equipos: input.costo_alquiler_equipos,
+            costo_alquiler_equipos: costoAlquilerEquipos,
             embedding,
           },
           { onConflict: "codigo_servicio" },
@@ -101,13 +130,28 @@ serve(async (req: Request) => {
         throw new Error(`Error indexando servicio técnico RAG: ${error.message}`);
       }
 
+      const projectedService = { ...data };
+      if (!allowEconomics) {
+        delete projectedService.tarifa_hora_sura;
+        delete projectedService.tarifa_hora_particular;
+        delete projectedService.costo_alquiler_equipos;
+      }
+
       return jsonResponse({
         status: "RAG_SERVICIO_TECNICO_INDEXED",
         embedding_generated: Boolean(embedding),
         dimensions: embedding ? embedding.length : 0,
-        servicio: data,
+        servicio: projectedService,
       });
     }
+
+    let existingLudicaQuery = supabase
+      .from("dinamicas_ludicas")
+      .select("id,tarifa_sura_base,tarifa_particular_base");
+    existingLudicaQuery = input.id
+      ? existingLudicaQuery.eq("id", input.id)
+      : existingLudicaQuery.eq("codigo_dinamica", input.codigo_dinamica);
+    const { data: existingDinamica } = await existingLudicaQuery.maybeSingle();
 
     const { data, error } = await supabase
       .from("dinamicas_ludicas")
@@ -132,8 +176,8 @@ serve(async (req: Request) => {
           insumos_necesarios: input.insumos_skus ?? [],
           requerimientos_empresa: input.requerimientos_empresa,
           fotos_referencia_urls: input.fotos_referencia_urls,
-          tarifa_sura_base: input.tarifa_sura_base ?? null,
-          tarifa_particular_base: input.tarifa_particular_base ?? null,
+          tarifa_sura_base: allowEconomics ? (input.tarifa_sura_base ?? null) : (existingDinamica?.tarifa_sura_base ?? null),
+          tarifa_particular_base: allowEconomics ? (input.tarifa_particular_base ?? null) : (existingDinamica?.tarifa_particular_base ?? null),
           embedding,
         },
         { onConflict: "codigo_dinamica" },
@@ -145,11 +189,17 @@ serve(async (req: Request) => {
       throw new Error(`Error indexando dinámica RAG: ${error.message}`);
     }
 
+    const projectedDinamica = { ...data };
+    if (!allowEconomics) {
+      delete projectedDinamica.tarifa_sura_base;
+      delete projectedDinamica.tarifa_particular_base;
+    }
+
     return jsonResponse({
       status: "RAG_DINAMICA_INDEXED",
       embedding_generated: Boolean(embedding),
       dimensions: embedding ? embedding.length : 0,
-      dinamica: data,
+      dinamica: projectedDinamica,
     });
   } catch (err) {
     if (err instanceof AccessError) return jsonResponse({ message: err.message }, err.status);

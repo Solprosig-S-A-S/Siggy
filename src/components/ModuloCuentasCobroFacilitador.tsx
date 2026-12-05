@@ -37,6 +37,7 @@ interface ModuloCuentasCobroFacilitadorProps {
   currentFacilitadorId?: string;
   facilitadores?: FacilitadorConPila[];
   calendarEvents?: LudicaCalendarEvent[];
+  onOpenTechnical?: (workspaceId: string, assignmentId: string, executionId?: string) => void;
   onUploadActaForActivity?: (
     consecutivo: string,
     file: File,
@@ -50,7 +51,25 @@ export const ModuloCuentasCobroFacilitador: React.FC<
   currentFacilitadorId,
   facilitadores = [],
   calendarEvents = [],
+  onOpenTechnical,
 }) => {
+  const technicalLink = (source: {
+    technical_workspace_id?: string | null;
+    technical_assignment_id?: string | null;
+    technical_execution_id?: string;
+    evento_id?: string;
+  }) => {
+    if (!onOpenTechnical) return null;
+    const linkedEvent = !source.technical_workspace_id && source.evento_id
+      ? calendarEvents.find(event => event.id === source.evento_id) : undefined;
+    const workspaceId = source.technical_workspace_id ?? linkedEvent?.technical_workspace_id;
+    const assignmentId = source.technical_assignment_id ?? linkedEvent?.technical_assignment_id;
+    if (!workspaceId || !assignmentId) return null;
+    return <button type="button" className="action-btn-outline"
+      onClick={() => onOpenTechnical(workspaceId, assignmentId, source.technical_execution_id)}>
+      {source.technical_execution_id ? "Ver ejecución reconocida" : "Ver asignación técnica"}
+    </button>;
+  };
   const [cuentas, setCuentas] = useState<CuentaCobroFacilitador[]>([]);
   const [notificaciones, setNotificaciones] = useState<
     NotificacionFacilitador[]
@@ -730,7 +749,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                         <th>Fecha y Tiempos</th>
                         <th>Empresa / Sede (A dónde fuiste)</th>
                         <th>Actividad / Temática (Qué hiciste)</th>
-                        <th>Horas</th>
+                        <th>Horas agendadas</th>
                         <th>Honorarios Estimados</th>
                         <th>Soportes de Campo</th>
                       </tr>
@@ -793,6 +812,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                                   {ev.consecutivo_siggy}
                                 </span>
                               )}
+                              {technicalLink(ev)}
                             </td>
                             <td>
                               <strong>{diffHours}h</strong>
@@ -1798,6 +1818,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                               {item.consecutivo_siggy}
                             </span>
                           )}
+                          {technicalLink(item)}
                         </td>
                         <td>
                           <strong>{item.horas}h</strong>

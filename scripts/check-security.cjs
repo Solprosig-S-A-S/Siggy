@@ -1,9 +1,11 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 const { transformSync } = require('esbuild');
 function load(file) {
   const m = { exports: {} };
-  new Function('module', 'exports', transformSync(fs.readFileSync(file, 'utf8'), { loader: 'ts', format: 'cjs' }).code)(m, m.exports);
+  const localRequire = (spec) => spec.startsWith('.') ? load(path.resolve(path.dirname(file), spec)) : require(spec);
+  new Function('module', 'exports', 'require', transformSync(fs.readFileSync(file, 'utf8'), { loader: 'ts', format: 'cjs' }).code)(m, m.exports, localRequire);
   return m.exports;
 }
 (async () => {
@@ -44,6 +46,37 @@ function load(file) {
   const attachment = await pendingResponse;
   assert.equal(attachment.headers.get('content-disposition'),'attachment');
   assert.match(attachment.headers.get('content-security-policy'),/^sandbox;/);
+
+  // Technical attachment storage scope fence (prevents cross-bucket/cross-project signing)
+  const techReview = load('supabase/functions/_shared/technicalClientReview.ts');
+  const wsA = '00000000-0000-4000-8000-0000000000aa';
+  const wsB = '00000000-0000-4000-8000-0000000000bb';
+  const uid = '00000000-0000-4000-8000-0000000000cc';
+  assert.deepEqual(
+    techReview.parseTechnicalAttachmentStorageRef(`storage://auditoria-operaciones/${uid}/technical/${wsA}/informe.pdf`, wsA),
+    { bucket: 'auditoria-operaciones', path: `${uid}/technical/${wsA}/informe.pdf` },
+  );
+  for (const badRef of [
+    `storage://propuestas-pdf/${wsA}/${'a'.repeat(64)}/PROPUESTA_ECONOMICA.pdf`,
+    `storage://documentos-firmados/${uid}/cuentas_cobro/CC-1/cuenta.pdf`,
+    `storage://auditoria-operaciones/${uid}/technical/${wsB}/informe.pdf`,
+    `storage://auditoria-operaciones/${uid}/technical/${wsA}/../${wsB}/informe.pdf`,
+    `storage://auditoria-operaciones/not-a-uuid/technical/${wsA}/informe.pdf`,
+  ]) {
+    assert.throws(() => techReview.parseTechnicalAttachmentStorageRef(badRef, wsA));
+  }
+
+  // Quotation PDF path guard (supports both versioned and legacy archived paths)
+  const quoteTokens = load('supabase/functions/_shared/quotationAcceptanceToken.ts');
+  assert.equal(
+    quoteTokens.quotationPdfPath(`storage://propuestas-pdf/${wsA}/${'b'.repeat(64)}/PROPUESTA_METODOLOGICA.pdf`, 'https://example.supabase.co', wsA, 'technical', 'COT-1'),
+    `${wsA}/${'b'.repeat(64)}/PROPUESTA_METODOLOGICA.pdf`,
+  );
+  assert.equal(
+    quoteTokens.quotationPdfPath('storage://propuestas-pdf/COT-1/PROPUESTA_METODOLOGICA.pdf', 'https://example.supabase.co', wsA, 'technical', 'COT-1'),
+    'COT-1/PROPUESTA_METODOLOGICA.pdf',
+  );
+  assert.throws(() => quoteTokens.quotationPdfPath('storage://propuestas-pdf/COT-2/PROPUESTA_METODOLOGICA.pdf', 'https://example.supabase.co', wsA, 'technical', 'COT-1'));
   console.log('Security HTTP checks passed');
 
   const { spawnSync } = require('node:child_process');
@@ -116,6 +149,44 @@ function load(file) {
     await db.exec('RESET ROLE;');
     for (let i=0;i<10;i++) assert.equal((await rows(`SELECT consume_security_request('${worker}','gemini-gateway',10) AS ok`))[0].ok,true);
     assert.equal((await rows(`SELECT consume_security_request('${worker}','gemini-gateway',10) AS ok`))[0].ok,false);
-    console.log('Security PostgreSQL checks passed: scope, disabled/unapproved users, mutations, anonymous access and rate limits');
+
+    // Regression tests for 20261204000005_harden_logic_guards.sql
+    await db.exec(`
+      CREATE TYPE public.canal_cliente AS ENUM ('ARL_SURA','PARTICULAR');
+      CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT current_user::text $$;
+      CREATE FUNCTION app_can_see_economics(text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT COALESCE(current_app_role() IN ('gerencia_general','admin_operaciones'),false) $$;
+      CREATE FUNCTION app_can_use_line(text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT COALESCE(current_app_role() IN ('gerencia_general','admin_operaciones','ludica_vivencial','tecnica_higiene'),false) $$;
+      CREATE TABLE public.empresas(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), nit text UNIQUE, nombre_razon_social text, canal public.canal_cliente, municipio_predeterminado text, contacto_email text, gestor_sura_email text);
+      CREATE TABLE public.cotizaciones(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), codigo_consecutivo text UNIQUE, empresa_id uuid, canal public.canal_cliente, nombre_arl text, linea_operativa text, aforo int, duracion_horas numeric, municipio_destino text, tematica text, propuesta_tecnica_payload jsonb, propuesta_economica_payload jsonb, document_images jsonb, estado text, requires_financial_review boolean DEFAULT false, actualizado_en timestamptz DEFAULT now());
+      CREATE TABLE public.app_access_requests(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), email varchar(150) NOT NULL UNIQUE, display_name varchar(150) NOT NULL, requested_role text NOT NULL, reason varchar(1000) NOT NULL, state text NOT NULL DEFAULT 'pending');
+      CREATE TABLE public.app_access_request_limits(key text PRIMARY KEY, window_start timestamptz NOT NULL, attempts int NOT NULL DEFAULT 1);
+      CREATE TABLE public.technical_workspaces(id uuid PRIMARY KEY, payload jsonb);
+      CREATE FUNCTION public.save_app_quotation(jsonb) RETURNS uuid LANGUAGE sql AS $$ SELECT gen_random_uuid() $$;
+      GRANT SELECT, UPDATE ON public.cotizaciones TO authenticated;
+    `);
+    await db.exec(fs.readFileSync('supabase/migrations/20261204000005_harden_logic_guards.sql','utf8'));
+    await db.exec(`
+      CREATE TRIGGER t_econ BEFORE INSERT OR UPDATE ON public.cotizaciones FOR EACH ROW EXECUTE FUNCTION public.guard_quotation_economic_review();
+      CREATE TRIGGER t_state BEFORE INSERT OR UPDATE OF estado ON public.cotizaciones FOR EACH ROW EXECUTE FUNCTION public.guard_quote_state_permission();
+      INSERT INTO public.cotizaciones(id,codigo_consecutivo,canal,linea_operativa,tematica,estado,requires_financial_review)
+        VALUES ('${worker}','COT-TECH-1','PARTICULAR','TECNICA_HIGIENE','Higiene','BORRADOR_IA',false),
+               ('${other}','COT-TECH-2','PARTICULAR','TECNICA_HIGIENE','Higiene','DESPACHADO',false);
+      UPDATE app_user_access SET role='tecnica_higiene',active=true WHERE user_id='${worker}';
+    `);
+    await db.exec(`SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${worker}',false);`);
+    const edited = await rows(`UPDATE public.cotizaciones SET tematica='Higiene Modificada' WHERE id='${worker}' RETURNING requires_financial_review`);
+    assert.equal(edited[0].requires_financial_review, true);
+    await assert.rejects(db.exec(`UPDATE public.cotizaciones SET estado='APROBADO_LIDER' WHERE id='${other}'`), /despachada o auditada/);
+    await db.exec('RESET ROLE;');
+    // Rotating client keys still hit per-domain limit (10/hr)
+    for (let i=0;i<10;i++) {
+      const key = i.toString(16).padStart(64, '0');
+      await db.exec(`SELECT public.submit_app_access_request('user${i}@flood.example','Test','ludica_vivencial','Motivo','${key}')`);
+    }
+    await assert.rejects(
+      db.exec(`SELECT public.submit_app_access_request('user10@flood.example','Test','ludica_vivencial','Motivo','${'f'.repeat(64)}')`),
+      /Demasiadas solicitudes/,
+    );
+    console.log('Security PostgreSQL checks passed: scope, disabled/unapproved users, mutations, anonymous access, rate limits and logic guards');
   } finally { await db.close(); }
 })().catch(error => { console.error(error); process.exitCode=1; });

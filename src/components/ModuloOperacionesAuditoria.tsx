@@ -23,6 +23,7 @@ interface ModuloOperacionesAuditoriaProps {
   bandejaOperaciones: BandejaCorreoOperacionesRecord[];
   paquetesRadicadosSura: PaqueteAuditoriaSuraRecord[];
   calendarEvents?: LudicaCalendarEvent[];
+  onOpenTechnical?: (workspaceId: string, assignmentId: string, executionId?: string) => void;
   onRadicarPaqueteSura: () => void;
   onTogglePilaVerification: (id: string) => void;
   onSaveFacilitador?: (facilitador: FacilitadorConPila) => void;
@@ -35,6 +36,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
   bandejaOperaciones,
   paquetesRadicadosSura,
   calendarEvents = [],
+  onOpenTechnical,
   onRadicarPaqueteSura,
   onTogglePilaVerification,
   onSaveFacilitador,
@@ -188,6 +190,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
           mode="OPERACIONES"
           facilitadores={facilitadores}
           calendarEvents={calendarEvents}
+          onOpenTechnical={onOpenTechnical}
         />
         </React.Suspense>
       )}

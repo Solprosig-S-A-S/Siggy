@@ -1,4 +1,5 @@
 import { readRequestText } from "../_shared/requestBody.ts";
+import { canSeeEconomics } from "../_shared/accessControl.ts";
 import { requireAccess, assertLine, assertFacilitator, AccessError } from "../_shared/authorization.ts";
 // ========================================================================================
 // EDGE FUNCTION 4: harvest-training-diff
@@ -81,6 +82,25 @@ serve(async (req: Request) => {
       return jsonResponse({ error: "COTIZACION_NOT_FOUND" }, 404);
     }
 
+    if (["DESPACHADO", "EJECUTADO_AUDITADO"].includes(cotizacion.estado)) {
+      throw new AccessError(
+        "La cotización despachada o auditada ya está cerrada y no admite ediciones metodológicas.",
+        409,
+      );
+    }
+    const { data: activeDispatch } = await supabase
+      .from("quotation_acceptance_links")
+      .select("quote_id")
+      .eq("quote_id", cotizacion.id)
+      .limit(1)
+      .maybeSingle();
+    if (activeDispatch) {
+      throw new AccessError(
+        "El despacho de esta cotización está en curso y no admite ediciones.",
+        409,
+      );
+    }
+
     const salidaOriginalStr = JSON.stringify(
       cotizacion.propuesta_tecnica_payload,
       null,
@@ -134,7 +154,9 @@ serve(async (req: Request) => {
       .from("cotizaciones")
       .update({
         propuesta_tecnica_payload: input.propuesta_tecnica_corregida,
-        ...(accessContext.role === "ludica_vivencial" ? { requires_financial_review: true } : {}),
+        ...(!canSeeEconomics(accessContext.role, cotizacion.linea_operativa)
+          ? { requires_financial_review: true }
+          : {}),
         firewall_precios_verificado: firewallAudit.verified,
         estado: nuevoEstado,
         aprobado_por: input.aprobar_cotizacion

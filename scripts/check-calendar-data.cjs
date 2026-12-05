@@ -74,7 +74,7 @@ function load(relative) {
   assert.deepEqual(bridge.getLocalMovementLogs(), []);
   const types = load("src/types/enterprise.ts");
   assert.deepEqual(types.FACILITADORES_PILA_SEED, []);
-  assert.equal(types.BANCO_RAG_SEED.length > 0, true);
+  assert.equal(load("src/data/catalogSeed.ts").BANCO_RAG_SEED.length > 0, true);
   assert.deepEqual(types.ZONAS_TRANSPORTE_SEED, []);
   assert.deepEqual(types.INSUMOS_CATALOGO_SEED, []);
   const repo = load("src/services/supabaseRepository.ts").SupabaseEnterpriseRepository;

@@ -24,6 +24,12 @@ El flujo comparte los mismos registros:
 
 Sin conexión configurada, la persistencia es de este navegador. Los mensajes distinguen este estado de una escritura en Supabase; no se anuncia sincronización en vivo.
 
+Línea A registra el alcance, las cantidades, la duración y el aforo. Operaciones o Dirección completa y confirma el presupuesto comercial en el mismo consecutivo. Cuando se completa la aceptación, la solicitud de `Por agendar` abre la planificación mediante **Asignar desde Técnica**. El equipo técnico recibe el mismo consecutivo, detalla el recurso operativo, las inversiones y gastos, y elige quién ejecutará la visita, en qué fecha y en qué lugar. La asignación compartida crea el evento en el calendario.
+
+Línea A puede seguir sus cotizaciones aceptadas en **Por agendar** mientras Técnica prepara la visita. En una asignación compartida, **Ver en agenda** abre la tarjeta exacta del día. La tarjeta ofrece **Ver asignación técnica** a los perfiles con acceso al expediente. En Cuentas de cobro, cada partida técnica permite volver a la ejecución reconocida o a la asignación vinculada, según la referencia disponible en la cuenta.
+
+La fecha de una visita técnica vinculada debe quedar dentro de la vigencia de su orden. Una visita con trabajo reconocido o incluida en un reporte semanal presentado conserva su horario. Para planear trabajo adicional se registra otra asignación. Al cancelar una visita, se conserva el horario que tenía registrado. La migración `20261204000004_guard_technical_calendar_moves.sql` aplica estas reglas también al mover la visita directamente desde la agenda.
+
 ## Cambios remotos necesarios
 
 Para una base existente, aplicar las migraciones en su orden habitual:
