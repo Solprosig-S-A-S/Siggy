@@ -20,10 +20,17 @@ export function TechnicalOperationalRecordEditor({ kind, data, values, rows, onV
   onValues: (value: TechnicalRecordValues) => void;
   onRows: (value: TechnicalRecordRows) => void;
 }) {
+  const suggestedPeople = Array.from(
+    new Set([
+      ...(data?.assignments || []).map((a) => a.personName).filter(Boolean),
+      ...(data?.core.contactName ? [data.core.contactName] : []),
+    ]),
+  );
   const input = (field: TechnicalRecordField, value: string | number | undefined, onChange: (value: string | number) => void, name: string) => {
     if (field.key === "activityId") return <select aria-label={name} value={String(value || "")} onChange={(e) => onChange(e.target.value)}><option value="">Seleccionar actividad del proyecto</option>{data?.activities.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}</select>;
     if (field.type === "textarea") return <textarea aria-label={name} maxLength={3000} rows={3} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />;
-    return <input aria-label={name} type={field.type || "text"} min={field.type === "number" ? 0 : undefined} max={field.max} step={field.type === "number" ? "any" : undefined} maxLength={3000} value={value ?? ""} onChange={(e) => onChange(field.type === "number" && e.target.value !== "" ? Number(e.target.value) : e.target.value)} />;
+    const isPersonField = /^(owner|responsible|attendedBy|name)$/i.test(field.key);
+    return <input aria-label={name} type={field.type || "text"} list={isPersonField && suggestedPeople.length ? "technical-record-people-list" : undefined} min={field.type === "number" ? 0 : undefined} max={field.max} step={field.type === "number" ? "any" : undefined} maxLength={3000} value={value ?? ""} onChange={(e) => onChange(field.type === "number" && e.target.value !== "" ? Number(e.target.value) : e.target.value)} />;
   };
   const fields = TECHNICAL_RECORD_FIELDS[kind];
   const isCore = (field: TechnicalRecordField) => coreRecordFields[kind].includes(field.key);
@@ -34,6 +41,13 @@ export function TechnicalOperationalRecordEditor({ kind, data, values, rows, onV
     </label>
   );
   return <div className="technical-field-wide technical-operational-record">
+    {suggestedPeople.length > 0 && (
+      <datalist id="technical-record-people-list">
+        {suggestedPeople.map((personName) => (
+          <option key={personName} value={personName} />
+        ))}
+      </datalist>
+    )}
     <h4>{kind === "visit_record" ? "Datos del servicio y de la reunión" : kind === "weekly_report" ? "Seguimiento semanal del proyecto" : "Seguimiento y análisis del período"}</h4>
     <div className="technical-inline-grid">{fields.filter(isCore).map(renderField)}</div>
     <details className="technical-form-details">
