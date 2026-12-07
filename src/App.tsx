@@ -2703,6 +2703,13 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
               setHomeSection({ section: "PILA_OCR" });
               setActiveModule("OPERACIONES_PILA_AUDITORIA");
             } : undefined}
+            onOpenBilling={canAccessModule(currentRole, "OPERACIONES_PILA_AUDITORIA") ? () => {
+              setHomeSection({ section: "CUENTAS_COBRO" });
+              setActiveModule("OPERACIONES_PILA_AUDITORIA");
+            } : undefined}
+            onOpenUsers={canAccessModule(currentRole, "USUARIOS_ACCESOS") ? () => {
+              setActiveModule("USUARIOS_ACCESOS");
+            } : undefined}
           />
         </React.Suspense>
       )}
