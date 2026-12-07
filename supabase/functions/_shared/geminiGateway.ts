@@ -31,8 +31,8 @@ export async function executeGemini(
   if (embedding ? !input.text?.trim() || input.text.length > 100000 : !Array.isArray(input.parts) || !input.parts.length) throw new GeminiGatewayError("La solicitud de IA no tiene contenido válido.", 400);
   const supportScan = !embedding && profile === "support-scan";
   const models = embedding ? ["gemini-embedding-001"] : supportScan
-    ? ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
-    : ["gemini-3.1-flash-lite", "gemini-3.8-flash"];
+    ? ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+    : ["gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
   const timeoutMs = embedding ? 8000 : supportScan ? 15000 : 45000;
   for (const [index, model] of models.entries()) {
     const controller = new AbortController();
@@ -55,9 +55,15 @@ export async function executeGemini(
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) {
-        if ([404, 502, 503, 504].includes(response.status) && index < models.length - 1) continue;
+        if ([404, 429, 502, 503, 504].includes(response.status) && index < models.length - 1) continue;
         const detail = String(data?.error?.message ?? "").replaceAll(key, "[clave protegida]").slice(0, 300);
-        throw new GeminiGatewayError(response.status === 429 ? "Gemini alcanzó la cuota disponible. Revisa la cuota del proyecto de Google." : `Google rechazó la solicitud (HTTP ${response.status}). ${detail}`, response.status);
+        if (response.status === 429) {
+          throw new GeminiGatewayError("Gemini alcanzó la cuota disponible. Revisa la cuota del proyecto de Google.", 429);
+        }
+        if ([502, 503, 504].includes(response.status)) {
+          throw new GeminiGatewayError("El servicio de IA tiene alta demanda temporal en este momento. Intenta nuevamente en unos segundos.", response.status);
+        }
+        throw new GeminiGatewayError(`No se pudo procesar la solicitud con IA (HTTP ${response.status}). ${detail}`, response.status);
       }
       if (embedding) {
         const vector = data?.embedding?.values;
