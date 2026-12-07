@@ -2373,10 +2373,10 @@ export function Gps009QuickAssignmentBar({
 
   return (
     <section className="technical-surface" style={{ marginBottom: 14 }}>
-      <header>
+      <header style={{ alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <div>
           <small>GPS-FOR-009 · DISTRIBUCIÓN MENSUAL Y TARIFA CONSULTOR</small>
-          <h3>Asignación rápida de consultor (sin pasos intermedios)</h3>
+          <h3 style={{ marginTop: 2 }}>Asignación rápida de consultor</h3>
         </div>
         <button
           type="button"
@@ -2405,92 +2405,134 @@ export function Gps009QuickAssignmentBar({
           Programar visita con fecha y mapa →
         </button>
       </header>
-      {selectedOrder && <p>Orden {selectedOrder.reference} · {selectedOrder.contact} · {selectedOrder.notes} · Máximo por hora: {money(selectedOrder.paymentCeiling)}</p>}
-      {remaining !== null && <p>Recurso disponible del mes: {money(remaining)}{Number(hourlyPay) > 0 && " · Horas disponibles a la tarifa indicada: " + (Math.floor(Math.max(0,remaining) / Number(hourlyPay) * 100) / 100)}</p>}
+
+      {(selectedOrder || remaining !== null) && (
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 8,
+            marginTop: 10,
+            padding: "10px 12px",
+            borderRadius: 8,
+            border: "1px solid var(--technical-line)",
+            background: "var(--bg-subtle, rgba(15, 23, 42, 0.02))",
+            fontSize: 12.5,
+            color: "var(--ink-secondary)",
+          }}
+        >
+          {selectedOrder && (
+            <span>
+              <strong>Orden {selectedOrder.reference}</strong>
+              {selectedOrder.contact ? ` · ${selectedOrder.contact}` : ""}
+              {selectedOrder.notes ? ` · ${selectedOrder.notes}` : ""} · Máx/hora:{" "}
+              <strong>{money(selectedOrder.paymentCeiling)}</strong>
+            </span>
+          )}
+          {remaining !== null && (
+            <span>
+              · Recurso disponible del mes: <strong>{money(remaining)}</strong>
+              {Number(hourlyPay) > 0 &&
+                ` · Horas disponibles: ${Math.floor((Math.max(0, remaining) / Number(hourlyPay)) * 100) / 100} h`}
+            </span>
+          )}
+        </div>
+      )}
+
       <form
         onSubmit={submitQuickAssign}
         style={{
           display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
-          gap: 10,
-          marginTop: 10,
+          gap: 12,
+          marginTop: 12,
         }}
       >
-        <label>
-          <span>Actividad del PDT<TechnicalRequiredMark /></span>
-          <select
-            required
-            value={activityId}
-            onChange={(e) => {
-              setActivityId(e.target.value);
-              const found = leafActivities.find((a) => a.id === e.target.value);
-              if (found) setHours(String(found.plannedHours));
-            }}
-          >
-            <option value="">Seleccionar actividad…</option>
-            {leafActivities.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.month} · {a.title} ({a.plannedHours}h)
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Consultor<TechnicalRequiredMark /></span>
-          <select
-            required
-            value={facilitatorId}
-            onChange={(e) => {
-              setFacilitatorId(e.target.value);
-              const found = consultants.find((c) => c.id === e.target.value);
-              setHourlyPay(found?.hourlyRate == null ? "" : String(found.hourlyRate));
-            }}
-          >
-            <option value="">Seleccionar consultor…</option>
-            {consultants.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} (
-                {c.hourlyRate
-                  ? `${formatCOPCurrency(c.hourlyRate)}/h`
-                  : "Sin tarifa"}
-                )
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Horas asignadas<TechnicalRequiredMark /></span>
-          <input
-            required
-            type="number"
-            min={0.5}
-            step="any"
-            value={hours}
-            onChange={(e) => setHours(e.target.value)}
-          />
-        </label>
-        <label>
-          <span>Valor hora pactado (COP)</span>
-          <input
-            type="number"
-            min={0}
-            step="any"
-            value={hourlyPay}
-            onChange={(e) => setHourlyPay(e.target.value)}
-          />
-        </label>
-        <label>
-          <span>Indicaciones / Actividad</span>
-          <input
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Ej. Acompañamiento semanal"
-          />
-        </label>
-        <div className="technical-actions" style={{ alignSelf: "end" }}>
+        <div className="technical-inline-grid" style={{ margin: 0 }}>
+          <label>
+            <span>Actividad del PDT<TechnicalRequiredMark /></span>
+            <select
+              required
+              value={activityId}
+              onChange={(e) => {
+                setActivityId(e.target.value);
+                const found = leafActivities.find((a) => a.id === e.target.value);
+                if (found) setHours(String(found.plannedHours));
+              }}
+            >
+              <option value="">Seleccionar actividad…</option>
+              {leafActivities.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.month} · {a.title} ({a.plannedHours}h)
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Consultor<TechnicalRequiredMark /></span>
+            <select
+              required
+              value={facilitatorId}
+              onChange={(e) => {
+                setFacilitatorId(e.target.value);
+                const found = consultants.find((c) => c.id === e.target.value);
+                setHourlyPay(found?.hourlyRate == null ? "" : String(found.hourlyRate));
+              }}
+            >
+              <option value="">Seleccionar consultor…</option>
+              {consultants.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} (
+                  {c.hourlyRate
+                    ? `${formatCOPCurrency(c.hourlyRate)}/h`
+                    : "Sin tarifa"}
+                  )
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Horas asignadas<TechnicalRequiredMark /></span>
+            <input
+              required
+              type="number"
+              min={0.5}
+              step="any"
+              value={hours}
+              onChange={(e) => setHours(e.target.value)}
+            />
+          </label>
+          <label>
+            <span>Valor hora pactado (COP)</span>
+            <input
+              type="number"
+              min={0}
+              step="any"
+              value={hourlyPay}
+              onChange={(e) => setHourlyPay(e.target.value)}
+            />
+          </label>
+        </div>
+
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "minmax(220px, 1fr) auto",
+            gap: 12,
+            alignItems: "end",
+          }}
+        >
+          <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, fontWeight: 600, color: "var(--ink-secondary)" }}>
+            <span>Indicaciones / Actividad</span>
+            <input
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Ej. Acompañamiento semanal"
+            />
+          </label>
           <button
             type="submit"
             className="action-btn-primary"
+            style={{ whiteSpace: "nowrap" }}
             disabled={busy || !activityId || !facilitatorId}
           >
             + Asignar consultor
@@ -2684,17 +2726,15 @@ export function GpsAssignmentInlineActions({
   })();
 
   return (
-    <div style={{ marginTop: 10 }}>
-      <div className="technical-actions" style={{ flexWrap: "wrap" }}>
+    <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--technical-line)" }}>
+      <div className="technical-actions" style={{ flexWrap: "wrap", gap: 8 }}>
         {manage && assignment.status !== "cancelled" && (
           <button
             type="button"
             disabled={busy}
             onClick={() => setEditOpen((prev) => !prev)}
           >
-            {editOpen
-              ? "Ocultar edición rápida"
-              : "Editar horas / tarifa / cambiar consultor"}
+            {editOpen ? "Ocultar edición rápida" : "Editar asignación"}
           </button>
         )}
         {canLogWork && (
@@ -2745,10 +2785,11 @@ export function GpsAssignmentInlineActions({
         <div
           className="technical-notice"
           style={{
-            marginTop: 8,
+            marginTop: 10,
+            padding: 12,
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(155px, 1fr))",
-            gap: 8,
+            gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+            gap: 10,
             alignItems: "end",
           }}
         >
