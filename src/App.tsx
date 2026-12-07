@@ -148,6 +148,14 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const [agendaRequestCode, setAgendaRequestCode] = useState<string | null>(null);
   const [technicalFocus, setTechnicalFocus] = useState<TechnicalWorkspaceFocus | null>(null);
   const [agendaFocusId, setAgendaFocusId] = useState<string | null>(null);
+  const [bodegaTarget, setBodegaTarget] = useState<{
+    eventId?: string;
+    consecutivoSiggy?: string;
+    empresaNombre?: string;
+    actividadTitulo?: string;
+    facilitadorNombre?: string;
+    requestKey?: string;
+  } | null>(null);
 
   const setActiveModule = (module: ActiveModule) => {
     if (!canAccessModule(currentRole, module)) {
@@ -2301,6 +2309,17 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             focusActivityId={agendaFocusId}
             logisticsOrders={ordenesLogistica}
             onOpenTechnical={canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST") ? openTechnicalAssignment : undefined}
+            onRequestBodega={canAccessModule(currentRole, "LOGISTICA_TRANSPORTE") ? (ev) => {
+              setBodegaTarget({
+                eventId: ev.id,
+                consecutivoSiggy: ev.consecutivo_siggy || undefined,
+                empresaNombre: ev.company_name_snapshot || undefined,
+                actividadTitulo: ev.title || undefined,
+                facilitadorNombre: ev.assigned_worker_name || undefined,
+                requestKey: `${ev.id}-${Date.now()}`,
+              });
+              setActiveModule("LOGISTICA_TRANSPORTE");
+            } : undefined}
 
             onOpenQuote={(code) => {
               const quote = cotizacionesGuardadas.find(row => row.codigo_consecutivo === code);
@@ -2381,6 +2400,12 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             onAdvanceLogisticsState={handleAdvanceLogisticsState}
             onUpdateZonaTransporte={handleUpdateZonaTransporte}
             onCreateZonaTransporte={handleCreateZonaTransporte}
+            initialBodegaTarget={bodegaTarget}
+            onOpenQuote={canAccessModule(currentRole, "COTIZADOR_TRI_PANEL") ? (code) => {
+              const quote = cotizacionesGuardadas.find(row => row.codigo_consecutivo === code);
+              if (quote) { handleLoadSavedQuoteIntoTriPanel(quote); setActiveModule("COTIZADOR_TRI_PANEL"); }
+              else setOperationBanner({ tone: "warning", text: "No se encontró la propuesta relacionada en el historial actual." });
+            } : undefined}
           />
         </main>
       )}

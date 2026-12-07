@@ -1,6 +1,8 @@
 import type { TechnicalDiagnosticRow } from "../../../supabase/functions/_shared/technicalProjectData";
 import type { TechnicalPlanningStep } from "../../services/technicalWorkflowService";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { appStorage } from "../../lib/accountStorage";
+import { ZONAS_TRANSPORTE_SEED, type ZonaTransporte } from "../../types/enterprise";
 import { TechnicalRequiredMark } from "./TechnicalRequiredMark";
 import { CoordinateLocationPicker } from "../CoordinateLocationPicker";
 import { hasCoordinates } from "../../../supabase/functions/_shared/location";
@@ -401,6 +403,25 @@ export function Gps009BudgetGeneratorBar({
   const [viaticoAlimentacionQty, setViaticoAlimentacionQty] = useState<number>(0);
   const [viaticoTrasladoHrs, setViaticoTrasladoHrs] = useState<number>(0);
   const [viaticoHospedajeNights, setViaticoHospedajeNights] = useState<number>(0);
+  const [selectedZonaId, setSelectedZonaId] = useState<string>("");
+  const zonasTransporte = useMemo<ZonaTransporte[]>(() => {
+    try {
+      const raw = appStorage.getItem("siggy_v45_zonas_transporte");
+      if (raw) {
+        const parsed = JSON.parse(raw) as ZonaTransporte[];
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return ZONAS_TRANSPORTE_SEED;
+  }, [showSheetsPanel]);
+  const selectedZona = zonasTransporte.find((z) => z.id === selectedZonaId) ?? null;
+  const tarifaTransporteUnit = selectedZona
+    ? selectedZona.tarifa_base_transporte + selectedZona.peajes_estimados
+    : 90000;
+  const tarifaAlimentacionUnit =
+    selectedZona && selectedZona.viaticos_alimentacion > 0
+      ? selectedZona.viaticos_alimentacion
+      : 55000;
   const [msg, setMsg] = useState<string>("");
   const [err, setErr] = useState<string>("");
 
@@ -442,8 +463,8 @@ export function Gps009BudgetGeneratorBar({
     25,
   );
   const totalViaticosSimulado =
-    viaticoTransporteQty * 90000 +
-    viaticoAlimentacionQty * 55000 +
+    viaticoTransporteQty * tarifaTransporteUnit +
+    viaticoAlimentacionQty * tarifaAlimentacionUnit +
     viaticoTrasladoHrs * 28200 +
     viaticoHospedajeNights * 90000;
 
@@ -956,9 +977,24 @@ export function Gps009BudgetGeneratorBar({
                 <h4 style={{ margin: "0 0 8px" }}>
                   Calculadora de Transporte y Viáticos
                 </h4>
+                <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12, fontWeight: 600, marginBottom: 10 }}>
+                  <span>Zona de transporte (Tarifario de Logística)</span>
+                  <select
+                    value={selectedZonaId}
+                    onChange={(e) => setSelectedZonaId(e.target.value)}
+                  >
+                    <option value="">Tarifa estándar GPS-FOR-009 ($90.000 transp. · $55.000 alim.)</option>
+                    {zonasTransporte.map((z) => (
+                      <option key={z.id} value={z.id}>
+                        {z.codigo_zona} · {z.nombre_zona} ({formatCOPCurrency(z.tarifa_base_transporte + z.peajes_estimados)} transp.
+                        {z.viaticos_alimentacion > 0 ? ` · ${formatCOPCurrency(z.viaticos_alimentacion)} alim.` : ""})
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <div className="technical-inline-grid">
                   <label>
-                    <span>Transporte ($90.000 c/u)</span>
+                    <span>Transporte ({formatCOPCurrency(tarifaTransporteUnit)} c/u)</span>
                     <input
                       type="number"
                       min={0}
@@ -971,7 +1007,7 @@ export function Gps009BudgetGeneratorBar({
                     />
                   </label>
                   <label>
-                    <span>Alimentación ($55.000/día)</span>
+                    <span>Alimentación ({formatCOPCurrency(tarifaAlimentacionUnit)}/día)</span>
                     <input
                       type="number"
                       min={0}

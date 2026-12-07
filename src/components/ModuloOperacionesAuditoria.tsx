@@ -3,8 +3,9 @@ import type { HomeSectionRequest } from "./WebHomeQueue";
 // MÓDULO 5: ADMINISTRACIÓN, BLOQUEO PILA, OCR MULTIMODAL Y AUDITORÍA SURA (OPERACIONES)
 // ========================================================================================
 
-import React, { useState, useRef } from "react";
-import { FacilitadorConPila } from "../types/enterprise";
+import React, { useEffect, useMemo, useState, useRef } from "react";
+import { CuentaCobroFacilitador, FacilitadorConPila } from "../types/enterprise";
+import { CuentasCobroService } from "../services/cuentasCobroService";
 import {
   BandejaCorreoOperacionesRecord,
   PaqueteAuditoriaSuraRecord,
@@ -87,6 +88,40 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
     setFormPlanilla("");
   };
   const [activeSubTab, setActiveSubTab] = useState<"CUENTAS_COBRO" | "PILA_OCR" | "BANDEJA_SURA">(homeSection?.section === "PILA_OCR" ? "PILA_OCR" : "CUENTAS_COBRO");
+  const [cuentasResumen, setCuentasResumen] = useState<CuentaCobroFacilitador[]>([]);
+  useEffect(() => {
+    if (activeSubTab !== "PILA_OCR") return;
+    let alive = true;
+    void CuentasCobroService.getCuentasCobro()
+      .then((rows) => { if (alive) setCuentasResumen(rows); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [activeSubTab]);
+
+  const facilitatorLoadMap = useMemo(() => {
+    const todayStr = bogotaDate();
+    const map = new Map<string, { upcoming: number; pendingBills: number }>();
+    for (const f of facilitadores) {
+      const nameLower = (f.nombre_completo || "").trim().toLowerCase();
+      const upcoming = calendarEvents.filter((ev) => {
+        if (ev.status === "cancelled") return false;
+        const evDate = ev.start_time ? bogotaDate(new Date(ev.start_time)) : "";
+        if (evDate && evDate < todayStr) return false;
+        return (
+          ev.assigned_worker_id === f.id ||
+          (nameLower && (ev.assigned_worker_name || "").trim().toLowerCase() === nameLower)
+        );
+      }).length;
+      const pendingBills = cuentasResumen.filter(
+        (c) =>
+          (c.facilitador_id === f.id ||
+            (nameLower && (c.facilitador_nombre || "").trim().toLowerCase() === nameLower)) &&
+          (c.estado === "RADICADA" || c.estado === "EN_REVISION"),
+      ).length;
+      map.set(f.id, { upcoming, pendingBills });
+    }
+    return map;
+  }, [facilitadores, calendarEvents, cuentasResumen]);
   const [operacionesFilterState, setOperacionesFilterState] = useState<"TODOS" | "HABILITADOS" | "BLOQUEADOS">("TODOS");
   const [operacionesSearchQuery, setOperacionesSearchQuery] = useState<string>("");
   const [pilaModalFacilitator, setPilaModalFacilitator] = useState<FacilitadorConPila | null>(null);
@@ -511,6 +546,47 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                       <div className="text-muted" style={{ fontSize: 11 }}>
                         CC {f.documento_identidad} · {f.email}
                       </div>
+                      {(() => {
+                        const load = facilitatorLoadMap.get(f.id);
+                        if (!load || (load.upcoming === 0 && load.pendingBills === 0)) return null;
+                        return (
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                            {load.upcoming > 0 && (
+                              <span
+                                style={{
+                                  fontSize: 10.5,
+                                  fontWeight: 600,
+                                  padding: "2px 7px",
+                                  borderRadius: 999,
+                                  background: f.verificado_por_operaciones ? "rgba(15, 118, 110, 0.1)" : "rgba(220, 38, 38, 0.1)",
+                                  color: f.verificado_por_operaciones ? "#0f766e" : "#b91c1c",
+                                }}
+                              >
+                                {load.upcoming} {load.upcoming === 1 ? "servicio próximo" : "servicios próximos"}
+                              </span>
+                            )}
+                            {load.pendingBills > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setActiveSubTab("CUENTAS_COBRO")}
+                                style={{
+                                  fontSize: 10.5,
+                                  fontWeight: 600,
+                                  padding: "2px 7px",
+                                  borderRadius: 999,
+                                  border: "1px solid rgba(180, 83, 9, 0.3)",
+                                  background: "rgba(245, 158, 11, 0.12)",
+                                  color: "#b45309",
+                                  cursor: "pointer",
+                                }}
+                                title="Ir a revisar Cuentas de Cobro"
+                              >
+                                {load.pendingBills} {load.pendingBills === 1 ? "cobro pendiente" : "cobros pendientes"} ↗
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td>
                       <span>{f.especialidad || "Especialidad pendiente"}</span>
