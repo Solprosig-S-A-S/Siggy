@@ -15,6 +15,12 @@ interface Props {
   quotes: CotizacionGuardadaRecord[];
   facilitators: FacilitadorConPila[];
   onOpenCalendar: (id: string) => void;
+  onRequestBodega?: (target: {
+    consecutivoSiggy?: string;
+    empresaNombre?: string;
+    actividadTitulo?: string;
+    facilitadorNombre?: string;
+  }) => void;
   focusWorkspace?: TechnicalWorkspaceFocus | null;
 }
 const TECHNICAL_TUTORIAL_SEEN_KEY = "siggy_technical_tutorial_seen";
@@ -25,6 +31,7 @@ export function TechnicalLineModule({
   quotes,
   facilitators,
   onOpenCalendar,
+  onRequestBodega,
   focusWorkspace,
 }: Props) {
   const [view, setView] = useState<string>(focusWorkspace?.tab || "operation");
@@ -88,6 +95,7 @@ export function TechnicalLineModule({
           quotes={quotes}
           facilitators={facilitators}
           onOpenCalendar={onOpenCalendar}
+          onRequestBodega={onRequestBodega}
         />
       ) : view === "directory" ? (
         <TechnicalDirectory identity={identity} />

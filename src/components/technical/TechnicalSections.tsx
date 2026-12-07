@@ -18,6 +18,7 @@ import { TechnicalExportMenu } from "./TechnicalExportMenu";
 import { TechnicalClientReviewLink } from "./TechnicalClientReviewLink";
 import { TechnicalOperationalRecordView } from "./TechnicalOperationalRecordEditor";
 import { formatCOPCurrency } from "../../lib/supabase";
+import { bogotaDate, getActualLocalEvents } from "../../services/ludicaCalendarService";
 import { resolveStoredFileUrl } from "../../services/fileUploadService";
 import {
   canManageTechnical,
@@ -105,6 +106,12 @@ interface Props {
   ) => void;
   onSection: (section: TechnicalSection, recordId?: string) => void;
   onOpenCalendar?: (id: string) => void;
+  onRequestBodega?: (target: {
+    consecutivoSiggy?: string;
+    empresaNombre?: string;
+    actividadTitulo?: string;
+    facilitadorNombre?: string;
+  }) => void;
   clientReviewsEnabled?: boolean;
   reviewRevision?: number;
   focusAssignment?: { id: string; request: string };
@@ -218,6 +225,7 @@ export function TechnicalSections({
   onReview,
   onSection,
   onOpenCalendar,
+  onRequestBodega,
   clientReviewsEnabled = false,
   reviewRevision,
   focusAssignment,
@@ -470,6 +478,65 @@ export function TechnicalSections({
             </button>
           )}
         </section>
+        {(() => {
+          const companyNorm = (data.core.company || "").trim().toLowerCase();
+          if (!companyNorm) return null;
+          const relatedLudica = getActualLocalEvents()
+            .filter(
+              (ev) =>
+                ev.status !== "cancelled" &&
+                ev.technical_workspace_id !== data.core.id &&
+                (ev.company_name_snapshot || "").trim().toLowerCase() === companyNorm,
+            )
+            .sort((a, b) => (b.start_time || "").localeCompare(a.start_time || ""))
+            .slice(0, 6);
+          if (!relatedLudica.length) return null;
+          return (
+            <section className="technical-surface" style={{ marginTop: 14 }}>
+              <header>
+                <div>
+                  <small>LÍNEA A · CONVENIO MIXTO / MISMA EMPRESA</small>
+                  <h3>Actividades Lúdicas vinculadas ({relatedLudica.length})</h3>
+                </div>
+              </header>
+              <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
+                {relatedLudica.map((ev) => (
+                  <div
+                    key={ev.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: 10,
+                      padding: "10px 12px",
+                      borderRadius: 8,
+                      border: "1px solid var(--technical-line)",
+                      background: "var(--bg-subtle, rgba(15, 23, 42, 0.02))",
+                    }}
+                  >
+                    <div>
+                      <strong style={{ fontSize: 13 }}>{ev.title}</strong>
+                      <div style={{ fontSize: 12, color: "var(--ink-secondary, #526476)", marginTop: 2 }}>
+                        {ev.start_time ? bogotaDate(new Date(ev.start_time)) : "Sin fecha"} ·{" "}
+                        {ev.assigned_worker_name || "Sin facilitador"} ·{" "}
+                        {ev.consecutivo_siggy || ev.category}
+                      </div>
+                    </div>
+                    {onOpenCalendar && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenCalendar(ev.id)}
+                      >
+                        Ver en Agenda →
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        })()}
       </>
     );
   if (section === "orders")
@@ -808,6 +875,21 @@ export function TechnicalSections({
                     >
                       Cómo llegar (Google Maps) ↗
                     </a>
+                  )}
+                  {onRequestBodega && assignment.status !== "cancelled" && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onRequestBodega({
+                          consecutivoSiggy: data.core.quoteReference || undefined,
+                          empresaNombre: data.core.company,
+                          actividadTitulo: activityName(assignment.activityId),
+                          facilitadorNombre: assignment.personName,
+                        })
+                      }
+                    >
+                      Solicitar kit en Bodega ↗
+                    </button>
                   )}
                 </div>
                 <GpsAssignmentInlineActions

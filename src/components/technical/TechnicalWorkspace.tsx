@@ -100,6 +100,12 @@ interface Props {
   quotes?: CotizacionGuardadaRecord[];
   facilitators?: FacilitadorConPila[];
   onOpenCalendar?: (id: string) => void;
+  onRequestBodega?: (target: {
+    consecutivoSiggy?: string;
+    empresaNombre?: string;
+    actividadTitulo?: string;
+    facilitadorNombre?: string;
+  }) => void;
   focusWorkspace?: TechnicalWorkspaceFocus | null;
 }
 const EMPTY_QUOTES: CotizacionGuardadaRecord[] = [],
@@ -117,6 +123,7 @@ export function TechnicalWorkspace({
   quotes = EMPTY_QUOTES,
   facilitators = EMPTY_FACILITATORS,
   onOpenCalendar,
+  onRequestBodega,
   focusWorkspace,
 }: Props) {
   const [reviewSettings, setReviewSettings] = useState<TechnicalReviewSettings | null>(null);
@@ -1214,6 +1221,7 @@ export function TechnicalWorkspace({
                 onReview={openReview}
                 onSection={(section, recordId) => openSection({ section, recordId })}
                 onOpenCalendar={record?.source === "cloud" && !record.pending.length ? onOpenCalendar : undefined}
+                onRequestBodega={onRequestBodega}
               />
               {section === "documents" &&
                 internal &&
