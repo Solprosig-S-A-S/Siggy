@@ -135,70 +135,260 @@ function RequestReviewCard({
   );
 }
 
+const EMPTY_FACILITATOR_FORM = {
+  nombre_completo: "",
+  tipo_documento: "CC",
+  documento_identidad: "",
+  telefono: "",
+  email: "",
+  especialidad: "",
+  municipio_base: "",
+  licencia_sst_numero: "",
+  linea_operativa: "MIXTA",
+  tarifa_hora: 0,
+  banco_nombre: "",
+  tipo_cuenta_bancaria: "",
+  numero_cuenta_bancaria: "",
+  titular_cuenta: "",
+  rut_numero: "",
+  regimen_tributario: "",
+  eps_nombre: "",
+  arl_nombre: "",
+  afp_nombre: "",
+};
+
 function FacilitatorRegistration({ busy, onCreate }: { busy: boolean; onCreate: (values: any) => void }) {
-  const [values, setValues] = useState({
-    nombre_completo: "",
-    documento_identidad: "",
-    telefono: "",
-    email: "",
-    especialidad: "",
-    municipio_base: "",
-    licencia_sst_numero: "",
-    linea_operativa: "MIXTA",
-    tarifa_hora: 0,
-  });
+  const [values, setValues] = useState(EMPTY_FACILITATOR_FORM);
   return (
     <details className="access-request-card access-collapsible-card">
-      <summary>Crear ficha real de facilitador antes de vincular su cuenta</summary>
+      <summary>Crear ficha de facilitador / consultor (con datos bancarios y legales)</summary>
       <form
         className="user-invite-form"
         onSubmit={event => {
           event.preventDefault();
-          onCreate(values);
+          onCreate({
+            ...values,
+            titular_cuenta: values.titular_cuenta.trim() || values.nombre_completo.trim(),
+          });
         }}
       >
-        {(
-          [
-            ["nombre_completo", "Nombre completo", 150],
-            ["documento_identidad", "Identificación", 20],
-            ["telefono", "Teléfono", 50],
-            ["especialidad", "Especialidad", 150],
-            ["municipio_base", "Municipio base", 100],
-            ["licencia_sst_numero", "Licencia SST (si corresponde)", 80],
-          ] as const
-        ).map(([key, label, maximum]) => (
-          <label key={key}>
-            {label}
-            <input
-              className="input-clean"
-              maxLength={maximum}
-              required={key !== "licencia_sst_numero"}
-              value={values[key]}
-              onChange={event => setValues(previous => ({ ...previous, [key]: event.target.value }))}
-            />
-          </label>
-        ))}
-        <EmailField
-          id="facilitator-email"
-          label="Correo del facilitador"
-          value={values.email}
-          onChange={email => setValues(previous => ({ ...previous, email }))}
-        />
+        <fieldset>
+          <legend>1. Datos básicos y profesionales</legend>
+          <div style={{ display: "grid", gap: 10 }}>
+            <label>
+              Nombre completo
+              <input
+                className="input-clean"
+                maxLength={150}
+                required
+                value={values.nombre_completo}
+                onChange={event => setValues(previous => ({ ...previous, nombre_completo: event.target.value }))}
+              />
+            </label>
+            <div className="grid-responsive-two">
+              <label>
+                Tipo de documento
+                <select
+                  className="input-clean"
+                  value={values.tipo_documento}
+                  onChange={event => setValues(previous => ({ ...previous, tipo_documento: event.target.value }))}
+                >
+                  <option value="CC">Cédula de ciudadanía (CC)</option>
+                  <option value="CE">Cédula de extranjería (CE)</option>
+                  <option value="NIT">NIT</option>
+                  <option value="PASAPORTE">Pasaporte</option>
+                </select>
+              </label>
+              <label>
+                Número de documento
+                <input
+                  className="input-clean"
+                  maxLength={40}
+                  required
+                  value={values.documento_identidad}
+                  onChange={event => setValues(previous => ({ ...previous, documento_identidad: event.target.value }))}
+                />
+              </label>
+            </div>
+            <div className="grid-responsive-two">
+              <label>
+                Teléfono
+                <input
+                  className="input-clean"
+                  maxLength={50}
+                  required
+                  value={values.telefono}
+                  onChange={event => setValues(previous => ({ ...previous, telefono: event.target.value }))}
+                />
+              </label>
+              <EmailField
+                id="facilitator-email"
+                label="Correo del facilitador"
+                value={values.email}
+                onChange={email => setValues(previous => ({ ...previous, email }))}
+              />
+            </div>
+            <div className="grid-responsive-two">
+              <label>
+                Especialidad
+                <input
+                  className="input-clean"
+                  maxLength={150}
+                  required
+                  value={values.especialidad}
+                  onChange={event => setValues(previous => ({ ...previous, especialidad: event.target.value }))}
+                />
+              </label>
+              <label>
+                Municipio base
+                <input
+                  className="input-clean"
+                  maxLength={100}
+                  required
+                  placeholder="Ej. Cartagena"
+                  value={values.municipio_base}
+                  onChange={event => setValues(previous => ({ ...previous, municipio_base: event.target.value }))}
+                />
+              </label>
+            </div>
+            <div className="grid-responsive-two">
+              <label>
+                Licencia SST (si corresponde)
+                <input
+                  className="input-clean"
+                  maxLength={80}
+                  value={values.licencia_sst_numero}
+                  onChange={event => setValues(previous => ({ ...previous, licencia_sst_numero: event.target.value }))}
+                />
+              </label>
+              <label>
+                Tarifa por hora registrada (COP)
+                <input
+                  className="input-clean"
+                  required
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={values.tarifa_hora || ""}
+                  onChange={event => setValues(previous => ({ ...previous, tarifa_hora: Number(event.target.value) }))}
+                />
+              </label>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>2. Datos bancarios para pagos</legend>
+          <div className="grid-responsive-two" style={{ gap: 10 }}>
+            <label>
+              Banco o entidad
+              <input
+                className="input-clean"
+                maxLength={80}
+                placeholder="Ej. Bancolombia, Davivienda, Nequi"
+                value={values.banco_nombre}
+                onChange={event => setValues(previous => ({ ...previous, banco_nombre: event.target.value }))}
+              />
+            </label>
+            <label>
+              Tipo de cuenta
+              <select
+                className="input-clean"
+                value={values.tipo_cuenta_bancaria}
+                onChange={event => setValues(previous => ({ ...previous, tipo_cuenta_bancaria: event.target.value }))}
+              >
+                <option value="">Seleccionar…</option>
+                <option value="AHORROS">Cuenta de ahorros</option>
+                <option value="CORRIENTE">Cuenta corriente</option>
+                <option value="BILLETERA">Billetera digital (Nequi / Daviplata)</option>
+              </select>
+            </label>
+            <label>
+              Número de cuenta
+              <input
+                className="input-clean"
+                maxLength={50}
+                placeholder="Ej. 123-456789-00"
+                value={values.numero_cuenta_bancaria}
+                onChange={event => setValues(previous => ({ ...previous, numero_cuenta_bancaria: event.target.value }))}
+              />
+            </label>
+            <label>
+              Titular de la cuenta
+              <input
+                className="input-clean"
+                maxLength={140}
+                placeholder="Si se deja vacío, usa el nombre completo"
+                value={values.titular_cuenta}
+                onChange={event => setValues(previous => ({ ...previous, titular_cuenta: event.target.value }))}
+              />
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>3. Datos legales, tributarios y seguridad social</legend>
+          <div className="grid-responsive-two" style={{ gap: 10 }}>
+            <label>
+              RUT / NIT
+              <input
+                className="input-clean"
+                maxLength={40}
+                placeholder="Ej. 1047123456-1"
+                value={values.rut_numero}
+                onChange={event => setValues(previous => ({ ...previous, rut_numero: event.target.value }))}
+              />
+            </label>
+            <label>
+              Régimen tributario
+              <select
+                className="input-clean"
+                value={values.regimen_tributario}
+                onChange={event => setValues(previous => ({ ...previous, regimen_tributario: event.target.value }))}
+              >
+                <option value="">Seleccionar…</option>
+                <option value="NO_RESPONSABLE_IVA">Persona natural · No responsable de IVA</option>
+                <option value="RESPONSABLE_IVA">Persona natural · Responsable de IVA</option>
+                <option value="REGIMEN_SIMPLE">Régimen Simple de Tributación (RST)</option>
+                <option value="PERSONA_JURIDICA">Persona jurídica / SAS</option>
+              </select>
+            </label>
+            <label>
+              EPS
+              <input
+                className="input-clean"
+                maxLength={80}
+                placeholder="Ej. SURA, Sanitas, Nueva EPS"
+                value={values.eps_nombre}
+                onChange={event => setValues(previous => ({ ...previous, eps_nombre: event.target.value }))}
+              />
+            </label>
+            <label>
+              ARL
+              <input
+                className="input-clean"
+                maxLength={80}
+                placeholder="Ej. ARL SURA, Positiva, Colmena"
+                value={values.arl_nombre}
+                onChange={event => setValues(previous => ({ ...previous, arl_nombre: event.target.value }))}
+              />
+            </label>
+            <label>
+              Fondo de pensiones (AFP)
+              <input
+                className="input-clean"
+                maxLength={80}
+                placeholder="Ej. Porvenir, Protección, Colpensiones"
+                value={values.afp_nombre}
+                onChange={event => setValues(previous => ({ ...previous, afp_nombre: event.target.value }))}
+              />
+            </label>
+          </div>
+        </fieldset>
+
         <p className="text-muted">Cada profesional se identifica por su especialidad. La línea del servicio se define en la cotización o el proyecto.</p>
-        <label>
-          Tarifa por hora registrada (COP)
-          <input
-            className="input-clean"
-            required
-            type="number"
-            min="0.01"
-            step="0.01"
-            value={values.tarifa_hora || ""}
-            onChange={event => setValues(previous => ({ ...previous, tarifa_hora: Number(event.target.value) }))}
-          />
-        </label>
         <button className="action-btn-primary" type="submit" disabled={busy}>
-          Guardar ficha
+          Guardar ficha completa
         </button>
       </form>
     </details>
