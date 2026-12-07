@@ -182,7 +182,7 @@ export const GlobalQuickSearch: React.FC<GlobalQuickSearchProps> = ({
           {results.people.length > 0 && (
             <div>
               <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--ink-secondary)", marginBottom: 6 }}>
-                Personas · Ver qué lleva cada facilitador / consultor
+                Equipo operativo · Facilitadores y consultores
               </div>
               <div style={{ display: "grid", gap: 6 }}>
                 {results.people.map((f) => (
