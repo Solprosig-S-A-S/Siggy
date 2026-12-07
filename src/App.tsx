@@ -2689,6 +2689,9 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             events={scheduledActivities}
             quotes={cotizacionesGuardadas}
             canSeeFinancials={canSeeFinancials}
+            canEvaluate={currentRole !== "facilitador_externo"}
+            actorId={identity.id}
+            actorName={identity.displayName || authenticatedEmail}
             onOpenEvent={(eventId) => {
               setAgendaFocusId(eventId);
               setAgendaRequestCode(null);

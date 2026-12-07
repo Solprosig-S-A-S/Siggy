@@ -152,6 +152,9 @@ export interface FacilitadorConPila {
   eps_nombre?: string;
   arl_nombre?: string;
   afp_nombre?: string;
+  puntuacion_actual?: number;
+  nivel_desempeno?: string;
+  ultima_evaluacion_at?: string;
 }
 
 export interface CotizacionGuardadaRecord {
