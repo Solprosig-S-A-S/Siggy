@@ -76,6 +76,7 @@ const GlobalQuickSearch = React.lazy(() => import("./components/GlobalQuickSearc
 const PersonWorkloadModal = React.lazy(() => import("./components/PersonWorkloadModal").then(module => ({ default: module.PersonWorkloadModal })));
 const LineProgressStrip = React.lazy(() => import("./components/LineProgressStrip").then(module => ({ default: module.LineProgressStrip })));
 const OperationalAlertsPopover = React.lazy(() => import("./components/OperationalAlertsPopover").then(module => ({ default: module.OperationalAlertsPopover })));
+const OperationalHealthSummary = React.lazy(() => import("./components/OperationalHealthSummary").then(module => ({ default: module.OperationalHealthSummary })));
 import { bogotaDate, bogotaTime, getActualLocalEvents, loadLudicaCalendar, LudicaCalendarEvent } from "./services/ludicaCalendarService";
 import { budgetCosts, budgetFromRequestedRows, budgetHistory, readQuoteBudget, readRequestedQuoteRows, type QuoteBudget, type RequestedQuoteRow } from "./services/quoteBudget";
 import { GeminiRequestError } from "./services/geminiClient";
@@ -2124,6 +2125,25 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             if (notification) openTechnicalNotification(notification);
             else setActiveModule(module);
           }} />
+      )}
+      {activeModule === "MAPA_PROCESOS" && currentRole !== "facilitador_externo" && (
+        <OperationalHealthSummary
+          role={currentRole}
+          facilitators={facilitadores}
+          events={scheduledActivities}
+          orders={ordenesLogistica}
+          onOpenPerson={(person) => setSelectedWorkloadPerson(person)}
+          onOpenEvent={(eventId) => {
+            setAgendaFocusId(eventId);
+            setAgendaRequestCode(null);
+            setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
+          }}
+          onOpenBilling={() => {
+            setHomeSection({ section: "CUENTAS_COBRO" });
+            setActiveModule("OPERACIONES_PILA_AUDITORIA");
+          }}
+          onOpenLogistics={() => setActiveModule("LOGISTICA_TRANSPORTE")}
+        />
       )}
       {activeModule === "MAPA_PROCESOS" && currentRole !== "facilitador_externo" && (
         <LineProgressStrip

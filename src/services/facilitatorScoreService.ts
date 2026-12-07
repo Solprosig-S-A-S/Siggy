@@ -299,6 +299,28 @@ function writeLocalLogs(rows: FacilitatorScoreLogEntry[]) {
 }
 
 export const FacilitatorScoreService = {
+  async getAllScoreHistory(): Promise<FacilitatorScoreLogEntry[]> {
+    const localRows = readLocalLogs();
+    if (!isLiveSupabaseConfigured()) {
+      return localRows.sort((a, b) => b.creado_en.localeCompare(a.creado_en));
+    }
+    try {
+      const client = getSupabaseClient();
+      if (!client) return localRows;
+      const { data, error } = await client
+        .from("facilitador_evaluaciones_log")
+        .select("*")
+        .order("creado_en", { ascending: false })
+        .limit(200);
+      if (error || !data) return localRows;
+      const remote = data as FacilitatorScoreLogEntry[];
+      writeLocalLogs(remote);
+      return remote;
+    } catch {
+      return localRows;
+    }
+  },
+
   async getScoreHistory(facilitadorId: string): Promise<FacilitatorScoreLogEntry[]> {
     const localRows = readLocalLogs().filter((r) => r.facilitador_id === facilitadorId);
     if (!isLiveSupabaseConfigured() || !UUID_RE.test(facilitadorId)) {
