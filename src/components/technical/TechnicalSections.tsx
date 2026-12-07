@@ -588,7 +588,7 @@ export function TechnicalSections({
             onCommand={onCommand}
           />
         )}
-        <div className="technical-metrics">
+        <div className="technical-metrics technical-budget-summary">
           <div>
             <small>Recurso autorizado</small>
             <strong>
@@ -599,7 +599,9 @@ export function TechnicalSections({
             <small>Asignaciones previstas</small>
             <strong>{money(summary.committed)}</strong>
             {summary.missingRates > 0 && (
-              <small>{summary.missingRates} tarifa(s) pendiente(s)</small>
+              <small className="technical-budget-warn">
+                {summary.missingRates} tarifa(s) pendiente(s)
+              </small>
             )}
           </div>
           <div>

@@ -174,121 +174,174 @@ export function Gps009PeriodInlineRow({
     }
   };
 
+  const plannedRemaining = numAuth === null ? null : numAuth - totalCommitted;
+  const executedRemaining =
+    numAuth === null ? null : numAuth - recognizedPayMonth - numFix;
+  const committedPct =
+    numAuth && numAuth > 0
+      ? Math.min(100, Math.round((totalCommitted / numAuth) * 100))
+      : 0;
+
   return (
-    <article className="technical-surface">
-      <header>
+    <article className="technical-surface technical-period-card">
+      <header className="technical-period-header">
         <div>
           <small>Período mensual · Control GPS-FOR-009</small>
           <h3>{period.month}</h3>
         </div>
-        <span
-          className={`technical-status is-${period.approved ? "approved" : "draft"}`}
-        >
-          {period.approved ? "Autorizado" : "Borrador"}
-        </span>
+        <div className="technical-period-header-meta">
+          {numAuth !== null && numAuth > 0 && (
+            <span className="technical-period-usage">
+              {committedPct}% comprometido
+            </span>
+          )}
+          <span
+            className={`technical-status is-${period.approved ? "approved" : "draft"}`}
+          >
+            {period.approved ? "Autorizado" : "Borrador"}
+          </span>
+        </div>
       </header>
 
-      <div
-        className="technical-inline-grid"
-        style={{ marginBottom: 12 }}
-      >
-        <label>
-          <span>Recurso del mes (COP)</span>
-          <input
-            type="number"
-            min={0}
-            disabled={busy || !canEditRow}
-            value={authorizedAmount}
-            onChange={(e) => setAuthorizedAmount(e.target.value)}
+      {numAuth !== null && numAuth > 0 && (
+        <div
+          className="technical-period-progress"
+          title={`Comprometido ${money(totalCommitted)} de ${money(numAuth)} (${committedPct}%)`}
+        >
+          <div
+            className={`technical-period-progress-fill${
+              plannedRemaining !== null && plannedRemaining < 0
+                ? " is-over"
+                : ""
+            }`}
+            style={{ width: `${committedPct}%` }}
           />
-        </label>
-        <label>
-          <span>Reserva Imprevisto (COP)</span>
-          <input
-            type="number"
-            min={0}
-            disabled={busy || !canEditRow}
-            value={reserveAmount}
-            onChange={(e) => setReserveAmount(e.target.value)}
-          />
-        </label>
-        <label>
-          <span>Costos fijos / otros (COP)</span>
-          <input
-            type="number"
-            min={0}
-            disabled={busy || !canEditRow}
-            value={fixedCosts}
-            onChange={(e) => setFixedCosts(e.target.value)}
-          />
-        </label>
-        <label>
+        </div>
+      )}
+
+      <div className="technical-period-inputs">
+        <div className="technical-period-inputs-row">
+          <label>
+            <span>Recurso del mes (COP)</span>
+            <input
+              type="number"
+              min={0}
+              disabled={busy || !canEditRow}
+              value={authorizedAmount}
+              onChange={(e) => setAuthorizedAmount(e.target.value)}
+            />
+          </label>
+          <label>
+            <span>Reserva Imprevisto (COP)</span>
+            <input
+              type="number"
+              min={0}
+              disabled={busy || !canEditRow}
+              value={reserveAmount}
+              onChange={(e) => setReserveAmount(e.target.value)}
+            />
+          </label>
+          <label>
+            <span>Costos fijos / otros (COP)</span>
+            <input
+              type="number"
+              min={0}
+              disabled={busy || !canEditRow}
+              value={fixedCosts}
+              onChange={(e) => setFixedCosts(e.target.value)}
+            />
+          </label>
+        </div>
+        <label className="technical-period-notes-field">
           <span>Notas del período</span>
           <input
             type="text"
             disabled={busy || !canEditRow}
             value={notes}
+            placeholder="Observaciones del presupuesto o ajustes del mes..."
             onChange={(e) => setNotes(e.target.value)}
           />
         </label>
       </div>
 
-      <dl>
-        <div className="technical-detail">
-          <dt>Asignado a consultores</dt>
-          <dd>
-            {money(planned)} ({plannedHoursMonth} h)
-          </dd>
+      <div className="technical-period-kpis">
+        <div className="technical-period-kpi">
+          <small>Asignado a consultores</small>
+          <strong>{money(planned)}</strong>
+          <span className="technical-kpi-sub">{plannedHoursMonth} h planificadas</span>
         </div>
-        <div className="technical-detail">
-          <dt>Horas EJE / Horas Pend.</dt>
-          <dd>
-            {executedHoursMonth} h ejec. /{" "}
-            {Math.max(0, plannedHoursMonth - executedHoursMonth)} h pend.
-          </dd>
+        <div className="technical-period-kpi">
+          <small>Horas ejec. / pend.</small>
+          <strong>
+            {executedHoursMonth} h / {Math.max(0, plannedHoursMonth - executedHoursMonth)} h
+          </strong>
+          <span className="technical-kpi-sub">Ejecutadas vs. pendientes</span>
         </div>
-        <div className="technical-detail">
-          <dt>Valor devengado aprobado</dt>
-          <dd>{money(recognizedPayMonth)}</dd>
+        <div className="technical-period-kpi">
+          <small>Devengado aprobado</small>
+          <strong>{money(recognizedPayMonth)}</strong>
+          <span className="technical-kpi-sub">Reconocido en revisión</span>
         </div>
-        <div className="technical-detail">
-          <dt>Recurso sin usar (planificado)</dt>
-          <dd>{numAuth === null ? "Pendiente" : money(numAuth - totalCommitted)}</dd>
+        <div
+          className={`technical-period-kpi${
+            plannedRemaining !== null
+              ? plannedRemaining < 0
+                ? " is-danger"
+                : " is-positive"
+              : ""
+          }`}
+        >
+          <small>Disponible (planificado)</small>
+          <strong>
+            {plannedRemaining === null ? "Pendiente" : money(plannedRemaining)}
+          </strong>
+          <span className="technical-kpi-sub">Tras reserva, fijos y asign.</span>
         </div>
-        <div className="technical-detail">
-          <dt>Recurso sin usar (ejecutado)</dt>
-          <dd>
-            {numAuth === null
-              ? "Pendiente"
-              : money(numAuth - recognizedPayMonth - numFix)}
-          </dd>
+        <div
+          className={`technical-period-kpi${
+            executedRemaining !== null
+              ? executedRemaining < 0
+                ? " is-danger"
+                : " is-positive"
+              : ""
+          }`}
+        >
+          <small>Disponible (ejecutado)</small>
+          <strong>
+            {executedRemaining === null ? "Pendiente" : money(executedRemaining)}
+          </strong>
+          <span className="technical-kpi-sub">Saldo real del período</span>
         </div>
-      </dl>
+      </div>
 
       {canEditRow && (
-        <div className="technical-actions" style={{ marginTop: 8 }}>
-          {finance && (
-            <label className="technical-check">
-              <input
-                type="checkbox"
-                checked={approved}
-                disabled={busy}
-                onChange={(e) => setApproved(e.target.checked)}
-              />
-              Autorizado por Dirección / Operaciones
-            </label>
-          )}
-          <button
-            type="button"
-            className="action-btn-primary"
-            disabled={busy}
-            onClick={() => void saveInline()}
-          >
-            Guardar mes en línea
-          </button>
-          <button type="button" disabled={busy} onClick={onEditModal}>
-            Formulario completo
-          </button>
+        <div className="technical-period-footer">
+          <div>
+            {finance && (
+              <label className="technical-check technical-check-pill">
+                <input
+                  type="checkbox"
+                  checked={approved}
+                  disabled={busy}
+                  onChange={(e) => setApproved(e.target.checked)}
+                />
+                Autorizado por Dirección / Operaciones
+              </label>
+            )}
+          </div>
+          <div className="technical-period-footer-actions">
+            <button type="button" disabled={busy} onClick={onEditModal}>
+              Formulario completo
+            </button>
+            <button
+              type="button"
+              className="action-btn-primary"
+              disabled={busy}
+              onClick={() => void saveInline()}
+            >
+              Guardar mes en línea
+            </button>
+          </div>
         </div>
       )}
       {rowErr && (
@@ -634,8 +687,8 @@ export function Gps009BudgetGeneratorBar({
         </label>
       </div>
 
-      <div className="technical-kpi-strip">
-        <div>
+      <div className="technical-kpi-strip technical-kpi-strip--4col">
+        <div className="technical-kpi-card--highlight">
           <small>Valor Total Contrato</small>
           <strong>{money(model.valorTotalContrato)}</strong>
         </div>
@@ -648,14 +701,15 @@ export function Gps009BudgetGeneratorBar({
           <strong>{money(model.totalIvaRetencion)}</strong>
         </div>
         <div>
-          <small>Utilidad ({model.utilidadPct}%)</small>
-          <strong>{money(model.valorUtilidad)}</strong>
-        </div>
-        <div>
           <small>Gasto Admin ({model.gastoAdminPct}%)</small>
           <strong>{money(model.valorGastoAdmin)}</strong>
         </div>
+
         <div>
+          <small>Utilidad ({model.utilidadPct}%)</small>
+          <strong>{money(model.valorUtilidad)}</strong>
+        </div>
+        <div className="technical-kpi-card--accent">
           <small>Recurso Intervención (Máx.)</small>
           <strong>{money(model.recursoIntervencion)}</strong>
         </div>
@@ -663,10 +717,11 @@ export function Gps009BudgetGeneratorBar({
           <small>Imprevisto ({model.imprevistoPct}%)</small>
           <strong>{money(model.valorImprevisto)}</strong>
         </div>
-        <div>
+        <div className="technical-kpi-card--accent">
           <small>Disponible Neto ({model.numeroMeses}m)</small>
           <strong>{money(model.disponible)}</strong>
         </div>
+
         <div>
           <small>Mes Operativo</small>
           <strong>{money(model.mesOperativo)}</strong>
@@ -680,18 +735,15 @@ export function Gps009BudgetGeneratorBar({
           <strong>{model.totalHorasOperativas} h</strong>
         </div>
         <div>
-          <small>Valor Máx. Hora / Con Imprev.</small>
-          <strong>
-            {money(model.valorMaximoHora)}/h ·{" "}
-            {money(model.valorHoraPromedioConImprevisto)}/h
-          </strong>
+          <small>Valor Máx. Hora</small>
+          <strong>{money(model.valorMaximoHora)}/h</strong>
+          <span className="technical-kpi-sub">
+            Con imprevisto: {money(model.valorHoraPromedioConImprevisto)}/h
+          </span>
         </div>
       </div>
 
-      <div
-        className="technical-actions"
-        style={{ marginTop: 10, flexWrap: "wrap" }}
-      >
+      <div className="technical-budget-footer">
         {manage && (
           <button
             type="button"
@@ -699,17 +751,18 @@ export function Gps009BudgetGeneratorBar({
             disabled={busy}
             onClick={() => void generateAllMonths()}
           >
-            Generar / actualizar los {Math.min(projectMonths.length, numeroMeses)}{" "}
-            mes(es) del proyecto con este cálculo (GPS-FOR-009)
+            Generar / actualizar {Math.min(projectMonths.length, numeroMeses)}{" "}
+            mes(es) con este cálculo (GPS-FOR-009)
           </button>
         )}
         <button
           type="button"
           onClick={() => setShowSheetsPanel((prev) => !prev)}
+          title="Matriz Consultor × Mes · Tarifas por Perfil · Oferta y Viáticos"
         >
           {showSheetsPanel
             ? "Ocultar Sábanas GPS-FOR-009"
-            : "Ver Sábanas GPS-FOR-009 (Matriz Consultor × Mes · Tarifas por Perfil · Oferta y Viáticos)"}
+            : "Ver Sábanas GPS-FOR-009"}
         </button>
       </div>
 
