@@ -778,7 +778,7 @@ export function TechnicalWorkspace({
           </button>
         </div>
       </div>
-      {identity.role === "gerencia_general" && reviewSettings && <TechnicalReviewerSettings
+      {!selected && identity.role === "gerencia_general" && reviewSettings && <TechnicalReviewerSettings
         people={people} settings={reviewSettings} onSave={setReviewSettings} />}
       <div className="technical-connection">
         <span>
