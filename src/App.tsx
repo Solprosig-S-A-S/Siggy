@@ -1851,11 +1851,17 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       facilitador,
       currentRole === "gerencia_general" ? "gerencia_general" : "admin_operaciones"
     );
+    if (!saved.syncedToCloud) {
+      setFacilitadores(facilitadores);
+      const message = saved.error || "No se pudo sincronizar la verificación PILA con el servidor.";
+      setOperationBanner({ tone: "danger", text: message });
+      throw new Error(message);
+    }
     setOperationBanner({
       tone: "safe",
-      text: saved.syncedToCloud
-        ? `Facilitador ${facilitador.nombre_completo} guardado y sincronizado en Supabase.`
-        : `Facilitador ${facilitador.nombre_completo} guardado en el sistema local.`,
+      text: facilitador.verificado_por_operaciones
+        ? `Facilitador ${facilitador.nombre_completo} verificado y habilitado.`
+        : `Facilitador ${facilitador.nombre_completo} guardado correctamente.`,
     });
   };
 

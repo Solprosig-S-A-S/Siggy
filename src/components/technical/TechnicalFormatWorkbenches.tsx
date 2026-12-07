@@ -1335,28 +1335,83 @@ export function GpsPdtActivityInlineCard({
           </div>
         </div>
       ) : (
-        <dl>
-          <div className="technical-detail">
+        <dl
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+            gap: 10,
+            margin: "12px 0",
+          }}
+        >
+          <div
+            className="technical-detail"
+            style={{
+              padding: "10px 12px",
+              borderRadius: 8,
+              border: "1px solid var(--border-subtle, #e5e7eb)",
+              background: "var(--bg-subtle, rgba(15, 23, 42, 0.02))",
+            }}
+          >
             <dt>Requisito / Proceso</dt>
             <dd>{activity.requirement || "Sin registrar"}</dd>
           </div>
-          <div className="technical-detail">
+          <div
+            className="technical-detail"
+            style={{
+              padding: "10px 12px",
+              borderRadius: 8,
+              border: "1px solid var(--border-subtle, #e5e7eb)",
+              background: "var(--bg-subtle, rgba(15, 23, 42, 0.02))",
+            }}
+          >
             <dt>Hallazgo / Comentario</dt>
             <dd>{activity.finding || activity.description || "Sin registrar"}</dd>
           </div>
-          <div className="technical-detail">
+          <div
+            className="technical-detail"
+            style={{
+              padding: "10px 12px",
+              borderRadius: 8,
+              border: "1px solid var(--border-subtle, #e5e7eb)",
+              background: "var(--bg-subtle, rgba(15, 23, 42, 0.02))",
+            }}
+          >
             <dt>Acción del PDT</dt>
             <dd>{activity.action || "Sin registrar"}</dd>
           </div>
-          <div className="technical-detail">
+          <div
+            className="technical-detail"
+            style={{
+              padding: "10px 12px",
+              borderRadius: 8,
+              border: "1px solid var(--border-subtle, #e5e7eb)",
+              background: "var(--bg-subtle, rgba(15, 23, 42, 0.02))",
+            }}
+          >
             <dt>Entregable tarea</dt>
             <dd>{activity.deliverables || "Sin registrar"}</dd>
           </div>
-          <div className="technical-detail">
-            <dt>Fecha entrega</dt>
+          <div
+            className="technical-detail"
+            style={{
+              padding: "10px 12px",
+              borderRadius: 8,
+              border: "1px solid var(--border-subtle, #e5e7eb)",
+              background: "var(--bg-subtle, rgba(15, 23, 42, 0.02))",
+            }}
+          >
+            <dt>Fecha de entrega</dt>
             <dd>{activity.dueDate || "Sin registrar"}</dd>
           </div>
-          <div className="technical-detail">
+          <div
+            className="technical-detail"
+            style={{
+              padding: "10px 12px",
+              borderRadius: 8,
+              border: "1px solid var(--border-subtle, #e5e7eb)",
+              background: "var(--bg-subtle, rgba(15, 23, 42, 0.02))",
+            }}
+          >
             <dt>Consultor(es) asignado(s)</dt>
             <dd>
               {activeAssignments.length
@@ -1375,14 +1430,14 @@ export function GpsPdtActivityInlineCard({
       {manage && activity.status !== "cancelled" && (
         <div
           className="technical-notice"
-          style={{ marginTop: 10, display: "grid", gap: 8 }}
+          style={{ marginTop: 12, display: "grid", gap: 10, padding: "12px 14px" }}
         >
-          <strong>Asignación rápida de consultor en esta actividad:</strong>
+          <strong style={{ fontSize: 13 }}>Asignación rápida de consultor</strong>
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
-              gap: 8,
+              gridTemplateColumns: "minmax(240px, 2fr) minmax(105px, 0.7fr) minmax(125px, 0.85fr) auto",
+              gap: 10,
               alignItems: "end",
             }}
           >
@@ -1407,7 +1462,7 @@ export function GpsPdtActivityInlineCard({
               </select>
             </label>
             <label>
-              <span>Horas asignadas</span>
+              <span>Horas</span>
               <input
                 type="number"
                 min={0.5}
@@ -1429,11 +1484,12 @@ export function GpsPdtActivityInlineCard({
             <button
               type="button"
               className="action-btn-primary"
+              style={{ whiteSpace: "nowrap" }}
               disabled={busy || !selectedConsultantId}
               onClick={() => void quickAssignOrReassign()}
             >
               {activeAssignments.length
-                ? "Actualizar / Reasignar consultor"
+                ? "Reasignar consultor"
                 : "+ Asignar consultor"}
             </button>
           </div>
@@ -1442,29 +1498,41 @@ export function GpsPdtActivityInlineCard({
 
       <div
         className="technical-actions"
-        style={{ marginTop: 10, flexWrap: "wrap", alignItems: "center" }}
+        style={{
+          marginTop: 12,
+          paddingTop: 10,
+          borderTop: "1px solid var(--border-subtle, #e5e7eb)",
+          display: "flex",
+          justifyContent: "space-between",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 10,
+        }}
       >
-        {manage && !editingInline && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setEditingInline(true)}
-          >
-            Editar en línea
-          </button>
-        )}
-        {manage && (
-          <button type="button" disabled={busy} onClick={onEditModal}>
-            Formulario completo
-          </button>
-        )}
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          {manage && !editingInline && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setEditingInline(true)}
+            >
+              Editar en línea
+            </button>
+          )}
+          {manage && (
+            <button type="button" disabled={busy} onClick={onEditModal}>
+              Formulario completo
+            </button>
+          )}
+        </div>
         {review && (
-          <>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
             <input
               type="number"
               min={0}
               max={100}
-              style={{ width: 76 }}
+              placeholder="% avance"
+              style={{ width: 96 }}
               value={quickPct}
               onChange={(e) => setQuickPct(e.target.value)}
               aria-label="Porcentaje de avance verificado"
@@ -1483,12 +1551,12 @@ export function GpsPdtActivityInlineCard({
                 )
               }
             >
-              Verificar {quickPct}% en 1 clic
+              {quickPct !== "" ? `Verificar ${quickPct}%` : "Verificar avance"}
             </button>
             <button type="button" disabled={busy} onClick={onReviewActivity}>
               Revisión con nota
             </button>
-          </>
+          </div>
         )}
       </div>
       {rowOk && <p className="technical-notice">{rowOk}</p>}
@@ -1704,46 +1772,111 @@ export function Gps003And011PdtHeaderWorkbench({
 
   return (
     <section className="technical-surface" style={{ marginBottom: 14 }}>
-      <header>
+      <header style={{ alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <div>
           <small>
-            CRONOGRAMA PDT (GPS-FOR-003 V003) · GESTIÓN DE ACTIVIDADES
-            (GPS-FOR-011 V002)
+            CRONOGRAMA PDT (GPS-FOR-003) · GESTIÓN DE ACTIVIDADES (GPS-FOR-011)
           </small>
-          <h3>
-            PROG: {progHours} h · EJE: {ejeHours} h · PENDIENTES: {pendHours} h ·
-            Cumplimiento: {pctCumplimiento}%
-          </h3>
+          <h3 style={{ marginTop: 2 }}>Plan de trabajo y cronograma</h3>
         </div>
-        <div className="technical-actions">
-          <TechnicalExportMenu label="Exportar Cronograma (GPS-FOR-003)" onExport={(format) => exportTechnicalPdtCronogramaGps003(data, format)} />
-          <TechnicalExportMenu label="Exportar Gestión Actividades (GPS-FOR-011)" onExport={(format) => exportTechnicalActivityManagementGps011(data, format)} />
-        </div>
-      </header>
-
-      {manage && (
-        <div className="technical-actions" style={{ marginTop: 10, flexWrap: "wrap" }}>
+        {manage && (
           <button
             type="button"
             className="action-btn-primary"
             disabled={busy}
             onClick={() => setQuickOpen((prev) => !prev)}
           >
-            {quickOpen
-              ? "Ocultar creación rápida"
-              : "+ Crear actividad o visita"}
+            {quickOpen ? "Ocultar creación rápida" : "+ Crear actividad o visita"}
           </button>
+        )}
+      </header>
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+          gap: 10,
+          marginTop: 12,
+        }}
+      >
+        <div
+          style={{
+            padding: "10px 12px",
+            borderRadius: 8,
+            border: "1px solid var(--border-subtle, #e5e7eb)",
+            background: "var(--bg-subtle, rgba(15, 23, 42, 0.02))",
+          }}
+        >
+          <div style={{ fontSize: 11, color: "var(--ink-muted)", textTransform: "uppercase" }}>Programadas</div>
+          <strong style={{ fontSize: 18 }}>{progHours} h</strong>
+        </div>
+        <div
+          style={{
+            padding: "10px 12px",
+            borderRadius: 8,
+            border: "1px solid var(--border-subtle, #e5e7eb)",
+            background: "var(--bg-subtle, rgba(15, 23, 42, 0.02))",
+          }}
+        >
+          <div style={{ fontSize: 11, color: "var(--ink-muted)", textTransform: "uppercase" }}>Ejecutadas</div>
+          <strong style={{ fontSize: 18 }}>{ejeHours} h</strong>
+        </div>
+        <div
+          style={{
+            padding: "10px 12px",
+            borderRadius: 8,
+            border: "1px solid var(--border-subtle, #e5e7eb)",
+            background: "var(--bg-subtle, rgba(15, 23, 42, 0.02))",
+          }}
+        >
+          <div style={{ fontSize: 11, color: "var(--ink-muted)", textTransform: "uppercase" }}>Pendientes</div>
+          <strong style={{ fontSize: 18 }}>{pendHours} h</strong>
+        </div>
+        <div
+          style={{
+            padding: "10px 12px",
+            borderRadius: 8,
+            border: "1px solid var(--border-subtle, #e5e7eb)",
+            background: "var(--bg-subtle, rgba(15, 23, 42, 0.02))",
+          }}
+        >
+          <div style={{ fontSize: 11, color: "var(--ink-muted)", textTransform: "uppercase" }}>Cumplimiento</div>
+          <strong style={{ fontSize: 18 }}>{pctCumplimiento}%</strong>
+        </div>
+      </div>
+
+      <div
+        className="technical-actions"
+        style={{
+          marginTop: 12,
+          paddingTop: 10,
+          borderTop: "1px solid var(--border-subtle, #e5e7eb)",
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 8,
+          alignItems: "center",
+        }}
+      >
+        {manage && (
           <button
             type="button"
             disabled={busy}
             onClick={() => setShowPreviaPanel((prev) => !prev)}
           >
             {showPreviaPanel
-              ? "Ocultar ÍTEM A: Información Previa"
-              : "ÍTEM A: Información Previa (Hoja 1 · GPS-FOR-003)"}
+              ? "Ocultar información previa"
+              : "Información previa (Hoja 1 · GPS-FOR-003)"}
           </button>
-        </div>
-      )}
+        )}
+        <TechnicalExportMenu
+          label="Exportar Cronograma (GPS-FOR-003)"
+          onExport={(format) => exportTechnicalPdtCronogramaGps003(data, format)}
+        />
+        <TechnicalExportMenu
+          label="Exportar Gestión Actividades (GPS-FOR-011)"
+          onExport={(format) => exportTechnicalActivityManagementGps011(data, format)}
+        />
+      </div>
 
       {showPreviaPanel && (
         <div
