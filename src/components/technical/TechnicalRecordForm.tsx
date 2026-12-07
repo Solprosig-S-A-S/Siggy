@@ -762,7 +762,7 @@ export function TechnicalRecordForm({
                 <small>
                   {uploading
                     ? "Conservando archivos…"
-                    : "Los archivos locales se distinguen de los ya compartidos en Supabase."}
+                    : "Los archivos locales se distinguen de los ya sincronizados en línea."}
                 </small>
                 {((item.attachments as TechnicalAttachment[]) || []).map(
                   (file, index) => (
