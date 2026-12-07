@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { canAccessModule, type AppRole } from "../../supabase/functions/_shared/accessControl.ts";
 import type {
+  CotizacionGuardadaRecord,
   CuentaCobroFacilitador,
   FacilitadorConPila,
   OrdenLogisticaRecord,
@@ -18,16 +19,27 @@ interface OperationalHealthSummaryProps {
   facilitators: FacilitadorConPila[];
   events: LudicaCalendarEvent[];
   orders: OrdenLogisticaRecord[];
+  quotes: CotizacionGuardadaRecord[];
   onOpenPerson: (person: FacilitadorConPila) => void;
   onOpenEvent: (eventId: string) => void;
+  onOpenQuote: (quote: CotizacionGuardadaRecord) => void;
   onOpenBilling: () => void;
   onOpenLogistics: () => void;
+  onOpenPila: () => void;
+  onOpenUsers?: () => void;
 }
 
 interface HealthIssue {
   id: string;
   severity: "critical" | "warning";
-  category: "Queja / Hallazgo" | "PILA / Riesgo" | "Ejecución atrasada" | "Cobro devuelto" | "Logística";
+  category:
+    | "Queja / Hallazgo"
+    | "PILA / Riesgo"
+    | "Archivo faltante"
+    | "Proceso a medias"
+    | "Ejecución atrasada"
+    | "Cobro devuelto"
+    | "Logística";
   title: string;
   detail: string;
   actionLabel: string;
@@ -39,10 +51,14 @@ export const OperationalHealthSummary: React.FC<OperationalHealthSummaryProps> =
   facilitators,
   events,
   orders,
+  quotes,
   onOpenPerson,
   onOpenEvent,
+  onOpenQuote,
   onOpenBilling,
   onOpenLogistics,
+  onOpenPila,
+  onOpenUsers,
 }) => {
   const [scoreLogs, setScoreLogs] = useState<FacilitatorScoreLogEntry[]>([]);
   const [bills, setBills] = useState<CuentaCobroFacilitador[]>([]);
@@ -181,8 +197,86 @@ export const OperationalHealthSummary: React.FC<OperationalHealthSummaryProps> =
       }
     }
 
+    // 6. Archivos y soportes sin cargar (PILA, actas/fotos de campo, PDF de cobro)
+    if (canAccessModule(role, "OPERACIONES_PILA_AUDITORIA")) {
+      const facWithoutPilaFile = facilitators.filter((f) => !f.soporte_pago_url);
+      if (facWithoutPilaFile.length > 0) {
+        list.push({
+          id: "missing-pila-files",
+          severity: "warning",
+          category: "Archivo faltante",
+          title: `${facWithoutPilaFile.length} facilitador(es) sin archivo soporte de PILA`,
+          detail: `${facWithoutPilaFile[0].nombre_completo}${facWithoutPilaFile.length > 1 ? ` y ${facWithoutPilaFile.length - 1} más` : ""} no tienen PDF/imagen de planilla cargada.`,
+          actionLabel: "Cargar en PILA →",
+          onAction: onOpenPila,
+        });
+      }
+      const billsMissingPdf = bills.filter(
+        (b) => b.estado !== "BORRADOR" && !b.soporte_cuenta_cobro_url,
+      );
+      if (billsMissingPdf.length > 0) {
+        list.push({
+          id: "missing-bill-pdf",
+          severity: "warning",
+          category: "Archivo faltante",
+          title: `${billsMissingPdf.length} cuenta(s) de cobro sin soporte PDF`,
+          detail: `${billsMissingPdf[0].facilitador_nombre} (${billsMissingPdf[0].periodo_mes_anio}) sin documento PDF adjunto.`,
+          actionLabel: "Revisar cobros →",
+          onAction: onOpenBilling,
+        });
+      }
+    }
+    if (canAccessModule(role, "COTIZADOR_TRI_PANEL")) {
+      const quotesMissingEvidence = quotes.filter(
+        (q) =>
+          (q.estado === "DESPACHADO" || q.estado === "EJECUTADO_AUDITADO") &&
+          (!q.acta_asistencia_url || !q.fotos_campo_urls?.length),
+      );
+      if (quotesMissingEvidence.length > 0) {
+        list.push({
+          id: "missing-field-evidence",
+          severity: "warning",
+          category: "Archivo faltante",
+          title: `${quotesMissingEvidence.length} servicio(s) sin acta firmada o fotos de campo`,
+          detail: `${quotesMissingEvidence[0].codigo_consecutivo} · ${quotesMissingEvidence[0].empresa_nombre}.`,
+          actionLabel: "Abrir servicio →",
+          onAction: () => onOpenQuote(quotesMissingEvidence[0]),
+        });
+      }
+    }
+
+    // 7. Procesos dejados a medias en Administración / Comercial
+    if (canAccessModule(role, "COTIZADOR_TRI_PANEL")) {
+      const draftQuotes = quotes.filter((q) => q.estado === "BORRADOR_IA");
+      if (draftQuotes.length > 0) {
+        list.push({
+          id: "half-done-quotes",
+          severity: "warning",
+          category: "Proceso a medias",
+          title: `${draftQuotes.length} cotización(es) dejada(s) en borrador sin enviar`,
+          detail: `${draftQuotes[0].codigo_consecutivo} · ${draftQuotes[0].empresa_nombre || "Empresa pendiente"} (${draftQuotes[0].tematica?.slice(0, 32) || "Sin temática"}).`,
+          actionLabel: "Retomar borrador →",
+          onAction: () => onOpenQuote(draftQuotes[0]),
+        });
+      }
+    }
+    if (canAccessModule(role, "USUARIOS_ACCESOS") && onOpenUsers) {
+      const unlinkedFacs = facilitators.filter((f) => !f.user_id);
+      if (unlinkedFacs.length > 0) {
+        list.push({
+          id: "half-done-users",
+          severity: "warning",
+          category: "Proceso a medias",
+          title: `${unlinkedFacs.length} ficha(s) de facilitador sin cuenta de acceso vinculada`,
+          detail: `${unlinkedFacs[0].nombre_completo}${unlinkedFacs.length > 1 ? ` y ${unlinkedFacs.length - 1} más` : ""} faltan por vincular en Usuarios y accesos.`,
+          actionLabel: "Completar en Usuarios →",
+          onAction: onOpenUsers,
+        });
+      }
+    }
+
     return list.sort((a, b) => (a.severity === "critical" && b.severity !== "critical" ? -1 : a.severity !== "critical" && b.severity === "critical" ? 1 : 0));
-  }, [role, facilitators, events, orders, scoreLogs, bills, onOpenPerson, onOpenEvent, onOpenBilling, onOpenLogistics]);
+  }, [role, facilitators, events, orders, quotes, scoreLogs, bills, onOpenPerson, onOpenEvent, onOpenQuote, onOpenBilling, onOpenLogistics, onOpenPila, onOpenUsers]);
 
   const criticalCount = issues.filter((i) => i.severity === "critical").length;
   const warningCount = issues.filter((i) => i.severity === "warning").length;

@@ -6,7 +6,11 @@ import type { HomeSectionRequest } from "./WebHomeQueue";
 import React, { useEffect, useMemo, useState, useRef } from "react";
 import { CuentaCobroFacilitador, FacilitadorConPila } from "../types/enterprise";
 import { CuentasCobroService } from "../services/cuentasCobroService";
-import { computeFacilitatorScorecard } from "../services/facilitatorScoreService";
+import {
+  computeFacilitatorScorecard,
+  FacilitatorScoreService,
+  type FacilitatorScoreLogEntry,
+} from "../services/facilitatorScoreService";
 import {
   BandejaCorreoOperacionesRecord,
   PaqueteAuditoriaSuraRecord,
@@ -90,13 +94,17 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
     setFormEmail("");
     setFormPlanilla("");
   };
-  const [activeSubTab, setActiveSubTab] = useState<"CUENTAS_COBRO" | "PILA_OCR" | "BANDEJA_SURA">(homeSection?.section === "PILA_OCR" ? "PILA_OCR" : "CUENTAS_COBRO");
+  const [activeSubTab, setActiveSubTab] = useState<"CUENTAS_COBRO" | "PILA_OCR" | "DESEMPENO" | "BANDEJA_SURA">(homeSection?.section === "PILA_OCR" ? "PILA_OCR" : "CUENTAS_COBRO");
   const [cuentasResumen, setCuentasResumen] = useState<CuentaCobroFacilitador[]>([]);
+  const [scoreLogsAll, setScoreLogsAll] = useState<FacilitatorScoreLogEntry[]>([]);
   useEffect(() => {
-    if (activeSubTab !== "PILA_OCR") return;
+    if (activeSubTab !== "PILA_OCR" && activeSubTab !== "DESEMPENO") return;
     let alive = true;
     void CuentasCobroService.getCuentasCobro()
       .then((rows) => { if (alive) setCuentasResumen(rows); })
+      .catch(() => {});
+    void FacilitatorScoreService.getAllScoreHistory()
+      .then((rows) => { if (alive) setScoreLogsAll(rows); })
       .catch(() => {});
     return () => { alive = false; };
   }, [activeSubTab]);
@@ -295,6 +303,13 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
         </button>
         <button
           type="button"
+          className={`module-subnav-btn ${activeSubTab === "DESEMPENO" ? "active" : ""}`}
+          onClick={() => setActiveSubTab("DESEMPENO")}
+        >
+          <span>Desempeño, Puntuación y Quejas</span>
+        </button>
+        <button
+          type="button"
           className={`module-subnav-btn ${activeSubTab === "BANDEJA_SURA" ? "active" : ""}`}
           onClick={() => setActiveSubTab("BANDEJA_SURA")}
         >
@@ -314,6 +329,137 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
         />
         </React.Suspense>
       )}
+
+      {/* SUB-PESTAÑA 2B: DESEMPEÑO, PUNTUACIÓN Y QUEJAS DE FACILITADORES */}
+      {activeSubTab === "DESEMPENO" && (() => {
+        const ranked = facilitadores
+          .map((f) => {
+            const logs = scoreLogsAll.filter((l) => l.facilitador_id === f.id);
+            const card = computeFacilitatorScorecard(f, calendarEvents, cuentasResumen, logs);
+            const merits = logs.filter((l) => l.puntos > 0).length;
+            const negatives = logs.filter((l) => l.puntos < 0).length;
+            const complaints = logs.filter(
+              (l) => l.puntos < 0 && (l.categoria === "SATISFACCION_CLIENTE" || l.tipo === "NO_CONFORMIDAD"),
+            ).length;
+            return { person: f, card, merits, negatives, complaints, logsCount: logs.length };
+          })
+          .sort((a, b) => b.card.score - a.card.score);
+        const avgScore = ranked.length
+          ? Math.round(ranked.reduce((s, r) => s + r.card.score, 0) / ranked.length)
+          : 0;
+        const destacados = ranked.filter((r) => r.card.score >= 90).length;
+        const observacion = ranked.filter((r) => r.card.score < 60).length;
+        const totalQuejas = ranked.reduce((s, r) => s + r.complaints, 0);
+
+        return (
+          <section className="work-panel">
+            <div className="panel-header">
+              <div>
+                <span className="panel-step-badge">EVALUACIÓN Y CRECIMIENTO DEL EQUIPO</span>
+                <h2 style={{ fontSize: 17, marginTop: 4 }}>
+                  Desempeño, puntuación e historial de facilitadores
+                </h2>
+              </div>
+            </div>
+            <div className="panel-body" style={{ display: "grid", gap: 16 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
+                <div style={{ padding: "12px 14px", borderRadius: 10, border: "1px solid var(--border-hairline)", background: "var(--bg-surface-subtle)" }}>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", color: "var(--ink-secondary)" }}>Promedio del equipo</div>
+                  <strong style={{ fontSize: 22 }}>{avgScore}/100</strong>
+                </div>
+                <div style={{ padding: "12px 14px", borderRadius: 10, border: "1px solid rgba(4, 120, 87, 0.25)", background: "rgba(4, 120, 87, 0.06)" }}>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", color: "#047857" }}>Destacados (90+)</div>
+                  <strong style={{ fontSize: 22, color: "#047857" }}>{destacados}</strong>
+                </div>
+                <div style={{ padding: "12px 14px", borderRadius: 10, border: "1px solid rgba(220, 38, 38, 0.25)", background: "rgba(220, 38, 38, 0.06)" }}>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", color: "#b91c1c" }}>En observación (&lt;60)</div>
+                  <strong style={{ fontSize: 22, color: "#b91c1c" }}>{observacion}</strong>
+                </div>
+                <div style={{ padding: "12px 14px", borderRadius: 10, border: "1px solid rgba(217, 119, 6, 0.28)", background: "rgba(245, 158, 11, 0.08)" }}>
+                  <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", color: "#b45309" }}>Quejas / hallazgos</div>
+                  <strong style={{ fontSize: 22, color: "#b45309" }}>{totalQuejas}</strong>
+                </div>
+              </div>
+
+              <div className="table-touch-container">
+                <table className="financial-breakdown-table">
+                  <thead>
+                    <tr>
+                      <th>Facilitador / Consultor</th>
+                      <th>Puntuación</th>
+                      <th>Nivel</th>
+                      <th>Méritos (+)</th>
+                      <th>Hallazgos / Quejas (-)</th>
+                      <th>Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ranked.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} style={{ textAlign: "center", padding: "24px 14px" }}>
+                          No hay facilitadores registrados todavía.
+                        </td>
+                      </tr>
+                    ) : (
+                      ranked.map(({ person, card, merits, negatives, complaints }) => (
+                        <tr key={person.id}>
+                          <td>
+                            <strong>{person.nombre_completo}</strong>
+                            <div className="text-muted" style={{ fontSize: 11 }}>
+                              {person.especialidad || "Sin especialidad"} · CC {person.documento_identidad}
+                            </div>
+                          </td>
+                          <td style={{ minWidth: 150 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                              <strong style={{ fontSize: 15, color: card.levelColor, fontVariantNumeric: "tabular-nums" }}>
+                                {card.score}/100
+                              </strong>
+                              <div style={{ flex: 1, height: 6, borderRadius: 999, background: "var(--bg-surface-subtle)", overflow: "hidden" }}>
+                                <div style={{ width: `${card.score}%`, height: "100%", background: card.levelColor }} />
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <span
+                              style={{
+                                fontSize: 11,
+                                fontWeight: 700,
+                                padding: "2px 8px",
+                                borderRadius: 999,
+                                background: `${card.levelColor}18`,
+                                color: card.levelColor,
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {card.levelLabel}
+                            </span>
+                          </td>
+                          <td style={{ color: "#0f766e", fontWeight: 700 }}>+{merits}</td>
+                          <td style={{ color: negatives > 0 ? "#b91c1c" : "var(--ink-secondary)", fontWeight: negatives > 0 ? 700 : 500 }}>
+                            {negatives > 0 ? `-${negatives}${complaints > 0 ? ` (${complaints} queja${complaints === 1 ? "" : "s"})` : ""}` : "0"}
+                          </td>
+                          <td>
+                            {onInspectFacilitator && (
+                              <button
+                                type="button"
+                                className="action-btn-outline"
+                                style={{ fontSize: 11.5, padding: "4px 10px", whiteSpace: "nowrap" }}
+                                onClick={() => onInspectFacilitator(person)}
+                              >
+                                Evaluar / Historial →
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* SUB-PESTAÑA 2: AUDITORÍA PILA, OCR Y DIRECTORIO DE FACILITADORES */}
       {activeSubTab === "PILA_OCR" && (

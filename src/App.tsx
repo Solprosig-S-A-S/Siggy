@@ -2132,17 +2132,27 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           facilitators={facilitadores}
           events={scheduledActivities}
           orders={ordenesLogistica}
+          quotes={cotizacionesGuardadas}
           onOpenPerson={(person) => setSelectedWorkloadPerson(person)}
           onOpenEvent={(eventId) => {
             setAgendaFocusId(eventId);
             setAgendaRequestCode(null);
             setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
           }}
+          onOpenQuote={(quote) => {
+            handleLoadSavedQuoteIntoTriPanel(quote);
+            setActiveModule("COTIZADOR_TRI_PANEL");
+          }}
           onOpenBilling={() => {
             setHomeSection({ section: "CUENTAS_COBRO" });
             setActiveModule("OPERACIONES_PILA_AUDITORIA");
           }}
+          onOpenPila={() => {
+            setHomeSection({ section: "PILA_OCR" });
+            setActiveModule("OPERACIONES_PILA_AUDITORIA");
+          }}
           onOpenLogistics={() => setActiveModule("LOGISTICA_TRANSPORTE")}
+          onOpenUsers={canAccessModule(currentRole, "USUARIOS_ACCESOS") ? () => setActiveModule("USUARIOS_ACCESOS") : undefined}
         />
       )}
       {activeModule === "MAPA_PROCESOS" && currentRole !== "facilitador_externo" && (

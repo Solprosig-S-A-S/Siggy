@@ -73,6 +73,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
   const [devices, setDevices] = useState<DispositivoTecnologico[]>([]);
   const [bills, setBills] = useState<CuentaCobroFacilitador[]>([]);
   const [scoreLog, setScoreLog] = useState<FacilitatorScoreLogEntry[]>([]);
+  const [activeTab, setActiveTab] = useState<"OPERACION" | "PUNTUACION">("OPERACION");
   const [showEvalForm, setShowEvalForm] = useState(false);
   const [evalType, setEvalType] = useState<ScoreEventType>("POSITIVO");
   const [evalCategory, setEvalCategory] = useState<ScoreEventCategory>("EJECUCION");
@@ -351,8 +352,36 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
       });
     }
 
+    // 6. Archivos y soportes sin cargar (actas, fotos de campo, PDF de cobro o PILA)
+    const missingFiles: string[] = [];
+    if (!person.soporte_pago_url) missingFiles.push("soporte PDF/imagen de PILA");
+    const billsWithoutPdf = bills.filter(
+      (b) => b.estado !== "BORRADOR" && !b.soporte_cuenta_cobro_url,
+    );
+    if (billsWithoutPdf.length > 0) {
+      missingFiles.push(`${billsWithoutPdf.length} PDF de cuenta de cobro`);
+    }
+    const quotesMissingEvidence = personQuotes.filter(
+      (q) =>
+        (q.estado === "DESPACHADO" || q.estado === "EJECUTADO_AUDITADO") &&
+        (!q.acta_asistencia_url || !q.fotos_campo_urls?.length),
+    );
+    if (quotesMissingEvidence.length > 0) {
+      missingFiles.push(`${quotesMissingEvidence.length} acta/foto de campo`);
+    }
+    if (missingFiles.length > 0) {
+      items.push({
+        id: "missing-files",
+        label: "Archivos o soportes sin cargar",
+        status: "warning",
+        detail: `Pendiente subir: ${missingFiles.join(", ")}.`,
+        actionLabel: onOpenPila ? "Gestionar soportes ↗" : undefined,
+        onAction: onOpenPila,
+      });
+    }
+
     return items;
-  }, [person, currentPeriod, upcomingEvents, overdueEvents, personEvents, bills, onOpenUsers, onOpenPila, onOpenBilling, onOpenEvent]);
+  }, [person, currentPeriod, upcomingEvents, overdueEvents, personEvents, personQuotes, bills, onOpenUsers, onOpenPila, onOpenBilling, onOpenEvent]);
 
   const scorecard = useMemo(
     () => (person ? computeFacilitatorScorecard(person, events, bills, scoreLog) : null),
@@ -426,7 +455,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
         style={{ maxWidth: 780, width: "95vw", maxHeight: "88vh", display: "flex", flexDirection: "column", overflow: "hidden" }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="panel-header">
+        <div className="panel-header" style={{ flexShrink: 0 }}>
           <div>
             <span className="panel-step-badge">FICHA OPERATIVA · EQUIPO</span>
             <h3 style={{ margin: "4px 0 2px", fontSize: 17 }}>{person.nombre_completo}</h3>
@@ -437,6 +466,18 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span
+              style={{
+                fontSize: 11.5,
+                fontWeight: 700,
+                padding: "3px 9px",
+                borderRadius: 999,
+                background: `${scorecard.levelColor}18`,
+                color: scorecard.levelColor,
+              }}
+            >
+              {scorecard.score}/100 · {scorecard.levelLabel}
+            </span>
             <span
               className="status-pill"
               data-tone={person.verificado_por_operaciones ? "safe" : "danger"}
@@ -449,8 +490,43 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
           </div>
         </div>
 
+        <div
+          role="tablist"
+          aria-label="Secciones de la ficha del facilitador"
+          style={{
+            display: "flex",
+            gap: 8,
+            padding: "10px 18px",
+            borderBottom: "1px solid var(--border-hairline)",
+            background: "var(--bg-surface-subtle)",
+            flexShrink: 0,
+          }}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "OPERACION"}
+            className={activeTab === "OPERACION" ? "action-btn-primary" : "action-btn-outline"}
+            style={{ fontSize: 12, padding: "6px 12px" }}
+            onClick={() => setActiveTab("OPERACION")}
+          >
+            Resumen, flujo y pendientes
+            {missingCount + warningCount > 0 ? ` (${missingCount + warningCount})` : ""}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "PUNTUACION"}
+            className={activeTab === "PUNTUACION" ? "action-btn-primary" : "action-btn-outline"}
+            style={{ fontSize: 12, padding: "6px 12px" }}
+            onClick={() => setActiveTab("PUNTUACION")}
+          >
+            Puntuación, quejas e historial ({scorecard.score}/100)
+          </button>
+        </div>
+
         <div className="panel-body" style={{ overflowY: "auto", display: "grid", gap: 16 }}>
-          {/* Puntuación y desempeño grabado */}
+          {activeTab === "PUNTUACION" && (
           <div
             style={{
               padding: "14px 16px",
@@ -670,7 +746,10 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
               </div>
             )}
           </div>
+          )}
 
+          {activeTab === "OPERACION" && (
+          <>
           {/* KPIs */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))", gap: 10 }}>
             <div style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid var(--border-hairline)", background: "var(--bg-surface-subtle)" }}>
@@ -935,6 +1014,8 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
             <div style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid var(--border-hairline)", background: "var(--bg-surface-subtle)", fontSize: 12 }}>
               <strong>Datos de liquidación:</strong> {paymentParts.join(" · ")}
             </div>
+          )}
+          </>
           )}
         </div>
       </div>
