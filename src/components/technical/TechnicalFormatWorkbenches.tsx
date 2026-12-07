@@ -2084,174 +2084,227 @@ export function Gps003And011PdtHeaderWorkbench({
       {manage && quickOpen && (
         <form
           onSubmit={createQuickActivityAndAssign}
-          className="technical-inline-grid"
           style={{
+            display: "grid",
+            gap: 14,
             marginTop: 14,
             paddingTop: 14,
             borderTop: "1px solid var(--technical-line)",
           }}
         >
-          <label>
-            <span>Actividad<TechnicalRequiredMark /></span>
-            <input
-              required
-              value={qTitle}
-              onChange={(e) => setQTitle(e.target.value)}
-              placeholder="Ej. Diagnóstico Integral SGI"
-            />
-          </label>
-          <label>
-            <span>Tipo de actividad en el calendario</span>
-            <select value={qCategory} onChange={e => setQCategory(e.target.value as typeof qCategory)}>
-              <option value="reunion_coordinacion">Coordinación y seguimiento</option>
-              <option value="capacitacion">Capacitación</option>
-              <option value="inspeccion">Inspección</option>
-              <option value="auditoria">Auditoría</option>
-            </select>
-          </label>
-          {!scheduleVisit && <label>
-            <span>Mes (AAAA-MM)<TechnicalRequiredMark /></span>
-            <input
-              required
-              type="month"
-              value={qMonth}
-              onChange={(e) => setQMonth(e.target.value)}
-            />
-          </label>}
-          <label>
-            <span>Horas PROG<TechnicalRequiredMark /></span>
-            <input
-              required
-              type="number"
-              min={0.5}
-              step="any"
-              value={qHours}
-              onChange={(e) => setQHours(e.target.value)}
-            />
-          </label>
-          <label>
-            <span>Asignar consultor de una vez (opcional)</span>
-            <select
-              value={qConsultant}
-              onChange={(e) => {
-                setQConsultant(e.target.value);
-                const found = consultants.find((c) => c.id === e.target.value);
-                if (!found?.userId) setScheduleVisit(false);
-                setQRate(found?.hourlyRate == null ? "" : String(found.hourlyRate));
-              }}
-            >
-              <option value="">Dejar sin asignar por ahora</option>
-              {consultants.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} (
-                  {c.hourlyRate
-                    ? `${formatCOPCurrency(c.hourlyRate)}/h`
-                    : "Sin tarifa"}
-                  )
-                </option>
-              ))}
-            </select>
-          </label>
-          {qConsultant && <label>
-            <span>Valor hora consultor (COP)</span>
-            <input
-              type="number"
-              min={0}
-              step="any"
-              value={qRate}
-              onChange={(e) => setQRate(e.target.value)}
-            />
-          </label>}
-          {qConsultant && (consultants.some(person => person.id === qConsultant && person.userId) ? (
-            <label className="technical-check">
-              <input type="checkbox" checked={scheduleVisit} onChange={e => setScheduleVisit(e.target.checked)} />
-              Agendar en el calendario del consultor
-            </label>
-          ) : <p>Este consultor puede recibir horas. Vincula su cuenta en el directorio para agendar visitas.</p>)}
-          {scheduleVisit && <>
-            <label>Fecha de visita<input type="date" required min={data.core.startDate > today() ? data.core.startDate : today()} max={data.core.endDate} value={visitDate} onChange={e => setVisitDate(e.target.value)} /></label>
-            <label>Inicio en Cartagena<input type="time" required value={startTime} onChange={e => setStartTime(e.target.value)} /></label>
-            <label>Fin en Cartagena<input type="time" required value={endTime} onChange={e => setEndOverride(e.target.value)} /></label>
-            <div style={{ gridColumn: "1 / -1" }}>
-              {hasCoordinates(visitLocation) && (
-                <div className="technical-actions">
-                  <span>Lugar de visita: {visitLocation.label || visitLocation.municipality || `${visitLocation.latitude}, ${visitLocation.longitude}`}</span>
-                  <button type="button" onClick={() => setEditingVisitLocation(value => !value)}>
-                    {editingVisitLocation ? "Cerrar mapa" : "Cambiar ubicación"}
-                  </button>
-                </div>
+          <div className="technical-subcard">
+            <h5>1. Datos principales de la actividad</h5>
+            <div className="technical-inline-grid" style={{ margin: 0 }}>
+              <label style={{ gridColumn: "span 2" }}>
+                <span>Actividad<TechnicalRequiredMark /></span>
+                <input
+                  required
+                  value={qTitle}
+                  onChange={(e) => setQTitle(e.target.value)}
+                  placeholder="Ej. Diagnóstico Integral SGI"
+                />
+              </label>
+              <label>
+                <span>Tipo en calendario</span>
+                <select value={qCategory} onChange={e => setQCategory(e.target.value as typeof qCategory)}>
+                  <option value="reunion_coordinacion">Coordinación y seguimiento</option>
+                  <option value="capacitacion">Capacitación</option>
+                  <option value="inspeccion">Inspección</option>
+                  <option value="auditoria">Auditoría</option>
+                </select>
+              </label>
+              {!scheduleVisit && (
+                <label>
+                  <span>Mes (AAAA-MM)<TechnicalRequiredMark /></span>
+                  <input
+                    required
+                    type="month"
+                    value={qMonth}
+                    onChange={(e) => setQMonth(e.target.value)}
+                  />
+                </label>
               )}
-              {(editingVisitLocation || !hasCoordinates(visitLocation)) && (
-                <CoordinateLocationPicker value={visitLocation} onChange={setVisitLocation} />
+              <label>
+                <span>Horas programadas<TechnicalRequiredMark /></span>
+                <input
+                  required
+                  type="number"
+                  min={0.5}
+                  step="any"
+                  placeholder="Ej. 4"
+                  value={qHours}
+                  onChange={(e) => setQHours(e.target.value)}
+                />
+              </label>
+            </div>
+          </div>
+
+          <div className="technical-subcard">
+            <h5>2. Consultor y agenda (opcional)</h5>
+            <div className="technical-inline-grid" style={{ margin: 0 }}>
+              <label>
+                <span>Consultor asignado</span>
+                <select
+                  value={qConsultant}
+                  onChange={(e) => {
+                    setQConsultant(e.target.value);
+                    const found = consultants.find((c) => c.id === e.target.value);
+                    if (!found?.userId) setScheduleVisit(false);
+                    setQRate(found?.hourlyRate == null ? "" : String(found.hourlyRate));
+                  }}
+                >
+                  <option value="">Dejar sin asignar por ahora</option>
+                  {consultants.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} (
+                      {c.hourlyRate
+                        ? `${formatCOPCurrency(c.hourlyRate)}/h`
+                        : "Sin tarifa"}
+                      )
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {qConsultant && (
+                <label>
+                  <span>Valor hora consultor (COP)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={qRate}
+                    onChange={(e) => setQRate(e.target.value)}
+                  />
+                </label>
               )}
             </div>
-          </>}
-          <details className="technical-form-details" style={{ gridColumn: "1 / -1" }}>
-            <summary>Detalles del plan de trabajo</summary>
-            <div className="technical-inline-grid">
-                <label style={{ gridColumn: "1 / -1" }}>
-                  <span>Autocompletar desde plantilla oficial (opcional)</span>
-                  <select
-                    defaultValue=""
-                    onChange={(e) => {
-                      const tpl = GPS_FOR_003_PDT_TEMPLATES[Number(e.target.value)];
-                      if (!tpl) return;
-                      setQTitle(tpl.title);
-                      setQReq(`${tpl.chapter} · ${tpl.requirement} (${tpl.process})`);
-                      setQAction(tpl.action);
-                      setQDeliv(tpl.deliverables);
-                      setQHours(String(tpl.suggestedHours));
-                    }}
-                  >
-                    <option value="">Seleccionar capítulo GPS-FOR-003 o fase GPS-FOR-011…</option>
-                    {GPS_FOR_003_PDT_TEMPLATES.map((tpl, i) => (
-                      <option key={i} value={i}>
-                        {tpl.chapter} — {tpl.title} ({tpl.suggestedHours}h)
-                      </option>
-                    ))}
-                  </select>
+            {qConsultant && (
+              consultants.some(person => person.id === qConsultant && person.userId) ? (
+                <label className="technical-check" style={{ marginTop: 4 }}>
+                  <input type="checkbox" checked={scheduleVisit} onChange={e => setScheduleVisit(e.target.checked)} />
+                  Agendar de una vez en el calendario del consultor
                 </label>
-                <label><span>Orden que respalda la actividad</span>
-                  <select value={qOrderId} onChange={e => setQOrderId(e.target.value)}>
-                    <option value="">Sin orden vinculada</option>
-                    {data.orders.filter(o => o.status === "active" || o.status === "provisional").map(o => <option key={o.id} value={o.id}>{o.reference} · {o.arl}</option>)}
-                  </select>
+              ) : (
+                <p style={{ margin: 0, fontSize: 12.5, color: "var(--ink-muted)" }}>
+                  Este consultor puede recibir horas. Vincula su cuenta en Usuarios y accesos para agendar visitas.
+                </p>
+              )
+            )}
+            {scheduleVisit && (
+              <div className="technical-inline-grid" style={{ margin: "4px 0 0" }}>
+                <label>
+                  <span>Fecha de visita</span>
+                  <input type="date" required min={data.core.startDate > today() ? data.core.startDate : today()} max={data.core.endDate} value={visitDate} onChange={e => setVisitDate(e.target.value)} />
                 </label>
                 <label>
-                  <span>Fecha entrega</span>
-                  <input
-                    type="date"
-                    value={qDue}
-                    onChange={(e) => setQDue(e.target.value)}
-                  />
+                  <span>Inicio (Cartagena)</span>
+                  <input type="time" required value={startTime} onChange={e => setStartTime(e.target.value)} />
                 </label>
                 <label>
-                  <span>Requisito / Proceso participante</span>
-                  <input
-                    value={qReq}
-                    onChange={(e) => setQReq(e.target.value)}
-                    placeholder="Ej. Todos los procesos / 4.1 Contexto"
-                  />
+                  <span>Fin (Cartagena)</span>
+                  <input type="time" required value={endTime} onChange={e => setEndOverride(e.target.value)} />
                 </label>
-                <label>
-                  <span>Entregable requerido para reconocer horas</span>
-                  <input
-                    value={qDeliv}
-                    onChange={(e) => setQDeliv(e.target.value)}
-                    placeholder="Ej. Informe de diagnóstico y PDT"
-                  />
-                </label>
-                <label style={{ gridColumn: "1 / -1" }}>
-                  <span>Acción acordada</span>
-                  <input
-                    value={qAction}
-                    onChange={(e) => setQAction(e.target.value)}
-                    placeholder="Descripción clara de la acción a ejecutar"
-                  />
-                </label>
+                <div style={{ gridColumn: "1 / -1" }}>
+                  {hasCoordinates(visitLocation) && (
+                    <div className="technical-actions">
+                      <span>Lugar de visita: {visitLocation.label || visitLocation.municipality || `${visitLocation.latitude}, ${visitLocation.longitude}`}</span>
+                      <button type="button" onClick={() => setEditingVisitLocation(value => !value)}>
+                        {editingVisitLocation ? "Cerrar mapa" : "Cambiar ubicación"}
+                      </button>
+                    </div>
+                  )}
+                  {(editingVisitLocation || !hasCoordinates(visitLocation)) && (
+                    <CoordinateLocationPicker value={visitLocation} onChange={setVisitLocation} />
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <details className="technical-subcard">
+            <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: 13.5, color: "var(--technical-ink)" }}>
+              3. Detalles del plan de trabajo y plantillas (opcional)
+            </summary>
+            <div className="technical-inline-grid" style={{ margin: "6px 0 0" }}>
+              <label style={{ gridColumn: "1 / -1" }}>
+                <span>Autocompletar desde plantilla oficial</span>
+                <select
+                  defaultValue=""
+                  onChange={(e) => {
+                    const tpl = GPS_FOR_003_PDT_TEMPLATES[Number(e.target.value)];
+                    if (!tpl) return;
+                    setQTitle(tpl.title);
+                    setQReq(`${tpl.chapter} · ${tpl.requirement} (${tpl.process})`);
+                    setQAction(tpl.action);
+                    setQDeliv(tpl.deliverables);
+                    setQHours(String(tpl.suggestedHours));
+                  }}
+                >
+                  <option value="">Seleccionar capítulo GPS-FOR-003 o fase GPS-FOR-011…</option>
+                  {GPS_FOR_003_PDT_TEMPLATES.map((tpl, i) => (
+                    <option key={i} value={i}>
+                      {tpl.chapter} — {tpl.title} ({tpl.suggestedHours}h)
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Orden que respalda la actividad</span>
+                <select value={qOrderId} onChange={e => setQOrderId(e.target.value)}>
+                  <option value="">Sin orden vinculada</option>
+                  {data.orders.filter(o => o.status === "active" || o.status === "provisional").map(o => <option key={o.id} value={o.id}>{o.reference} · {o.arl}</option>)}
+                </select>
+              </label>
+              <label>
+                <span>Fecha de entrega</span>
+                <input
+                  type="date"
+                  value={qDue}
+                  onChange={(e) => setQDue(e.target.value)}
+                />
+              </label>
+              <label>
+                <span>Requisito / Proceso participante</span>
+                <input
+                  value={qReq}
+                  onChange={(e) => setQReq(e.target.value)}
+                  placeholder="Ej. Todos los procesos / 4.1 Contexto"
+                />
+              </label>
+              <label>
+                <span>Entregable requerido para reconocer horas</span>
+                <input
+                  value={qDeliv}
+                  onChange={(e) => setQDeliv(e.target.value)}
+                  placeholder="Ej. Informe de diagnóstico y PDT"
+                />
+              </label>
+              <label style={{ gridColumn: "1 / -1" }}>
+                <span>Acción acordada</span>
+                <input
+                  value={qAction}
+                  onChange={(e) => setQAction(e.target.value)}
+                  placeholder="Descripción clara de la acción a ejecutar"
+                />
+              </label>
             </div>
           </details>
-          <div className="technical-actions" style={{ alignSelf: "end" }}>
+
+          <div
+            className="technical-actions"
+            style={{
+              justifyContent: "flex-end",
+              paddingTop: 10,
+              borderTop: "1px solid var(--technical-line)",
+            }}
+          >
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setQuickOpen(false)}
+            >
+              Cancelar
+            </button>
             <button
               type="submit"
               className="action-btn-primary"
