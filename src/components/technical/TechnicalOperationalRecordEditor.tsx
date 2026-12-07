@@ -40,16 +40,143 @@ export function TechnicalOperationalRecordEditor({ kind, data, values, rows, onV
       <summary>Más datos del formato</summary>
       <div className="technical-inline-grid">{fields.filter(field => !isCore(field)).map(renderField)}</div>
     </details>
-    {TECHNICAL_RECORD_TABLES[kind].map((table) => <details key={table.key} className="technical-record-table technical-form-details" open={table.key === primaryTable[kind]}>
-      <summary>{table.label}{rows[table.key]?.length ? ` (${rows[table.key].length})` : ""}</summary>
-      <div>
-      <div className="technical-table-scroll"><table className="technical-matrix-table"><thead><tr>{table.columns.map((c) => <th key={c.key}>{c.label}</th>)}<th>Acción</th></tr></thead>
-        <tbody>{(rows[table.key] || []).map((row, index) => <tr key={index}>{table.columns.map((column) => <td key={column.key}>{input(column, row[column.key], (value) => onRows({ ...rows, [table.key]: (rows[table.key] || []).map((current, i) => i === index ? { ...current, [column.key]: value } : current) }), `${table.label}, fila ${index + 1}, ${column.label}`)}</td>)}<td><button type="button" aria-label={`Quitar fila ${index + 1} de ${table.label}`} onClick={() => onRows({ ...rows, [table.key]: rows[table.key].filter((_, i) => i !== index) })}>Quitar</button></td></tr>)}</tbody>
-      </table></div>
-      <button type="button" disabled={(rows[table.key]?.length || 0) >= 100} onClick={() => onRows({ ...rows, [table.key]: [...(rows[table.key] || []), {}] })}>+ Añadir fila a {table.label.toLowerCase()}</button>
-      {table.key === "work" && <p className="technical-muted">Horas presenciales: {(rows.work || []).reduce((s, r) => s + Number(r.onSiteHours || 0), 0)} · Horas virtuales: {(rows.work || []).reduce((s, r) => s + Number(r.remoteHours || 0), 0)}</p>}
-      </div>
-    </details>)}
+    {TECHNICAL_RECORD_TABLES[kind].map((table) => {
+      const tableRows = rows[table.key] || [];
+      const useCardRows = table.columns.length > 3;
+      const isWideColumn = (col: TechnicalRecordField) =>
+        col.type === "textarea" ||
+        /observ|desc|detail|action|commit|deliver|risk|topic|note|finding|result/i.test(col.key);
+      return (
+        <details key={table.key} className="technical-record-table technical-form-details" open={table.key === primaryTable[kind]}>
+          <summary>{table.label}{tableRows.length ? ` (${tableRows.length})` : ""}</summary>
+          <div style={{ display: "grid", gap: 12, paddingTop: 6 }}>
+            {useCardRows ? (
+              tableRows.length === 0 ? (
+                <p className="technical-muted" style={{ margin: 0 }}>
+                  Sin registros todavía. Agrega uno con el botón inferior.
+                </p>
+              ) : (
+                <div style={{ display: "grid", gap: 12 }}>
+                  {tableRows.map((row, index) => (
+                    <div key={index} className="technical-subcard">
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 8,
+                          paddingBottom: 6,
+                          borderBottom: "1px solid var(--technical-line)",
+                        }}
+                      >
+                        <strong style={{ fontSize: 13, color: "var(--technical-ink)" }}>
+                          {table.label} · #{index + 1}
+                        </strong>
+                        <button
+                          type="button"
+                          aria-label={`Quitar fila ${index + 1} de ${table.label}`}
+                          onClick={() =>
+                            onRows({
+                              ...rows,
+                              [table.key]: tableRows.filter((_, i) => i !== index),
+                            })
+                          }
+                        >
+                          Quitar
+                        </button>
+                      </div>
+                      <div className="technical-inline-grid" style={{ margin: 0 }}>
+                        {table.columns.map((column) => (
+                          <label
+                            key={column.key}
+                            style={isWideColumn(column) ? { gridColumn: "1 / -1" } : undefined}
+                          >
+                            <span>{column.label}</span>
+                            {input(
+                              column,
+                              row[column.key],
+                              (value) =>
+                                onRows({
+                                  ...rows,
+                                  [table.key]: tableRows.map((current, i) =>
+                                    i === index ? { ...current, [column.key]: value } : current,
+                                  ),
+                                }),
+                              `${table.label}, fila ${index + 1}, ${column.label}`,
+                            )}
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : (
+              <div className="technical-table-scroll">
+                <table className="technical-matrix-table">
+                  <thead>
+                    <tr>
+                      {table.columns.map((c) => <th key={c.key}>{c.label}</th>)}
+                      <th>Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tableRows.map((row, index) => (
+                      <tr key={index}>
+                        {table.columns.map((column) => (
+                          <td key={column.key}>
+                            {input(
+                              column,
+                              row[column.key],
+                              (value) =>
+                                onRows({
+                                  ...rows,
+                                  [table.key]: tableRows.map((current, i) =>
+                                    i === index ? { ...current, [column.key]: value } : current,
+                                  ),
+                                }),
+                              `${table.label}, fila ${index + 1}, ${column.label}`,
+                            )}
+                          </td>
+                        ))}
+                        <td>
+                          <button
+                            type="button"
+                            aria-label={`Quitar fila ${index + 1} de ${table.label}`}
+                            onClick={() =>
+                              onRows({
+                                ...rows,
+                                [table.key]: tableRows.filter((_, i) => i !== index),
+                              })
+                            }
+                          >
+                            Quitar
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div>
+              <button
+                type="button"
+                disabled={tableRows.length >= 100}
+                onClick={() => onRows({ ...rows, [table.key]: [...tableRows, {}] })}
+              >
+                + Añadir registro a {table.label.toLowerCase()}
+              </button>
+            </div>
+            {table.key === "work" && (
+              <p className="technical-muted" style={{ margin: 0 }}>
+                Horas presenciales: {(rows.work || []).reduce((s, r) => s + Number(r.onSiteHours || 0), 0)} · Horas virtuales: {(rows.work || []).reduce((s, r) => s + Number(r.remoteHours || 0), 0)}
+              </p>
+            )}
+          </div>
+        </details>
+      );
+    })}
   </div>;
 }
 

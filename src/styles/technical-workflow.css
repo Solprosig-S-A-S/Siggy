@@ -793,8 +793,8 @@
   backdrop-filter: blur(3px);
 }
 .technical-form {
-  width: min(850px, 100%);
-  max-height: calc(100dvh - 44px);
+  width: min(1040px, 96vw);
+  max-height: calc(100dvh - 36px);
   overflow: auto;
   background: var(--bg-surface, #fff);
   border-radius: 14px;
@@ -803,6 +803,7 @@
 .technical-form > header {
   position: sticky;
   top: 0;
+  z-index: 10;
   background: var(--bg-surface, #fff);
   padding: 20px 26px;
   border-bottom: 1px solid var(--technical-line);
