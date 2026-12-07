@@ -526,9 +526,16 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
                     <span>Tipo de registro</span>
                     <select
                       className="input-clean"
-                      value={evalType}
+                      value={evalType === "NO_CONFORMIDAD" && evalCategory === "SATISFACCION_CLIENTE" ? "QUEJA_CLIENTE" : evalType}
                       onChange={(e) => {
-                        const next = e.target.value as ScoreEventType;
+                        const raw = e.target.value;
+                        if (raw === "QUEJA_CLIENTE") {
+                          setEvalType("NO_CONFORMIDAD");
+                          setEvalCategory("SATISFACCION_CLIENTE");
+                          setEvalPoints(15);
+                          return;
+                        }
+                        const next = raw as ScoreEventType;
                         setEvalType(next);
                         if (next === "INCUMPLIMIENTO" || next === "NO_CONFORMIDAD") {
                           setEvalPoints(10);
@@ -539,6 +546,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
                     >
                       <option value="POSITIVO">Mérito / Logro (+)</option>
                       <option value="SATISFACCION">Buena evaluación cliente (+)</option>
+                      <option value="QUEJA_CLIENTE">Queja de cliente (-15 pts)</option>
                       <option value="INCUMPLIMIENTO">Incumplimiento / No hecho (-)</option>
                       <option value="NO_CONFORMIDAD">Hallazgo / Mal ejecutado (-)</option>
                       <option value="AJUSTE_DIRECCION">Ajuste de Dirección (+/-)</option>
