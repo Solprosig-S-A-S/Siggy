@@ -141,10 +141,11 @@ Deno.serve(async (req) => {
         ]);
       if (error)
         throw new AccessError("No se pudo consultar el directorio.", 503);
+      const includePaymentProfile = canManageTechnicalFinance(actor);
       const { data: consultants, error: consultantsError } = await context.admin
         .from("facilitadores")
         .select(
-          "id,user_id,nombre_completo,activo,linea_operativa,technical_level,tarifa_hora",
+          "id,user_id,nombre_completo,activo,linea_operativa,technical_level,tarifa_hora,documento_identidad,licencia_sst_numero,tipo_documento,rut_numero,regimen_tributario,banco_nombre,tipo_cuenta_bancaria,numero_cuenta_bancaria,titular_cuenta,eps_nombre,arl_nombre,afp_nombre",
         )
         .in("linea_operativa", ["TECNICA_HIGIENE", "MIXTA"]);
       if (consultantsError)
@@ -170,6 +171,24 @@ Deno.serve(async (req) => {
               active: row.activo,
               level: row.technical_level,
               hourlyRate: row.tarifa_hora,
+              ...(includePaymentProfile || row.user_id === actor.id
+                ? {
+                    paymentProfile: {
+                      documentType: row.tipo_documento || "CC",
+                      documentNumber: row.documento_identidad || "",
+                      rutNumber: row.rut_numero || "",
+                      taxRegime: row.regimen_tributario || "",
+                      sstLicense: row.licencia_sst_numero || "",
+                      bankName: row.banco_nombre || "",
+                      accountType: row.tipo_cuenta_bancaria || "",
+                      accountNumber: row.numero_cuenta_bancaria || "",
+                      accountHolder: row.titular_cuenta || "",
+                      eps: row.eps_nombre || "",
+                      arl: row.arl_nombre || "",
+                      afp: row.afp_nombre || "",
+                    },
+                  }
+                : {}),
             })),
           ],
         },
@@ -193,6 +212,26 @@ Deno.serve(async (req) => {
           (!(input.hourlyRate >= 0) || !Number.isFinite(input.hourlyRate)))
       )
         throw new AccessError("Revisa nivel, tarifa y motivo.", 400);
+      const rawProfile =
+        input.paymentProfile && typeof input.paymentProfile === "object"
+          ? input.paymentProfile
+          : null;
+      const cleanProfile = rawProfile
+        ? {
+            documentType: String(rawProfile.documentType ?? "CC").trim().slice(0, 20),
+            documentNumber: String(rawProfile.documentNumber ?? "").trim().slice(0, 40),
+            rutNumber: String(rawProfile.rutNumber ?? "").trim().slice(0, 40),
+            taxRegime: String(rawProfile.taxRegime ?? "").trim().slice(0, 60),
+            sstLicense: String(rawProfile.sstLicense ?? "").trim().slice(0, 80),
+            bankName: String(rawProfile.bankName ?? "").trim().slice(0, 80),
+            accountType: String(rawProfile.accountType ?? "").trim().slice(0, 40),
+            accountNumber: String(rawProfile.accountNumber ?? "").trim().slice(0, 50),
+            accountHolder: String(rawProfile.accountHolder ?? "").trim().slice(0, 140),
+            eps: String(rawProfile.eps ?? "").trim().slice(0, 80),
+            arl: String(rawProfile.arl ?? "").trim().slice(0, 80),
+            afp: String(rawProfile.afp ?? "").trim().slice(0, 80),
+          }
+        : null;
       const { error } = await context.admin.rpc("set_technical_consultant", {
         p_id: input.id,
         p_actor: actor.id,
@@ -200,6 +239,7 @@ Deno.serve(async (req) => {
         p_level: input.level,
         p_rate: input.hourlyRate,
         p_reason: input.reason,
+        p_payment_profile: cleanProfile,
       });
       if (error) throw new AccessError(error.message, 400);
       return jsonResponse({ saved: true }, 200, cors);

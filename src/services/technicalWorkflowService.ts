@@ -22,6 +22,7 @@ import {
 import type {
   TechnicalActor,
   TechnicalCommand,
+  TechnicalConsultantPaymentProfile,
   TechnicalDirectoryPerson,
   TechnicalEnvelope,
 } from "../../supabase/functions/_shared/technicalWorkflow.ts";
@@ -447,6 +448,7 @@ export async function saveTechnicalConsultant(
   level: string,
   hourlyRate: number | null,
   reason: string,
+  paymentProfile?: TechnicalConsultantPaymentProfile,
 ) {
   const guard = captureAccountGuard();
   await request({
@@ -456,6 +458,7 @@ export async function saveTechnicalConsultant(
     level,
     hourlyRate,
     reason,
+    paymentProfile,
   });
   guard();
 }
