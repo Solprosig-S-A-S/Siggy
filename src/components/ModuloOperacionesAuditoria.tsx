@@ -30,6 +30,7 @@ interface ModuloOperacionesAuditoriaProps {
   onRadicarPaqueteSura: () => void;
   onTogglePilaVerification: (id: string) => void | Promise<void>;
   onSaveFacilitador?: (facilitador: FacilitadorConPila) => void | Promise<void>;
+  onInspectFacilitator?: (facilitador: FacilitadorConPila) => void;
 }
 
 export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProps> = ({
@@ -43,6 +44,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
   onRadicarPaqueteSura,
   onTogglePilaVerification,
   onSaveFacilitador,
+  onInspectFacilitator,
 }) => {
   const [showRegisterModal, setShowRegisterModal] = useState<boolean>(false);
   const [formNombre, setFormNombre] = useState<string>("");
@@ -542,7 +544,25 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                   filteredFacilitadores.map((f) => (
                   <tr key={f.id}>
                     <td>
-                      <strong>{f.nombre_completo}</strong>
+                      {onInspectFacilitator ? (
+                        <button
+                          type="button"
+                          onClick={() => onInspectFacilitator(f)}
+                          style={{
+                            all: "unset",
+                            cursor: "pointer",
+                            fontWeight: 700,
+                            color: "var(--ink-primary)",
+                            textDecoration: "underline",
+                            textUnderlineOffset: 3,
+                          }}
+                          title="Ver agenda, proyectos, equipos y carga de esta persona"
+                        >
+                          {f.nombre_completo}
+                        </button>
+                      ) : (
+                        <strong>{f.nombre_completo}</strong>
+                      )}
                       <div className="text-muted" style={{ fontSize: 11 }}>
                         CC {f.documento_identidad} · {f.email}
                       </div>

@@ -72,6 +72,10 @@ const AppTutorial = React.lazy(() => import("./components/AppTutorial").then(mod
 const TechnicalLineModule=React.lazy(()=>import("./components/technical/TechnicalLineModule").then(module=>({default:module.TechnicalLineModule})));
 const TechnicalConsultantArea=React.lazy(()=>import("./components/technical/TechnicalConsultantArea").then(module=>({default:module.TechnicalConsultantArea})));
 const TechnicalInbox=React.lazy(()=>import("./components/technical/TechnicalInbox").then(module=>({default:module.TechnicalInbox})));
+const GlobalQuickSearch = React.lazy(() => import("./components/GlobalQuickSearch").then(module => ({ default: module.GlobalQuickSearch })));
+const PersonWorkloadModal = React.lazy(() => import("./components/PersonWorkloadModal").then(module => ({ default: module.PersonWorkloadModal })));
+const LineProgressStrip = React.lazy(() => import("./components/LineProgressStrip").then(module => ({ default: module.LineProgressStrip })));
+const OperationalAlertsPopover = React.lazy(() => import("./components/OperationalAlertsPopover").then(module => ({ default: module.OperationalAlertsPopover })));
 import { bogotaDate, bogotaTime, getActualLocalEvents, loadLudicaCalendar, LudicaCalendarEvent } from "./services/ludicaCalendarService";
 import { budgetCosts, budgetFromRequestedRows, budgetHistory, readQuoteBudget, readRequestedQuoteRows, type QuoteBudget, type RequestedQuoteRow } from "./services/quoteBudget";
 import { GeminiRequestError } from "./services/geminiClient";
@@ -156,6 +160,19 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     facilitadorNombre?: string;
     requestKey?: string;
   } | null>(null);
+  const [showQuickSearch, setShowQuickSearch] = useState(false);
+  const [selectedWorkloadPerson, setSelectedWorkloadPerson] = useState<FacilitadorConPila | null>(null);
+
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setShowQuickSearch((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  }, []);
 
   const setActiveModule = (module: ActiveModule) => {
     if (!canAccessModule(currentRole, module)) {
@@ -1931,7 +1948,47 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         onToggleTheme={handleToggleTheme}
         onOpenAuthModal={() => setShowAuthModal(true)}
         onOpenCloudModal={() => setShowCloudModal(!showCloudModal)}
-        extraActions={currentRole!=="ludica_vivencial"?<React.Suspense fallback={null}><TechnicalInbox identity={identity} onOpen={openTechnicalNotification}/></React.Suspense>:null}
+        extraActions={
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <button
+              type="button"
+              className="action-btn-outline"
+              style={{ fontSize: 12, padding: "5px 10px", whiteSpace: "nowrap" }}
+              title="Búsqueda rápida en toda la plataforma (Ctrl + K)"
+              onClick={() => setShowQuickSearch(true)}
+            >
+              Buscar · Ctrl+K
+            </button>
+            {currentRole !== "facilitador_externo" && (
+              <React.Suspense fallback={null}>
+                <OperationalAlertsPopover
+                  role={currentRole}
+                  facilitators={facilitadores}
+                  events={scheduledActivities}
+                  orders={ordenesLogistica}
+                  quotes={cotizacionesGuardadas}
+                  onOpenPila={() => {
+                    setHomeSection({ section: "PILA_OCR" });
+                    setActiveModule("OPERACIONES_PILA_AUDITORIA");
+                  }}
+                  onOpenLogistics={() => setActiveModule("LOGISTICA_TRANSPORTE")}
+                  onOpenAgenda={(code) => {
+                    setAgendaRequestCode(code ?? null);
+                    setAgendaFocusId(null);
+                    setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
+                  }}
+                  onOpenPerson={(person) => setSelectedWorkloadPerson(person)}
+                  onNavigateModule={(mod) => setActiveModule(mod)}
+                />
+              </React.Suspense>
+            )}
+            {currentRole !== "ludica_vivencial" ? (
+              <React.Suspense fallback={null}>
+                <TechnicalInbox identity={identity} onOpen={openTechnicalNotification} />
+              </React.Suspense>
+            ) : null}
+          </div>
+        }
         onOpenMobileSheet={() => setIsMobileSheetOpen(true)}
       />
 
@@ -2067,6 +2124,17 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             if (notification) openTechnicalNotification(notification);
             else setActiveModule(module);
           }} />
+      )}
+      {activeModule === "MAPA_PROCESOS" && currentRole !== "facilitador_externo" && (
+        <LineProgressStrip
+          role={currentRole}
+          quotes={cotizacionesGuardadas}
+          events={scheduledActivities}
+          facilitators={facilitadores}
+          orders={ordenesLogistica}
+          onNavigateModule={(mod) => setActiveModule(mod)}
+          onOpenPerson={(person) => setSelectedWorkloadPerson(person)}
+        />
       )}
       {activeModule === "MAPA_PROCESOS" && currentRole !== "facilitador_externo" && (
         <ServiceLifecycleTracker
@@ -2422,6 +2490,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             onRadicarPaqueteSura={handleRadicarPaqueteSura}
             onTogglePilaVerification={toggleOperacionesPilaVerification}
             onSaveFacilitador={handleSaveFacilitador}
+            onInspectFacilitator={(person) => setSelectedWorkloadPerson(person)}
           />
         </main>
       )}
@@ -2587,6 +2656,56 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         <button className="m-nav-item" type="button" onClick={() => setIsMobileSheetOpen(true)}>Menú</button>
       </nav>
       {isMobileSheetOpen && <div className="account-navigation-overlay" onClick={() => setIsMobileSheetOpen(false)}><div ref={navigationDialog} className="account-navigation-sheet" role="dialog" aria-modal="true" aria-label="Mi cuenta y navegación" onClick={event => event.stopPropagation()}><header><div><strong>{identity.displayName}</strong><p>{ROLE_LABELS[currentRole]}</p></div><button type="button" aria-label="Cerrar menú" onClick={() => setIsMobileSheetOpen(false)}>X</button></header><nav>{([ ["MAPA_PROCESOS", "Mapa de procesos"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["BATCH_MASIVO_SURA", "Lotes"], ["LUDICA_ESTUDIO_PEDAGOGICO", currentRole === "tecnica_higiene" ? "Agenda · Línea B" : "Agenda y lúdica"], ["TECNICA_CONSULTORIA_SST", "Consultoría técnica"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones y PILA"], ["LOGISTICA_TRANSPORTE", "Logística"], ["FACILITADOR_PORTAL", "Portal del facilitador"], ["DIRECCION_GOBERNANZA_RAG", "Gobernanza"], ["USUARIOS_ACCESOS", "Usuarios y accesos"], ["TUTORIAL", "Tutorial"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).map(([module, label]) => <button type="button" key={module} aria-current={activeModule === module ? "page" : undefined} onClick={() => { setActiveModule(module); setIsMobileSheetOpen(false); }}>{label}</button>)}</nav><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowCloudModal(true); window.scrollTo(0, 0); }}>Sincronización</button><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowAuthModal(true); }}>Mi cuenta</button><button className="action-btn-outline" type="button" onClick={onSignOut}>Cerrar sesión</button></div></div>}
+      {showQuickSearch && (
+        <React.Suspense fallback={null}>
+          <GlobalQuickSearch
+            open={showQuickSearch}
+            onClose={() => setShowQuickSearch(false)}
+            role={currentRole}
+            quotes={cotizacionesGuardadas}
+            events={scheduledActivities}
+            facilitators={currentRole === "facilitador_externo" ? facilitadores.filter(row => row.id === identity.facilitatorId) : facilitadores}
+            orders={ordenesLogistica}
+            onNavigateModule={(mod) => setActiveModule(mod)}
+            onOpenQuote={(quote) => {
+              handleLoadSavedQuoteIntoTriPanel(quote);
+              setActiveModule("COTIZADOR_TRI_PANEL");
+            }}
+            onOpenEvent={(ev) => {
+              setAgendaFocusId(ev.id);
+              setAgendaRequestCode(null);
+              setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
+            }}
+            onOpenPerson={(person) => setSelectedWorkloadPerson(person)}
+            onOpenLogistics={() => setActiveModule("LOGISTICA_TRANSPORTE")}
+          />
+        </React.Suspense>
+      )}
+      {selectedWorkloadPerson && (
+        <React.Suspense fallback={null}>
+          <PersonWorkloadModal
+            person={selectedWorkloadPerson}
+            onClose={() => setSelectedWorkloadPerson(null)}
+            events={scheduledActivities}
+            quotes={cotizacionesGuardadas}
+            canSeeFinancials={canSeeFinancials}
+            onOpenEvent={(eventId) => {
+              setAgendaFocusId(eventId);
+              setAgendaRequestCode(null);
+              setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
+            }}
+            onOpenTechnical={canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST") ? openTechnicalAssignment : undefined}
+            onOpenQuote={canAccessModule(currentRole, "COTIZADOR_TRI_PANEL") ? (quote) => {
+              handleLoadSavedQuoteIntoTriPanel(quote);
+              setActiveModule("COTIZADOR_TRI_PANEL");
+            } : undefined}
+            onOpenPila={canAccessModule(currentRole, "OPERACIONES_PILA_AUDITORIA") ? () => {
+              setHomeSection({ section: "PILA_OCR" });
+              setActiveModule("OPERACIONES_PILA_AUDITORIA");
+            } : undefined}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 }
