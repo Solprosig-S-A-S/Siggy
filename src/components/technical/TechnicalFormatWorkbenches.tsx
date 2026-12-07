@@ -3004,27 +3004,41 @@ export function GpsDocumentsLauncherBar({
   actor: TechnicalActor;
   busy: boolean;
   onOpenModal: (kind: TechnicalFormKind, item: Record<string, unknown>) => void;
-  onSection: (section: "plan" | "reports") => void;
+  onSection: (section: "plan" | "reports" | "execution") => void;
 }) {
   const launch = (type: TechnicalDocument["type"], label: string) => {
     const tpl = buildOfficialDocumentTemplateContent(type);
+    const activeAssignments = data.assignments.filter((a) => a.status !== "cancelled");
     const firstAssign =
-      data.assignments.find((a) => a.facilitatorId === actor.facilitatorId) ||
-      data.assignments[0];
+      activeAssignments.find((a) => a.facilitatorId === actor.facilitatorId) ||
+      activeAssignments[0] ||
+      null;
     const firstAct =
-      data.activities.find((a) => a.id === firstAssign?.activityId) ||
-      data.activities[0];
+      data.activities.find((a) => a.id === firstAssign?.activityId && a.status !== "cancelled") ||
+      data.activities.find((a) => a.status !== "cancelled") ||
+      null;
+    const latestExec =
+      data.executions
+        .filter((e) => !firstAssign || e.assignmentId === firstAssign.id)
+        .slice()
+        .sort((a, b) => b.date.localeCompare(a.date))[0] ||
+      data.executions[0] ||
+      null;
+    const openCommitments = data.issues
+      .filter((i) => i.status !== "closed" && i.title?.trim())
+      .map((i) => `• ${i.title.trim()}${i.owner ? ` (${i.owner})` : ""}`)
+      .join("\n");
     onOpenModal("document", {
       id: crypto.randomUUID(),
-      assignmentId: null,
-      activityId: null,
-      executionId: null,
+      assignmentId: firstAssign?.id ?? null,
+      activityId: firstAct?.id ?? null,
+      executionId: latestExec?.id ?? null,
       type,
-      title: `${label} — ${data.core.company}`,
+      title: `${label} — ${data.core.company}${firstAct ? ` (${firstAct.title})` : ""}`,
       period: firstAct?.month || today().slice(0, 7),
-      summary: "",
-      results: "",
-      commitments: "",
+      summary: firstAct?.action || firstAct?.description || "",
+      results: latestExec?.result || "",
+      commitments: openCommitments,
       attachments: [],
       templateName: tpl.templateName,
       officialTemplatePending: false,
@@ -3039,47 +3053,77 @@ export function GpsDocumentsLauncherBar({
 
   return (
     <section className="technical-surface" style={{ marginBottom: 14 }}>
-      <header>
+      <header style={{ alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <div>
-          <small>SERVICIOS Y SEGUIMIENTO DEL PROYECTO</small>
-          <h3>Registrar el servicio prestado o el seguimiento semanal</h3>
+          <small>REGISTRO DE EVIDENCIAS Y REPORTES</small>
+          <h3 style={{ marginTop: 2 }}>¿Qué deseas registrar en este proyecto?</h3>
         </div>
       </header>
       <div
-        className="technical-actions"
-        style={{ marginTop: 10, flexWrap: "wrap" }}
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
+          gap: 12,
+          marginTop: 12,
+        }}
       >
-        <button
-          type="button"
-          className="action-btn-primary"
-          disabled={busy}
-          onClick={() => launch("visit_record", "Acta de Servicios GPS-FOR-001")}
-        >
-          + Registrar servicio / reunión (001)
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() =>
-            launch("weekly_report", "Reporte Semanal In Situ GPS-FOR-004")
-          }
-        >
-          + Registrar seguimiento semanal (004)
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => onSection("plan")}
-        >
-          Ver actividades y cronograma del proyecto →
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => onSection("reports")}
-        >
-          Ver avance del proyecto →
-        </button>
+        <div className="technical-subcard">
+          <h5>Acta de servicio o reunión (GPS-FOR-001)</h5>
+          <p style={{ margin: 0, fontSize: 12.5, color: "var(--ink-secondary)" }}>
+            Registra una visita, reunión en sitio, asistentes, temas tratados y compromisos acordados.
+          </p>
+          <div>
+            <button
+              type="button"
+              className="action-btn-primary"
+              disabled={busy}
+              onClick={() => launch("visit_record", "Acta de Servicios GPS-FOR-001")}
+            >
+              + Registrar acta (001)
+            </button>
+          </div>
+        </div>
+        <div className="technical-subcard">
+          <h5>Reporte semanal in situ (GPS-FOR-004)</h5>
+          <p style={{ margin: 0, fontSize: 12.5, color: "var(--ink-secondary)" }}>
+            Consolida los avances de la semana, horas ejecutadas, actividades cubiertas y alertas.
+          </p>
+          <div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                launch("weekly_report", "Reporte Semanal In Situ GPS-FOR-004")
+              }
+            >
+              + Registrar reporte semanal (004)
+            </button>
+          </div>
+        </div>
+      </div>
+      <div
+        className="technical-actions"
+        style={{
+          marginTop: 12,
+          paddingTop: 10,
+          borderTop: "1px solid var(--technical-line)",
+          justifyContent: "space-between",
+        }}
+      >
+        <span style={{ fontSize: 12, color: "var(--ink-muted)" }}>
+          Accesos relacionados:
+        </span>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" disabled={busy} onClick={() => onSection("execution")}>
+            ← Volver a Ejecución
+          </button>
+          <button type="button" disabled={busy} onClick={() => onSection("plan")}>
+            Plan de trabajo (003/011) →
+          </button>
+          <button type="button" disabled={busy} onClick={() => onSection("reports")}>
+            Avance del proyecto (005) →
+          </button>
+        </div>
       </div>
     </section>
   );
