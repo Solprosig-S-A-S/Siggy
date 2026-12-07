@@ -123,7 +123,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
       >
         <div className="panel-header">
           <div>
-            <span className="panel-step-badge">QUÉ LLEVA ESTA PERSONA</span>
+            <span className="panel-step-badge">FICHA OPERATIVA · EQUIPO</span>
             <h3 style={{ margin: "4px 0 2px", fontSize: 17 }}>{person.nombre_completo}</h3>
             <div className="text-muted" style={{ fontSize: 12 }}>
               CC {person.documento_identidad || "—"} · {person.especialidad || "Sin especialidad"}

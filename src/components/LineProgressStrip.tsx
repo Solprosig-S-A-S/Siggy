@@ -107,7 +107,7 @@ export const LineProgressStrip: React.FC<LineProgressStripProps> = ({
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                 <div>
                   <span className="panel-step-badge">LÍNEA A · LÚDICA VIVENCIAL</span>
-                  <h3 style={{ margin: "4px 0 0", fontSize: 15 }}>Qué llevamos en Lúdica</h3>
+                  <h3 style={{ margin: "4px 0 0", fontSize: 15 }}>Operación Lúdica Vivencial</h3>
                 </div>
                 {canAccessModule(role, "LUDICA_ESTUDIO_PEDAGOGICO") && (
                   <button
@@ -173,7 +173,7 @@ export const LineProgressStrip: React.FC<LineProgressStripProps> = ({
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                 <div>
                   <span className="panel-step-badge">LÍNEA B · CONSULTORÍA TÉCNICA</span>
-                  <h3 style={{ margin: "4px 0 0", fontSize: 15 }}>Qué llevamos en Técnica</h3>
+                  <h3 style={{ margin: "4px 0 0", fontSize: 15 }}>Operación Técnica y Consultoría</h3>
                 </div>
                 {canAccessModule(role, "TECNICA_CONSULTORIA_SST") && (
                   <button
@@ -226,7 +226,7 @@ export const LineProgressStrip: React.FC<LineProgressStripProps> = ({
           style={{ margin: 0, padding: "10px 14px", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}
         >
           <span style={{ fontSize: 11.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.03em", color: "var(--ink-secondary)" }}>
-            Qué lleva cada persona:
+            Carga del equipo (Línea A y B):
           </span>
           {stats.activeTeam.map(({ person, upcomingCount }) => (
             <button
