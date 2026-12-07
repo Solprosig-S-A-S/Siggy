@@ -830,9 +830,17 @@
   gap: 20px;
 }
 .technical-form-details {
-  padding: 10px 12px;
+  padding: 12px 16px;
   border: 1px solid var(--technical-line);
-  border-radius: 7px;
+  border-radius: 10px;
+  background: var(--bg-surface, #fff);
+  transition: border-color 0.15s ease;
+}
+.technical-form-details:hover {
+  border-color: color-mix(in srgb, var(--technical-accent) 45%, var(--technical-line));
+}
+.technical-form-details[open] {
+  border-color: color-mix(in srgb, var(--technical-accent) 55%, var(--technical-line));
 }
 .technical-form-details[open] > div {
   margin-top: 12px;
@@ -841,6 +849,10 @@
   grid-column: 1/-1;
 }
 .technical-form footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  background: var(--bg-surface, #fff);
   display: flex;
   justify-content: flex-end;
   gap: 12px;
