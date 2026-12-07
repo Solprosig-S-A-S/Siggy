@@ -5,13 +5,16 @@
 // despachar a facilitadores y recibir devoluciones con inventario en tiempo real.
 // ========================================================================================
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   InsumoBodegaItem,
   ItemCarritoPedido,
   PedidoBodegaRecord,
   PedidosBodegaService,
 } from "../services/pedidosBodegaService";
+import { getActualLocalEvents } from "../services/ludicaCalendarService";
+import { appStorage } from "../lib/accountStorage";
+import type { CotizacionGuardadaRecord, FacilitadorConPila } from "../types/enterprise";
 
 interface ModuloCarritoBodegaProps {
   eventId?: string;
@@ -41,6 +44,71 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [pedidoExitoso, setPedidoExitoso] = useState<PedidoBodegaRecord | null>(null);
   const [observacionesPedido, setObservacionesPedido] = useState("");
+  const [selectedServiceKey, setSelectedServiceKey] = useState("");
+  const [destinoEventId, setDestinoEventId] = useState<string>(eventId || "");
+  const [destinoConsecutivo, setDestinoConsecutivo] = useState<string>(consecutivoSiggy || "");
+  const [destinoEmpresa, setDestinoEmpresa] = useState<string>(empresaNombre);
+  const [destinoActividad, setDestinoActividad] = useState<string>(actividadTitulo);
+  const [destinoFacilitador, setDestinoFacilitador] = useState<string>(facilitadorNombre);
+
+  useEffect(() => {
+    if (eventId) setDestinoEventId(eventId);
+    if (consecutivoSiggy) setDestinoConsecutivo(consecutivoSiggy);
+    if (empresaNombre && empresaNombre !== "Sin empresa asignada") setDestinoEmpresa(empresaNombre);
+    if (actividadTitulo && actividadTitulo !== "Actividad operativa SST") setDestinoActividad(actividadTitulo);
+    if (facilitadorNombre && facilitadorNombre !== "Facilitador asignado") setDestinoFacilitador(facilitadorNombre);
+  }, [eventId, consecutivoSiggy, empresaNombre, actividadTitulo, facilitadorNombre]);
+
+  const { serviceOptions, facilitatorOptions } = useMemo(() => {
+    let cotizaciones: CotizacionGuardadaRecord[] = [];
+    let facilitadores: FacilitadorConPila[] = [];
+    try {
+      const rawQuotes = appStorage.getItem("siggy_v45_cotizaciones");
+      if (rawQuotes) cotizaciones = JSON.parse(rawQuotes) as CotizacionGuardadaRecord[];
+    } catch {}
+    try {
+      const rawFac = appStorage.getItem("siggy_v45_facilitadores_pila");
+      if (rawFac) facilitadores = JSON.parse(rawFac) as FacilitadorConPila[];
+    } catch {}
+    const events = getActualLocalEvents().filter((ev) => ev.status !== "cancelled");
+    const services: Array<{
+      key: string;
+      label: string;
+      eventId?: string;
+      consecutivo?: string;
+      empresa: string;
+      actividad: string;
+      facilitador?: string;
+    }> = [];
+    for (const ev of events) {
+      services.push({
+        key: `ev:${ev.id}`,
+        label: `[Agenda] ${ev.consecutivo_siggy ? `${ev.consecutivo_siggy} · ` : ""}${ev.company_name_snapshot} · ${ev.title}`,
+        eventId: ev.id,
+        consecutivo: ev.consecutivo_siggy,
+        empresa: ev.company_name_snapshot,
+        actividad: ev.title,
+        facilitador: ev.assigned_worker_name || undefined,
+      });
+    }
+    for (const q of cotizaciones) {
+      services.push({
+        key: `q:${q.id}`,
+        label: `[Cotización] ${q.codigo_consecutivo} · ${q.empresa_nombre} · ${q.tematica}`,
+        consecutivo: q.codigo_consecutivo,
+        empresa: q.empresa_nombre,
+        actividad: q.tematica,
+        facilitador: q.facilitador_nombre || undefined,
+      });
+    }
+    const names = Array.from(
+      new Set([
+        ...facilitadores.map((f) => f.nombre_completo).filter(Boolean),
+        ...events.map((ev) => ev.assigned_worker_name).filter(Boolean),
+      ]),
+    );
+    return { serviceOptions: services, facilitatorOptions: names };
+  }, [activeTab]);
 
   // Modal de Devolución
   const [pedidoDevolucion, setPedidoDevolucion] = useState<PedidoBodegaRecord | null>(null);
@@ -155,11 +223,11 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
     setIsLoading(true);
     try {
       const creado = await PedidosBodegaService.crearPedidoBodega({
-        event_id: eventId || null,
-        consecutivo_siggy: consecutivoSiggy || null,
-        facilitador_nombre: facilitadorNombre,
-        empresa_cliente: empresaNombre,
-        actividad_titulo: actividadTitulo,
+        event_id: destinoEventId || null,
+        consecutivo_siggy: destinoConsecutivo || null,
+        facilitador_nombre: destinoFacilitador,
+        empresa_cliente: destinoEmpresa,
+        actividad_titulo: destinoActividad,
         fecha_actividad: new Date().toISOString(),
         estado_pedido: "SOLICITADO",
         items_pedido: carrito,
@@ -492,7 +560,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                 )}
               </div>
 
-              {/* Metadatos del Destino */}
+              {/* Metadatos del Destino conectados a Agenda y Cotizaciones */}
               <div
                 style={{
                   background: "var(--bg-surface)",
@@ -502,21 +570,68 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                   fontSize: 12,
                   display: "flex",
                   flexDirection: "column",
-                  gap: 4,
+                  gap: 8,
                 }}
               >
+                {serviceOptions.length > 0 && (
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                    <span>Vincular a servicio o actividad</span>
+                    <select
+                      className="input-clean"
+                      style={{ height: 34, fontSize: 12 }}
+                      value={selectedServiceKey}
+                      onChange={(e) => {
+                        const key = e.target.value;
+                        setSelectedServiceKey(key);
+                        const match = serviceOptions.find((opt) => opt.key === key);
+                        if (!match) return;
+                        setDestinoEventId(match.eventId || "");
+                        setDestinoConsecutivo(match.consecutivo || "");
+                        setDestinoEmpresa(match.empresa);
+                        setDestinoActividad(match.actividad);
+                        if (match.facilitador) setDestinoFacilitador(match.facilitador);
+                      }}
+                    >
+                      <option value="">Elegir actividad o cotización…</option>
+                      {serviceOptions.map((opt) => (
+                        <option key={opt.key} value={opt.key}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <div>
                   <span style={{ color: "var(--ink-muted)" }}>Actividad:</span>{" "}
-                  <strong style={{ color: "var(--ink-primary)" }}>{actividadTitulo}</strong>
+                  <strong style={{ color: "var(--ink-primary)" }}>{destinoActividad}</strong>
                 </div>
                 <div>
                   <span style={{ color: "var(--ink-muted)" }}>Cliente:</span>{" "}
-                  <span style={{ color: "var(--ink-secondary)" }}>{empresaNombre}</span>
+                  <span style={{ color: "var(--ink-secondary)" }}>{destinoEmpresa}</span>
                 </div>
-                <div>
-                  <span style={{ color: "var(--ink-muted)" }}>Facilitador:</span>{" "}
-                  <strong style={{ color: "var(--area-ink)" }}>{facilitadorNombre}</strong>
-                </div>
+                {facilitatorOptions.length > 0 && facilitadorNombre === "Facilitador asignado" ? (
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                    <span>Facilitador responsable</span>
+                    <select
+                      className="input-clean"
+                      style={{ height: 34, fontSize: 12 }}
+                      value={destinoFacilitador}
+                      onChange={(e) => setDestinoFacilitador(e.target.value)}
+                    >
+                      <option value="Facilitador asignado">Seleccionar facilitador…</option>
+                      {facilitatorOptions.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <div>
+                    <span style={{ color: "var(--ink-muted)" }}>Facilitador:</span>{" "}
+                    <strong style={{ color: "var(--area-ink)" }}>{destinoFacilitador}</strong>
+                  </div>
+                )}
               </div>
 
               {/* Lista de Ítems en Carrito */}

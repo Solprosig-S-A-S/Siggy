@@ -2264,37 +2264,88 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                           </small>
                         </div>
 
-                        <div
-                          style={{
-                            marginTop: 8,
-                            paddingTop: 6,
-                            borderTop: "1px dashed rgba(16, 185, 129, 0.3)",
-                            fontSize: 11,
-                          }}
-                        >
-                          <div>
-                            Banco:{" "}
-                            <strong>{selectedCuenta.banco_nombre}</strong> (
-                            {selectedCuenta.tipo_cuenta})
-                          </div>
-                          <div>
-                            N° Cuenta:{" "}
-                            <strong className="mono-code">
-                              {selectedCuenta.numero_cuenta}
-                            </strong>
-                          </div>
-                          <div
-                            style={{
-                              textOverflow: "ellipsis",
-                              overflow: "hidden",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            Titular:{" "}
-                            {selectedCuenta.titular_cuenta ||
-                              selectedCuenta.facilitador_nombre}
-                          </div>
-                        </div>
+                        {(() => {
+                          const linkedFac = facilitadores.find(
+                            (f) => f.id === selectedCuenta.facilitador_id,
+                          );
+                          const bankName = selectedCuenta.banco_nombre || linkedFac?.banco_nombre || "Sin registrar";
+                          const accType = selectedCuenta.tipo_cuenta || linkedFac?.tipo_cuenta_bancaria || "";
+                          const accNumber = selectedCuenta.numero_cuenta || linkedFac?.numero_cuenta_bancaria || "Sin registrar";
+                          const holder =
+                            selectedCuenta.titular_cuenta ||
+                            linkedFac?.titular_cuenta ||
+                            selectedCuenta.facilitador_nombre;
+                          const rut = linkedFac?.rut_numero || "";
+                          const regime = linkedFac?.regimen_tributario || "";
+                          const doc = selectedCuenta.facilitador_documento || linkedFac?.documento_identidad || "";
+                          return (
+                            <div
+                              style={{
+                                marginTop: 8,
+                                paddingTop: 6,
+                                borderTop: "1px dashed rgba(16, 185, 129, 0.3)",
+                                fontSize: 11,
+                                display: "grid",
+                                gap: 3,
+                              }}
+                            >
+                              <div>
+                                Banco: <strong>{bankName}</strong>
+                                {accType ? ` (${accType})` : ""}
+                              </div>
+                              <div>
+                                N° Cuenta:{" "}
+                                <strong className="mono-code">{accNumber}</strong>
+                              </div>
+                              <div
+                                style={{
+                                  textOverflow: "ellipsis",
+                                  overflow: "hidden",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                Titular: {holder}
+                              </div>
+                              {(rut || regime) && (
+                                <div style={{ color: "var(--ink-secondary)" }}>
+                                  {rut ? `RUT: ${rut}` : ""}
+                                  {rut && regime ? " · " : ""}
+                                  {regime ? regime.replace(/_/g, " ") : ""}
+                                </div>
+                              )}
+                              <div style={{ marginTop: 4 }}>
+                                <button
+                                  type="button"
+                                  className="action-btn-outline"
+                                  style={{ fontSize: 11, padding: "4px 10px" }}
+                                  onClick={() => {
+                                    const text = [
+                                      `Facilitador: ${holder}`,
+                                      doc ? `Documento: ${doc}` : "",
+                                      rut ? `RUT: ${rut}` : "",
+                                      `Banco: ${bankName}${accType ? ` (${accType})` : ""}`,
+                                      `Cuenta: ${accNumber}`,
+                                      `Valor neto a transferir: ${formatCOPCurrency(netoTransferencia)}`,
+                                      `Consecutivo: ${selectedCuenta.numero_consecutivo}`,
+                                    ]
+                                      .filter(Boolean)
+                                      .join("\n");
+                                    void navigator.clipboard
+                                      .writeText(text)
+                                      .then(() =>
+                                        setFeedbackMsg(
+                                          `Datos de pago de ${holder} copiados al portapapeles.`,
+                                        ),
+                                      )
+                                      .catch(() => {});
+                                  }}
+                                >
+                                  Copiar datos de pago
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>
