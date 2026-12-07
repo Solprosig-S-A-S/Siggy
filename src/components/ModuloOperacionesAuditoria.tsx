@@ -353,8 +353,8 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                   <th>Licencia SST</th>
                   <th>Periodo PILA</th>
                   <th>Planilla / ARL / Soporte</th>
-                  <th>Estado Bloqueante</th>
-                  <th>Acción de Auditoría</th>
+                  <th>Estado PILA</th>
+                  <th>Acción</th>
                 </tr>
               </thead>
               <tbody>
@@ -393,26 +393,29 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                         <strong>{f.numero_planilla_pila}</strong>
                       </div>
                       <small className="text-muted">
-                        {f.arl_afiliada} · {(f.soporte_pago_url || "").slice(0, 38)}
+                        {f.arl_afiliada}
+                        {f.soporte_pago_url ? " · Soporte cargado" : " · Sin soporte"}
                       </small>
                     </td>
                     <td>
                       <span
                         className="status-pill"
+                        style={{ whiteSpace: "nowrap" }}
                         data-tone={f.verificado_por_operaciones ? "safe" : "danger"}
                       >
-                        {f.verificado_por_operaciones ? "HABILITADO PARA SERVICIO" : "BLOQUEADO EN BD"}
+                        {f.verificado_por_operaciones ? "Habilitado" : "Bloqueado"}
                       </span>
                     </td>
                     <td>
                       <button
                         type="button"
                         className="action-btn-outline"
+                        style={{ whiteSpace: "nowrap" }}
                         onClick={() => onTogglePilaVerification(f.id)}
                       >
                         {f.verificado_por_operaciones
-                          ? "Revocar / Bloquear PILA"
-                          : "Verificar Planilla PILA y Desbloquear"}
+                          ? "Bloquear PILA"
+                          : "Verificar y habilitar"}
                       </button>
                     </td>
                   </tr>
