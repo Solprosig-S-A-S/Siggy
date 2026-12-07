@@ -31,6 +31,7 @@ export const OperationalAlertsPopover: React.FC<OperationalAlertsPopoverProps> =
   onOpenLogistics,
   onOpenAgenda,
   onOpenPerson,
+  onNavigateModule,
 }) => {
   const [open, setOpen] = useState(false);
 
@@ -100,6 +101,45 @@ export const OperationalAlertsPopover: React.FC<OperationalAlertsPopoverProps> =
           title: `${unscheduled.length} cotización(es) por programar`,
           detail: `${unscheduled[0].codigo_consecutivo} · ${unscheduled[0].empresa_nombre}`,
           action: () => onOpenAgenda(unscheduled[0].codigo_consecutivo),
+        });
+      }
+    }
+
+    if (canAccessModule(role, "COTIZADOR_TRI_PANEL")) {
+      const drafts = quotes.filter((q) => q.estado === "BORRADOR_IA");
+      if (drafts.length > 0) {
+        list.push({
+          id: "draft-quotes",
+          tone: "warning",
+          title: `${drafts.length} borrador(es) de cotización a medias`,
+          detail: `${drafts[0].codigo_consecutivo} · ${drafts[0].empresa_nombre || "Sin empresa"}`,
+          action: () => onNavigateModule("COTIZADOR_TRI_PANEL"),
+        });
+      }
+    }
+
+    if (canAccessModule(role, "OPERACIONES_PILA_AUDITORIA")) {
+      const missingPilaFiles = facilitators.filter((f) => !f.soporte_pago_url);
+      if (missingPilaFiles.length > 0) {
+        list.push({
+          id: "missing-pila-files",
+          tone: "warning",
+          title: `${missingPilaFiles.length} facilitador(es) sin soporte PILA cargado`,
+          detail: `${missingPilaFiles[0].nombre_completo}${missingPilaFiles.length > 1 ? ` y ${missingPilaFiles.length - 1} más` : ""}`,
+          action: onOpenPila,
+        });
+      }
+    }
+
+    if (canAccessModule(role, "USUARIOS_ACCESOS")) {
+      const unlinked = facilitators.filter((f) => !f.user_id);
+      if (unlinked.length > 0) {
+        list.push({
+          id: "unlinked-facs",
+          tone: "info",
+          title: `${unlinked.length} ficha(s) sin cuenta vinculada en Administración`,
+          detail: `${unlinked[0].nombre_completo} pendiente de enlace en Usuarios y accesos.`,
+          action: () => onNavigateModule("USUARIOS_ACCESOS"),
         });
       }
     }
