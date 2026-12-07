@@ -87,6 +87,12 @@ export const PortalFacilitadorExterno: React.FC<
   const [isSubmittingEvidence, setIsSubmittingEvidence] =
     useState<boolean>(false);
   const [portalSubTab, setPortalSubTab] = useState<"PILA_EVIDENCIAS" | "CUENTAS_COBRO" | "CARRITO_BODEGA" | "TECHNICAL_PROJECTS">("PILA_EVIDENCIAS");
+  const [portalBodegaPreset, setPortalBodegaPreset] = useState<{
+    eventId?: string;
+    consecutivoSiggy?: string;
+    empresaNombre?: string;
+    actividadTitulo?: string;
+  } | null>(null);
   useEffect(()=>{if(technicalFocusKey)setPortalSubTab("TECHNICAL_PROJECTS");},[technicalFocusKey]);
 
   useEffect(() => {
@@ -488,7 +494,7 @@ export const PortalFacilitadorExterno: React.FC<
                 : "Radicar Acta Firmada y Evidencia para Auditoría ARL"}
             </button>
 
-            <div className="facilitator-scheduled-activities"><h4>Actividades en mi agenda</h4>{actividadesAsignadas.length === 0 ? <p>No hay actividades agendadas para este facilitador.</p> : actividadesAsignadas.map(activity => <article key={activity.id} className="surface-card"><strong>{activity.title}</strong><p>{activity.company_name_snapshot}</p><p>{new Date(activity.start_time).toLocaleDateString("es-CO", { timeZone: "America/Bogota" })} · {bogotaTime(activity.start_time)}–{bogotaTime(activity.end_time)}</p><p>{activity.location_address}</p>{hasCoordinates(activity) && <a className="action-btn-outline" href={googleMapsDirectionsUrl(activity)} target="_blank" rel="noopener noreferrer">Cómo llegar (Google Maps) ↗</a>}{activity.consecutivo_siggy && <button type="button" className="action-btn-outline" onClick={() => setConsecutivoCampo(activity.consecutivo_siggy!)}>Seleccionar para las evidencias</button>}</article>)}</div>
+            <div className="facilitator-scheduled-activities"><h4>Actividades en mi agenda</h4>{actividadesAsignadas.length === 0 ? <p>No hay actividades agendadas para este facilitador.</p> : actividadesAsignadas.map(activity => <article key={activity.id} className="surface-card"><strong>{activity.title}</strong><p>{activity.company_name_snapshot}</p><p>{new Date(activity.start_time).toLocaleDateString("es-CO", { timeZone: "America/Bogota" })} · {bogotaTime(activity.start_time)}–{bogotaTime(activity.end_time)}</p><p>{activity.location_address}</p><div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>{hasCoordinates(activity) && <a className="action-btn-outline" href={googleMapsDirectionsUrl(activity)} target="_blank" rel="noopener noreferrer">Cómo llegar (Google Maps) ↗</a>}{activity.consecutivo_siggy && <button type="button" className="action-btn-outline" onClick={() => setConsecutivoCampo(activity.consecutivo_siggy!)}>Seleccionar para las evidencias</button>}<button type="button" className="action-btn-outline" onClick={() => { setPortalBodegaPreset({ eventId: activity.id, consecutivoSiggy: activity.consecutivo_siggy || undefined, empresaNombre: activity.company_name_snapshot || undefined, actividadTitulo: activity.title || undefined }); setPortalSubTab("CARRITO_BODEGA"); }}>Pedir kit en Bodega ↗</button></div></article>)}</div>
             {serviciosVisibles.length > 0 && (
               <div style={{ marginTop: 8 }}>
                 <h4 style={{ fontSize: 12.5, marginBottom: 6 }}>
@@ -547,7 +553,13 @@ export const PortalFacilitadorExterno: React.FC<
 
       {/* SECCIÓN 03: BODEGA Y CARRITO DE PEDIDOS SKU DEL FACILITADOR */}
       {portalSubTab === "CARRITO_BODEGA" && (
-        <ModuloCarritoBodega facilitadorNombre={facilitadorActual.nombre_completo} />
+        <ModuloCarritoBodega
+          eventId={portalBodegaPreset?.eventId}
+          consecutivoSiggy={portalBodegaPreset?.consecutivoSiggy}
+          empresaNombre={portalBodegaPreset?.empresaNombre}
+          actividadTitulo={portalBodegaPreset?.actividadTitulo}
+          facilitadorNombre={facilitadorActual.nombre_completo}
+        />
       )}
     </div>
   );

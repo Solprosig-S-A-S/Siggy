@@ -2303,6 +2303,16 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
               setOperationBanner({ tone: "warning", text: "La fila no tiene un borrador guardado. Vuelve a procesar el lote para conectarlo con el historial." });
               return;
             }}
+            onOpenRowInAgenda={canAccessModule(currentRole, "LUDICA_ESTUDIO_PEDAGOGICO") ? (row) => {
+              setAgendaRequestCode(row.consecutivo);
+              setAgendaFocusId(null);
+              setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
+            } : undefined}
+            onOpenRowInTechnical={canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST") ? (row) => {
+              const saved = cotizacionesGuardadas.find(quote => quote.codigo_consecutivo === row.consecutivo);
+              setTechnicalFocus({ id: "", quoteId: saved?.id, request: crypto.randomUUID(), tab: "operation" });
+              setActiveModule("TECNICA_CONSULTORIA_SST");
+            } : undefined}
             bancoRag={bancoRag}
             zonasTransporte={zonasTransporte}
             catalogoInsumos={catalogoInsumos}
@@ -2418,7 +2428,19 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
       {activeModule === "LOGISTICA_TRANSPORTE" && canAccessModule(currentRole, "LOGISTICA_TRANSPORTE") && (
         <main className="module-container">
-          <QuoteLogistics key={logisticsFocus?.request ?? "logistics"} role={currentRole} initialQuote={logisticsFocus?.id} />
+          <QuoteLogistics
+            key={logisticsFocus?.request ?? "logistics"}
+            role={currentRole}
+            initialQuote={logisticsFocus?.id}
+            onOpenBodega={(entry) => {
+              setBodegaTarget({
+                consecutivoSiggy: entry.codigo_consecutivo,
+                empresaNombre: entry.company,
+                actividadTitulo: entry.tematica,
+                requestKey: `qlog-${entry.codigo_consecutivo}-${Date.now()}`,
+              });
+            }}
+          />
           <ModuloLogisticaTransporte
             ordenesLogistica={ordenesLogistica}
             catalogoInsumos={catalogoInsumos}

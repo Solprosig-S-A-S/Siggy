@@ -42,7 +42,15 @@ async function rpc<T>(name: string, params: Record<string, unknown> = {}): Promi
   return result.data;
 }
 
-export function QuoteLogistics({ role, initialQuote }: { role: RolSistema; initialQuote?: string }) {
+export function QuoteLogistics({
+  role,
+  initialQuote,
+  onOpenBodega,
+}: {
+  role: RolSistema;
+  initialQuote?: string;
+  onOpenBodega?: (entry: { codigo_consecutivo: string; company: string; tematica: string }) => void;
+}) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [selected, setSelected] = useState(initialQuote || "");
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -257,9 +265,20 @@ export function QuoteLogistics({ role, initialQuote }: { role: RolSistema; initi
           onClick={() => void importTeamsMinutes()}>Importar borrador desde Teams con IA</button>
       </div>
       <h3>Inventario y compras</h3>
-      <button type="button" className="action-btn-outline" disabled={loadingWarehouse} onClick={() => void readWarehouse()}>
-        {loadingWarehouse ? "Consultando bodega…" : "Consultar catálogo de bodega"}
-      </button>
+      <div className="technical-actions">
+        <button type="button" className="action-btn-outline" disabled={loadingWarehouse} onClick={() => void readWarehouse()}>
+          {loadingWarehouse ? "Consultando bodega…" : "Consultar catálogo de bodega"}
+        </button>
+        {entry && onOpenBodega && (
+          <button
+            type="button"
+            className="action-btn-outline"
+            onClick={() => onOpenBodega({ codigo_consecutivo: entry.codigo_consecutivo, company: entry.company, tematica: entry.tematica })}
+          >
+            Solicitar en Bodega ↗
+          </button>
+        )}
+      </div>
       {warehouse && <div className="technical-surface">
         <p>Compara las unidades y registra el conteo físico en la tabla antes de solicitar una compra.</p>
         <label>Buscar insumo por nombre o referencia <input value={warehouseSearch} onChange={event => setWarehouseSearch(event.target.value)} /></label>
