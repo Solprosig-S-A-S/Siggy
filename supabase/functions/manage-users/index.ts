@@ -61,10 +61,32 @@ Deno.serve(async req => {
       const fields = input.facilitator || {};
       const format = emailError(String(fields.email || ""), true);
       if (format || !fields.nombre_completo?.trim() || !fields.documento_identidad?.trim() || !fields.telefono?.trim() || !fields.especialidad?.trim() || !fields.municipio_base?.trim() || !["LUDICA_VIVENCIAL", "TECNICA_HIGIENE", "MIXTA"].includes(fields.linea_operativa) || !Number.isFinite(fields.tarifa_hora) || fields.tarifa_hora <= 0) throw new AccessError(format || "Completa la ficha con identificación, contacto, especialidad, municipio y tarifa reales.", 400);
-      if (fields.nombre_completo.length > 150 || fields.documento_identidad.length > 20 || fields.telefono.length > 50 || fields.especialidad.length > 150 || fields.municipio_base.length > 100 || (fields.licencia_sst_numero || "").length > 80) throw new AccessError("Hay campos que superan la longitud permitida.", 400);
-      const { error } = await context.admin.from("facilitadores").insert({ nombre_completo: fields.nombre_completo.trim(), documento_identidad: fields.documento_identidad.trim(), telefono: fields.telefono.trim(), email: fields.email.trim(), especialidad: fields.especialidad.trim(), municipio_base: fields.municipio_base.trim(), linea_operativa: fields.linea_operativa, tarifa_hora: fields.tarifa_hora, licencia_sst_numero: fields.licencia_sst_numero?.trim() || null, activo: true });
+      if (fields.nombre_completo.length > 150 || fields.documento_identidad.length > 40 || fields.telefono.length > 50 || fields.especialidad.length > 150 || fields.municipio_base.length > 100 || (fields.licencia_sst_numero || "").length > 80) throw new AccessError("Hay campos que superan la longitud permitida.", 400);
+      const cleanStr = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
+      const { error } = await context.admin.from("facilitadores").insert({
+        nombre_completo: fields.nombre_completo.trim(),
+        tipo_documento: cleanStr(fields.tipo_documento, 20) || "CC",
+        documento_identidad: fields.documento_identidad.trim(),
+        telefono: fields.telefono.trim(),
+        email: fields.email.trim(),
+        especialidad: fields.especialidad.trim(),
+        municipio_base: fields.municipio_base.trim(),
+        linea_operativa: fields.linea_operativa,
+        tarifa_hora: fields.tarifa_hora,
+        licencia_sst_numero: fields.licencia_sst_numero?.trim() || null,
+        rut_numero: cleanStr(fields.rut_numero, 40),
+        regimen_tributario: cleanStr(fields.regimen_tributario, 60),
+        banco_nombre: cleanStr(fields.banco_nombre, 80),
+        tipo_cuenta_bancaria: cleanStr(fields.tipo_cuenta_bancaria, 40),
+        numero_cuenta_bancaria: cleanStr(fields.numero_cuenta_bancaria, 50),
+        titular_cuenta: cleanStr(fields.titular_cuenta, 140),
+        eps_nombre: cleanStr(fields.eps_nombre, 80),
+        arl_nombre: cleanStr(fields.arl_nombre, 80),
+        afp_nombre: cleanStr(fields.afp_nombre, 80),
+        activo: true,
+      });
       if (error) throw new Error("No se pudo crear la ficha. Comprueba que la identificación no esté registrada.");
-      return jsonResponse({ status: "FACILITATOR_CREATED", message: "Ficha creada. Ya puedes vincularla al aprobar la cuenta del facilitador." });
+      return jsonResponse({ status: "FACILITATOR_CREATED", message: "Ficha creada con sus datos bancarios y legales. Ya puedes vincularla al aprobar la cuenta." });
     }
     if (input.action === "resend_access_link") {
       const userId = String(input.user_id || "").trim();
