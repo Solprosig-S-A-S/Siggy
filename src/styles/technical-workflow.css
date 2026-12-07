@@ -677,19 +677,28 @@
 }
 .technical-surface dl {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  margin: 18px 0;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  margin: 14px 0;
 }
 .technical-detail {
   min-width: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--technical-line, #dce3e9);
+  background: var(--bg-subtle, rgba(15, 23, 42, 0.02));
 }
 .technical-detail dt {
-  font-size: 10px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
   color: var(--ink-secondary, #647586);
 }
 .technical-detail dd {
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-primary, #1e293b);
   margin: 4px 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1514,9 +1523,67 @@ fieldset.technical-form-fields {
 }
 .technical-inline-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 14px;
   margin: 12px 0;
+  align-items: end;
+}
+.technical-inline-grid > label {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-secondary, #475569);
+  min-width: 0;
+}
+.technical-subcard {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--technical-line, #dce3e9);
+  background: var(--bg-subtle, rgba(15, 23, 42, 0.02));
+  align-content: start;
+}
+.technical-subcard h5 {
+  margin: 0 0 2px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--technical-ink, #22394b);
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--technical-line, #dce3e9);
+}
+.technical-subcard label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-secondary, #475569);
+  min-width: 0;
+}
+.technical-workspace fieldset:not(.technical-form-fields),
+fieldset.technical-record-table {
+  border: 1px solid var(--technical-line, #dce3e9);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin: 4px 0;
+  background: var(--bg-subtle, rgba(15, 23, 42, 0.018));
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.technical-workspace fieldset:not(.technical-form-fields) > legend,
+fieldset.technical-record-table > legend {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--technical-ink, #22394b);
+  padding: 2px 10px;
+  background: var(--bg-surface, #fff);
+  border: 1px solid var(--technical-line, #dce3e9);
+  border-radius: 999px;
 }
 
 .technical-export-menu { max-width: 100%; }
