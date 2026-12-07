@@ -1,4 +1,4 @@
-import { hasCoordinates, openStreetMapUrl } from "../../supabase/functions/_shared/location.ts";
+import { googleMapsDirectionsUrl, hasCoordinates } from "../../supabase/functions/_shared/location.ts";
 import React, { useEffect, useRef, useState } from "react";
 import { BacklogOrderCard } from "../services/calendarBridgeService";
 import { bogotaDate, bogotaTime, calendarDays, layoutDayEvents, LudicaCalendarEvent } from "../services/ludicaCalendarService";
@@ -82,7 +82,7 @@ export function LudicaCalendarView({ events, backlog, focusDate, view, canManage
           <div className="ludica-agenda-time"><time>{bogotaTime(event.start_time)}–{bogotaTime(event.end_time)}</time><span data-status={event.status}>{STATUS[event.status]}</span></div>
           <h3>{event.title}</h3><p>{event.company_name_snapshot}</p><dl>{event.arl_name && <div><dt>ARL</dt><dd>{event.arl_name}</dd></div>}<div><dt>Facilitador</dt><dd>{event.assigned_worker_name || "Pendiente de asignar"}</dd></div><div><dt>Lugar</dt><dd>{event.location_address}</dd></div></dl>
           <div className="ludica-agenda-card-actions">
-            {hasCoordinates(event) && <a className="ludica-text-button" href={openStreetMapUrl(event)} target="_blank" rel="noopener noreferrer">Ver ubicación ↗</a>}
+            {hasCoordinates(event) && <a className="ludica-text-button" href={googleMapsDirectionsUrl(event)} target="_blank" rel="noopener noreferrer">Cómo llegar (Google Maps) ↗</a>}
             {event.technical_workspace_id ? (event.technical_assignment_id && onOpenTechnical &&
               <button type="button" className="action-btn-outline"
                 onClick={() => onOpenTechnical(event.technical_workspace_id!, event.technical_assignment_id!)}>Ver asignación técnica</button>

@@ -189,12 +189,8 @@ export function Gps009PeriodInlineRow({
       </header>
 
       <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
-          gap: 10,
-          marginBottom: 10,
-        }}
+        className="technical-inline-grid"
+        style={{ marginBottom: 12 }}
       >
         <label>
           <span>Recurso del mes (COP)</span>
@@ -1246,12 +1242,8 @@ export function GpsPdtActivityInlineCard({
 
       {editingInline ? (
         <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-            gap: 10,
-            marginBottom: 12,
-          }}
+          className="technical-inline-grid"
+          style={{ marginBottom: 14 }}
         >
           <label>
             <span>Actividad / Capítulo</span>
@@ -2092,13 +2084,11 @@ export function Gps003And011PdtHeaderWorkbench({
       {manage && quickOpen && (
         <form
           onSubmit={createQuickActivityAndAssign}
+          className="technical-inline-grid"
           style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
-            gap: 10,
-            marginTop: 12,
-            paddingTop: 12,
-            borderTop: "1px solid var(--border-subtle, #cbd5e1)",
+            marginTop: 14,
+            paddingTop: 14,
+            borderTop: "1px solid var(--technical-line)",
           }}
         >
           <label>
@@ -2940,10 +2930,11 @@ export function GpsExecutionQuickApproveRow({
         <div
           className="technical-notice"
           style={{
-            marginTop: 8,
+            marginTop: 10,
+            padding: 12,
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-            gap: 8,
+            gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+            gap: 10,
             alignItems: "end",
           }}
         >

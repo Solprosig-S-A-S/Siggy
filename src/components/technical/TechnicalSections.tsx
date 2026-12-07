@@ -800,11 +800,11 @@ export function TechnicalSections({
                   )}
                   {assignment.location && (
                     <a
-                      href={`https://www.openstreetmap.org/?mlat=${assignment.location.latitude}&mlon=${assignment.location.longitude}#map=17/${assignment.location.latitude}/${assignment.location.longitude}`}
+                      href={`https://www.google.com/maps/dir/?api=1&destination=${assignment.location.latitude},${assignment.location.longitude}&travelmode=driving`}
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      Abrir ubicación ↗
+                      Cómo llegar (Google Maps) ↗
                     </a>
                   )}
                 </div>

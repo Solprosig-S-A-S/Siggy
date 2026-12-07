@@ -31,14 +31,32 @@
 .technical-line-nav button,
 .technical-tutorial-banner button {
   border: 1px solid var(--technical-line);
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--bg-surface, #fff);
   color: var(--ink-primary, #22394b);
-  padding: 8px 12px;
+  padding: 8px 13px;
   cursor: pointer;
   text-decoration: none;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+  min-height: 36px;
+}
+.technical-workspace :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea) {
+  border: 1px solid var(--border-strong, #cbd5e1);
+  border-radius: 8px;
+  background: var(--bg-surface, #fff);
+  color: var(--ink-primary, #1e293b);
+  padding: 8px 11px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  min-height: 38px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.technical-workspace textarea {
+  min-height: 68px;
+  resize: vertical;
 }
 .technical-workspace button:hover,
 .technical-line-nav button:hover,
@@ -615,63 +633,68 @@
   margin-bottom: 22px;
 }
 .technical-section-heading h3 {
-  font-size: 20px;
+  font-size: 21px;
   margin: 0 0 6px;
 }
 .technical-section-heading p {
-  color: var(--ink-secondary, #647586);
-  font-size: 12px;
+  color: var(--ink-secondary, #526476);
+  font-size: 13.5px;
   margin: 0;
 }
 .technical-metrics {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
   gap: 1px;
   border: 1px solid var(--technical-line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--technical-line);
   margin-bottom: 24px;
   overflow: hidden;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
 .technical-metrics > div {
-  padding: 18px;
+  padding: 18px 20px;
   background: var(--bg-surface, #fff);
   border: 0;
 }
 .technical-metrics small {
   display: block;
-  font-size: 10px;
-  color: var(--ink-secondary, #647586);
-  line-height: 1.6;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary, #526476);
+  line-height: 1.5;
 }
 .technical-metrics strong {
   display: block;
   font-size: 22px;
-  font-weight: 650;
-  margin-top: 10px;
+  font-weight: 700;
+  margin-top: 8px;
   color: var(--technical-accent);
   overflow-wrap: anywhere;
 }
 .technical-surface {
-  padding: 22px;
+  padding: 22px 24px;
   background: var(--bg-surface, #fff);
-  border: 1px solid var(--technical-line);
-  border-radius: 10px;
+  border: 1px solid #d5dee7;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
   margin-bottom: 20px;
   min-width: 0;
 }
 .technical-surface h3 {
-  font-size: 16px;
+  font-size: 17px;
   margin: 0 0 12px;
-  line-height: 1.5;
+  line-height: 1.4;
 }
 .technical-surface h4 {
-  font-size: 13px;
-  margin: 20px 0 10px;
+  font-size: 14.5px;
+  margin: 18px 0 10px;
 }
 .technical-surface header small {
   display: block;
-  font-size: 10px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
   color: var(--technical-accent);
   margin-bottom: 5px;
 }
@@ -1467,36 +1490,39 @@ fieldset.technical-form-fields {
 
 .technical-kpi-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
   margin: 14px 0;
 }
 .technical-kpi-strip > div {
-  padding: 12px 14px;
+  padding: 13px 15px;
   border: 1px solid var(--technical-line);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--technical-soft);
 }
 .technical-kpi-strip small {
   display: block;
-  font-size: 10px;
-  color: var(--ink-secondary, #647586);
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ink-secondary, #526476);
   line-height: 1.4;
 }
 .technical-kpi-strip strong {
   display: block;
-  font-size: 15px;
+  font-size: 18px;
   font-weight: 700;
   color: var(--technical-ink);
   margin-top: 4px;
 }
 .technical-subtabs {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
   border-bottom: 1px solid var(--technical-line);
-  padding-bottom: 10px;
-  margin-bottom: 14px;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
 }
 .technical-subtabs button[aria-selected="true"] {
   background: var(--technical-accent);
@@ -1507,19 +1533,24 @@ fieldset.technical-form-fields {
 .technical-matrix-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
-}
-.technical-matrix-table th,
-.technical-matrix-table td {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--technical-line);
-  text-align: left;
+  font-size: 13px;
 }
 .technical-matrix-table thead th {
   background: var(--technical-soft);
-  font-size: 11px;
-  font-weight: 650;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
   color: var(--technical-ink);
+}
+.technical-matrix-table th,
+.technical-matrix-table td {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--technical-line);
+  text-align: left;
+}
+.technical-matrix-table tbody tr:hover td {
+  background: var(--bg-subtle, rgba(15, 23, 42, 0.02));
 }
 .technical-inline-grid {
   display: grid;
