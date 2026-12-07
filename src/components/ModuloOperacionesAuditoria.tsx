@@ -8,7 +8,9 @@ import { FacilitadorConPila } from "../types/enterprise";
 import {
   BandejaCorreoOperacionesRecord,
   PaqueteAuditoriaSuraRecord,
+  SupabaseEnterpriseRepository,
 } from "../services/supabaseRepository";
+import { errorMessage } from "../lib/errors";
 import {
   analyzeDocumentWithAI,
   AnalyzedPilaDocument,
@@ -25,8 +27,8 @@ interface ModuloOperacionesAuditoriaProps {
   calendarEvents?: LudicaCalendarEvent[];
   onOpenTechnical?: (workspaceId: string, assignmentId: string, executionId?: string) => void;
   onRadicarPaqueteSura: () => void;
-  onTogglePilaVerification: (id: string) => void;
-  onSaveFacilitador?: (facilitador: FacilitadorConPila) => void;
+  onTogglePilaVerification: (id: string) => void | Promise<void>;
+  onSaveFacilitador?: (facilitador: FacilitadorConPila) => void | Promise<void>;
 }
 
 export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProps> = ({
@@ -74,7 +76,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
       verificado_por_operaciones: false,
       bloqueado_para_servicio: true,
     };
-    onSaveFacilitador?.(nuevo);
+    void Promise.resolve(onSaveFacilitador?.(nuevo)).catch(() => {});
     setShowRegisterModal(false);
     setFormNombre("");
     setFormDoc("");
@@ -87,6 +89,84 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
   const [activeSubTab, setActiveSubTab] = useState<"CUENTAS_COBRO" | "PILA_OCR" | "BANDEJA_SURA">(homeSection?.section === "PILA_OCR" ? "PILA_OCR" : "CUENTAS_COBRO");
   const [operacionesFilterState, setOperacionesFilterState] = useState<"TODOS" | "HABILITADOS" | "BLOQUEADOS">("TODOS");
   const [operacionesSearchQuery, setOperacionesSearchQuery] = useState<string>("");
+  const [pilaModalFacilitator, setPilaModalFacilitator] = useState<FacilitadorConPila | null>(null);
+  const [pilaModalPlanilla, setPilaModalPlanilla] = useState<string>("");
+  const [pilaModalArl, setPilaModalArl] = useState<string>("");
+  const [pilaModalFile, setPilaModalFile] = useState<File | null>(null);
+  const [pilaModalSaving, setPilaModalSaving] = useState<boolean>(false);
+  const [pilaModalError, setPilaModalError] = useState<string>("");
+  const [pilaTableNotice, setPilaTableNotice] = useState<{ tone: "safe" | "warning" | "danger"; text: string } | null>(null);
+
+  const currentPeriod = bogotaDate().slice(0, 7);
+  const hasCurrentPeriodPila = (f: FacilitadorConPila) =>
+    Boolean(
+      f.numero_planilla_pila &&
+      !f.numero_planilla_pila.startsWith("PENDIENTE") &&
+      f.soporte_pago_url &&
+      f.pila_periodo === currentPeriod
+    );
+
+  const handleFacilitatorPilaAction = async (f: FacilitadorConPila) => {
+    setPilaTableNotice(null);
+    if (f.verificado_por_operaciones || hasCurrentPeriodPila(f)) {
+      await onTogglePilaVerification(f.id);
+      return;
+    }
+    setPilaModalFacilitator(f);
+    setPilaModalPlanilla(
+      f.numero_planilla_pila && !f.numero_planilla_pila.startsWith("PENDIENTE")
+        ? f.numero_planilla_pila
+        : ""
+    );
+    setPilaModalArl(f.arl_afiliada || "");
+    setPilaModalFile(null);
+    setPilaModalError("");
+  };
+
+  const handleVerifyAndEnableWithSupport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pilaModalFacilitator || pilaModalSaving) return;
+    const planilla = pilaModalPlanilla.trim();
+    if (planilla.length < 4) {
+      setPilaModalError("Ingresa un número de planilla válido (mínimo 4 caracteres).");
+      return;
+    }
+    if (!pilaModalFile) {
+      setPilaModalError("Adjunta el PDF o imagen del soporte de pago PILA del mes actual.");
+      return;
+    }
+    setPilaModalSaving(true);
+    setPilaModalError("");
+    try {
+      const upload = await SupabaseEnterpriseRepository.uploadFileToSupabaseBucket(
+        "auditoria-operaciones",
+        `${currentPeriod}/${pilaModalFacilitator.id}_${pilaModalFile.name}`,
+        pilaModalFile
+      );
+      if (!upload.uploadedToCloud) {
+        throw new Error("No se pudo subir el soporte PILA al servidor. Verifica tu conexión o permisos.");
+      }
+      const updatedFacilitator: FacilitadorConPila = {
+        ...pilaModalFacilitator,
+        pila_periodo: currentPeriod,
+        numero_planilla_pila: planilla,
+        arl_afiliada: pilaModalArl.trim() || pilaModalFacilitator.arl_afiliada,
+        soporte_pago_url: upload.url,
+        verificado_por_operaciones: true,
+        bloqueado_para_servicio: false,
+      };
+      await onSaveFacilitador?.(updatedFacilitator);
+      setPilaTableNotice({
+        tone: "safe",
+        text: `${pilaModalFacilitator.nombre_completo} quedó habilitado para el período ${currentPeriod}.`,
+      });
+      setPilaModalFacilitator(null);
+    } catch (error) {
+      setPilaModalError(errorMessage(error, "No se pudo verificar y habilitar la planilla PILA."));
+    } finally {
+      setPilaModalSaving(false);
+    }
+  };
 
   // Estado para la subida y análisis real con IA de Planillas / Fotos
   const [isAnalyzingFile, setIsAnalyzingFile] = useState<boolean>(false);
@@ -317,8 +397,25 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
 
         <div className="panel-body">
           <p className="text-muted">
-            Ningún facilitador puede ser asignado ni asistir a una empresa usuaria si su planilla PILA del mes en curso no ha sido validada por Operaciones. El sistema bloquea automáticamente cualquier programación sin soporte vigente.
+            Ningún facilitador puede ser asignado ni asistir a una empresa usuaria si su planilla PILA del mes en curso ({currentPeriod}) no ha sido validada por Operaciones. El sistema bloquea automáticamente cualquier programación sin soporte vigente.
           </p>
+
+          {pilaTableNotice && (
+            <div
+              role="status"
+              style={{
+                padding: "10px 14px",
+                marginBottom: 12,
+                borderRadius: 8,
+                fontSize: 12.5,
+                border: `1px solid var(--state-${pilaTableNotice.tone})`,
+                background: `var(--state-${pilaTableNotice.tone}-bg, rgba(16, 185, 129, 0.08))`,
+                color: "var(--ink-primary)",
+              }}
+            >
+              {pilaTableNotice.text}
+            </div>
+          )}
 
           <div className="filter-search-bar">
             <div className="chip-cloud">
@@ -411,11 +508,13 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                         type="button"
                         className="action-btn-outline"
                         style={{ whiteSpace: "nowrap" }}
-                        onClick={() => onTogglePilaVerification(f.id)}
+                        onClick={() => void handleFacilitatorPilaAction(f)}
                       >
                         {f.verificado_por_operaciones
                           ? "Bloquear PILA"
-                          : "Verificar y habilitar"}
+                          : hasCurrentPeriodPila(f)
+                            ? "Verificar y habilitar"
+                            : "Cargar PILA y habilitar"}
                       </button>
                     </td>
                   </tr>
@@ -426,6 +525,101 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
         </div>
       </div>
       </>
+      )}
+
+      {/* MODAL CARGAR SOPORTE PILA Y HABILITAR FACILITADOR */}
+      {pilaModalFacilitator && (
+        <div
+          className="modal-backdrop-clean"
+          onClick={() => !pilaModalSaving && setPilaModalFacilitator(null)}
+        >
+          <div
+            className="modal-surface-clean"
+            style={{ maxWidth: 480 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="panel-header">
+              <div>
+                <span className="panel-step-badge">HABILITACIÓN PILA · {currentPeriod}</span>
+                <h3 style={{ margin: "4px 0 0 0", fontSize: 16 }}>
+                  {pilaModalFacilitator.nombre_completo}
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="action-btn-outline"
+                disabled={pilaModalSaving}
+                onClick={() => setPilaModalFacilitator(null)}
+              >
+                Cerrar
+              </button>
+            </div>
+            <form
+              className="panel-body"
+              onSubmit={handleVerifyAndEnableWithSupport}
+              style={{ display: "flex", flexDirection: "column", gap: 12 }}
+            >
+              <p className="text-muted" style={{ margin: 0, fontSize: 12.5 }}>
+                Para habilitar al facilitador en el período <strong>{currentPeriod}</strong>, ingresa el número de planilla y adjunta el comprobante de pago PILA.
+              </p>
+              <div className="field-group">
+                <label className="field-label">Número de planilla PILA *</label>
+                <input
+                  required
+                  type="text"
+                  className="input-clean"
+                  placeholder="Ej. 94582103"
+                  maxLength={50}
+                  value={pilaModalPlanilla}
+                  onChange={(e) => setPilaModalPlanilla(e.target.value)}
+                />
+              </div>
+              <div className="field-group">
+                <label className="field-label">ARL afiliada</label>
+                <input
+                  type="text"
+                  className="input-clean"
+                  placeholder="Ej. ARL SURA"
+                  maxLength={100}
+                  value={pilaModalArl}
+                  onChange={(e) => setPilaModalArl(e.target.value)}
+                />
+              </div>
+              <div className="field-group">
+                <label className="field-label">Soporte de pago PILA (PDF o imagen) *</label>
+                <input
+                  required
+                  type="file"
+                  accept=".pdf,image/png,image/jpeg"
+                  className="input-clean"
+                  onChange={(e) => setPilaModalFile(e.target.files?.[0] ?? null)}
+                />
+              </div>
+              {pilaModalError && (
+                <p role="alert" style={{ margin: 0, color: "#b91c1c", fontSize: 12.5 }}>
+                  {pilaModalError}
+                </p>
+              )}
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="action-btn-outline"
+                  disabled={pilaModalSaving}
+                  onClick={() => setPilaModalFacilitator(null)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="action-btn-primary"
+                  disabled={pilaModalSaving}
+                >
+                  {pilaModalSaving ? "Verificando…" : "Verificar y habilitar"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* MODAL REGISTRAR FACILITADOR */}
