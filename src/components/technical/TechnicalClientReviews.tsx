@@ -67,21 +67,46 @@ export function TechnicalClientReviews({
       setBusy(false);
     }
   };
+  const approvedDocs = data.documents.filter(
+    (item) => item.status === "approved" && !item.officialTemplatePending,
+  );
+  const approvedReports = data.reports.filter((r) => r.status === "approved");
+  const hasApprovedItems = approvedDocs.length > 0 || approvedReports.length > 0;
+
   return (
-    <section className="technical-surface">
-      <h3>Revisión del cliente</h3>
-      <p className="technical-muted">
-        El enlace comparte únicamente la versión y los archivos del documento
-        seleccionado. El plazo de aceptación comienza con la constancia del primer envío cuando se activa esa condición.
+    <section className="technical-surface" style={{ marginTop: 14 }}>
+      <header style={{ alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <div>
+          <small>ENTREGA EXTERNA AL CLIENTE</small>
+          <h3 style={{ marginTop: 2 }}>Revisión del cliente (enlace privado)</h3>
+        </div>
+      </header>
+      <p className="technical-muted" style={{ marginTop: 4 }}>
+        Comparte únicamente la versión aprobada y los archivos del documento seleccionado.
       </p>
       {error && (
         <p className="technical-error" role="alert">
           {error}
         </p>
       )}
-      {director && (
+      {director && !hasApprovedItems && (
+        <div
+          style={{
+            marginTop: 10,
+            padding: "12px 14px",
+            borderRadius: 8,
+            border: "1px dashed var(--technical-line)",
+            background: "var(--bg-subtle, rgba(15, 23, 42, 0.02))",
+            fontSize: 13,
+            color: "var(--ink-secondary)",
+          }}
+        >
+          Aún no hay documentos ni informes aprobados en este proyecto. Registra y aprueba un acta (001), reporte semanal (004) o informe (005) para generar un enlace de revisión al cliente.
+        </div>
+      )}
+      {director && hasApprovedItems && (
         <form
-          className="technical-client-review-controls"
+          style={{ display: "grid", gap: 12, marginTop: 12 }}
           onSubmit={(event) => {
             event.preventDefault();
             void act(async () => {
@@ -98,52 +123,80 @@ export function TechnicalClientReviews({
             });
           }}
         >
-          <label>
-            <span>Documento aprobado<TechnicalRequiredMark /></span>
-            <select
-              required
-              value={documentId}
-              onChange={(event) => setDocumentId(event.target.value)}
-            >
-              <option value="">Seleccionar versión y sus archivos</option>
-              {data.documents
-                .filter(
-                  (item) =>
-                    item.status === "approved" && !item.officialTemplatePending,
-                )
-                .map((item) => (
+          <div className="technical-inline-grid" style={{ margin: 0 }}>
+            <label>
+              <span>Documento aprobado<TechnicalRequiredMark /></span>
+              <select
+                required
+                value={documentId}
+                onChange={(event) => setDocumentId(event.target.value)}
+              >
+                <option value="">Seleccionar versión aprobada…</option>
+                {approvedDocs.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.title} · v{item.version}
                   </option>
                 ))}
-              {data.reports.filter(r => r.status === "approved").map(r => <option key={r.id} value={r.id}>{r.title} · informe aprobado</option>)}
-            </select>
-          </label>
-          <label>
-            <span>Correo del destinatario<TechnicalRequiredMark /></span>
-            <input
-              type="email"
-              required
-              maxLength={254}
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </label>
-          <label>
-            <span>Caducidad de acceso (días)<TechnicalRequiredMark /></span>
-            <input
-              type="number"
-              required
-              min={byDeadline ? 3 : 1}
-              max={30}
-              value={expiry}
-              onChange={(event) => setExpiry(Number(event.target.value))}
-            />
-          </label>
-          <label className="technical-check"><input type="checkbox" checked={byDeadline} onChange={e => { setByDeadline(e.target.checked); if (e.target.checked) setExpiry(Math.max(3, expiry)); }} />Aplicar aceptación por plazo tras 72 horas desde el envío registrado</label>
-          <button type="submit" disabled={busy || !documentId}>
-            Preparar enlace privado
-          </button>
+                {approvedReports.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.title} · informe aprobado
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>Correo del destinatario<TechnicalRequiredMark /></span>
+              <input
+                type="email"
+                required
+                maxLength={254}
+                placeholder="cliente@empresa.com"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </label>
+            <label>
+              <span>Caducidad de acceso (días)<TechnicalRequiredMark /></span>
+              <input
+                type="number"
+                required
+                min={byDeadline ? 3 : 1}
+                max={30}
+                value={expiry}
+                onChange={(event) => setExpiry(Number(event.target.value))}
+              />
+            </label>
+          </div>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 10,
+              paddingTop: 8,
+              borderTop: "1px solid var(--technical-line)",
+            }}
+          >
+            <label className="technical-check" style={{ margin: 0 }}>
+              <input
+                type="checkbox"
+                checked={byDeadline}
+                onChange={(e) => {
+                  setByDeadline(e.target.checked);
+                  if (e.target.checked) setExpiry(Math.max(3, expiry));
+                }}
+              />
+              Aplicar aceptación por plazo tras 72 horas desde el envío registrado
+            </label>
+            <button
+              type="submit"
+              className="action-btn-primary"
+              disabled={busy || !documentId}
+            >
+              Preparar enlace privado
+            </button>
+          </div>
         </form>
       )}
       {link && (

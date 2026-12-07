@@ -1132,6 +1132,68 @@ export function TechnicalWorkspace({
                 </details>
               )}
               {section === "overview" && <TechnicalProjectPending data={data} actor={actor} busy={busy} onOpen={openSection} />}
+              <nav
+                aria-label="Conexiones del flujo del proyecto"
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  gap: 6,
+                  marginBottom: 14,
+                  padding: "8px 12px",
+                  borderRadius: 10,
+                  border: "1px solid var(--technical-line)",
+                  background: "var(--bg-surface, #fff)",
+                  fontSize: 12,
+                }}
+              >
+                <span style={{ fontWeight: 700, color: "var(--ink-muted)", marginRight: 4 }}>
+                  Flujo:
+                </span>
+                {(
+                  [
+                    ["plan", "1. Plan (003/011)", data.activities.filter((a) => a.status !== "cancelled").length],
+                    ["assignments", "2. Equipo y agenda", data.assignments.filter((a) => a.status !== "cancelled").length],
+                    ["execution", "3. Ejecución", data.executions.length],
+                    ["documents", "4. Actas (001/004)", data.documents.length],
+                    ["issues", "5. Compromisos", data.issues.length],
+                    ["reports", "6. Avance (005)", data.reports.length],
+                    ["closure", "7. Cierre", data.state === "closed" ? 1 : 0],
+                  ] as Array<[TechnicalSection, string, number]>
+                ).map(([sec, label, count], idx, arr) => (
+                  <React.Fragment key={sec}>
+                    <button
+                      type="button"
+                      onClick={() => openSection({ section: sec })}
+                      aria-current={section === sec ? "step" : undefined}
+                      style={{
+                        padding: "4px 10px",
+                        minHeight: 28,
+                        fontSize: 12,
+                        borderRadius: 999,
+                        border:
+                          section === sec
+                            ? "1px solid var(--technical-accent)"
+                            : "1px solid var(--technical-line)",
+                        background:
+                          section === sec
+                            ? "var(--technical-accent)"
+                            : "var(--technical-soft)",
+                        color: section === sec ? "#fff" : "var(--technical-ink)",
+                        fontWeight: section === sec ? 650 : 500,
+                      }}
+                    >
+                      {label}
+                      {count > 0 ? ` (${count})` : ""}
+                    </button>
+                    {idx < arr.length - 1 && (
+                      <span aria-hidden="true" style={{ color: "var(--ink-muted)" }}>
+                        →
+                      </span>
+                    )}
+                  </React.Fragment>
+                ))}
+              </nav>
               <TechnicalSections
                 focusAssignment={focusWorkspace?.id === data.core.id && focusWorkspace.assignmentId ? { id: focusWorkspace.assignmentId, request: focusWorkspace.request } : undefined}
                 reviewRevision={record?.cloudRevision}
@@ -1153,16 +1215,15 @@ export function TechnicalWorkspace({
                 onSection={(section, recordId) => openSection({ section, recordId })}
                 onOpenCalendar={record?.source === "cloud" && !record.pending.length ? onOpenCalendar : undefined}
               />
+              {section === "documents" &&
+                internal &&
+                record?.source === "cloud" && (
+                  <TechnicalClientReviews data={data} actor={actor} />
+                )}
             </div>
           </div>
         </>
       )}
-      {data &&
-        section === "documents" &&
-        internal &&
-        record?.source === "cloud" && (
-          <TechnicalClientReviews data={data} actor={actor} />
-        )}
       {data && backups.length > 0 && (
         <details className="technical-surface">
           <summary>

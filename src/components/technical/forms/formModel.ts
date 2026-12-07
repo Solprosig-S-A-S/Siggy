@@ -140,6 +140,45 @@ export function emptyTechnicalItem(
   };
   const single = data && technicalReportTeam(data, from, endOfCut(2)).length === 1;
   const to = endOfCut(single ? 2 : 1);
+  const activeOrder = data?.orders.find((o) => o.status === "active" || o.status === "provisional") ?? null;
+  const activeActivities = (data?.activities || []).filter(
+    (a) => a.status !== "cancelled" && !(data?.activities || []).some((child) => child.parentId === a.id),
+  );
+  const activeAssignments = (data?.assignments || []).filter((a) => a.status !== "cancelled");
+  const primaryAssignment =
+    activeAssignments.find((a) => actor.facilitatorId && a.facilitatorId === actor.facilitatorId) ||
+    activeAssignments[0] ||
+    null;
+  const primaryActivity =
+    activeActivities.find((a) => a.id === primaryAssignment?.activityId) ||
+    activeActivities[0] ||
+    null;
+  const latestExecution =
+    (data?.executions || [])
+      .filter((e) => !primaryAssignment || e.assignmentId === primaryAssignment.id)
+      .slice()
+      .sort((a, b) => b.date.localeCompare(a.date))[0] ||
+    (data?.executions || [])[0] ||
+    null;
+  const inheritedLocation =
+    primaryAssignment?.location ??
+    data?.assignments.find((a) => a.location)?.location ??
+    data?.core.sourceTechnical?.location ??
+    null;
+  const periodExecutionResults = (data?.executions || [])
+    .filter((e) => e.result?.trim() && (!from || e.date >= from) && (!to || e.date <= to))
+    .map((e) => `${e.date}: ${e.result.trim()}`)
+    .join("\n");
+  const openIssueSummary = (data?.issues || [])
+    .filter((i) => i.status !== "closed" && i.title?.trim())
+    .map((i) => `• ${i.title.trim()}${i.owner ? ` (${i.owner})` : ""}`)
+    .join("\n");
+  const clampDate = (candidate: string) => {
+    if (!data) return candidate;
+    if (candidate < data.core.startDate) return data.core.startDate;
+    if (candidate > data.core.endDate) return data.core.endDate;
+    return candidate;
+  };
   const defaults: Record<TechnicalFormKind, Record<string, unknown>> = {
     create: {
       id,
@@ -189,7 +228,7 @@ export function emptyTechnicalItem(
       title: "",
       description: "",
       month,
-      orderId: null,
+      orderId: activeOrder?.id ?? null,
       requirement: "",
       finding: "",
       action: "",
@@ -197,34 +236,34 @@ export function emptyTechnicalItem(
       plannedHours: 0,
       hourType: "operational",
       billable: true,
-      dueDate: "",
+      dueDate: data?.core.endDate || "",
       status: "planned",
       reason: "",
     },
     assignment: {
       id,
-      requiredDocumentType: null,
-      documentDueDate: "",
-      activityId: "",
+      requiredDocumentType: "visit_record",
+      documentDueDate: primaryActivity?.dueDate || "",
+      activityId: primaryActivity?.id || "",
       facilitatorId: "",
       personName: "",
       userId: null,
-      hours: 0,
+      hours: primaryActivity?.plannedHours || 0,
       hourlyPay: null,
       start: "",
       end: "",
-      location: null,
-      notes: "",
+      location: inheritedLocation,
+      notes: primaryActivity ? `Asignado para ${primaryActivity.title}` : "",
       status: "planned",
       reason: "",
     },
     execution: {
       id,
-      assignmentId: "",
-      date: today(),
-      actualHours: 0,
-      reportedProgress: null,
-      result: "",
+      assignmentId: primaryAssignment?.id || "",
+      date: clampDate(primaryAssignment?.start ? primaryAssignment.start.slice(0, 10) : today()),
+      actualHours: primaryAssignment?.hours || 0,
+      reportedProgress: 100,
+      result: primaryActivity?.deliverables || "",
       justification: "",
       outcome: "completed",
       authorId: actor.id,
@@ -235,19 +274,19 @@ export function emptyTechnicalItem(
     },
     document: {
       id,
-      assignmentId: null,
-      activityId: null,
-      executionId: null,
+      assignmentId: primaryAssignment?.id ?? null,
+      activityId: primaryActivity?.id ?? null,
+      executionId: latestExecution?.id ?? null,
       type: "visit_record",
-      title: "",
-      period: month,
-      summary: "",
-      results: "",
-      commitments: "",
+      title: data ? `Acta de Servicios — ${data.core.company}` : "",
+      period: primaryActivity?.month || month,
+      summary: primaryActivity?.action || primaryActivity?.description || "",
+      results: latestExecution?.result || "",
+      commitments: openIssueSummary,
       attachments: [],
       templateName: "GPS-FOR-001 · Acta de Servicios (V004 · Vig. 16/02/2026)",
       officialTemplatePending: false,
-      dueDate: "",
+      dueDate: primaryActivity?.dueDate || today(),
       authorId: actor.id,
       status: "draft",
       reviewerId: null,
@@ -256,13 +295,13 @@ export function emptyTechnicalItem(
     },
     issue: {
       id,
-      activityId: null,
+      activityId: primaryActivity?.id ?? null,
       type: "commitment",
       title: "",
       description: "",
-      owner: "",
+      owner: primaryAssignment?.personName || "",
       responsibleParty: "solprosig",
-      dueDate: "",
+      dueDate: primaryActivity?.dueDate || "",
       severity: "medium",
       immediateAction: "",
       status: "open",
@@ -270,12 +309,12 @@ export function emptyTechnicalItem(
     },
     report: {
       id,
-      title: "",
+      title: data ? `Informe de avance · ${data.core.company} (${from.slice(0, 7)})` : "",
       from, to,
       cadence: single ? "bimonthly" : "monthly",
       scope: data?.core.scope || "",
-      results: "",
-      obstacles: "",
+      results: periodExecutionResults,
+      obstacles: openIssueSummary,
       contributors: (data ? technicalReportTeam(data, from, to) : []).map((person) => ({
         facilitatorId: person.facilitatorId,
         name: person.personName,
