@@ -4,7 +4,7 @@ import {
   normalizeMapLocation,
 } from "../../supabase/functions/_shared/location.ts";
 import { getSupabaseClient } from "../lib/supabase";
-import { captureAccountGuard } from "../lib/accountStorage";
+import { appStorage, captureAccountGuard } from "../lib/accountStorage";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
 import {
   canManageCalendarCategory,
@@ -13,6 +13,7 @@ import {
 } from "../../supabase/functions/_shared/accessControl.ts";
 import React, { useEffect, useRef, useState } from "react";
 import {
+  CotizacionGuardadaRecord,
   DinamicaRagItem,
   FacilitadorConPila,
   RolSistema,
@@ -52,6 +53,7 @@ interface Props {
   logisticsOrders?: ReadonlyArray<Pick<OrdenLogisticaRecord, "cotizacion_codigo" | "estado_logistica">>;
   onOpenTechnical?: (workspaceId: string, assignmentId: string) => void;
   onPlanAcceptedQuote?: (quoteId: string) => void;
+  onRequestBodega?: (event: LudicaCalendarEvent) => void;
 }
 type EventForm = {
   original?: LudicaCalendarEvent;
@@ -103,9 +105,35 @@ export const LudicaCalendar: React.FC<Props> = ({
   logisticsOrders,
   onOpenTechnical,
   onPlanAcceptedQuote,
+  onRequestBodega,
 }) => {
   const [events, setEvents] =
     useState<LudicaCalendarEvent[]>(getActualLocalEvents);
+  const knownCompanies = (() => {
+    const map = new Map<string, { name: string; arl?: string }>();
+    try {
+      const raw = appStorage.getItem("siggy_v45_cotizaciones");
+      if (raw) {
+        const quotes = JSON.parse(raw) as CotizacionGuardadaRecord[];
+        for (const q of quotes) {
+          const name = (q.empresa_nombre || "").trim();
+          if (name && !map.has(name.toLowerCase())) {
+            map.set(name.toLowerCase(), {
+              name,
+              arl: q.nombre_arl || (q.canal === "ARL_SURA" ? "ARL SURA" : undefined),
+            });
+          }
+        }
+      }
+    } catch {}
+    for (const ev of events) {
+      const name = (ev.company_name_snapshot || "").trim();
+      if (name && !map.has(name.toLowerCase())) {
+        map.set(name.toLowerCase(), { name, arl: ev.arl_name || undefined });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name, "es"));
+  })();
   const [backlog, setBacklog] = useState<BacklogOrderCard[]>(ludicaBacklog);
   const [focusDate, setFocusDate] = useState(bogotaDate);
   const [view, setView] = useState<"week" | "month">("month");
@@ -756,6 +784,7 @@ export const LudicaCalendar: React.FC<Props> = ({
         }
         onSchedule={(order) => openForm(focusDate, undefined, order)}
         onOpenQuote={onOpenQuote}
+        onRequestBodega={onRequestBodega}
       />
       <footer className="ludica-calendar-footer">
         <span>
@@ -975,11 +1004,24 @@ export const LudicaCalendar: React.FC<Props> = ({
                     <input
                       required
                       maxLength={255}
+                      list="ludica-known-companies"
                       value={form.company}
-                      onChange={(event) =>
-                        updateForm({ company: event.target.value })
-                      }
+                      onChange={(event) => {
+                        const nextName = event.target.value;
+                        const matched = knownCompanies.find(
+                          (c) => c.name.toLowerCase() === nextName.trim().toLowerCase(),
+                        );
+                        updateForm({
+                          company: nextName,
+                          arlName: !form.arlName && matched?.arl ? matched.arl : form.arlName,
+                        });
+                      }}
                     />
+                    <datalist id="ludica-known-companies">
+                      {knownCompanies.map((c) => (
+                        <option key={c.name} value={c.name} />
+                      ))}
+                    </datalist>
                   </label>
                   <label>
                     ARL / Convenio (opcional)

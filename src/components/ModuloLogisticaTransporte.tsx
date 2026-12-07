@@ -2,10 +2,19 @@
 // MÓDULO 6: CADENA DE SUMINISTRO A DOMICILIO Y TABULADOR DE TRANSPORTE
 // ========================================================================================
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { InsumoHomologado, OrdenLogisticaRecord, ZonaTransporte } from "../types/enterprise";
 import { formatCOPCurrency } from "../lib/supabase";
 import { ModuloCarritoBodega } from "./ModuloCarritoBodega";
+
+export interface BodegaPresetTarget {
+  eventId?: string;
+  consecutivoSiggy?: string;
+  empresaNombre?: string;
+  actividadTitulo?: string;
+  facilitadorNombre?: string;
+  requestKey?: string;
+}
 
 interface ModuloLogisticaTransporteProps {
   ordenesLogistica: OrdenLogisticaRecord[];
@@ -14,6 +23,8 @@ interface ModuloLogisticaTransporteProps {
   onAdvanceLogisticsState: (orden: OrdenLogisticaRecord) => Promise<void>;
   onUpdateZonaTransporte?: (id: string, nuevaTarifaBase: number) => Promise<boolean>;
   onCreateZonaTransporte?: (zona: ZonaTransporte) => Promise<boolean>;
+  onOpenQuote?: (code: string) => void;
+  initialBodegaTarget?: BodegaPresetTarget | null;
 }
 
 export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps> = ({
@@ -22,8 +33,21 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
   onAdvanceLogisticsState,
   onUpdateZonaTransporte,
   onCreateZonaTransporte,
+  onOpenQuote,
+  initialBodegaTarget,
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<"DESPACHOS_DOMICILIO" | "CARRITO_BODEGA">("DESPACHOS_DOMICILIO");
+  const [activeSubTab, setActiveSubTab] = useState<"DESPACHOS_DOMICILIO" | "CARRITO_BODEGA">(
+    initialBodegaTarget ? "CARRITO_BODEGA" : "DESPACHOS_DOMICILIO",
+  );
+  const [bodegaTarget, setBodegaTarget] = useState<BodegaPresetTarget | null>(
+    initialBodegaTarget ?? null,
+  );
+
+  useEffect(() => {
+    if (!initialBodegaTarget) return;
+    setBodegaTarget(initialBodegaTarget);
+    setActiveSubTab("CARRITO_BODEGA");
+  }, [initialBodegaTarget?.requestKey, initialBodegaTarget?.eventId, initialBodegaTarget?.consecutivoSiggy]);
   const [logisticaFilterState, setLogisticaFilterState] = useState<string>("TODOS");
   const [logisticaSearchQuery, setLogisticaSearchQuery] = useState<string>("");
   const [editingZonaId, setEditingZonaId] = useState<string | null>(null);
@@ -125,7 +149,13 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
       </nav>
 
       {activeSubTab === "CARRITO_BODEGA" ? (
-        <ModuloCarritoBodega />
+        <ModuloCarritoBodega
+          eventId={bodegaTarget?.eventId}
+          consecutivoSiggy={bodegaTarget?.consecutivoSiggy}
+          empresaNombre={bodegaTarget?.empresaNombre}
+          actividadTitulo={bodegaTarget?.actividadTitulo}
+          facilitadorNombre={bodegaTarget?.facilitadorNombre}
+        />
       ) : (
         <>
           {/* TABLA ACTIVA DE ÓRDENES DE LOGÍSTICA A DOMICILIO GENERADAS */}
@@ -196,12 +226,38 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                   <tr key={ord.id}>
                     <td className="mono-code">
                       <strong>{ord.codigo_orden}</strong>
-                      <div>{ord.cotizacion_codigo}</div>
+                      <div>
+                        {onOpenQuote && ord.cotizacion_codigo ? (
+                          <button
+                            type="button"
+                            className="action-btn-outline"
+                            style={{ padding: "2px 7px", fontSize: 11, marginTop: 3 }}
+                            title="Abrir cotización en el Cotizador"
+                            onClick={() => onOpenQuote(ord.cotizacion_codigo)}
+                          >
+                            {ord.cotizacion_codigo} ↗
+                          </button>
+                        ) : (
+                          ord.cotizacion_codigo
+                        )}
+                      </div>
                     </td>
                     <td>
                       <strong>{ord.empresa_destino}</strong>
-                      <div className="text-muted" style={{ fontSize: 11 }}>
-                        {ord.municipio_destino}
+                      <div className="text-muted" style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 2 }}>
+                        <span>{ord.municipio_destino}</span>
+                        {ord.municipio_destino && (
+                          <a
+                            href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+                              `${ord.empresa_destino ? `${ord.empresa_destino}, ` : ""}${ord.municipio_destino}, Colombia`,
+                            )}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ fontSize: 11, fontWeight: 600, color: "#0f766e", textDecoration: "none" }}
+                          >
+                            Cómo llegar ↗
+                          </a>
+                        )}
                       </div>
                     </td>
                     <td>{ord.proveedor_insumos}</td>
@@ -218,14 +274,31 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                       </span>
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        className="action-btn-outline"
-                        disabled={savingOrder !== null || ord.estado_logistica === "ENTREGADO_EN_PLANTA"}
-                        onClick={async () => { setSavingOrder(ord.id); try { await onAdvanceLogisticsState(ord); } finally { setSavingOrder(null); } }}
-                      >
-                        Avanzar Estado Entrega
-                      </button>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="action-btn-outline"
+                          disabled={savingOrder !== null || ord.estado_logistica === "ENTREGADO_EN_PLANTA"}
+                          onClick={async () => { setSavingOrder(ord.id); try { await onAdvanceLogisticsState(ord); } finally { setSavingOrder(null); } }}
+                        >
+                          Avanzar Estado
+                        </button>
+                        <button
+                          type="button"
+                          className="action-btn-outline"
+                          onClick={() => {
+                            setBodegaTarget({
+                              consecutivoSiggy: ord.cotizacion_codigo,
+                              empresaNombre: ord.empresa_destino,
+                              actividadTitulo: `Despacho ${ord.codigo_orden} · ${ord.municipio_destino}`,
+                              requestKey: `${ord.id}-${Date.now()}`,
+                            });
+                            setActiveSubTab("CARRITO_BODEGA");
+                          }}
+                        >
+                          Kit en Bodega
+                        </button>
+                      </div>
                     </td>
                   </tr>
                   ))

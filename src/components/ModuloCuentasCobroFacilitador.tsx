@@ -199,6 +199,19 @@ export const ModuloCuentasCobroFacilitador: React.FC<
     facilitadores.find((f) => f.id === currentFacilitadorId) ||
     facilitadores[0];
 
+  useEffect(() => {
+    if (!facilitadorActual) return;
+    if (facilitadorActual.tarifa_hora > 0) {
+      setDraftTarifa((prev) => (prev.trim() ? prev : String(facilitadorActual.tarifa_hora)));
+    }
+    if (facilitadorActual.banco_nombre) {
+      setDraftBanco((prev) => (prev.trim() ? prev : facilitadorActual.banco_nombre || ""));
+    }
+    if (facilitadorActual.numero_cuenta_bancaria) {
+      setDraftNumeroCuenta((prev) => (prev.trim() ? prev : facilitadorActual.numero_cuenta_bancaria || ""));
+    }
+  }, [facilitadorActual?.id, facilitadorActual?.tarifa_hora, facilitadorActual?.banco_nombre, facilitadorActual?.numero_cuenta_bancaria]);
+
   const refreshData = async () => {
     try {
       const data = await CuentasCobroService.getCuentasCobro(
@@ -362,6 +375,9 @@ export const ModuloCuentasCobroFacilitador: React.FC<
       }
       if (facilitadorActual.numero_cuenta_bancaria) {
         setDraftNumeroCuenta(facilitadorActual.numero_cuenta_bancaria);
+      }
+      if (!draftTarifa.trim() && facilitadorActual.tarifa_hora > 0) {
+        setDraftTarifa(String(facilitadorActual.tarifa_hora));
       }
       setClaimPdf(null);
       setIsCreatingDraft(true);

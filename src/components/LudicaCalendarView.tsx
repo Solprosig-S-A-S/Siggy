@@ -16,9 +16,10 @@ interface Props {
   onEdit: (event: LudicaCalendarEvent) => void;
   onSchedule: (order: BacklogOrderCard) => void;
   onOpenQuote?: (code: string) => void;
+  onRequestBodega?: (event: LudicaCalendarEvent) => void;
 }
 
-export function LudicaCalendarView({ events, backlog, focusDate, view, canManage, canEditEvent, requestQuote, focusedEventId, canPlanAcceptedQuote, onOpenTechnical, onSelectDate, onCreate, onEdit, onSchedule, onOpenQuote }: Props) {
+export function LudicaCalendarView({ events, backlog, focusDate, view, canManage, canEditEvent, requestQuote, focusedEventId, canPlanAcceptedQuote, onOpenTechnical, onSelectDate, onCreate, onEdit, onSchedule, onOpenQuote, onRequestBodega }: Props) {
   const [panel, setPanel] = useState<"day" | "pending">(requestQuote ? "pending" : "day");
   const focusedCard = useRef<HTMLElement>(null);
   const scrolledEventId = useRef<string>();
@@ -89,6 +90,7 @@ export function LudicaCalendarView({ events, backlog, focusDate, view, canManage
             ) : ((canEditEvent ? canEditEvent(event) : canManage) &&
               <button type="button" className="action-btn-outline" onClick={() => onEdit(event)}>Editar actividad</button>)}
             {event.consecutivo_siggy && onOpenQuote && <button type="button" className="ludica-text-button" onClick={() => onOpenQuote(event.consecutivo_siggy!)}>Ver propuesta ↗</button>}
+            {onRequestBodega && event.status !== "cancelled" && <button type="button" className="ludica-text-button" onClick={() => onRequestBodega(event)}>Solicitar kit en Bodega ↗</button>}
           </div>
         </article>)}
       </div> : <div className="ludica-panel-content"><p className="ludica-selected-date">Solicitudes del cotizador</p>{backlog.length === 0 ? <div className="ludica-day-empty"><h3>Todo al día</h3><p>No hay solicitudes pendientes de programación.</p></div> : backlog.map(order => <article className={`ludica-agenda-card ${order.consecutivo_siggy === requestQuote ? "is-highlighted" : ""}`} key={order.id}>

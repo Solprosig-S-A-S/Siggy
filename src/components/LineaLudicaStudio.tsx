@@ -16,6 +16,7 @@ import {
   sanitizeMonetaryLeakageFromText,
 } from "../services/geminiMultiAgentEngine";
 import { LudicaCalendar } from "./LudicaCalendar";
+import type { LudicaCalendarEvent } from "../services/ludicaCalendarService";
 import {
   canSeeEconomics,
   canUseLine,
@@ -37,6 +38,7 @@ interface LineaLudicaStudioProps {
   onOpenQuote?: (code: string) => void;
   onOpenTechnical?: (workspaceId: string, assignmentId: string) => void;
   onPlanAcceptedQuote?: (quoteId: string) => void;
+  onRequestBodega?: (event: LudicaCalendarEvent) => void;
   catalogoDinamicas: DinamicaRagItem[];
   facilitadores?: FacilitadorConPila[];
   insumos?: InsumoHomologado[];
@@ -60,6 +62,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
   onOpenQuote,
   onOpenTechnical,
   onPlanAcceptedQuote,
+  onRequestBodega,
 }) => {
   const normalizedRole = normalizeRole(currentRole) ?? "ludica_vivencial";
   const canSeeLudicaCatalog = canUseLine(normalizedRole, "LUDICA");
@@ -251,6 +254,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
           onOpenQuote={onOpenQuote}
           onOpenTechnical={onOpenTechnical}
           onPlanAcceptedQuote={onPlanAcceptedQuote}
+          onRequestBodega={onRequestBodega}
           catalogoDinamicas={catalogoDinamicas}
           facilitadores={facilitadores}
         />
