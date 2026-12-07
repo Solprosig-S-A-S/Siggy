@@ -2080,6 +2080,25 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             handleLoadSavedQuoteIntoTriPanel(quote);
             setActiveModule("COTIZADOR_TRI_PANEL");
           }}
+          onOpenEvent={(eventId, requestCode) => {
+            setAgendaFocusId(eventId);
+            setAgendaRequestCode(requestCode ?? null);
+            setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
+          }}
+          onOpenTechnicalQuote={(quoteId, workspaceId, assignmentId) => {
+            setTechnicalFocus({
+              id: workspaceId || "",
+              quoteId,
+              assignmentId: assignmentId || undefined,
+              request: crypto.randomUUID(),
+              tab: "operation",
+            });
+            setActiveModule("TECNICA_CONSULTORIA_SST");
+          }}
+          onOpenLogistics={(quoteId) => {
+            setLogisticsFocus({ id: quoteId, request: crypto.randomUUID() });
+            setActiveModule("LOGISTICA_TRANSPORTE");
+          }}
           onNavigateModule={(mod) => setActiveModule(mod)}
         />
       )}
@@ -2523,6 +2542,17 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             cotizacionesGuardadas={cotizacionesGuardadas}
             consecutivoActual={consecutivoActual}
             onSeleccionarCotizacion={setConsecutivoActual}
+            actorName={identity.displayName || authenticatedEmail}
+            onOpenBodega={canAccessModule(currentRole, "LOGISTICA_TRANSPORTE") ? (quote) => {
+              setBodegaTarget({
+                consecutivoSiggy: quote.codigo_consecutivo,
+                empresaNombre: quote.empresa_nombre,
+                actividadTitulo: quote.tematica,
+                facilitadorNombre: quote.facilitador_nombre || undefined,
+                requestKey: `rag-${quote.id}-${Date.now()}`,
+              });
+              setActiveModule("LOGISTICA_TRANSPORTE");
+            } : undefined}
           />
         </main>
       )}

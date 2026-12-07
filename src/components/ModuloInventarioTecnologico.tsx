@@ -7,17 +7,24 @@
 // - Cadena de custodia digital, porcentaje de batería en vivo y reservas automáticas.
 // ========================================================================================
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   CustodiaDispositivo,
   DispositivoTecnologico,
   EstadoOperativoActivo,
+  FacilitadorConPila,
   TipoTecnologia,
 } from "../types/enterprise";
+import { appStorage } from "../lib/accountStorage";
+import { getActualLocalEvents } from "../services/ludicaCalendarService";
 import { InventarioTechService } from "../services/inventarioTechService";
 import { ModuloCarritoBodega } from "./ModuloCarritoBodega";
 
-export const ModuloInventarioTecnologico: React.FC = () => {
+interface ModuloInventarioTecnologicoProps {
+  actorName?: string | null;
+}
+
+export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoProps> = ({ actorName }) => {
   const [subTab, setSubTab] = useState<"ACTIVOS_TECH" | "PEDIDOS_BODEGA">("ACTIVOS_TECH");
   const [dispositivos, setDispositivos] = useState<DispositivoTecnologico[]>([]);
   const [custodias, setCustodias] = useState<CustodiaDispositivo[]>([]);
@@ -25,6 +32,21 @@ export const ModuloInventarioTecnologico: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [showModalCrear, setShowModalCrear] = useState<boolean>(false);
   const [dispositivoSeleccionado, setDispositivoSeleccionado] = useState<DispositivoTecnologico | null>(null);
+  const [custodyModalDevice, setCustodyModalDevice] = useState<DispositivoTecnologico | null>(null);
+  const [custodyFacilitatorId, setCustodyFacilitatorId] = useState<string>("");
+  const [custodyEventId, setCustodyEventId] = useState<string>("");
+  const [custodyUbicacion, setCustodyUbicacion] = useState<string>("");
+  const [savingCustody, setSavingCustody] = useState<boolean>(false);
+
+  const { facilitadoresList, scheduledEventsList } = useMemo(() => {
+    let facs: FacilitadorConPila[] = [];
+    try {
+      const raw = appStorage.getItem("siggy_v45_facilitadores_pila");
+      if (raw) facs = JSON.parse(raw) as FacilitadorConPila[];
+    } catch {}
+    const evs = getActualLocalEvents().filter((e) => e.status !== "cancelled");
+    return { facilitadoresList: facs, scheduledEventsList: evs };
+  }, [custodyModalDevice]);
 
   // Form states
   const [formCodigo, setFormCodigo] = useState("");
@@ -72,7 +94,7 @@ export const ModuloInventarioTecnologico: React.FC = () => {
       nivel_bateria_pct: Number(formBateria) || 100,
       ubicacion_actual: formUbicacion.trim(),
       ultimo_check_in: new Date().toISOString(),
-      creado_por: "Samuel Henríquez",
+      creado_por: actorName || "Dirección General",
     };
 
     await InventarioTechService.saveDispositivo(nuevo);
@@ -87,6 +109,31 @@ export const ModuloInventarioTecnologico: React.FC = () => {
   const handleRetornarBodega = async (disp: DispositivoTecnologico) => {
     await InventarioTechService.retornarDispositivoABodega(disp);
     await loadData();
+  };
+
+  const handleAsignarCustodia = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!custodyModalDevice || !custodyFacilitatorId) return;
+    const fac = facilitadoresList.find((f) => f.id === custodyFacilitatorId);
+    if (!fac) return;
+    setSavingCustody(true);
+    try {
+      await InventarioTechService.saveDispositivo({
+        ...custodyModalDevice,
+        estado_operativo: "EN_CUSTODIA_CAMPO",
+        custodio_actual_id: fac.id,
+        custodio_actual_nombre: fac.nombre_completo,
+        ubicacion_actual: custodyUbicacion.trim() || `En campo con ${fac.nombre_completo}`,
+        ultimo_check_in: new Date().toISOString(),
+      });
+      setCustodyModalDevice(null);
+      setCustodyFacilitatorId("");
+      setCustodyEventId("");
+      setCustodyUbicacion("");
+      await loadData();
+    } finally {
+      setSavingCustody(false);
+    }
   };
 
   const filteredDispositivos = dispositivos.filter((d) => {
@@ -337,9 +384,19 @@ export const ModuloInventarioTecnologico: React.FC = () => {
                                 Check-in a Bodega
                               </button>
                             ) : (
-                              <span className="mono-code" style={{ fontSize: 11, color: "var(--ink-muted)" }}>
-                                Listo
-                              </span>
+                              <button
+                                type="button"
+                                className="action-btn-outline"
+                                style={{ fontSize: 11, padding: "4px 8px" }}
+                                onClick={() => {
+                                  setCustodyModalDevice(d);
+                                  setCustodyFacilitatorId("");
+                                  setCustodyEventId("");
+                                  setCustodyUbicacion("");
+                                }}
+                              >
+                                Entregar custodia
+                              </button>
                             )}
                           </td>
                         </tr>
@@ -354,6 +411,121 @@ export const ModuloInventarioTecnologico: React.FC = () => {
       </section>
 
       {subTab === "PEDIDOS_BODEGA" && <ModuloCarritoBodega />}
+
+      {/* MODAL ENTREGAR EN CUSTODIA A FACILITADOR / SERVICIO */}
+      {custodyModalDevice && (
+        <div
+          className="modal-backdrop-clean"
+          onClick={() => !savingCustody && setCustodyModalDevice(null)}
+        >
+          <div
+            className="modal-surface-clean"
+            style={{ maxWidth: 480 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="panel-header">
+              <div>
+                <span className="panel-step-badge">CUSTODIA DE EQUIPO · {custodyModalDevice.codigo_activo}</span>
+                <h3 style={{ margin: "4px 0 0", fontSize: 15 }}>
+                  {custodyModalDevice.nombre_dispositivo}
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="action-btn-outline"
+                disabled={savingCustody}
+                onClick={() => setCustodyModalDevice(null)}
+              >
+                Cerrar
+              </button>
+            </div>
+            <form
+              className="panel-body"
+              style={{ display: "grid", gap: 12 }}
+              onSubmit={(e) => void handleAsignarCustodia(e)}
+            >
+              <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12, fontWeight: 600 }}>
+                <span>Actividad agendada (opcional · autocompleta custodio y destino)</span>
+                <select
+                  className="input-clean"
+                  value={custodyEventId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setCustodyEventId(id);
+                    const ev = scheduledEventsList.find((x) => x.id === id);
+                    if (!ev) return;
+                    if (ev.assigned_worker_id) {
+                      setCustodyFacilitatorId(ev.assigned_worker_id);
+                    } else if (ev.assigned_worker_name) {
+                      const matched = facilitadoresList.find(
+                        (f) => f.nombre_completo.toLowerCase() === ev.assigned_worker_name!.toLowerCase(),
+                      );
+                      if (matched) setCustodyFacilitatorId(matched.id);
+                    }
+                    setCustodyUbicacion(
+                      [ev.company_name_snapshot, ev.location_address].filter(Boolean).join(" · "),
+                    );
+                  }}
+                >
+                  <option value="">Seleccionar actividad de la Agenda…</option>
+                  {scheduledEventsList.map((ev) => (
+                    <option key={ev.id} value={ev.id}>
+                      {ev.consecutivo_siggy ? `${ev.consecutivo_siggy} · ` : ""}
+                      {ev.company_name_snapshot} · {ev.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12, fontWeight: 600 }}>
+                <span>Facilitador / Custodio responsable *</span>
+                <select
+                  className="input-clean"
+                  required
+                  value={custodyFacilitatorId}
+                  onChange={(e) => setCustodyFacilitatorId(e.target.value)}
+                >
+                  <option value="">Seleccionar facilitador…</option>
+                  {facilitadoresList.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.nombre_completo} · CC {f.documento_identidad}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12, fontWeight: 600 }}>
+                <span>Ubicación / empresa destino</span>
+                <input
+                  type="text"
+                  className="input-clean"
+                  placeholder="Ej. Planta Mamonal · Cartagena"
+                  value={custodyUbicacion}
+                  onChange={(e) => setCustodyUbicacion(e.target.value)}
+                />
+              </label>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="action-btn-outline"
+                  disabled={savingCustody}
+                  onClick={() => setCustodyModalDevice(null)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="action-btn-primary"
+                  disabled={savingCustody || !custodyFacilitatorId}
+                >
+                  {savingCustody ? "Guardando..." : "Confirmar entrega en custodia"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* MODAL REGISTRAR NUEVO ACTIVO TECNOLÓGICO */}
       {showModalCrear && (

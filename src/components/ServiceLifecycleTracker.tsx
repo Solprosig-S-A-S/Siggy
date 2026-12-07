@@ -18,6 +18,9 @@ interface Props {
   auditPackages: PaqueteAuditoriaSuraRecord[];
   onOpenQuote: (quote: CotizacionGuardadaRecord) => void;
   onNavigateModule: (module: ActiveModule) => void;
+  onOpenEvent?: (eventId: string | null, requestCode?: string) => void;
+  onOpenTechnicalQuote?: (quoteId: string, workspaceId?: string | null, assignmentId?: string | null) => void;
+  onOpenLogistics?: (quoteId: string) => void;
 }
 
 type StageKey = "COTIZADA" | "DESPACHADA" | "AGENDADA" | "EJECUTADA" | "AUDITADA";
@@ -38,6 +41,9 @@ interface TrackedService {
   logisticsLabel: string | null;
   logisticsDone: boolean;
   isAccepted: boolean;
+  linkedEventId: string | null;
+  linkedTechnicalWorkspaceId: string | null;
+  linkedTechnicalAssignmentId: string | null;
 }
 
 const STAGE_FILTER_OPTIONS: Array<{ id: "ALL" | StageKey; label: string }> = [
@@ -58,6 +64,9 @@ export function ServiceLifecycleTracker({
   auditPackages,
   onOpenQuote,
   onNavigateModule,
+  onOpenEvent,
+  onOpenTechnicalQuote,
+  onOpenLogistics,
 }: Props) {
   const [query, setQuery] = useState("");
   const [stageFilter, setStageFilter] = useState<"ALL" | StageKey>("ALL");
@@ -166,6 +175,9 @@ export function ServiceLifecycleTracker({
             : "Logística en curso"
           : null;
 
+        const primaryEvent = linkedEvents[0] ?? null;
+        const techEvent = linkedEvents.find((ev) => ev.technical_workspace_id) ?? null;
+
         return {
           quote,
           stages,
@@ -175,6 +187,9 @@ export function ServiceLifecycleTracker({
           logisticsLabel,
           logisticsDone,
           isAccepted,
+          linkedEventId: primaryEvent?.id ?? null,
+          linkedTechnicalWorkspaceId: techEvent?.technical_workspace_id ?? null,
+          linkedTechnicalAssignmentId: techEvent?.technical_assignment_id ?? null,
         };
       });
   }, [role, quotes, dispatches, events, orders, auditPackages]);
@@ -242,7 +257,45 @@ export function ServiceLifecycleTracker({
       ) : (
         <ul className="service-lifecycle-list">
           {visibleRows.map((item) => {
-            const { quote, stages, nextActionLabel, nextModule, logisticsLabel, logisticsDone } = item;
+            const {
+              quote,
+              stages,
+              nextActionLabel,
+              nextModule,
+              logisticsLabel,
+              logisticsDone,
+              linkedEventId,
+              linkedTechnicalWorkspaceId,
+              linkedTechnicalAssignmentId,
+            } = item;
+            const openTarget = (targetModule: ActiveModule) => {
+              if (targetModule === "COTIZADOR_TRI_PANEL") {
+                onOpenQuote(quote);
+              } else if (targetModule === "LUDICA_ESTUDIO_PEDAGOGICO" && onOpenEvent) {
+                onOpenEvent(linkedEventId, linkedEventId ? undefined : quote.codigo_consecutivo);
+              } else if (targetModule === "TECNICA_CONSULTORIA_SST" && onOpenTechnicalQuote) {
+                onOpenTechnicalQuote(quote.id, linkedTechnicalWorkspaceId, linkedTechnicalAssignmentId);
+              } else if (targetModule === "LOGISTICA_TRANSPORTE" && onOpenLogistics) {
+                onOpenLogistics(quote.id);
+              } else {
+                onNavigateModule(targetModule);
+              }
+            };
+            const openStage = (stageKey: StageKey) => {
+              if (stageKey === "COTIZADA" || stageKey === "DESPACHADA") {
+                onOpenQuote(quote);
+              } else if (stageKey === "AGENDADA" || stageKey === "EJECUTADA") {
+                if (linkedEventId && onOpenEvent) {
+                  onOpenEvent(linkedEventId);
+                } else if (quote.linea_operativa === "TECNICA_HIGIENE" && canAccessModule(role, "TECNICA_CONSULTORIA_SST")) {
+                  openTarget("TECNICA_CONSULTORIA_SST");
+                } else {
+                  openTarget("LUDICA_ESTUDIO_PEDAGOGICO");
+                }
+              } else if (stageKey === "AUDITADA" && canAccessModule(role, "OPERACIONES_PILA_AUDITORIA")) {
+                onNavigateModule("OPERACIONES_PILA_AUDITORIA");
+              }
+            };
             return (
               <li key={quote.id} className="service-lifecycle-row">
                 <div className="service-lifecycle-meta">
@@ -260,12 +313,25 @@ export function ServiceLifecycleTracker({
                       {quote.linea_operativa === "TECNICA_HIGIENE" ? "Línea B · Técnica" : "Línea A · Lúdica"}
                     </span>
                     {logisticsLabel && (
-                      <span
-                        className="service-lifecycle-logistics"
-                        data-done={logisticsDone ? "true" : "false"}
-                      >
-                        {logisticsLabel}
-                      </span>
+                      onOpenLogistics && canAccessModule(role, "LOGISTICA_TRANSPORTE") ? (
+                        <button
+                          type="button"
+                          className="service-lifecycle-logistics"
+                          data-done={logisticsDone ? "true" : "false"}
+                          style={{ cursor: "pointer", border: "none" }}
+                          title="Abrir logística de este servicio"
+                          onClick={() => onOpenLogistics(quote.id)}
+                        >
+                          {logisticsLabel} ↗
+                        </button>
+                      ) : (
+                        <span
+                          className="service-lifecycle-logistics"
+                          data-done={logisticsDone ? "true" : "false"}
+                        >
+                          {logisticsLabel}
+                        </span>
+                      )
                     )}
                   </div>
                   <p className="service-lifecycle-topic">
@@ -280,8 +346,21 @@ export function ServiceLifecycleTracker({
                       data-done={stage.done ? "true" : "false"}
                       data-current={stage.current ? "true" : "false"}
                     >
-                      <span className="service-lifecycle-dot" aria-hidden="true" />
-                      <span>{stage.label}</span>
+                      <button
+                        type="button"
+                        onClick={() => openStage(stage.key)}
+                        title={`Ir a ${stage.label.toLowerCase()} de ${quote.codigo_consecutivo}`}
+                        style={{
+                          all: "unset",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                          cursor: "pointer",
+                        }}
+                      >
+                        <span className="service-lifecycle-dot" aria-hidden="true" />
+                        <span>{stage.label}</span>
+                      </button>
                     </li>
                   ))}
                 </ol>
@@ -290,13 +369,7 @@ export function ServiceLifecycleTracker({
                   <button
                     type="button"
                     className="action-btn-outline"
-                    onClick={() => {
-                      if (nextModule === "COTIZADOR_TRI_PANEL") {
-                        onOpenQuote(quote);
-                      } else {
-                        onNavigateModule(nextModule);
-                      }
-                    }}
+                    onClick={() => openTarget(nextModule)}
                   >
                     {nextActionLabel}
                   </button>

@@ -411,6 +411,7 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const [editingFac, setEditingFac] = useState<Record<string, any> | null>(null);
 
   const invoke = async (body: Record<string, unknown>) => {
     const client = getSupabaseClient();
@@ -830,6 +831,21 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
                               {isSelf ? "Tu cuenta" : "Guardar cambios"}
                             </button>
 
+                            {user.facilitator_id && (
+                              <button
+                                type="button"
+                                className="action-btn-outline"
+                                disabled={busy}
+                                title="Editar datos bancarios, tributarios y legales de este facilitador"
+                                onClick={() => {
+                                  const fac = facilitators.find(f => f.id === user.facilitator_id);
+                                  if (fac) setEditingFac({ ...fac });
+                                }}
+                              >
+                                Editar ficha
+                              </button>
+                            )}
+
                             {!isSelf && (
                               <button
                                 type="button"
@@ -861,6 +877,137 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
           </section>
         </div>
       </section>
+
+      {editingFac && (
+        <div
+          className="modal-backdrop-clean"
+          onClick={() => !busy && setEditingFac(null)}
+        >
+          <div
+            className="modal-surface-clean"
+            style={{ maxWidth: 680 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="panel-header">
+              <div>
+                <span className="panel-step-badge">FICHA DE FACILITADOR</span>
+                <h3 style={{ margin: "4px 0 0", fontSize: 16 }}>
+                  {editingFac.nombre_completo} · CC {editingFac.documento_identidad}
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="action-btn-outline"
+                disabled={busy}
+                onClick={() => setEditingFac(null)}
+              >
+                Cerrar
+              </button>
+            </div>
+            <form
+              className="panel-body"
+              style={{ display: "grid", gap: 14 }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void act({
+                  action: "update_facilitator",
+                  facilitator_id: editingFac.id,
+                  facilitator: editingFac,
+                }).then(() => setEditingFac(null));
+              }}
+            >
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10 }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                  <span>Teléfono</span>
+                  <input className="input-clean" value={editingFac.telefono || ""} onChange={e => setEditingFac({ ...editingFac, telefono: e.target.value })} />
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                  <span>Especialidad</span>
+                  <input className="input-clean" value={editingFac.especialidad || ""} onChange={e => setEditingFac({ ...editingFac, especialidad: e.target.value })} />
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                  <span>Municipio base</span>
+                  <input className="input-clean" value={editingFac.municipio_base || ""} onChange={e => setEditingFac({ ...editingFac, municipio_base: e.target.value })} />
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                  <span>Tarifa / hora (COP)</span>
+                  <input className="input-clean" type="number" min={1} value={editingFac.tarifa_hora ?? ""} onChange={e => setEditingFac({ ...editingFac, tarifa_hora: e.target.value })} />
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                  <span>Licencia SST</span>
+                  <input className="input-clean" value={editingFac.licencia_sst_numero || ""} onChange={e => setEditingFac({ ...editingFac, licencia_sst_numero: e.target.value })} />
+                </label>
+              </div>
+
+              <fieldset style={{ border: "1px solid var(--border-hairline, #e2e8f0)", borderRadius: 10, padding: 12 }}>
+                <legend style={{ fontSize: 12, fontWeight: 700, padding: "0 6px" }}>Datos bancarios y tributarios</legend>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10 }}>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                    <span>Banco / Billetera</span>
+                    <input className="input-clean" value={editingFac.banco_nombre || ""} onChange={e => setEditingFac({ ...editingFac, banco_nombre: e.target.value })} />
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                    <span>Tipo de cuenta</span>
+                    <select className="input-clean" value={editingFac.tipo_cuenta_bancaria || "AHORROS"} onChange={e => setEditingFac({ ...editingFac, tipo_cuenta_bancaria: e.target.value })}>
+                      <option value="AHORROS">Ahorros</option>
+                      <option value="CORRIENTE">Corriente</option>
+                      <option value="BILLETERA">Billetera digital</option>
+                    </select>
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                    <span>Número de cuenta</span>
+                    <input className="input-clean" value={editingFac.numero_cuenta_bancaria || ""} onChange={e => setEditingFac({ ...editingFac, numero_cuenta_bancaria: e.target.value })} />
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                    <span>Titular</span>
+                    <input className="input-clean" value={editingFac.titular_cuenta || ""} onChange={e => setEditingFac({ ...editingFac, titular_cuenta: e.target.value })} />
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                    <span>RUT</span>
+                    <input className="input-clean" value={editingFac.rut_numero || ""} onChange={e => setEditingFac({ ...editingFac, rut_numero: e.target.value })} />
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                    <span>Régimen tributario</span>
+                    <select className="input-clean" value={editingFac.regimen_tributario || "NO_RESPONSABLE_IVA"} onChange={e => setEditingFac({ ...editingFac, regimen_tributario: e.target.value })}>
+                      <option value="NO_RESPONSABLE_IVA">No responsable de IVA</option>
+                      <option value="RESPONSABLE_IVA">Responsable de IVA</option>
+                      <option value="REGIMEN_SIMPLE">Régimen Simple (RST)</option>
+                      <option value="PERSONA_JURIDICA">Persona jurídica / SAS</option>
+                    </select>
+                  </label>
+                </div>
+              </fieldset>
+
+              <fieldset style={{ border: "1px solid var(--border-hairline, #e2e8f0)", borderRadius: 10, padding: 12 }}>
+                <legend style={{ fontSize: 12, fontWeight: 700, padding: "0 6px" }}>Seguridad social (PILA)</legend>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                    <span>EPS</span>
+                    <input className="input-clean" value={editingFac.eps_nombre || ""} onChange={e => setEditingFac({ ...editingFac, eps_nombre: e.target.value })} />
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                    <span>ARL</span>
+                    <input className="input-clean" value={editingFac.arl_nombre || ""} onChange={e => setEditingFac({ ...editingFac, arl_nombre: e.target.value })} />
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                    <span>AFP (Pensión)</span>
+                    <input className="input-clean" value={editingFac.afp_nombre || ""} onChange={e => setEditingFac({ ...editingFac, afp_nombre: e.target.value })} />
+                  </label>
+                </div>
+              </fieldset>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                <button type="button" className="action-btn-outline" disabled={busy} onClick={() => setEditingFac(null)}>
+                  Cancelar
+                </button>
+                <button type="submit" className="action-btn-primary" disabled={busy}>
+                  {busy ? "Guardando..." : "Guardar ficha"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
