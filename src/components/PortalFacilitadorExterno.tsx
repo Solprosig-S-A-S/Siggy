@@ -1,5 +1,5 @@
 import type { HomeSectionRequest } from "./WebHomeQueue";
-import { hasCoordinates, openStreetMapUrl } from "../../supabase/functions/_shared/location.ts";
+import { googleMapsDirectionsUrl, hasCoordinates } from "../../supabase/functions/_shared/location.ts";
 import { isLocalFileUrl } from "../services/localPersistence";
 import { EMPTY_FACILITADOR } from "../lib/emptyEnterpriseData";
 import { bogotaDate, bogotaTime, LudicaCalendarEvent } from "../services/ludicaCalendarService";
@@ -452,7 +452,7 @@ export const PortalFacilitadorExterno: React.FC<
                 : "Radicar Acta Firmada y Evidencia para Auditoría ARL"}
             </button>
 
-            <div className="facilitator-scheduled-activities"><h4>Actividades en mi agenda</h4>{actividadesAsignadas.length === 0 ? <p>No hay actividades agendadas para este facilitador.</p> : actividadesAsignadas.map(activity => <article key={activity.id} className="surface-card"><strong>{activity.title}</strong><p>{activity.company_name_snapshot}</p><p>{new Date(activity.start_time).toLocaleDateString("es-CO", { timeZone: "America/Bogota" })} · {bogotaTime(activity.start_time)}–{bogotaTime(activity.end_time)}</p><p>{activity.location_address}</p>{hasCoordinates(activity) && <a className="action-btn-outline" href={openStreetMapUrl(activity)} target="_blank" rel="noopener noreferrer">Abrir ubicación exacta ↗</a>}{activity.consecutivo_siggy && <button type="button" className="action-btn-outline" onClick={() => setConsecutivoCampo(activity.consecutivo_siggy!)}>Seleccionar para las evidencias</button>}</article>)}</div>
+            <div className="facilitator-scheduled-activities"><h4>Actividades en mi agenda</h4>{actividadesAsignadas.length === 0 ? <p>No hay actividades agendadas para este facilitador.</p> : actividadesAsignadas.map(activity => <article key={activity.id} className="surface-card"><strong>{activity.title}</strong><p>{activity.company_name_snapshot}</p><p>{new Date(activity.start_time).toLocaleDateString("es-CO", { timeZone: "America/Bogota" })} · {bogotaTime(activity.start_time)}–{bogotaTime(activity.end_time)}</p><p>{activity.location_address}</p>{hasCoordinates(activity) && <a className="action-btn-outline" href={googleMapsDirectionsUrl(activity)} target="_blank" rel="noopener noreferrer">Cómo llegar (Google Maps) ↗</a>}{activity.consecutivo_siggy && <button type="button" className="action-btn-outline" onClick={() => setConsecutivoCampo(activity.consecutivo_siggy!)}>Seleccionar para las evidencias</button>}</article>)}</div>
             {serviciosVisibles.length > 0 && (
               <div style={{ marginTop: 8 }}>
                 <h4 style={{ fontSize: 12.5, marginBottom: 6 }}>
