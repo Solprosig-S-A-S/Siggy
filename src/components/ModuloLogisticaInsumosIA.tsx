@@ -20,6 +20,7 @@ interface ModuloLogisticaInsumosIAProps {
   consecutivoSeleccionado?: string;
   cotizaciones?: CotizacionGuardadaRecord[];
   onSeleccionarCotizacion?: (codigo: string) => void;
+  onOpenBodega?: (quote: CotizacionGuardadaRecord) => void;
   onVolver?: () => void;
 }
 
@@ -27,6 +28,7 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
   consecutivoSeleccionado,
   cotizaciones = [],
   onSeleccionarCotizacion,
+  onOpenBodega,
   onVolver,
 }) => {
   const [consecutivoActual, setConsecutivoActual] = useState<string>(
@@ -273,7 +275,19 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
             <span className="panel-step-badge">
               DIRECCIÓN DE LOGÍSTICA &amp; APROVISIONAMIENTO
             </span>
-            {plan && (
+            {cotizacionActual && onOpenBodega && (
+            <button
+              type="button"
+              className="action-btn-outline"
+              onClick={() => onOpenBodega(cotizacionActual)}
+              style={{ fontSize: 12, padding: "6px 12px" }}
+              title="Abrir Carrito de Bodega precargado con esta cotización"
+            >
+              Abrir en Bodega ↗
+            </button>
+          )}
+
+          {plan && (
               <span
                 className="status-pill"
                 data-tone={plan.generadoPor === "GEMINI_AI" ? "safe" : "neutral"}
@@ -332,6 +346,18 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
               title={!cotizacionActual.empresa_nombre?.trim() ? "Asigna el nombre de la empresa en la cotización antes de generar con IA" : undefined}
             >
               {generandoIA ? "Sintetizando IA..." : "Generar Plan con IA"}
+            </button>
+          )}
+
+          {cotizacionActual && onOpenBodega && (
+            <button
+              type="button"
+              className="action-btn-outline"
+              onClick={() => onOpenBodega(cotizacionActual)}
+              style={{ fontSize: 12, padding: "6px 12px" }}
+              title="Abrir Carrito de Bodega precargado con esta cotización"
+            >
+              Abrir en Bodega ↗
             </button>
           )}
 

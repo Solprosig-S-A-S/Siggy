@@ -20,6 +20,8 @@ interface ModuloGobernanzaRagProps {
   cotizacionesGuardadas?: CotizacionGuardadaRecord[];
   consecutivoActual?: string;
   onSeleccionarCotizacion?: (codigo: string) => void;
+  onOpenBodega?: (quote: CotizacionGuardadaRecord) => void;
+  actorName?: string | null;
 }
 
 export const ModuloGobernanzaRag: React.FC<ModuloGobernanzaRagProps> = ({
@@ -29,6 +31,8 @@ export const ModuloGobernanzaRag: React.FC<ModuloGobernanzaRagProps> = ({
   cotizacionesGuardadas = [],
   consecutivoActual,
   onSeleccionarCotizacion,
+  onOpenBodega,
+  actorName,
 }) => {
   const [knowledgeDocs, setKnowledgeDocs] = useState<KnowledgeDocument[]>(() => getLocalKnowledgeBase());
   const [isIngestingFile, setIsIngestingFile] = useState<boolean>(false);
@@ -118,11 +122,12 @@ export const ModuloGobernanzaRag: React.FC<ModuloGobernanzaRagProps> = ({
           consecutivoSeleccionado={consecutivoActual}
           cotizaciones={cotizacionesGuardadas}
           onSeleccionarCotizacion={onSeleccionarCotizacion}
+          onOpenBodega={onOpenBodega}
         />
       )}
 
       {/* VISTA 2: INVENTARIO TECNOLÓGICO */}
-      {activeTab === "INVENTARIO_TECH" && <ModuloInventarioTecnologico />}
+      {activeTab === "INVENTARIO_TECH" && <ModuloInventarioTecnologico actorName={actorName} />}
 
       {/* VISTA 3: RAG MEMORIA & ENTRENAMIENTO */}
       {activeTab === "RAG_MEMORIA" && (

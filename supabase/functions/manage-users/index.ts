@@ -29,7 +29,7 @@ Deno.serve(async req => {
     if (input.action === "list") {
       const { data: records, error } = await context.admin.from("app_user_access").select("*").order("created_at", { ascending: false });
       if (error) throw new Error("No se pudo consultar la lista de accesos.");
-      const { data: facilitators, error: facilitatorError } = await context.admin.from("facilitadores").select("id,nombre_completo,documento_identidad,especialidad,linea_operativa,user_id").eq("activo", true).order("nombre_completo");
+      const { data: facilitators, error: facilitatorError } = await context.admin.from("facilitadores").select("id,nombre_completo,tipo_documento,documento_identidad,telefono,email,especialidad,municipio_base,linea_operativa,tarifa_hora,licencia_sst_numero,rut_numero,regimen_tributario,banco_nombre,tipo_cuenta_bancaria,numero_cuenta_bancaria,titular_cuenta,eps_nombre,arl_nombre,afp_nombre,user_id").eq("activo", true).order("nombre_completo");
       if (facilitatorError) throw new Error("No se pudo consultar la vinculación de facilitadores.");
       const facilitatorByUser = new Map<string, { id: string; nombre_completo: string }>();
       for (const fac of facilitators || []) {
@@ -87,6 +87,36 @@ Deno.serve(async req => {
       });
       if (error) throw new Error("No se pudo crear la ficha. Comprueba que la identificación no esté registrada.");
       return jsonResponse({ status: "FACILITATOR_CREATED", message: "Ficha creada con sus datos bancarios y legales. Ya puedes vincularla al aprobar la cuenta." });
+    }
+    if (input.action === "update_facilitator") {
+      const facilitatorId = String(input.facilitator_id || "").trim();
+      if (!facilitatorId) throw new AccessError("Selecciona una ficha de facilitador válida.", 400);
+      const fields = input.facilitator || {};
+      const cleanStr = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
+      const updatePayload: Record<string, unknown> = {
+        tipo_documento: cleanStr(fields.tipo_documento, 20) || "CC",
+        telefono: cleanStr(fields.telefono, 50),
+        especialidad: cleanStr(fields.especialidad, 150),
+        municipio_base: cleanStr(fields.municipio_base, 100),
+        licencia_sst_numero: cleanStr(fields.licencia_sst_numero, 80) || null,
+        rut_numero: cleanStr(fields.rut_numero, 40),
+        regimen_tributario: cleanStr(fields.regimen_tributario, 60),
+        banco_nombre: cleanStr(fields.banco_nombre, 80),
+        tipo_cuenta_bancaria: cleanStr(fields.tipo_cuenta_bancaria, 40),
+        numero_cuenta_bancaria: cleanStr(fields.numero_cuenta_bancaria, 50),
+        titular_cuenta: cleanStr(fields.titular_cuenta, 140),
+        eps_nombre: cleanStr(fields.eps_nombre, 80),
+        arl_nombre: cleanStr(fields.arl_nombre, 80),
+        afp_nombre: cleanStr(fields.afp_nombre, 80),
+      };
+      if (fields.tarifa_hora !== undefined && fields.tarifa_hora !== "") {
+        const rate = Number(fields.tarifa_hora);
+        if (!Number.isFinite(rate) || rate <= 0) throw new AccessError("La tarifa por hora debe ser un número mayor a cero.", 400);
+        updatePayload.tarifa_hora = rate;
+      }
+      const { error } = await context.admin.from("facilitadores").update(updatePayload).eq("id", facilitatorId);
+      if (error) throw new Error("No se pudo actualizar la ficha del facilitador.");
+      return jsonResponse({ status: "FACILITATOR_UPDATED", message: "Ficha bancaria, tributaria y legal actualizada correctamente." });
     }
     if (input.action === "resend_access_link") {
       const userId = String(input.user_id || "").trim();
