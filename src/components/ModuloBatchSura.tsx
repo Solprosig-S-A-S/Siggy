@@ -67,6 +67,8 @@ const DEFAULT_CSV_BATCH = "";
 interface ModuloBatchSuraProps {
   onBatchGenerated: (items: BatchRowItem[]) => void | Promise<void>;
   onLoadRowToTriPanel?: (item: BatchRowItem) => void;
+  onOpenRowInAgenda?: (item: BatchRowItem) => void;
+  onOpenRowInTechnical?: (item: BatchRowItem) => void;
   bancoRag?: DinamicaRagItem[];
   zonasTransporte?: ZonaTransporte[];
   catalogoInsumos?: InsumoHomologado[];
@@ -78,6 +80,8 @@ interface ModuloBatchSuraProps {
 export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
   onBatchGenerated,
   onLoadRowToTriPanel,
+  onOpenRowInAgenda,
+  onOpenRowInTechnical,
   bancoRag = BANCO_RAG_SEED,
   zonasTransporte = ZONAS_TRANSPORTE_SEED,
   catalogoInsumos = INSUMOS_CATALOGO_SEED,
@@ -542,6 +546,26 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
                               onClick={() => onLoadRowToTriPanel(r)}
                             >
                               Abrir en 3 Paneles
+                            </button>
+                          )}
+                          {r.linea === "LUDICA" && onOpenRowInAgenda && (
+                            <button
+                              type="button"
+                              className="action-btn-outline"
+                              style={{ padding: "4px 8px", fontSize: 11 }}
+                              onClick={() => onOpenRowInAgenda(r)}
+                            >
+                              Ir a Agenda ↗
+                            </button>
+                          )}
+                          {r.linea === "NO_LUDICA" && onOpenRowInTechnical && (
+                            <button
+                              type="button"
+                              className="action-btn-outline"
+                              style={{ padding: "4px 8px", fontSize: 11 }}
+                              onClick={() => onOpenRowInTechnical(r)}
+                            >
+                              Ir a Técnica ↗
                             </button>
                           )}
                         </div>
