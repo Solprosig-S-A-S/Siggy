@@ -387,6 +387,8 @@ export function TechnicalRecordForm({
           <input
             id={name}
             type={field.type || "text"}
+            list={field.key === "owner" ? "technical-people-datalist" : undefined}
+            placeholder={field.key === "owner" ? "Selecciona un facilitador o escribe un nombre…" : undefined}
             required={required}
             maxLength={
               field.type === "email"
@@ -429,6 +431,19 @@ export function TechnicalRecordForm({
             }
           />
         )}{" "}
+        {field.key === "owner" && (
+          <datalist id="technical-people-datalist">
+            {Array.from(
+              new Set([
+                ...people.filter((p) => p.active).map((p) => p.name),
+                ...(data?.assignments || []).map((a) => a.personName).filter(Boolean),
+                ...(data?.core.contactName ? [data.core.contactName] : []),
+              ]),
+            ).map((personName) => (
+              <option key={personName} value={personName} />
+            ))}
+          </datalist>
+        )}
         {field.hint && <small>{field.hint}</small>}
       </label>
     );
