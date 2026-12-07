@@ -6,6 +6,7 @@ import type { HomeSectionRequest } from "./WebHomeQueue";
 import React, { useEffect, useMemo, useState, useRef } from "react";
 import { CuentaCobroFacilitador, FacilitadorConPila } from "../types/enterprise";
 import { CuentasCobroService } from "../services/cuentasCobroService";
+import { computeFacilitatorScorecard } from "../services/facilitatorScoreService";
 import {
   BandejaCorreoOperacionesRecord,
   PaqueteAuditoriaSuraRecord,
@@ -568,10 +569,23 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                       </div>
                       {(() => {
                         const load = facilitatorLoadMap.get(f.id);
-                        if (!load || (load.upcoming === 0 && load.pendingBills === 0)) return null;
+                        const card = computeFacilitatorScorecard(f, calendarEvents, cuentasResumen, []);
                         return (
                           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
-                            {load.upcoming > 0 && (
+                            <span
+                              style={{
+                                fontSize: 10.5,
+                                fontWeight: 700,
+                                padding: "2px 7px",
+                                borderRadius: 999,
+                                background: `${card.levelColor}18`,
+                                color: card.levelColor,
+                              }}
+                              title="Puntuación operativa (clic en el nombre para ver historial completo)"
+                            >
+                              {card.score}/100 · {card.levelLabel}
+                            </span>
+                            {load && load.upcoming > 0 && (
                               <span
                                 style={{
                                   fontSize: 10.5,
@@ -585,7 +599,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                                 {load.upcoming} {load.upcoming === 1 ? "servicio próximo" : "servicios próximos"}
                               </span>
                             )}
-                            {load.pendingBills > 0 && (
+                            {load && load.pendingBills > 0 && (
                               <button
                                 type="button"
                                 onClick={() => setActiveSubTab("CUENTAS_COBRO")}

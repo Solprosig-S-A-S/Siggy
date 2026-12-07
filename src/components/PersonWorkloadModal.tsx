@@ -9,6 +9,13 @@ import { bogotaDate, bogotaTime, type LudicaCalendarEvent } from "../services/lu
 import { hasCoordinates } from "../../supabase/functions/_shared/location.ts";
 import { InventarioTechService } from "../services/inventarioTechService";
 import { CuentasCobroService } from "../services/cuentasCobroService";
+import {
+  computeFacilitatorScorecard,
+  FacilitatorScoreService,
+  type FacilitatorScoreLogEntry,
+  type ScoreEventCategory,
+  type ScoreEventType,
+} from "../services/facilitatorScoreService";
 import { formatCOPCurrency } from "../lib/supabase";
 
 interface PersonWorkloadModalProps {
@@ -17,6 +24,9 @@ interface PersonWorkloadModalProps {
   events: LudicaCalendarEvent[];
   quotes: CotizacionGuardadaRecord[];
   canSeeFinancials: boolean;
+  canEvaluate?: boolean;
+  actorId?: string | null;
+  actorName?: string | null;
   onOpenEvent: (eventId: string) => void;
   onOpenTechnical?: (workspaceId: string, assignmentId: string) => void;
   onOpenQuote?: (quote: CotizacionGuardadaRecord) => void;
@@ -50,6 +60,9 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
   events,
   quotes,
   canSeeFinancials,
+  canEvaluate = false,
+  actorId,
+  actorName,
   onOpenEvent,
   onOpenTechnical,
   onOpenQuote,
@@ -59,6 +72,14 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
 }) => {
   const [devices, setDevices] = useState<DispositivoTecnologico[]>([]);
   const [bills, setBills] = useState<CuentaCobroFacilitador[]>([]);
+  const [scoreLog, setScoreLog] = useState<FacilitatorScoreLogEntry[]>([]);
+  const [showEvalForm, setShowEvalForm] = useState(false);
+  const [evalType, setEvalType] = useState<ScoreEventType>("POSITIVO");
+  const [evalCategory, setEvalCategory] = useState<ScoreEventCategory>("EJECUCION");
+  const [evalPoints, setEvalPoints] = useState<number>(5);
+  const [evalReason, setEvalReason] = useState<string>("");
+  const [savingEval, setSavingEval] = useState(false);
+  const [evalError, setEvalError] = useState("");
 
   useEffect(() => {
     if (!person) return;
@@ -89,6 +110,12 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
               (nameLow && (c.facilitador_nombre || "").trim().toLowerCase() === nameLow),
           ),
         );
+      })
+      .catch(() => {});
+
+    void FacilitatorScoreService.getScoreHistory(person.id)
+      .then((rows) => {
+        if (alive) setScoreLog(rows);
       })
       .catch(() => {});
 
@@ -327,7 +354,52 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
     return items;
   }, [person, currentPeriod, upcomingEvents, overdueEvents, personEvents, bills, onOpenUsers, onOpenPila, onOpenBilling, onOpenEvent]);
 
-  if (!person) return null;
+  const scorecard = useMemo(
+    () => (person ? computeFacilitatorScorecard(person, events, bills, scoreLog) : null),
+    [person, events, bills, scoreLog],
+  );
+
+  useEffect(() => {
+    if (!person || !scorecard || !canEvaluate) return;
+    if (person.puntuacion_actual === scorecard.score && person.nivel_desempeno === scorecard.level) return;
+    void FacilitatorScoreService.persistScoreSnapshot(person.id, scorecard.score, scorecard.level);
+  }, [person?.id, scorecard?.score, scorecard?.level, canEvaluate]);
+
+  const handleSaveEvaluation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!person || !evalReason.trim() || savingEval) return;
+    setSavingEval(true);
+    setEvalError("");
+    try {
+      const signedPoints =
+        evalType === "INCUMPLIMIENTO" || evalType === "NO_CONFORMIDAD"
+          ? -Math.abs(evalPoints)
+          : evalType === "POSITIVO" || evalType === "SATISFACCION"
+            ? Math.abs(evalPoints)
+            : evalPoints;
+      const saved = await FacilitatorScoreService.addScoreEvent({
+        facilitador_id: person.id,
+        tipo: evalType,
+        categoria: evalCategory,
+        puntos: signedPoints,
+        motivo: evalReason.trim(),
+        registrado_por: actorId ?? null,
+        registrado_por_nombre: actorName ?? "Dirección / Operaciones",
+      });
+      const nextLog = [saved, ...scoreLog];
+      setScoreLog(nextLog);
+      const nextCard = computeFacilitatorScorecard(person, events, bills, nextLog);
+      await FacilitatorScoreService.persistScoreSnapshot(person.id, nextCard.score, nextCard.level);
+      setEvalReason("");
+      setShowEvalForm(false);
+    } catch (err) {
+      setEvalError(err instanceof Error ? err.message : "No se pudo guardar el registro.");
+    } finally {
+      setSavingEval(false);
+    }
+  };
+
+  if (!person || !scorecard) return null;
 
   const missingCount = flowChecks.filter((c) => c.status === "missing").length;
   const warningCount = flowChecks.filter((c) => c.status === "warning").length;
@@ -378,6 +450,219 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
         </div>
 
         <div className="panel-body" style={{ overflowY: "auto", display: "grid", gap: 16 }}>
+          {/* Puntuación y desempeño grabado */}
+          <div
+            style={{
+              padding: "14px 16px",
+              borderRadius: 12,
+              border: `1px solid ${scorecard.levelColor}33`,
+              background: `${scorecard.levelColor}0a`,
+              display: "grid",
+              gap: 10,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+              <div>
+                <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--ink-secondary)" }}>
+                  Puntuación de desempeño SIGGY
+                </div>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 2 }}>
+                  <strong style={{ fontSize: 28, color: scorecard.levelColor, fontVariantNumeric: "tabular-nums" }}>
+                    {scorecard.score}
+                    <span style={{ fontSize: 14, fontWeight: 600, opacity: 0.7 }}>/100</span>
+                  </strong>
+                  <span
+                    style={{
+                      fontSize: 11.5,
+                      fontWeight: 700,
+                      padding: "2px 9px",
+                      borderRadius: 999,
+                      background: scorecard.levelColor,
+                      color: "#fff",
+                    }}
+                  >
+                    {scorecard.levelLabel}
+                  </span>
+                </div>
+              </div>
+              {canEvaluate && (
+                <button
+                  type="button"
+                  className="action-btn-primary"
+                  style={{ fontSize: 12, padding: "6px 12px" }}
+                  onClick={() => setShowEvalForm((v) => !v)}
+                >
+                  {showEvalForm ? "Cancelar registro" : "+ Registrar mérito o hallazgo"}
+                </button>
+              )}
+            </div>
+
+            <div style={{ height: 7, borderRadius: 999, background: "rgba(15, 23, 42, 0.1)", overflow: "hidden" }}>
+              <div
+                style={{
+                  width: `${scorecard.score}%`,
+                  height: "100%",
+                  borderRadius: 999,
+                  background: scorecard.levelColor,
+                  transition: "width 0.3s ease",
+                }}
+              />
+            </div>
+
+            {showEvalForm && canEvaluate && (
+              <form
+                onSubmit={(e) => void handleSaveEvaluation(e)}
+                style={{
+                  padding: 12,
+                  borderRadius: 10,
+                  background: "var(--bg-surface, #fff)",
+                  border: "1px solid var(--border-hairline)",
+                  display: "grid",
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 8 }}>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                    <span>Tipo de registro</span>
+                    <select
+                      className="input-clean"
+                      value={evalType}
+                      onChange={(e) => {
+                        const next = e.target.value as ScoreEventType;
+                        setEvalType(next);
+                        if (next === "INCUMPLIMIENTO" || next === "NO_CONFORMIDAD") {
+                          setEvalPoints(10);
+                        } else {
+                          setEvalPoints(5);
+                        }
+                      }}
+                    >
+                      <option value="POSITIVO">Mérito / Logro (+)</option>
+                      <option value="SATISFACCION">Buena evaluación cliente (+)</option>
+                      <option value="INCUMPLIMIENTO">Incumplimiento / No hecho (-)</option>
+                      <option value="NO_CONFORMIDAD">Hallazgo / Mal ejecutado (-)</option>
+                      <option value="AJUSTE_DIRECCION">Ajuste de Dirección (+/-)</option>
+                    </select>
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                    <span>Área</span>
+                    <select
+                      className="input-clean"
+                      value={evalCategory}
+                      onChange={(e) => setEvalCategory(e.target.value as ScoreEventCategory)}
+                    >
+                      <option value="EJECUCION">Ejecución en campo</option>
+                      <option value="EVIDENCIAS">Actas y entregables</option>
+                      <option value="PILA">Seguridad social (PILA)</option>
+                      <option value="COBRO">Cuentas de cobro</option>
+                      <option value="SATISFACCION_CLIENTE">Satisfacción cliente</option>
+                      <option value="GESTION">Gestión / Puntualidad</option>
+                    </select>
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                    <span>Puntos</span>
+                    <input
+                      type="number"
+                      className="input-clean"
+                      min={evalType === "AJUSTE_DIRECCION" ? -30 : 1}
+                      max={30}
+                      required
+                      value={evalPoints}
+                      onChange={(e) => setEvalPoints(Number(e.target.value) || 0)}
+                    />
+                  </label>
+                </div>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                  <span>Motivo específico (queda grabado en el historial)</span>
+                  <input
+                    type="text"
+                    className="input-clean"
+                    required
+                    minLength={3}
+                    maxLength={500}
+                    placeholder="Ej. Entregó informe antes del plazo / No cargó acta firmada de la visita"
+                    value={evalReason}
+                    onChange={(e) => setEvalReason(e.target.value)}
+                  />
+                </label>
+                {evalError && <p role="alert" style={{ margin: 0, fontSize: 12, color: "#b91c1c" }}>{evalError}</p>}
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                  <button type="button" className="action-btn-outline" onClick={() => setShowEvalForm(false)}>
+                    Cancelar
+                  </button>
+                  <button type="submit" className="action-btn-primary" disabled={savingEval || evalReason.trim().length < 3}>
+                    {savingEval ? "Grabando..." : "Grabar en historial"}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <details style={{ fontSize: 12 }}>
+              <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--ink-secondary)" }}>
+                Ver cómo se calcula esta puntuación ({scorecard.breakdown.length} factores)
+              </summary>
+              <div style={{ display: "grid", gap: 5, marginTop: 8 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, color: "var(--ink-secondary)" }}>
+                  <span>Base inicial operativa</span>
+                  <strong>+{scorecard.basePoints}</strong>
+                </div>
+                {scorecard.breakdown.map((b, idx) => (
+                  <div key={idx} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 11.5 }}>
+                    <span>
+                      <strong>{b.label}</strong> — <span className="text-muted">{b.detail}</span>
+                    </span>
+                    <strong style={{ color: b.points > 0 ? "#0f766e" : "#b91c1c", whiteSpace: "nowrap" }}>
+                      {b.points > 0 ? `+${b.points}` : b.points}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+            </details>
+
+            {scoreLog.length > 0 && (
+              <div style={{ borderTop: "1px solid var(--border-hairline)", paddingTop: 8 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--ink-secondary)", marginBottom: 6 }}>
+                  Historial grabado de crecimiento y hallazgos ({scoreLog.length})
+                </div>
+                <div style={{ display: "grid", gap: 5, maxHeight: 150, overflowY: "auto" }}>
+                  {scoreLog.slice(0, 12).map((row) => (
+                    <div
+                      key={row.id}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 8,
+                        fontSize: 11.5,
+                        padding: "5px 8px",
+                        borderRadius: 7,
+                        background: "var(--bg-surface, #fff)",
+                        border: "1px solid var(--border-hairline)",
+                      }}
+                    >
+                      <div>
+                        <strong>{row.motivo}</strong>
+                        <div className="text-muted" style={{ fontSize: 10.5 }}>
+                          {row.creado_en.slice(0, 10)} · {row.categoria}
+                          {row.registrado_por_nombre ? ` · por ${row.registrado_por_nombre}` : ""}
+                        </div>
+                      </div>
+                      <strong
+                        style={{
+                          color: row.puntos >= 0 ? "#0f766e" : "#b91c1c",
+                          fontVariantNumeric: "tabular-nums",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {row.puntos >= 0 ? `+${row.puntos}` : row.puntos} pts
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* KPIs */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))", gap: 10 }}>
             <div style={{ padding: "10px 12px", borderRadius: 10, border: "1px solid var(--border-hairline)", background: "var(--bg-surface-subtle)" }}>
