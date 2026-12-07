@@ -1882,30 +1882,44 @@ export function Gps003And011PdtHeaderWorkbench({
         <div
           className="technical-surface"
           style={{
-            marginTop: 12,
-            padding: 12,
+            marginTop: 14,
+            padding: 16,
             display: "grid",
-            gap: 10,
+            gap: 16,
           }}
         >
-          <div>
+          <div style={{ borderBottom: "1px solid var(--technical-line)", paddingBottom: 10 }}>
             <small>
               HOJA 1 «INFORMACIÓN PREVIA» · GPS-FOR-003 V003 (VIG. 14/02/2026)
             </small>
-            <h4 style={{ margin: "4px 0" }}>
-              ÍTEMS A: Última Auditoría Interna · Última Auditoría Externa · Accidentalidad
+            <h4 style={{ margin: "4px 0 0", fontSize: 15 }}>
+              Datos previos del diagnóstico y auditorías
             </h4>
-            <div className="technical-inline-grid">{Object.entries(priorNoteFields).map(([key,label]) => <label key={key}>{label}<input type={key === "preparedDate" ? "date" : "text"} maxLength={3000} value={priorNotes[key] || ""} onChange={e => setPriorNotes({...priorNotes,[key]:e.target.value})} /></label>)}</div>
           </div>
+
+          <div className="technical-inline-grid">
+            {Object.entries(priorNoteFields).map(([key, label]) => (
+              <label key={key}>
+                <span>{label}</span>
+                <input
+                  type={key === "preparedDate" ? "date" : "text"}
+                  maxLength={3000}
+                  value={priorNotes[key] || ""}
+                  onChange={(e) => setPriorNotes({ ...priorNotes, [key]: e.target.value })}
+                />
+              </label>
+            ))}
+          </div>
+
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
-              gap: 10,
+              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
+              gap: 14,
             }}
           >
-            <div style={{ display: "grid", gap: 6 }}>
-              <strong>1. Última Auditoría Interna</strong>
+            <div className="technical-subcard">
+              <h5>1. Última Auditoría Interna</h5>
               <label>
                 <span>Revisión / Norma</span>
                 <input
@@ -1931,8 +1945,8 @@ export function Gps003And011PdtHeaderWorkbench({
               </label>
             </div>
 
-            <div style={{ display: "grid", gap: 6 }}>
-              <strong>2. Última Auditoría Externa</strong>
+            <div className="technical-subcard">
+              <h5>2. Última Auditoría Externa</h5>
               <label>
                 <span>Revisión / Norma</span>
                 <input
@@ -1958,8 +1972,8 @@ export function Gps003And011PdtHeaderWorkbench({
               </label>
             </div>
 
-            <div style={{ display: "grid", gap: 6 }}>
-              <strong>3. Accidentalidad</strong>
+            <div className="technical-subcard">
+              <h5>3. Accidentalidad</h5>
               <label>
                 <span>Centros de trabajo</span>
                 <input
@@ -1985,14 +1999,83 @@ export function Gps003And011PdtHeaderWorkbench({
               </label>
             </div>
           </div>
-          <fieldset className="technical-record-table"><legend>Hallazgos adicionales del diagnóstico</legend>
-            {diagnosticRows.map((row,i) => <div className="technical-inline-grid" key={i}>{Object.entries({criterion:"Criterio",review:"Revisión",finding:"Comentario o hallazgo",action:"Acción",notes:"Observaciones"}).map(([key,label]) =>
-              <label key={key}>{label}<textarea rows={2} maxLength={3000} value={row[key as keyof TechnicalDiagnosticRow]} disabled={!manage || busy} onChange={e => setDiagnosticRows(diagnosticRows.map((r,j) => i === j ? {...r,[key]:e.target.value} : r))} /></label>)}
-              {manage && <button type="button" onClick={() => setDiagnosticRows(diagnosticRows.filter((_,j) => j !== i))}>Quitar fila</button>}</div>)}
-            {manage && <button type="button" disabled={busy || diagnosticRows.length >= 100} onClick={() => setDiagnosticRows([...diagnosticRows,{criterion:"",review:"",finding:"",action:"",notes:""}])}>Añadir hallazgo</button>}
+
+          <fieldset className="technical-record-table">
+            <legend>Hallazgos adicionales del diagnóstico</legend>
+            {diagnosticRows.length === 0 && (
+              <p style={{ margin: 0, fontSize: 12.5, color: "var(--ink-muted)" }}>
+                Sin hallazgos adicionales registrados.
+              </p>
+            )}
+            {diagnosticRows.map((row, i) => (
+              <div className="technical-subcard" key={i}>
+                <div className="technical-inline-grid" style={{ margin: 0 }}>
+                  {Object.entries({
+                    criterion: "Criterio",
+                    review: "Revisión",
+                    finding: "Comentario o hallazgo",
+                    action: "Acción",
+                    notes: "Observaciones",
+                  }).map(([key, label]) => (
+                    <label key={key}>
+                      <span>{label}</span>
+                      <textarea
+                        rows={2}
+                        maxLength={3000}
+                        value={row[key as keyof TechnicalDiagnosticRow]}
+                        disabled={!manage || busy}
+                        onChange={(e) =>
+                          setDiagnosticRows(
+                            diagnosticRows.map((r, j) =>
+                              i === j ? { ...r, [key]: e.target.value } : r,
+                            ),
+                          )
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+                {manage && (
+                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDiagnosticRows(diagnosticRows.filter((_, j) => j !== i))
+                      }
+                    >
+                      Quitar fila
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+            {manage && (
+              <div>
+                <button
+                  type="button"
+                  disabled={busy || diagnosticRows.length >= 100}
+                  onClick={() =>
+                    setDiagnosticRows([
+                      ...diagnosticRows,
+                      { criterion: "", review: "", finding: "", action: "", notes: "" },
+                    ])
+                  }
+                >
+                  + Añadir hallazgo
+                </button>
+              </div>
+            )}
           </fieldset>
+
           {manage && (
-            <div className="technical-actions">
+            <div
+              className="technical-actions"
+              style={{
+                justifyContent: "flex-end",
+                paddingTop: 10,
+                borderTop: "1px solid var(--technical-line)",
+              }}
+            >
               <button
                 type="button"
                 className="action-btn-primary"
