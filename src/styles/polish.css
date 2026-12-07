@@ -54,12 +54,13 @@ textarea.input-clean { height: auto; min-height: 140px; resize: vertical; line-h
 .filter-search-bar { gap: 12px; }
 .filter-search-bar > input { flex: 1 1 220px; min-width: 0; }
 .chip-cloud { flex-wrap: wrap; gap: 8px; }
-.status-pill { max-width: 100%; line-height: 1.5; }
+.status-pill { max-width: 100%; line-height: 1.4; padding: 3px 10px; font-size: 11px; font-weight: 700; border-radius: 999px; }
+.modal-surface-clean { border-radius: 14px; box-shadow: 0 24px 70px rgb(15 23 42 / .22); border: 1px solid var(--border-strong); }
 .document-sheet-preview { min-width: 0; max-width: 100%; }
 .doc-masthead { flex-wrap: wrap; gap: 12px; }
 .cotizador-mode-bar > div { min-width: 0; flex-wrap: wrap; }
 .calendar-toolbar { flex-wrap: wrap; gap: 12px; }
-.action-btn-primary, .action-btn-outline, .action-btn-craft { min-height: 36px; height: auto; line-height: 1.4; text-align: center; }
+.action-btn-primary, .action-btn-outline, .action-btn-craft { min-height: 36px; height: auto; line-height: 1.4; text-align: center; transition: background 0.15s ease, border-color 0.15s ease, filter 0.15s ease; }
 .theme-btn { display: grid; place-items: center; border: 1px solid var(--border-hairline); background: var(--bg-surface-subtle); }
 .top-command-bar .role-selector-pill select { height: 32px; padding: 0; box-shadow: none; border: 0; background: transparent; }
 .top-command-bar .nav-tab-btn svg { flex-shrink: 0; margin-right: 0 !important; }
