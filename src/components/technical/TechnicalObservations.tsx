@@ -7,10 +7,12 @@ import {
   loadStandaloneObservations,
   saveStandaloneObservation,
   getStandaloneObservation,
+  technicalDirectory,
 } from "../../services/technicalWorkflowService";
 import type {
   StandaloneTechnicalObservation,
   TechnicalActor,
+  TechnicalDirectoryPerson,
 } from "../../services/technicalWorkflowService";
 import { TechnicalRecordForm } from "./TechnicalRecordForm";
 import { emptyTechnicalItem, TECHNICAL_LABELS } from "./forms/formModel";
@@ -40,6 +42,18 @@ export function TechnicalObservations({
     [status, setStatus] = useState(""),
     [kind, setKind] = useState("");
   const [form, setForm] = useState<Record<string, unknown> | null>(null);
+  const [directoryPeople, setDirectoryPeople] = useState<TechnicalDirectoryPerson[]>([]);
+  useEffect(() => {
+    let active = true;
+    void technicalDirectory()
+      .then((people) => {
+        if (active) setDirectoryPeople(people);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [identity.id]);
   const collection = useTechnicalCollection(
     loadStandaloneObservations,
     (row: StandaloneTechnicalObservation) => row.id,
@@ -246,8 +260,8 @@ export function TechnicalObservations({
               </div>
               <small>
                 {row.source === "cloud"
-                  ? "Guardado en Supabase"
-                  : "Conservado en este navegador"}
+                  ? "Sincronizado en línea"
+                  : "Conservado en este equipo"}
               </small>
             </article>
           ))}
@@ -273,7 +287,7 @@ export function TechnicalObservations({
           initial={form}
           data={null}
           actor={actor}
-          people={[]}
+          people={directoryPeople}
           quotes={[]}
           onCancel={() => setForm(null)}
           onSave={async (command) => {
