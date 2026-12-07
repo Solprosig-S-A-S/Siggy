@@ -2,7 +2,8 @@ import type { TechnicalDiagnosticRow } from "../../../supabase/functions/_shared
 import type { TechnicalPlanningStep } from "../../services/technicalWorkflowService";
 import React, { useEffect, useMemo, useState } from "react";
 import { appStorage } from "../../lib/accountStorage";
-import { ZONAS_TRANSPORTE_SEED, type ZonaTransporte } from "../../types/enterprise";
+import { BANCO_RAG_SEED } from "../../data/catalogSeed";
+import { ZONAS_TRANSPORTE_SEED, type DinamicaRagItem, type ZonaTransporte } from "../../types/enterprise";
 import { TechnicalRequiredMark } from "./TechnicalRequiredMark";
 import { CoordinateLocationPicker } from "../CoordinateLocationPicker";
 import { hasCoordinates } from "../../../supabase/functions/_shared/location";
@@ -1687,6 +1688,18 @@ export function Gps003And011PdtHeaderWorkbench({
   const [startTime, setStartTime] = useState("");
   const [endOverride, setEndOverride] = useState("");
   const [visitLocation, setVisitLocation] = useState(data.core.sourceTechnical?.location ?? null);
+  const ludicaCatalog = useMemo<DinamicaRagItem[]>(() => {
+    try {
+      const raw = appStorage.getItem("siggy_v45_banco_rag");
+      if (raw) {
+        const parsed = JSON.parse(raw) as DinamicaRagItem[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.filter((d) => d.linea === "LUDICA_VIVENCIAL");
+        }
+      }
+    } catch {}
+    return BANCO_RAG_SEED.filter((d) => d.linea === "LUDICA_VIVENCIAL");
+  }, [quickOpen]);
   const [editingVisitLocation, setEditingVisitLocation] = useState(false);
   const [startHour, startMinute] = startTime.split(":").map(Number);
   const durationMinutes = Math.floor(Number(qHours) * 60 + 1e-9);
@@ -2337,6 +2350,41 @@ export function Gps003And011PdtHeaderWorkbench({
                   ))}
                 </select>
               </label>
+              {ludicaCatalog.length > 0 && (
+                <label style={{ gridColumn: "1 / -1" }}>
+                  <span>Importar experiencia del Banco Lúdico (Línea A · proyectos mixtos)</span>
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      const exp = ludicaCatalog.find((d) => d.id === e.target.value);
+                      if (!exp) return;
+                      const mins = exp.duracion_sugerida_min ?? exp.duracion_minutos ?? 120;
+                      const hrs = Math.max(0.5, Math.round((mins / 60) * 2) / 2);
+                      setQTitle(exp.titulo);
+                      setQHours(String(hrs));
+                      setQCategory("capacitacion");
+                      setQReq(`Línea A · ${exp.tematica_sst || exp.tematica || "Jornada lúdica SST"}`);
+                      setQAction(
+                        [exp.objetivo_pedagogico, exp.descripcion_metodologica]
+                          .filter(Boolean)
+                          .join(" — ")
+                          .slice(0, 600),
+                      );
+                      if (!qDeliv.trim()) {
+                        setQDeliv("Listado de asistencia y registro fotográfico de jornada lúdica");
+                      }
+                    }}
+                  >
+                    <option value="">Seleccionar dinámica del Banco Lúdico (opcional)…</option>
+                    {ludicaCatalog.map((exp) => (
+                      <option key={exp.id} value={exp.id}>
+                        {exp.codigo_dinamica ? `${exp.codigo_dinamica} · ` : ""}
+                        {exp.titulo} ({Math.round(((exp.duracion_sugerida_min ?? exp.duracion_minutos ?? 120) / 60) * 10) / 10}h)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label>
                 <span>Orden que respalda la actividad</span>
                 <select value={qOrderId} onChange={e => setQOrderId(e.target.value)}>

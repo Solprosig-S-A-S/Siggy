@@ -2369,7 +2369,14 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
                 setAgendaRequestCode(null);
                 setAgendaFocusId(id);
                 setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
-              }} />
+              }}
+              onRequestBodega={canAccessModule(currentRole, "LOGISTICA_TRANSPORTE") ? (target) => {
+                setBodegaTarget({
+                  ...target,
+                  requestKey: `tech-${Date.now()}`,
+                });
+                setActiveModule("LOGISTICA_TRANSPORTE");
+              } : undefined} />
           </React.Suspense>
         </main>
       )}
