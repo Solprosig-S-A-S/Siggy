@@ -22,6 +22,20 @@ export interface TechnicalActor {
   facilitatorId?: string | null;
   reviewSettings?: TechnicalReviewSettings;
 }
+export interface TechnicalConsultantPaymentProfile {
+  documentType?: string;
+  documentNumber?: string;
+  rutNumber?: string;
+  taxRegime?: string;
+  sstLicense?: string;
+  bankName?: string;
+  accountType?: string;
+  accountNumber?: string;
+  accountHolder?: string;
+  eps?: string;
+  arl?: string;
+  afp?: string;
+}
 export interface TechnicalDirectoryPerson {
   id: string;
   name: string;
@@ -31,6 +45,7 @@ export interface TechnicalDirectoryPerson {
   userId?: string;
   level?: string;
   hourlyRate?: number | null;
+  paymentProfile?: TechnicalConsultantPaymentProfile;
 }
 export interface TechnicalCore {
   contactName?: string;
