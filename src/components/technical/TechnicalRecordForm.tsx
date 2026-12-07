@@ -118,6 +118,17 @@ export function TechnicalRecordForm({
   const set = (key: string, value: unknown) =>
     setItem(previous => {
       const next = { ...previous, [key]: value };
+      if (kind === "create" && key === "company" && typeof value === "string") {
+        const normalized = value.trim().toLowerCase();
+        const match = normalized
+          ? quotes.find((q) => q.empresa_nombre?.trim().toLowerCase() === normalized)
+          : undefined;
+        if (match) {
+          if (match.empresa_nit) next.companyNit = match.empresa_nit;
+          if (match.contacto_email) next.contactEmail = match.contacto_email;
+          if (match.nombre_arl) next.arl = match.nombre_arl;
+        }
+      }
       if (kind === "document" && data && !existing && ["activityId", "executionId", "assignmentId"].includes(key)) {
         const execution = key === "executionId" ? data.executions.find(e => e.id === value) : undefined;
         const assignment = data.assignments.find(a => a.id === (execution?.assignmentId || (key === "assignmentId" ? value : null)));
@@ -387,8 +398,20 @@ export function TechnicalRecordForm({
           <input
             id={name}
             type={field.type || "text"}
-            list={field.key === "owner" ? "technical-people-datalist" : undefined}
-            placeholder={field.key === "owner" ? "Selecciona un facilitador o escribe un nombre…" : undefined}
+            list={
+              field.key === "owner"
+                ? "technical-people-datalist"
+                : kind === "create" && field.key === "company" && quotes.length > 0
+                  ? "technical-known-companies"
+                  : undefined
+            }
+            placeholder={
+              field.key === "owner"
+                ? "Selecciona un facilitador o escribe un nombre…"
+                : kind === "create" && field.key === "company" && quotes.length > 0
+                  ? "Escribe o elige una empresa ya cotizada…"
+                  : undefined
+            }
             required={required}
             maxLength={
               field.type === "email"
@@ -441,6 +464,19 @@ export function TechnicalRecordForm({
               ]),
             ).map((personName) => (
               <option key={personName} value={personName} />
+            ))}
+          </datalist>
+        )}
+        {kind === "create" && field.key === "company" && quotes.length > 0 && (
+          <datalist id="technical-known-companies">
+            {Array.from(
+              new Set(
+                quotes
+                  .map((q) => q.empresa_nombre?.trim())
+                  .filter((companyName): companyName is string => Boolean(companyName)),
+              ),
+            ).map((companyName) => (
+              <option key={companyName} value={companyName} />
             ))}
           </datalist>
         )}

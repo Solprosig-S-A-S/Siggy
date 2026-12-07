@@ -171,6 +171,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
   // Estado para la subida y análisis real con IA de Planillas / Fotos
   const [isAnalyzingFile, setIsAnalyzingFile] = useState<boolean>(false);
   const [analyzedResult, setAnalyzedResult] = useState<AnalyzedPilaDocument | null>(null);
+  const [analyzedFile, setAnalyzedFile] = useState<File | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -183,6 +184,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
     setAnalyzedResult(null);
 
     try {
+      setAnalyzedFile(file);
       const res = await analyzeDocumentWithAI(file, "PILA");
       if (res.success && res.data) {
         setAnalyzedResult(res.data as AnalyzedPilaDocument);
@@ -345,10 +347,40 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
               <div style={{ marginTop: "10px", padding: "8px 10px", background: "var(--bg-surface-subtle)", borderRadius: "6px", fontSize: "12px" }}>
                 <strong>Dictamen Técnico:</strong> {analyzedResult.observacionesAuditoria}
               </div>
-              <div style={{ marginTop: "12px", display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+              <div style={{ marginTop: "12px", display: "flex", justifyContent: "flex-end", gap: "8px", flexWrap: "wrap" }}>
+                {(() => {
+                  const cleanDigits = (v?: string) => (v || "").replace(/\D+/g, "");
+                  const ocrDoc = cleanDigits(analyzedResult.documentoIdentidad);
+                  const ocrName = (analyzedResult.nombreCotizante || "").trim().toLowerCase();
+                  const matchedFacilitator = facilitadores.find((f) => {
+                    const fDoc = cleanDigits(f.documento_identidad);
+                    if (ocrDoc && fDoc && (fDoc === ocrDoc || fDoc.includes(ocrDoc) || ocrDoc.includes(fDoc))) {
+                      return true;
+                    }
+                    if (ocrName && f.nombre_completo && f.nombre_completo.toLowerCase().includes(ocrName.split(" ")[0])) {
+                      return ocrName.split(" ").filter(Boolean).every((part) => f.nombre_completo.toLowerCase().includes(part));
+                    }
+                    return false;
+                  });
+                  return matchedFacilitator ? (
+                    <button
+                      type="button"
+                      className="action-btn-primary"
+                      onClick={() => {
+                        setPilaModalFacilitator(matchedFacilitator);
+                        setPilaModalPlanilla(analyzedResult.numeroPlanilla || matchedFacilitator.numero_planilla_pila || "");
+                        setPilaModalArl(analyzedResult.arlReportada || matchedFacilitator.arl_afiliada || "");
+                        setPilaModalFile(analyzedFile);
+                        setPilaModalError("");
+                      }}
+                    >
+                      Aplicar planilla a {matchedFacilitator.nombre_completo} y habilitar
+                    </button>
+                  ) : null;
+                })()}
                 <button
                   type="button"
-                  className="action-btn-primary"
+                  className="action-btn-outline"
                   onClick={() => {
                     if (analyzedResult.nombreCotizante) setFormNombre(analyzedResult.nombreCotizante);
                     if (analyzedResult.documentoIdentidad) setFormDoc(analyzedResult.documentoIdentidad);
@@ -358,7 +390,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                     setShowRegisterModal(true);
                   }}
                 >
-                  + Cargar datos extraídos en Registro de Facilitador
+                  + Registrar como facilitador nuevo
                 </button>
               </div>
             </div>
@@ -587,8 +619,13 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
               </div>
               <div className="field-group">
                 <label className="field-label">Soporte de pago PILA (PDF o imagen) *</label>
+                {pilaModalFile && (
+                  <small style={{ color: "#065f46", fontWeight: 600 }}>
+                    Soporte listo: {pilaModalFile.name} (puedes cambiarlo si deseas)
+                  </small>
+                )}
                 <input
-                  required
+                  required={!pilaModalFile}
                   type="file"
                   accept=".pdf,image/png,image/jpeg"
                   className="input-clean"

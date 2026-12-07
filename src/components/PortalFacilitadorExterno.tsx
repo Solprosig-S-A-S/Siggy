@@ -392,13 +392,49 @@ export const PortalFacilitadorExterno: React.FC<
               <label className="field-label">
                 <span>Orden de Servicio / Consecutivo Asignado</span>
               </label>
-              <input
-                type="text"
-                className="input-clean"
-                value={consecutivoCampo}
-                maxLength={50}
-                onChange={(e) => setConsecutivoCampo(e.target.value)}
-              />
+              {(() => {
+                const options = new Map<string, string>();
+                for (const srv of serviciosVisibles) {
+                  if (srv.codigo_consecutivo) {
+                    options.set(
+                      srv.codigo_consecutivo,
+                      `${srv.codigo_consecutivo} · ${srv.empresa_nombre} · ${srv.tematica}`,
+                    );
+                  }
+                }
+                for (const act of actividadesAsignadas) {
+                  if (act.consecutivo_siggy && !options.has(act.consecutivo_siggy)) {
+                    options.set(
+                      act.consecutivo_siggy,
+                      `${act.consecutivo_siggy} · ${act.company_name_snapshot} · ${act.title}`,
+                    );
+                  }
+                }
+                const entries = Array.from(options.entries());
+                return entries.length > 0 ? (
+                  <select
+                    className="input-clean"
+                    value={consecutivoCampo}
+                    onChange={(e) => setConsecutivoCampo(e.target.value)}
+                  >
+                    <option value="">Selecciona una actividad asignada…</option>
+                    {entries.map(([code, label]) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    className="input-clean"
+                    placeholder="No tienes actividades asignadas con consecutivo"
+                    value={consecutivoCampo}
+                    maxLength={50}
+                    onChange={(e) => setConsecutivoCampo(e.target.value)}
+                  />
+                );
+              })()}
             </div>
 
             <div className="field-group">
