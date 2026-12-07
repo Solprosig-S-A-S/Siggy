@@ -927,13 +927,42 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   <input
                     id="quote-company-name"
                     type="text"
+                    list="siggy-known-companies"
                     className="input-clean"
                     value={empresaNombre}
                     maxLength={FIELD_LIMITS.company}
                     aria-label="Razón social de la empresa"
-                    onChange={(e) => setEmpresaNombre(e.target.value)}
-                    placeholder="Ej. Contecar S.A. / Sociedad Portuaria de Cartagena"
+                    onChange={(e) => {
+                      const nextName = e.target.value;
+                      setEmpresaNombre(nextName);
+                      const normalized = nextName.trim().toLowerCase();
+                      if (!normalized) return;
+                      const match = cotizacionesGuardadas.find(
+                        (q) => q.empresa_nombre?.trim().toLowerCase() === normalized,
+                      );
+                      if (!match) return;
+                      if (match.empresa_nit) setEmpresaNit(match.empresa_nit);
+                      if (match.contacto_email) setContactoEmail(match.contacto_email);
+                      if (match.gestor_sura_email) setGestorSuraEmail(match.gestor_sura_email);
+                      if (match.canal) setCanal(match.canal);
+                      if (match.nombre_arl) setNombreArl(match.nombre_arl);
+                      if (!locationLocked && match.activity_location) {
+                        onLocationChange(match.activity_location);
+                      }
+                    }}
+                    placeholder="Escribe o elige una empresa ya cotizada…"
                   />
+                  <datalist id="siggy-known-companies">
+                    {Array.from(
+                      new Set(
+                        cotizacionesGuardadas
+                          .map((q) => q.empresa_nombre?.trim())
+                          .filter((name): name is string => Boolean(name)),
+                      ),
+                    ).map((companyName) => (
+                      <option key={companyName} value={companyName} />
+                    ))}
+                  </datalist>
                 </div>
 
                 <div className="grid-responsive-two" style={{ gap: 12, alignItems: "start" }}>

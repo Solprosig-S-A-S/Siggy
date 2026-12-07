@@ -142,6 +142,16 @@ export interface FacilitadorConPila {
   soporte_pago_url: string;
   verificado_por_operaciones: boolean;
   bloqueado_para_servicio: boolean;
+  tipo_documento?: string;
+  rut_numero?: string;
+  regimen_tributario?: string;
+  banco_nombre?: string;
+  tipo_cuenta_bancaria?: string;
+  numero_cuenta_bancaria?: string;
+  titular_cuenta?: string;
+  eps_nombre?: string;
+  arl_nombre?: string;
+  afp_nombre?: string;
 }
 
 export interface CotizacionGuardadaRecord {

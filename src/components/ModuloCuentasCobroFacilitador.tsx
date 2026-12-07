@@ -349,6 +349,20 @@ export const ModuloCuentasCobroFacilitador: React.FC<
         draftViaticos,
       );
       setSelectedCuenta(borrador);
+      if (facilitadorActual.banco_nombre) setDraftBanco(facilitadorActual.banco_nombre);
+      if (facilitadorActual.tipo_cuenta_bancaria) {
+        const typeMap: Record<string, string> = {
+          AHORROS: "Ahorros",
+          CORRIENTE: "Corriente",
+          BILLETERA: "Billetera digital",
+        };
+        setDraftTipoCuenta(
+          typeMap[facilitadorActual.tipo_cuenta_bancaria] || facilitadorActual.tipo_cuenta_bancaria,
+        );
+      }
+      if (facilitadorActual.numero_cuenta_bancaria) {
+        setDraftNumeroCuenta(facilitadorActual.numero_cuenta_bancaria);
+      }
       setClaimPdf(null);
       setIsCreatingDraft(true);
     } catch (error) {
