@@ -4,8 +4,14 @@ import { readRoadRouteRequest, roadLeg } from "../../supabase/functions/_shared/
 import { getSupabaseClient } from "../lib/supabase";
 import { budgetNumber } from "../services/quoteBudget";
 import { budgetTransportCost, cartagenaTaxiDecree, cartagenaTransportRates, estimateUrbanCarFare, isMamonalRoute, mamonalFareReference, transportFareSources } from "../services/transportEstimate";
+import {
+  ALTO_BOSQUE_TARIFF_TABLE,
+  matchAltoBosqueDestination,
+  type AltoBosqueTariffEntry,
+} from "../services/cartagenaTransportCalculator";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
 
+type EstimateMode = "tarifario" | "daily" | "route";
 type FareSource = "" | "urbano" | keyof typeof transportFareSources;
 type TransportBand = keyof typeof cartagenaTransportRates;
 interface LegInput { km: string; minutes: string; source: FareSource; fare: string }
@@ -60,7 +66,19 @@ interface Props {
 }
 
 export function TransportEstimate({ destination, transportRows, canAddRow, onApply }: Props) {
-  const [daily, setDaily] = useState(true);
+  const initialMatchedTariff = matchAltoBosqueDestination(
+    `${destination?.label || ""} ${destination?.municipality || ""}`,
+  );
+  const [mode, setMode] = useState<EstimateMode>("tarifario");
+  const [barrioQuery, setBarrioQuery] = useState(initialMatchedTariff?.destino ?? "");
+  const [internalSurchargePct, setInternalSurchargePct] = useState("0");
+  const [tariffDays, setTariffDays] = useState("1");
+  const [tariffIncludeReturn, setTariffIncludeReturn] = useState(true);
+  const [tariffNightIda, setTariffNightIda] = useState(false);
+  const [tariffNightVuelta, setTariffNightVuelta] = useState(false);
+  const [tariffCustomIda, setTariffCustomIda] = useState<string | null>(null);
+  const [tariffCustomVuelta, setTariffCustomVuelta] = useState<string | null>(null);
+  const [tariffExtras, setTariffExtras] = useState("0");
   const [band, setBand] = useState<TransportBand | null>(null);
   const [days, setDays] = useState("1");
   const [trips, setTrips] = useState("2");
@@ -82,6 +100,30 @@ export function TransportEstimate({ destination, transportRows, canAddRow, onApp
   const specificRoute = mamonal || special;
   const selectedBand = band ?? (isMamonalRoute(destination) ? "mamonal" : "urbano");
   const rate = cartagenaTransportRates[selectedBand];
+  const matchedTariff: AltoBosqueTariffEntry | null = matchAltoBosqueDestination(barrioQuery);
+  const surchargeNum = Math.max(0, Math.min(100, Number(internalSurchargePct) || 0));
+  const surchargeFactor = 1 + surchargeNum / 100;
+  const suggestedTariffIda = matchedTariff
+    ? Math.round((matchedTariff.tarifaIda * surchargeFactor) / 500) * 500 + (tariffNightIda ? 1100 : 0)
+    : null;
+  const suggestedTariffVuelta = !tariffIncludeReturn
+    ? 0
+    : matchedTariff
+      ? Math.round((matchedTariff.tarifaVuelta * surchargeFactor) / 500) * 500 + (tariffNightVuelta ? 1100 : 0)
+      : null;
+  const effectiveTariffIda = tariffCustomIda !== null
+    ? budgetNumber(tariffCustomIda)
+    : suggestedTariffIda;
+  const effectiveTariffVuelta = !tariffIncludeReturn
+    ? 0
+    : tariffCustomVuelta !== null
+      ? budgetNumber(tariffCustomVuelta)
+      : suggestedTariffVuelta;
+  const tariffDayCount = budgetNumber(tariffDays, true);
+  const tariffExtraVal = budgetNumber(tariffExtras);
+  const tariffPerDay = effectiveTariffIda !== null && effectiveTariffVuelta !== null && tariffExtraVal !== null
+    ? effectiveTariffIda + effectiveTariffVuelta + tariffExtraVal
+    : null;
   const mapsLink = (reverse: boolean) => {
     if (!route) return undefined;
     const points = reverse ? [route.destination, route.origin] : [route.origin, route.destination];
@@ -129,18 +171,120 @@ export function TransportEstimate({ destination, transportRows, canAddRow, onApp
   const count = budgetNumber(vehicles, true), additional = budgetNumber(extras);
   const dayCount = budgetNumber(days, true), tripCount = budgetNumber(trips, true), dayExtras = budgetNumber(dailyExtras);
   const costPerDay = tripCount === null || dayExtras === null ? null : rate.perRide * tripCount + dayExtras;
-  const unitCost = daily
-    ? (dayCount === null || costPerDay === null ? null : budgetNumber(String(costPerDay * dayCount)))
-    : (outboundPrice === null || inboundPrice === null || additional === null ? null : budgetTransportCost(outboundPrice, inboundPrice, additional));
+  const unitCost = mode === "tarifario"
+    ? (tariffDayCount === null || tariffPerDay === null ? null : budgetNumber(String(tariffPerDay * tariffDayCount)))
+    : mode === "daily"
+      ? (dayCount === null || costPerDay === null ? null : budgetNumber(String(costPerDay * dayCount)))
+      : (outboundPrice === null || inboundPrice === null || additional === null ? null : budgetTransportCost(outboundPrice, inboundPrice, additional));
   const total = unitCost && count ? budgetNumber(String(unitCost * count)) : null;
   const validRow = rowId ? transportRows.some(row => row.id === rowId) : canAddRow;
   return <section className="transport-estimate" aria-label="Estimar transporte en Cartagena">
     <h3>Transporte en carro · Cartagena</h3>
     <div className="quote-budget-actions">
-      <button type="button" className="action-btn-outline" aria-pressed={daily} onClick={() => setDaily(true)}>Cuota diaria</button>
-      <button type="button" className="action-btn-outline" aria-pressed={!daily} onClick={() => setDaily(false)}>Por ruta</button>
+      <button type="button" className="action-btn-outline" aria-pressed={mode === "tarifario"} onClick={() => setMode("tarifario")}>Tarifario Alto Bosque</button>
+      <button type="button" className="action-btn-outline" aria-pressed={mode === "daily"} onClick={() => setMode("daily")}>Cuota diaria</button>
+      <button type="button" className="action-btn-outline" aria-pressed={mode === "route"} onClick={() => setMode("route")}>Por ruta</button>
     </div>
-    {daily ? <>
+    {mode === "tarifario" ? <>
+      <div className="transport-estimate-fields">
+        <label>Barrio / sector (Zonas 1–11)
+          <input
+            className="input-clean"
+            type="text"
+            list="budget-alto-bosque-destinos"
+            placeholder="Ej. Mamonal, Manga, Bocagrande, Trece de Junio..."
+            value={barrioQuery}
+            onChange={event => {
+              setBarrioQuery(event.target.value);
+              setTariffCustomIda(null);
+              setTariffCustomVuelta(null);
+            }}
+          />
+          <datalist id="budget-alto-bosque-destinos">
+            {ALTO_BOSQUE_TARIFF_TABLE.map(row => (
+              <option key={`${row.zona}-${row.destino}`} value={row.destino}>
+                {row.zona} · Ida {cop.format(row.tarifaIda)} / Vuelta {cop.format(row.tarifaVuelta)}
+              </option>
+            ))}
+          </datalist>
+        </label>
+        <label>Recargo interno (%)
+          <input className="input-clean" type="number" min="0" max="100" step="1"
+            value={internalSurchargePct} onChange={event => {
+              setInternalSurchargePct(event.target.value);
+              setTariffCustomIda(null);
+              setTariffCustomVuelta(null);
+            }} />
+        </label>
+        <label>Días de traslado
+          <input className="input-clean" type="number" min="1" step="1"
+            value={tariffDays} onChange={event => setTariffDays(event.target.value)} />
+        </label>
+        <label>Cargos adicionales por día (COP)
+          <input className="input-clean" type="number" min="0" step="500"
+            value={tariffExtras} onChange={event => setTariffExtras(event.target.value)} />
+        </label>
+      </div>
+      {matchedTariff && (
+        <p style={{ margin: "4px 0" }}>
+          <strong>{matchedTariff.zona} · {matchedTariff.destino}</strong>
+          {surchargeNum > 0 ? ` (+${surchargeNum}% recargo interno)` : ""}
+        </p>
+      )}
+      <div className="transport-estimate-leg" role="group" aria-label="Trayecto de ida">
+        <strong>1. Ida (Alto Bosque → Destino)</strong>
+        <div className="transport-estimate-fields">
+          <label>Valor ida (COP)
+            <input className="input-clean" type="number" min="0" step="500"
+              value={tariffCustomIda ?? (suggestedTariffIda !== null ? String(suggestedTariffIda) : "")}
+              onChange={event => setTariffCustomIda(event.target.value)} />
+          </label>
+          <label className="quote-budget-market-toggle">
+            <input type="checkbox" checked={tariffNightIda} onChange={event => {
+              setTariffNightIda(event.target.checked);
+              setTariffCustomIda(null);
+            }} />
+            Nocturno ida (+$1.100)
+          </label>
+        </div>
+      </div>
+      <div className="transport-estimate-leg" role="group" aria-label="Trayecto de vuelta">
+        <strong>2. Vuelta (Destino → Alto Bosque)</strong>
+        <div className="transport-estimate-fields">
+          <label className="quote-budget-market-toggle">
+            <input type="checkbox" checked={tariffIncludeReturn} onChange={event => {
+              setTariffIncludeReturn(event.target.checked);
+              setTariffCustomVuelta(null);
+            }} />
+            Incluir vuelta
+          </label>
+          <label>Valor vuelta (COP)
+            <input className="input-clean" type="number" min="0" step="500"
+              disabled={!tariffIncludeReturn}
+              value={!tariffIncludeReturn ? "0" : (tariffCustomVuelta ?? (suggestedTariffVuelta !== null ? String(suggestedTariffVuelta) : ""))}
+              onChange={event => setTariffCustomVuelta(event.target.value)} />
+          </label>
+          <label className="quote-budget-market-toggle">
+            <input type="checkbox" disabled={!tariffIncludeReturn} checked={tariffNightVuelta} onChange={event => {
+              setTariffNightVuelta(event.target.checked);
+              setTariffCustomVuelta(null);
+            }} />
+            Nocturno vuelta (+$1.100)
+          </label>
+        </div>
+      </div>
+      {tariffPerDay !== null && (
+        <p>
+          <strong>{cop.format(tariffPerDay)} por vehículo al día</strong>{" "}
+          (Ida {cop.format(effectiveTariffIda ?? 0)} + Vuelta {cop.format(effectiveTariffVuelta ?? 0)}
+          {(tariffExtraVal ?? 0) > 0 ? ` + Extras ${cop.format(tariffExtraVal ?? 0)}` : ""})
+        </p>
+      )}
+      <small>
+        Tarifario interno SOLPROSIG (Base Alto Bosque · referencia Decreto 0051 del 20/02/2026 Cuadro I Centro).{" "}
+        <a href={cartagenaTaxiDecree} target="_blank" rel="noreferrer">Ver Decreto 0051 de 2026</a>
+      </small>
+    </> : mode === "daily" ? <>
       <div className="transport-estimate-fields">
         <label>Tipo de recorrido<select className="input-clean" value={selectedBand} onChange={event => setBand(event.target.value as TransportBand)}>
           {Object.entries(cartagenaTransportRates).map(([key, option]) => <option key={key} value={key}>{option.label} · {cop.format(option.perRide)} por trayecto</option>)}
@@ -179,10 +323,10 @@ export function TransportEstimate({ destination, transportRows, canAddRow, onApp
       <small>Consulta cada carrera para el punto y la hora previstos. Registra solamente los cargos adicionales que queden por pagar.</small>
     </fieldset>
     </>}
-    <fieldset disabled={!daily && (!route || busy)} className="transport-estimate-inputs">
+    <fieldset disabled={mode === "route" && (!route || busy)} className="transport-estimate-inputs">
       <div className="transport-estimate-fields">
         <label>Vehículos<input className="input-clean" type="number" min="1" step="1" value={vehicles} onChange={event => setVehicles(event.target.value)} /></label>
-        {!daily && <label>Cargos adicionales por vehículo (COP)<input className="input-clean" type="number" min="0" step="1" value={extras} onChange={event => setExtras(event.target.value)} /></label>}
+        {mode === "route" && <label>Cargos adicionales por vehículo (COP)<input className="input-clean" type="number" min="0" step="1" value={extras} onChange={event => setExtras(event.target.value)} /></label>}
         {transportRows.length > 0 && <label>Partida de transporte
           <select className="input-clean" value={rowId} onChange={event => {
             const id = event.target.value;
@@ -200,9 +344,16 @@ export function TransportEstimate({ destination, transportRows, canAddRow, onApp
         <button type="button" className="action-btn-primary" disabled={total === null || !validRow} onClick={() => {
           if (count === null || unitCost === null || !validRow) return;
           const describeLeg = (leg: LegInput) => `${decimal.format(Number(leg.km))} km / ${decimal.format(Number(leg.minutes))} min (${leg.source === "urbano" ? "estim. SIGGY" : leg.source})`;
+          const tariffLabel = matchedTariff
+            ? `${matchedTariff.destino} (${matchedTariff.zona})`
+            : (barrioQuery.trim() || "Cartagena");
+          const tariffDesc = `Transporte Alto Bosque ↔ ${tariffLabel} · Ida ${cop.format(effectiveTariffIda ?? 0)}${tariffIncludeReturn ? ` · Vuelta ${cop.format(effectiveTariffVuelta ?? 0)}` : " (solo ida)"}${tariffDayCount && tariffDayCount > 1 ? ` · ${tariffDayCount} días` : ""}${surchargeNum > 0 ? ` · +${surchargeNum}%` : ""}`;
           onApply({ rowId, quantity: count, unitCost,
-            description: daily ? `Transporte diario · ${rate.label} · ${dayCount} ${dayCount === 1 ? "día" : "días"} · ${tripCount} ${tripCount === 1 ? "trayecto" : "trayectos"} por día`
-              : `Carro · Ida ${describeLeg(outbound)}${roundTrip ? ` · Regreso ${describeLeg(inbound)}` : ""}`,
+            description: mode === "tarifario"
+              ? tariffDesc.slice(0, 180)
+              : mode === "daily"
+                ? `Transporte diario · ${rate.label} · ${dayCount} ${dayCount === 1 ? "día" : "días"} · ${tripCount} ${tripCount === 1 ? "trayecto" : "trayectos"} por día`
+                : `Carro · Ida ${describeLeg(outbound)}${roundTrip ? ` · Regreso ${describeLeg(inbound)}` : ""}`,
           });
         }}>{rowId ? "Reemplazar partida con el estimado" : "Agregar estimado al presupuesto"}</button>
       </div>
