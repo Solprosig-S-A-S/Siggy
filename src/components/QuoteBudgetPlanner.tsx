@@ -52,7 +52,7 @@ export function QuoteBudgetPlanner({ plan, activityLocation, channel, categories
   const remaining = current.clientAmount === null ? null : current.clientAmount - financial.totalPropuesta;
   const update = (patch: Partial<QuoteBudget>) => onChange({ ...current, ...patch, reviewed: false });
   const updateRow = (id: string, patch: Partial<BudgetRow>) => update({
-    rows: current.rows.map(row => row.id === id ? { ...row, ...patch, ...(patch.kind && patch.kind !== "transporte" ? { transportDestination: undefined } : {}) } : row),
+    rows: current.rows.map(row => row.id === id ? { ...row, ...patch, ...(patch.kind && patch.kind !== "transporte" ? { transportDestination: undefined, transportProvisional: undefined } : {}) } : row),
   });
   const addRow = (row: BudgetRow) => update({ rows: [...current.rows, row] });
   const requestSuggestions = async () => {
@@ -223,8 +223,9 @@ export function QuoteBudgetPlanner({ plan, activityLocation, channel, categories
         {showTransport && !readOnly && <TransportEstimate key={transportDestinationKey(activityLocation)} destination={activityLocation}
               transportRows={transportRows} canAddRow={current.rows.length < 100}
               onApply={({ rowId, description, quantity, unitCost }) => {
+                const destination = transportDestinationKey(activityLocation);
                 const values = { description, quantity, unitCost, category: "Transporte en carro", estimate: true,
-                  transportDestination: transportDestinationKey(activityLocation) || undefined };
+                  transportDestination: destination || undefined, transportProvisional: destination ? undefined : true as const };
                 if (rowId && transportRows.some(row => row.id === rowId)) updateRow(rowId, values);
                 else if (!rowId && current.rows.length < 100) addRow({ ...newBudgetRow("transporte"), ...values });
                 else return;
@@ -261,7 +262,8 @@ export function QuoteBudgetPlanner({ plan, activityLocation, channel, categories
                 </> : <><td>—</td><td>—</td></>}
                 <td>{row.quantity !== null && row.unitCost !== null ? cop.format(row.quantity * row.unitCost) : "Pendiente"}</td>
                 <td><div className="quote-budget-actions">
-                  {row.estimate && <button type="button" className="action-btn-outline" disabled={row.unitCost === null}
+                  {row.transportProvisional && <small>Define el destino para revisar esta partida.</small>}
+                  {row.estimate && <button type="button" className="action-btn-outline" disabled={row.unitCost === null || row.transportProvisional}
                     aria-label={label("Confirmar costo estimado")} onClick={() => updateRow(row.id, { estimate: false })}>Confirmar costo</button>}
                   <button type="button" className="action-btn-outline" aria-label={label("Quitar")}
                     onClick={() => update({ rows: current.rows.filter(item => item.id !== row.id) })}>Quitar</button>

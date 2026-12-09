@@ -18,7 +18,12 @@ interface Preparation {
 }
 type PurchaseStatus = "draft" | "requested" | "approved" | "paid";
 type Action = "save" | "request" | "approve" | "return" | "pay";
-interface Plan { revision: number; purchase_status: PurchaseStatus; preparation: Preparation; payment_reference?: string; }
+interface ApprovedTransport {
+  amount: number | null;
+  items: { description: string; quantity: number; unitCost: number }[];
+  needsReview?: boolean;
+}
+interface Plan { revision: number; purchase_status: PurchaseStatus; preparation: Preparation; payment_reference?: string; approved_transport?: ApprovedTransport; }
 const labels: Record<PurchaseStatus, string> = { draft: "En preparación", requested: "Pendiente de aprobación", approved: "Compra aprobada", paid: "Pago registrado" };
 const missing = (row: Material) => row.stock === null ? null : Math.max(0, row.needed - row.stock);
 function normalize(plan: Plan): Plan {
@@ -106,7 +111,7 @@ export function QuoteLogistics({
       const result = await rpc<Plan>("save_quotation_logistics", {
         p_quote: selected, p_revision: plan.revision, p_preparation: plan.preparation, p_action: action, p_reference: payment,
       });
-      setPlan(normalize(result));
+      setPlan(normalize({ ...result, approved_transport: plan.approved_transport }));
       setDirty(false);
       setNotice(action === "save" ? "Preparación guardada." : labels[result.purchase_status]);
     } catch (failure) { setError(failure instanceof Error ? failure.message : "No se pudo guardar."); }
@@ -228,22 +233,39 @@ export function QuoteLogistics({
       setError(failure instanceof Error ? failure.message : "No se pudo solicitar el aviso a Logística.");
     } finally { setSendingNotice(false); }
   }
-  return <section className="technical-surface" aria-label="Preparación logística">
+  return <section className="technical-surface quotation-logistics" aria-label="Preparación logística">
     <h2>Preparación de cotizaciones aceptadas</h2>
-    <div className="technical-actions">
+    <div className="technical-actions quotation-logistics-toolbar">
       <label>Cotización <select className="input-clean" value={selected} disabled={busy || dirty} onChange={event => setSelected(event.target.value)}>
         <option value="">Seleccionar</option>
         {entries.map(row => <option key={row.id} value={row.id}>{row.codigo_consecutivo} · {row.company} · {row.tematica}</option>)}
       </select></label>
       <button type="button" className="action-btn-outline" disabled={busy || dirty} onClick={() => setRefresh(value => value + 1)}>Actualizar</button>
       {dirty && <button type="button" className="action-btn-outline" disabled={busy} onClick={() => setRefresh(value => value + 1)}>Descartar cambios locales</button>}
+      {entry && ["admin_operaciones", "gerencia_general"].includes(role) && <button type="button"
+        className="action-btn-outline" disabled={sendingNotice} onClick={() => void retryNotice()}>Reintentar aviso a Logística</button>}
     </div>
     {error && <p role="alert">{error}</p>}
-    {entry && ["admin_operaciones", "gerencia_general"].includes(role) && <button type="button"
-      className="action-btn-outline" disabled={sendingNotice} onClick={() => void retryNotice()}>Reintentar aviso a Logística</button>}
     {notice && <p role="status">{notice}</p>}
     {plan && prep && <fieldset disabled={busy}>
       {entry?.venue && <p>Lugar confirmado · {entry.venue}</p>}
+      {plan.approved_transport && <section className="technical-surface quotation-transport" aria-label="Transporte de la cotización aceptada">
+        <h3>Transporte de la cotización aceptada</h3>
+        {plan.approved_transport.amount !== null && <p>Costo presupuestado <strong>{formatCOPCurrency(plan.approved_transport.amount)}</strong></p>}
+        {plan.approved_transport.items.length > 0 && <ul className="quotation-transport-items" aria-label="Partidas de transporte">
+          {plan.approved_transport.items.map((item, index) => <li key={index}>
+            <strong>{item.description}</strong>
+            <dl>
+              <div className="technical-detail"><dt>Cantidad</dt><dd>{item.quantity}</dd></div>
+              <div className="technical-detail"><dt>Costo unitario</dt><dd>{formatCOPCurrency(item.unitCost)}</dd></div>
+              <div className="technical-detail"><dt>Subtotal</dt><dd>{formatCOPCurrency(item.quantity * item.unitCost)}</dd></div>
+            </dl>
+          </li>)}
+        </ul>}
+        {plan.approved_transport.needsReview
+          ? <p role="alert">Revisa el costo, el destino y las partidas de transporte de la cotización aceptada antes de pactar el traslado.</p>
+          : plan.approved_transport.amount === null && plan.approved_transport.items.length === 0 && <p>El presupuesto aceptado carece de un costo de transporte registrado.</p>}
+      </section>}
       <h3>Acta y compromisos</h3>
       <div className="technical-form-grid">
         <label>Fecha de reunión <input type="date" value={prep.meetingDate} onChange={event => update({ meetingDate: event.target.value })} /></label>

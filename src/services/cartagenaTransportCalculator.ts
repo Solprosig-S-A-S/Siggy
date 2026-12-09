@@ -1,4 +1,5 @@
 import { hasCoordinates, type MapLocation } from "../../supabase/functions/_shared/location.ts";
+import { cartagenaTaxiNightCop } from "./transportEstimate";
 
 // Base operativa SOLPROSIG S.A.S.: Alto Bosque, Cartagena de Indias
 export const CARTAGENA_BASE_COORDS = {
@@ -26,9 +27,6 @@ export interface CartagenaTransportEstimate {
   internalSurchargePct: number;
   oneWayFare: number;
   returnFare: number;
-  tollName: string | null;
-  tollOneWay: number;
-  tollRoundTrip: number;
   nightSurchargeRoundTrip: number;
   totalRoundTrip: number;
   referenceNote: string;
@@ -173,17 +171,23 @@ export function matchAltoBosqueDestination(text: string): AltoBosqueTariffEntry 
   // 1. Coincidencia exacta por destino
   const exact = ALTO_BOSQUE_TARIFF_TABLE.find((row) => normalizeText(row.destino) === norm);
   if (exact) return exact;
-
   // 2. Coincidencia por inclusión (priorizando nombres más largos para evitar falsos positivos)
+  const words = ` ${norm.replace(/[^a-z0-9]+/g, " ")} `;
+  // La dirección del aeropuerto incluye «Crespo», pero el barrio tiene otro precio.
+  if (/\baeropuerto\b|\brafael nunez\b/.test(words)) return null;
   const sorted = [...ALTO_BOSQUE_TARIFF_TABLE].sort((a, b) => b.destino.length - a.destino.length);
+  const full = sorted.find(row => words.includes(` ${normalizeText(row.destino).replace(/[^a-z0-9]+/g, " ")} `));
+  if (full) return full;
   for (const row of sorted) {
     const destNorm = normalizeText(row.destino);
     const shortName = destNorm.split("(")[0].split("-")[0].trim();
-    if (shortName.length >= 4 && norm.includes(shortName)) {
+    if (shortName.length >= 4 && !["mamonal", "manzanillo"].includes(shortName) && words.includes(` ${shortName.replace(/[^a-z0-9]+/g, " ")} `)) {
       return row;
     }
   }
-  return null;
+  return /\bmamonal\b(?!\s+plaza\b)/.test(words)
+    ? ALTO_BOSQUE_TARIFF_TABLE.find((row) => row.destino === "Mamonal - Zona Industrial") ?? null
+    : null;
 }
 
 const EARTH_RADIUS_KM = 6371;
@@ -214,60 +218,8 @@ function roundTo500(value: number): number {
   return Math.round(value / 500) * 500;
 }
 
-function detectBolivarToll(
-  point: { latitude: number; longitude: number } | null,
-  municipalityOrLabel: string,
-  matched: AltoBosqueTariffEntry | null,
-): { name: string | null; oneWay: number; note?: string } {
-  // Arroyo Grande ya incluye peaje Marahuaco en el tarifario interno
-  if (matched && normalizeText(matched.tipo).includes("incluye peaje")) {
-    return { name: null, oneWay: 0, note: `${matched.destino} (${matched.zona}) ya incluye peaje en el tarifario interno.` };
-  }
-  const text = normalizeText(municipalityOrLabel);
-  if (
-    (point && point.latitude >= 10.54) ||
-    text.includes("marahuaco") ||
-    text.includes("lomita arena") ||
-    text.includes("barranquilla")
-  ) {
-    return { name: "Peaje Marahuaco (Vía al Mar)", oneWay: 22200 };
-  }
-  if (
-    (point && point.latitude <= 10.265) ||
-    text.includes("baru") ||
-    text.includes("playa blanca")
-  ) {
-    return { name: "Peaje Pasacaballos", oneWay: 12800 };
-  }
-  if (
-    (point && point.longitude >= -75.39 && point.latitude >= 10.42) ||
-    text.includes("clemencia") ||
-    text.includes("santa catalina")
-  ) {
-    return { name: "Peaje Bayunca (Cordialidad)", oneWay: 12600 };
-  }
-  if (
-    (point && point.latitude <= 10.26 && point.longitude >= -75.42) ||
-    text.includes("gambote") ||
-    text.includes("mahates")
-  ) {
-    return { name: "Peaje Gambote", oneWay: 12600 };
-  }
-  if (text.includes("turbaco") || text.includes("arjona")) {
-    return {
-      name: null,
-      oneWay: 0,
-      note: "Peaje Turbaco Cat. I/II con cobro suspendido (si se reactiva, sumar $5.800 por trayecto).",
-    };
-  }
-  return { name: null, oneWay: 0 };
-}
-
 /**
- * Calcula el costo de transporte desde/hacia ALTO BOSQUE (Cartagena):
- * 1) Si coincide con un barrio/sector del Tarifario Interno SOLPROSIG (Decreto 0051 del 20/02/2026),
- *    usa la tarifa oficial interna de Ida y Vuelta + recargo interno configurable (%).
- * 2) Si no coincide con ningún barrio listado, calcula por distancia vial desde Alto Bosque.
+ * Referencia histórica: tabla interna o aproximación a partir de la distancia en línea recta.
  */
 export function calculateCartagenaRoundTripTransport(
   location: MapLocation | { latitude: number; longitude: number; label?: string; municipality?: string } | null | undefined,
@@ -307,15 +259,13 @@ export function calculateCartagenaRoundTripTransport(
   }
   const distanceRoundTripKm = Number((distanceOneWayKm * 2).toFixed(1));
 
-  const toll = detectBolivarToll(hasCoords ? location : null, labelText, matched);
-
   let baseIda = 0;
   let baseVuelta = 0;
   let modeLabel = "Taxi / App (Tarifario Alto Bosque)";
   let nightPerTrip = 0;
 
   if (matched) {
-    // Escala según modalidad respecto a la tarifa oficial taxi del Tarifario Alto Bosque
+    // Escala la referencia interna según la modalidad del vehículo.
     const modeMultiplier =
       mode === "MOTO_AUXILIAR" ? 0.55 : mode === "VAN_EQUIPOS" ? 1.45 : 1;
     baseIda = roundTo500(matched.tarifaIda * modeMultiplier * surchargeFactor);
@@ -331,7 +281,7 @@ export function calculateCartagenaRoundTripTransport(
         ? 2500
         : mode === "MOTO_AUXILIAR"
           ? 1000
-          : 1100
+          : cartagenaTaxiNightCop
       : 0;
   } else {
     const extraKm = Math.max(0, distanceOneWayKm - 3);
@@ -346,24 +296,17 @@ export function calculateCartagenaRoundTripTransport(
     } else {
       modeLabel = "Taxi / App (Auxiliar / Facilitador)";
       baseIda = roundTo500((distanceOneWayKm <= 3 ? 12250 : 12250 + extraKm * 2700) * surchargeFactor);
-      nightPerTrip = nightSurcharge ? 1100 : 0;
+      nightPerTrip = nightSurcharge ? cartagenaTaxiNightCop : 0;
     }
     baseVuelta = baseIda;
   }
 
-  // En el tarifario interno (Zonas 1-10 urbanas), no sumar peaje urbano salvo destinos explícitos fuera del perímetro
-  const tollOneWay =
-    mode === "MOTO_AUXILIAR" || (matched && !["Zona 11"].includes(matched.zona))
-      ? 0
-      : toll.oneWay;
-  const tollRoundTrip = tollOneWay * 2;
   const nightSurchargeRoundTrip = nightPerTrip * 2;
-  const totalRoundTrip = baseIda + baseVuelta + tollRoundTrip + nightSurchargeRoundTrip;
+  const totalRoundTrip = baseIda + baseVuelta + nightSurchargeRoundTrip;
 
   const referenceNote = matched
-    ? `Tarifario interno Alto Bosque (${matched.zona} · ${matched.destino}, Decreto 0051 del 20/02/2026${internalSurchargePct > 0 ? ` + ${internalSurchargePct}% recargo interno` : ""}).`
-    : toll.note ||
-      `Cálculo por distancia desde Alto Bosque (${distanceOneWayKm} km · Decreto 0051 de 2026${internalSurchargePct > 0 ? ` + ${internalSurchargePct}% recargo` : ""}).`;
+    ? `Tarifario interno Alto Bosque · ${matched.zona} · ${matched.destino}. ${matched.tipo.startsWith("Incluye peaje") ? matched.tipo : "Confirma los peajes del recorrido."}`
+    : "Estimación interna por proximidad. Para confirmar el costo, consulta la ruta por carretera y sus peajes.";
 
   return {
     distanceOneWayKm,
@@ -374,9 +317,6 @@ export function calculateCartagenaRoundTripTransport(
     internalSurchargePct,
     oneWayFare: baseIda,
     returnFare: baseVuelta,
-    tollName: tollOneWay > 0 ? toll.name : null,
-    tollOneWay,
-    tollRoundTrip,
     nightSurchargeRoundTrip,
     totalRoundTrip,
     referenceNote,

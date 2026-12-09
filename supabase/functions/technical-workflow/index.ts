@@ -757,7 +757,7 @@ Deno.serve(async (req) => {
         const { data: quote, error } = await context.admin
           .from("cotizaciones")
           .select(
-            "id,estado,canal,linea_operativa,codigo_consecutivo,propuesta_tecnica_payload,duracion_horas,activity_location,requires_financial_review,subtotal_operativo,subtotal_insumos,subtotal_honorarios,costo_transporte,total_propuesta,base_gravable,iva_porcentaje,propuesta_economica_payload",
+            "id,estado,canal,linea_operativa,codigo_consecutivo,propuesta_tecnica_payload,duracion_horas,activity_location,requires_financial_review,subtotal_operativo,subtotal_insumos,subtotal_honorarios,costo_transporte,total_propuesta,base_gravable,iva_porcentaje,margen_comercial_porcentaje,valor_margen_comercial,valor_iva,propuesta_economica_payload",
           )
           .eq("id", command.core.quoteId)
           .maybeSingle();
@@ -776,7 +776,7 @@ Deno.serve(async (req) => {
             "Selecciona una cotización técnica aprobada y sincronizada.",
             400,
           );
-        if (Array.isArray(quote.propuesta_tecnica_payload?.cantidades_ludica) && !hasConfirmedQuotationBudget(quote)) {
+        if (budgetQuote && !hasConfirmedQuotationBudget(quote)) {
           throw new AccessError("La matriz de la cotización no coincide con sus totales. Revisa la versión aprobada antes de recibirla en Técnica.", 409);
         }
         if (quote.base_gravable != null && quote.iva_porcentaje != null) quotationPricing = { base: Number(quote.base_gravable), ivaPct: Number(quote.iva_porcentaje) };

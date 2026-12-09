@@ -2693,14 +2693,7 @@ export function Gps009QuickAssignmentBar({
           </label>
         </div>
 
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "minmax(220px, 1fr) auto",
-            gap: 12,
-            alignItems: "end",
-          }}
-        >
+        <div className="technical-quick-assign-actions">
           <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, fontWeight: 600, color: "var(--ink-secondary)" }}>
             <span>Indicaciones / Actividad</span>
             <input
@@ -2712,7 +2705,6 @@ export function Gps009QuickAssignmentBar({
           <button
             type="submit"
             className="action-btn-primary"
-            style={{ whiteSpace: "nowrap" }}
             disabled={busy || !activityId || !facilitatorId}
           >
             + Asignar consultor

@@ -2,7 +2,7 @@
 .module-workspace :is(.grid-two-columns,.grid-three-cards,.panel-body,.field-group,.surface-card,.table-touch-container) { min-width:0; }
 .module-workspace :is(input,textarea,select) { max-width:100%; color:var(--ink-primary); }
 .module-workspace textarea { line-height:1.65; }
-.module-workspace :is(.action-btn-primary,.action-btn-outline) { min-height:38px; white-space:normal; line-height:1.4; }
+.module-workspace :is(.action-btn-primary,.action-btn-outline) { min-height:var(--module-control-height); white-space:normal; line-height:1.4; }
 .module-workspace :is(.panel-header,.quote-actions,.flex-row-wrap) { flex-wrap:wrap; gap:12px; }
 .module-workspace :is(.panel-header h2,.surface-card h3,.timeline-card h3) { overflow-wrap:anywhere; text-wrap:balance; line-height:1.4; }
 .module-workspace .table-touch-container { overflow-x:auto; overscroll-behavior-x:contain; }
@@ -53,7 +53,6 @@
 .connection-status-panel li span { color:var(--ink-muted); overflow-wrap:anywhere; }
 @media(max-width:900px) {
   .module-workspace :is(.grid-two-columns,.grid-three-cards) { grid-template-columns:minmax(0,1fr); }
-  .module-workspace .module-heading-action { min-height:40px; }
   .module-workspace .panel-header > div { min-width:0; }
 }
 @media(max-width:600px) {

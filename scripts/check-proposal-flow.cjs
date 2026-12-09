@@ -39,7 +39,8 @@ function find(node, predicate) {
 }
 
 function checkTransportBudget() {
-  const { estimateUrbanCarFare, budgetTransportCost, isMamonalRoute, cartagenaTransportRates } = load("src/services/transportEstimate.ts");
+  const { estimateUrbanCarFare, budgetTransportCost, canUseOfficialTaxiRoute, isMamonalRoute, cartagenaTransportRates, transportBudgetTotals, officialTaxiFare } = load("src/services/transportEstimate.ts");
+  const { calculateCartagenaRoundTripTransport, matchAltoBosqueDestination } = load("src/services/cartagenaTransportCalculator.ts");
   const { transportDestinationKey } = load("supabase/functions/_shared/location.ts");
   const { hasConfirmedQuotationBudget } = load("supabase/functions/_shared/quotationBudgetGate.ts");
   const { readRoadRouteRequest, roadLeg, roadRouteUrl } = load("supabase/functions/_shared/roadRoute.ts");
@@ -55,6 +56,38 @@ function checkTransportBudget() {
   assert.equal(cartagenaTransportRates.mamonal.perRide * 2, 100_000);
   assert.equal(budgetTransportCost(18_200, 24_100, 3_050), 45_350);
   assert.equal(budgetTransportCost(18_200, 0, 0), 18_200);
+  const perDay = cartagenaTransportRates.urbano.perRide * 2 + 2500;
+  const transportTotals = transportBudgetTotals(perDay, 3, 2);
+  assert.deepEqual(transportTotals, { unitCost: 157500, total: 315000 });
+  assert.equal(transportBudgetTotals(perDay, 0, 2), null);
+  assert.equal(transportBudgetTotals(perDay, 1.5, 2), null);
+  assert.equal(transportBudgetTotals(perDay, 100000, 100000), null);
+  assert.equal(matchAltoBosqueDestination("Mamonal")?.tarifaIda, 35000);
+  assert.equal(matchAltoBosqueDestination("Portería Mamonal km 3")?.tarifaVuelta, 35000);
+  assert.equal(matchAltoBosqueDestination("Centro Comercial Mamonal Plaza, Cartagena"), null);
+  assert.equal(matchAltoBosqueDestination("Aeropuerto Rafael Núñez, Crespo, Cartagena"), null);
+  assert.equal(matchAltoBosqueDestination("Manzanillo, Cartagena"), null);
+  assert.equal(matchAltoBosqueDestination("Manzanillo del Mar, Cartagena")?.tarifaIda, 40000);
+  assert.equal(matchAltoBosqueDestination("Manzanillo El Bosque, Cartagena")?.tarifaIda, 18000);
+  assert.equal(officialTaxiFare("centroMamonal", false), 47300);
+  assert.equal(officialTaxiFare("terminalMamonal", true), 52700);
+  assert.equal(officialTaxiFare("aeropuertoCentro", false), 20200);
+  assert.equal(officialTaxiFare("aeropuertoCentroHotelero", true), 25400);
+  const place = label => ({ label, municipality: "Cartagena" });
+  assert.equal(canUseOfficialTaxiRoute("centroMamonal", place("Parque Alto Bosque"), place("Portería 3, Mamonal")), false);
+  assert.equal(canUseOfficialTaxiRoute("centroMamonal", place("Getsemaní"), place("Mamonal Plaza")), false);
+  assert.equal(canUseOfficialTaxiRoute("terminalMamonal", place("Terminal de Transporte Norte"), place("Mamonal")), false);
+  assert.equal(canUseOfficialTaxiRoute("centroMamonal", place("Portería 3, Mamonal"), place("Getsemaní")), true);
+  assert.equal(canUseOfficialTaxiRoute("aeropuertoManga", place("Aeropuerto Rafael Núñez, Crespo"), place("Barrio Manga")), true);
+  assert.equal(canUseOfficialTaxiRoute("centroBocagrande", place("Aeropuerto Rafael Núñez, Crespo"), place("Bocagrande")), false);
+  assert.equal(canUseOfficialTaxiRoute("centroManga", place("Cartagena"), place("Manga")), true);
+  assert.deepEqual(transportBudgetTotals(budgetTransportCost(officialTaxiFare("centroMamonal", false), officialTaxiFare("centroMamonal", true), 0), 1, 1), { unitCost: 95700, total: 95700 });
+  const playa = calculateCartagenaRoundTripTransport({ latitude: 10.23, longitude: -75.60, label: "Playa Blanca" }, { nightSurcharge: true });
+  assert.equal(playa.totalRoundTrip, 142200);
+  assert.match(playa.referenceNote, /Confirma los peajes/);
+  const seasonalTaxi = calculateCartagenaRoundTripTransport(null, { destinoNombre: "Trece de Junio" });
+  assert.equal(seasonalTaxi.oneWayFare, 18500);
+  assert.equal(seasonalTaxi.returnFare, 23500);
   assert.equal(isMamonalRoute(null, { label: "Portería Mamonal km 3", municipality: "Cartagena" }), true);
   assert.equal(isMamonalRoute({ label: "Zona Franca La Candelaria", municipality: "Cartagena" }, null), true);
   assert.equal(isMamonalRoute({ label: "Mamonal Plaza", municipality: "Cartagena" }, { label: "Barrio La Candelaria", municipality: "Cartagena" }), false);
@@ -65,22 +98,35 @@ function checkTransportBudget() {
   assert.equal(roadUrl.searchParams.get("radiuses"), "300;300");
   assert.throws(() => roadRouteUrl("http://routes.example", departure, destination));
   assert.equal(roadLeg({ distanceMeters: 8_000, durationSeconds: Infinity }), null);
-  const transport = { ...newBudgetRow("transporte"), description: "Transporte en carro", quantity: 2, unitCost: 52_000,
+  const transport = { ...newBudgetRow("transporte"), description: "Transporte en carro", quantity: 2, unitCost: transportTotals.unitCost,
     transportDestination: transportDestinationKey(destination) };
   const travelBudget = readQuoteBudget({ clientAmount: null, rows: [transport], reviewed: true });
   const { financial } = budgetCosts(travelBudget, "ARL_SURA");
-  assert.equal(financial.costoTransporte, 104_000);
+  assert.equal(financial.costoTransporte, transportTotals.total);
   const saved = { activity_location: destination, canal: "ARL_SURA", requires_financial_review: false,
     propuesta_tecnica_payload: { flujo_presupuesto: true }, propuesta_economica_payload: { matriz_presupuesto: travelBudget, matriz_generada: "generada" },
-    subtotal_insumos: 0, subtotal_honorarios: 0, costo_transporte: 104_000, subtotal_operativo: 104_000, total_propuesta: financial.totalPropuesta };
+    subtotal_insumos: 0, subtotal_honorarios: 0, costo_transporte: transportTotals.total, subtotal_operativo: transportTotals.total,
+    margen_comercial_porcentaje: financial.margenPorcentaje, valor_margen_comercial: financial.valorMargen,
+    base_gravable: financial.baseGravable, iva_porcentaje: financial.ivaPorcentaje, valor_iva: financial.valorIva,
+    total_propuesta: financial.totalPropuesta };
   assert.equal(hasConfirmedQuotationBudget(saved), true);
+  assert.equal(hasConfirmedQuotationBudget({ ...saved, costo_transporte: transportTotals.unitCost }), false);
   assert.equal(hasConfirmedQuotationBudget({ ...saved, activity_location: departure }), false);
+  const provisional = readQuoteBudget({ ...travelBudget, rows: [{ ...transport, transportDestination: undefined, transportProvisional: true }] });
+  assert.equal(invalidateMovedTransport(provisional, null), provisional);
+  assert.equal(budgetCosts({ ...provisional, rows: provisional.rows.map(row => ({ ...row, estimate: false })) }, "ARL_SURA").valid, false);
+  assert.equal(invalidateMovedTransport(provisional, destination).rows[0].unitCost, null);
+  assert.equal(hasConfirmedQuotationBudget({ ...saved, propuesta_economica_payload: { ...saved.propuesta_economica_payload, matriz_presupuesto: provisional } }), false);
+  const oldManual = readQuoteBudget({ ...travelBudget, rows: [{ ...transport, transportDestination: undefined }] });
+  assert.equal(invalidateMovedTransport(oldManual, destination), oldManual);
   assert.equal(invalidateMovedTransport(travelBudget, destination), travelBudget);
   const staleTravel = invalidateMovedTransport(travelBudget, departure);
   assert.equal(staleTravel.reviewed, false);
   assert.equal(staleTravel.rows[0].unitCost, null);
   assert.equal(staleTravel.rows[0].quantity, 2);
   assert.equal(budgetCosts(staleTravel, "ARL_SURA").valid, false);
+  const repriced = { ...staleTravel, rows: [{ ...staleTravel.rows[0], unitCost: 47000, estimate: false }] };
+  assert.equal(invalidateMovedTransport(repriced, destination).rows[0].unitCost, null);
 }
 
 (async () => {
@@ -238,13 +284,20 @@ function checkTransportBudget() {
     requires_financial_review: false,
     propuesta_tecnica_payload: { flujo_presupuesto: true },
     propuesta_economica_payload: { matriz_presupuesto: budget, matriz_generada: "version" },
-    subtotal_insumos: 60000, subtotal_honorarios: 200000, costo_transporte: 0, subtotal_operativo: 260000, total_propuesta: 306800,
+    subtotal_insumos: 60000, subtotal_honorarios: 200000, costo_transporte: 0, subtotal_operativo: 260000,
+    margen_comercial_porcentaje: 18, valor_margen_comercial: 46800, base_gravable: 306800, iva_porcentaje: 0, valor_iva: 0,
+    total_propuesta: 306800,
   };
   assert.equal(hasConfirmedQuotationBudget(confirmedQuote), true);
   assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, requires_financial_review: true }), false);
   assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, propuesta_economica_payload: {} }), false);
   assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, propuesta_tecnica_payload: {} }), false);
   assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, total_propuesta: 306799 }), false);
+  assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, costo_transporte: null }), false);
+  assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, costo_transporte: "" }), false);
+  assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, costo_transporte: "0.00", valor_iva: "0.00" }), true);
+  assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, base_gravable: 306799.99 }), false);
+  assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, valor_iva: 1 }), false);
   assert.equal(hasConfirmedQuotationBudget({ ...confirmedQuote, propuesta_economica_payload: {
     ...confirmedQuote.propuesta_economica_payload, matriz_presupuesto: { ...budget, rows: [{ ...supplies, estimate: true }] },
   } }), false);
@@ -393,6 +446,19 @@ function checkTransportBudget() {
       impactoEsperado: draft.expectedImpact, insumosIncluidos: [], zonaTransporte: seed.ZONAS_TRANSPORTE_SEED[0], facilitador: seed.FACILITADORES_PILA_SEED[0],
       liquidacion: arlBudget.financial,
     };
+    const { buildDocumentScene } = load("supabase/functions/_shared/documentLayout.ts");
+    const fractionalDocument = { ...documentInput, canal: "PARTICULAR", quoteFromBudget: true, liquidacion: fractionalTax };
+    const fractionalScene = buildDocumentScene(fractionalDocument, "commercial");
+    const fractionalText = fractionalScene.blocks.map(block => block.text).join("\n");
+    assert.match(fractionalText, /24,08/);
+    assert.match(fractionalText, /150,80/);
+    assert.doesNotMatch(fractionalText, /Flota Interna/);
+    const onePhase = { ...fractionalDocument, cronogramaEscalado: [draft.phases[0]] };
+    assert.match(new TextDecoder().decode(generateBinaryPdfSalida1A(onePhase)), /Actividad editada en campo/);
+    if (process.argv.includes("--write-pdfs")) {
+      fs.mkdirSync("tmp/pdfs", { recursive: true });
+      fs.writeFileSync("tmp/pdfs/audit-quotation-cents.pdf", generateBinaryPdfSalida1B(fractionalDocument));
+    }
     const pdf = new TextDecoder().decode(generateBinaryPdfSalida1A(documentInput));
     for (const text of ["Titulo editado", "Objetivo editado", "Metodo editado", "Impacto editado", "Actividad editada en campo"]) assert.ok(pdf.includes(text), text);
     const { budgetGenerationKey, composeLudicaDraft, composeManualTechnicalQuote, composeQuotationSnapshot } = load("src/services/quotationSnapshotService.ts");
@@ -407,6 +473,18 @@ function checkTransportBudget() {
     };
     const context = { input: { ...quoteFromMatrix, insumosIncluidos: inputSupplies }, budget, role: "admin_operaciones", line, topic: quoteTopic, supplies: inputSupplies };
     const saved = composeQuotationSnapshot(before, draft, context);
+    const transportPlan = { ...budget, rows: [{ ...transport, quantity: 2, unitCost: 157500 }] };
+    const acceptedTransport = composeManualTechnicalQuote(undefined, draft, {
+      ...context, line: "TECNICA_HIGIENE", budget: transportPlan,
+      input: { ...context.input, empresaNit: "900000001", liquidacion: { ...context.input.liquidacion, costoTransporte: 0 } },
+    });
+    assert.equal(acceptedTransport.costo_transporte, 315000);
+    assert.equal(acceptedTransport.propuesta_economica_payload.desglose_transporte_parametrico.costo_total_transporte, 315000);
+    const provisionalTransport = { ...transportPlan, rows: [{ ...transportPlan.rows[0], transportProvisional: true }] };
+    assert.throws(() => composeManualTechnicalQuote(undefined, draft, {
+      ...context, line: "TECNICA_HIGIENE", budget: provisionalTransport,
+      input: { ...context.input, activityLocation: { latitude: 10.4, longitude: -75.5, label: "Cartagena", municipality: "Cartagena", source: "map" } },
+    }), /Confirma el presupuesto/);
     // The server omits the economic payload from the line profile's projection.
     const { propuesta_economica_payload: omitted, ...lineDraft } = before;
     const lineSnapshot = composeQuotationSnapshot(lineDraft, draft, { ...context, role: "ludica_vivencial" });

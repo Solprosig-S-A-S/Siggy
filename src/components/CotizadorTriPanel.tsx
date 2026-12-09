@@ -340,12 +340,12 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
     [activityLocation, transportVueltaMode, transportNightVuelta, selectedBarrio, internalSurchargePct],
   );
   const suggestedIda = idaEstimate
-    ? idaEstimate.oneWayFare + idaEstimate.tollOneWay + Math.round(idaEstimate.nightSurchargeRoundTrip / 2)
+    ? idaEstimate.oneWayFare + idaEstimate.nightSurchargeRoundTrip / 2
     : Math.round(financialBreakdown.costoTransporte / 2);
   const suggestedVuelta = !includeVuelta
     ? 0
     : vueltaEstimate
-      ? vueltaEstimate.returnFare + vueltaEstimate.tollOneWay + Math.round(vueltaEstimate.nightSurchargeRoundTrip / 2)
+      ? vueltaEstimate.returnFare + vueltaEstimate.nightSurchargeRoundTrip / 2
       : Math.max(0, financialBreakdown.costoTransporte - suggestedIda);
   const effectiveIda = customIda ?? suggestedIda;
   const effectiveVuelta = includeVuelta ? (customVuelta ?? suggestedVuelta) : 0;
@@ -1607,9 +1607,9 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                           internalSurchargePct,
                         });
                         if (nextIdaEst && setCostoTransportePersonalizado) {
-                          const nextI = nextIdaEst.oneWayFare + nextIdaEst.tollOneWay + Math.round(nextIdaEst.nightSurchargeRoundTrip / 2);
+                          const nextI = nextIdaEst.oneWayFare + nextIdaEst.nightSurchargeRoundTrip / 2;
                           const nextV = includeVuelta && nextVueltaEst
-                            ? nextVueltaEst.returnFare + nextVueltaEst.tollOneWay + Math.round(nextVueltaEst.nightSurchargeRoundTrip / 2)
+                            ? nextVueltaEst.returnFare + nextVueltaEst.nightSurchargeRoundTrip / 2
                             : 0;
                           setCostoTransportePersonalizado(nextI + nextV);
                         }
@@ -1651,9 +1651,9 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                           internalSurchargePct: nextPct,
                         });
                         if (nextIdaEst && setCostoTransportePersonalizado) {
-                          const nextI = nextIdaEst.oneWayFare + nextIdaEst.tollOneWay + Math.round(nextIdaEst.nightSurchargeRoundTrip / 2);
+                          const nextI = nextIdaEst.oneWayFare + nextIdaEst.nightSurchargeRoundTrip / 2;
                           const nextV = includeVuelta && nextVueltaEst
-                            ? nextVueltaEst.returnFare + nextVueltaEst.tollOneWay + Math.round(nextVueltaEst.nightSurchargeRoundTrip / 2)
+                            ? nextVueltaEst.returnFare + nextVueltaEst.nightSurchargeRoundTrip / 2
                             : 0;
                           setCostoTransportePersonalizado(nextI + nextV);
                         }
@@ -1667,10 +1667,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     <strong style={{ color: "var(--ink-primary)" }}>
                       {idaEstimate.matchedTariff
                         ? `${idaEstimate.matchedTariff.zona} · ${idaEstimate.matchedTariff.destino}${idaEstimate.distanceOneWayKm > 0 ? ` (${idaEstimate.distanceOneWayKm} km)` : ""}`
-                        : `Distancia estimada: ${idaEstimate.distanceOneWayKm} km por trayecto (${includeVuelta ? `${idaEstimate.distanceRoundTripKm} km I/V` : `${idaEstimate.distanceOneWayKm} km solo ida`})`}
+                        : `Distancia orientativa: ${idaEstimate.distanceOneWayKm} km por trayecto (${includeVuelta ? `${idaEstimate.distanceRoundTripKm} km I/V` : `${idaEstimate.distanceOneWayKm} km solo ida`})`}
                     </strong>
                     <span className="status-pill" data-tone="safe" style={{ fontSize: 10.5 }}>
-                      {idaEstimate.matchedTariff ? "Tarifario Alto Bosque · Dec. 0051/2026" : "Tarifa Cartagena 2026"}
+                      {idaEstimate.matchedTariff ? "Tarifario interno Alto Bosque" : "Estimación por proximidad"}
                     </span>
                   </div>
                 )}
@@ -1707,7 +1707,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                           internalSurchargePct,
                         });
                         if (nextEst && setCostoTransportePersonalizado) {
-                          const nextIda = nextEst.oneWayFare + nextEst.tollOneWay + Math.round(nextEst.nightSurchargeRoundTrip / 2);
+                          const nextIda = nextEst.oneWayFare + nextEst.nightSurchargeRoundTrip / 2;
                           setCostoTransportePersonalizado(nextIda + effectiveVuelta);
                         }
                       }}
@@ -1732,18 +1732,13 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                             internalSurchargePct,
                           });
                           if (nextEst && setCostoTransportePersonalizado) {
-                            const nextIda = nextEst.oneWayFare + nextEst.tollOneWay + Math.round(nextEst.nightSurchargeRoundTrip / 2);
+                            const nextIda = nextEst.oneWayFare + nextEst.nightSurchargeRoundTrip / 2;
                             setCostoTransportePersonalizado(nextIda + effectiveVuelta);
                           }
                         }}
                       />
                       Nocturno ida (7 p.m. – 5 a.m.)
                     </label>
-                    {idaEstimate && idaEstimate.tollOneWay > 0 && (
-                      <div className="text-muted" style={{ fontSize: 11 }}>
-                        Incluye {idaEstimate.tollName}: {formatCOPCurrency(idaEstimate.tollOneWay)}
-                      </div>
-                    )}
                     <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, fontWeight: 600 }}>
                       <span>Valor exacto IDA (COP)</span>
                       <input
@@ -1784,7 +1779,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                           onChange={(e) => {
                             const nextInc = e.target.checked;
                             setIncludeVuelta(nextInc);
-                            const nextVuelta = nextInc ? (customVuelta ?? (vueltaEstimate ? vueltaEstimate.returnFare + vueltaEstimate.tollOneWay + Math.round(vueltaEstimate.nightSurchargeRoundTrip / 2) : suggestedIda)) : 0;
+                            const nextVuelta = nextInc ? (customVuelta ?? (vueltaEstimate ? vueltaEstimate.returnFare + vueltaEstimate.nightSurchargeRoundTrip / 2 : suggestedIda)) : 0;
                             setCostoTransportePersonalizado?.(effectiveIda + nextVuelta);
                           }}
                         />
@@ -1807,7 +1802,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                           internalSurchargePct,
                         });
                         if (nextEst && includeVuelta && setCostoTransportePersonalizado) {
-                          const nextV = nextEst.returnFare + nextEst.tollOneWay + Math.round(nextEst.nightSurchargeRoundTrip / 2);
+                          const nextV = nextEst.returnFare + nextEst.nightSurchargeRoundTrip / 2;
                           setCostoTransportePersonalizado(effectiveIda + nextV);
                         }
                       }}
@@ -1833,18 +1828,13 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                             internalSurchargePct,
                           });
                           if (nextEst && includeVuelta && setCostoTransportePersonalizado) {
-                            const nextV = nextEst.returnFare + nextEst.tollOneWay + Math.round(nextEst.nightSurchargeRoundTrip / 2);
+                            const nextV = nextEst.returnFare + nextEst.nightSurchargeRoundTrip / 2;
                             setCostoTransportePersonalizado(effectiveIda + nextV);
                           }
                         }}
                       />
                       Nocturno vuelta (7 p.m. – 5 a.m.)
                     </label>
-                    {includeVuelta && vueltaEstimate && vueltaEstimate.tollOneWay > 0 && (
-                      <div className="text-muted" style={{ fontSize: 11 }}>
-                        Incluye {vueltaEstimate.tollName}: {formatCOPCurrency(vueltaEstimate.tollOneWay)}
-                      </div>
-                    )}
                     <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, fontWeight: 600 }}>
                       <span>Valor exacto VUELTA (COP)</span>
                       <input

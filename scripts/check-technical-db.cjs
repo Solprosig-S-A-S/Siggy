@@ -73,6 +73,7 @@ const uuid = () => crypto.randomUUID();
         ADD COLUMN canal text DEFAULT 'PARTICULAR',
         ADD COLUMN actualizado_en timestamptz DEFAULT now(),
         ADD COLUMN municipio_destino text,
+        ADD COLUMN costo_transporte numeric,
         ADD COLUMN pdf_tecnico_url text,
         ADD COLUMN pdf_economico_url text,
         ADD COLUMN dispatch_receipts jsonb DEFAULT '{}',
@@ -112,6 +113,8 @@ const uuid = () => crypto.randomUUID();
     await db.exec(fs.readFileSync("supabase/migrations/20261202000001_accepted_quote_calendar_bridge.sql", "utf8"));
     await db.exec(fs.readFileSync("supabase/migrations/20261202000002_calendar_account_for_technical.sql", "utf8"));
     await db.exec(fs.readFileSync("supabase/migrations/20261204000004_guard_technical_calendar_moves.sql", "utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261209000003_quotation_logistics_transport.sql", "utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261209000004_quotation_technical_calendar_visits.sql", "utf8"));
     const admin = uuid(),
       tech = uuid(),
       worker = uuid(),
@@ -451,8 +454,8 @@ const uuid = () => crypto.randomUUID();
     await assert.rejects(db.query("UPDATE public.cotizaciones SET estado='BORRADOR_IA' WHERE id=$1", [awaitingAcceptance]), /ya está cerrada/);
     await db.query("UPDATE public.cotizaciones SET estado='EJECUTADO_AUDITADO' WHERE id=$1", [awaitingAcceptance]);
     const versionRoot = uuid();
-    await db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,requires_financial_review,propuesta_tecnica_payload,propuesta_economica_payload) VALUES ($1,'VERSION-ROOT','DESPACHADO','TECNICA_HIGIENE',false,$2::jsonb,$3::jsonb)", [
-      versionRoot, JSON.stringify({ flujo_presupuesto: true }), JSON.stringify({ matriz_presupuesto: { reviewed: true }, matriz_generada: "original" }),
+    await db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,requires_financial_review,propuesta_tecnica_payload,propuesta_economica_payload,costo_transporte) VALUES ($1,'VERSION-ROOT','DESPACHADO','TECNICA_HIGIENE',false,$2::jsonb,$3::jsonb,0)", [
+      versionRoot, JSON.stringify({ flujo_presupuesto: true }), JSON.stringify({ matriz_presupuesto: { reviewed: true, rows: [{ id: "material", kind: "material", estimate: false, description: "Insumo aprobado", quantity: 1, unitCost: 1000 }] }, matriz_generada: "original" }),
     ]);
     const rpcVersion = code => db.query("SELECT public.create_quotation_version($1) AS value", [code]).then(result => result.rows[0].value);
     await session(worker, "authenticated");
@@ -479,7 +482,24 @@ const uuid = () => crypto.randomUUID();
       dual, JSON.stringify({ flujo_presupuesto: true, empresa_usuaria: { razon_social: "Empresa de prueba" } }),
     ]);
     const updated = insertedDual.rows[0].actualizado_en;
-    await db.query("UPDATE public.cotizaciones SET pdf_tecnico_url='https://example.com/first-1a',pdf_economico_url='https://example.com/first-1b' WHERE id=$1", [dual]);
+    const acceptedTransport = { amount: 315000, needsReview: false, items: [{ description: "Transporte diario · Urbano habitual · 3 días", quantity: 2, unitCost: 157500 }] };
+    await db.query("UPDATE public.cotizaciones SET pdf_tecnico_url='https://example.com/first-1a',pdf_economico_url='https://example.com/first-1b',costo_transporte=$2,propuesta_economica_payload=$3 WHERE id=$1", [dual, acceptedTransport.amount, JSON.stringify({ matriz_presupuesto: { rows: [
+      { id: "transport", kind: "transporte", estimate: false, ...acceptedTransport.items[0], category: "Transporte en carro" },
+      { id: "material", kind: "material", estimate: false, description: "Insumo aprobado", quantity: 1, unitCost: 1000 },
+    ] } })]);
+    await assert.rejects(db.query("UPDATE public.cotizaciones SET costo_transporte=$2 WHERE id=$1", [dual, 315001]), /no coincide con las partidas/);
+    await assert.rejects(db.query("UPDATE public.cotizaciones SET propuesta_economica_payload=jsonb_set(propuesta_economica_payload,'{matriz_presupuesto,rows,0,estimate}','true') WHERE id=$1", [dual]), /no coincide con las partidas/);
+    await assert.rejects(db.query("UPDATE public.cotizaciones SET propuesta_economica_payload=jsonb_set(propuesta_economica_payload,'{matriz_presupuesto,rows,0,transportDestination}',to_jsonb('10.4000000,-75.5000000'::text)) WHERE id=$1", [dual]), /después de cambiar el destino/);
+    await assert.rejects(db.query("UPDATE public.cotizaciones SET propuesta_economica_payload=jsonb_set(propuesta_economica_payload,'{matriz_presupuesto}','{}') WHERE id=$1", [dual]), /no coincide con las partidas/);
+    await assert.rejects(db.query("UPDATE public.cotizaciones SET propuesta_economica_payload=propuesta_economica_payload-'matriz_presupuesto' WHERE id=$1", [dual]), /no coincide con las partidas/);
+    await db.exec("BEGIN");
+    const locationSql = fs.readFileSync("supabase/migrations/20261030000005_coordinate_locations.sql", "utf8");
+    await db.exec(locationSql.slice(locationSql.indexOf("CREATE OR REPLACE FUNCTION public.normalize_activity_location"), locationSql.indexOf("CREATE OR REPLACE FUNCTION public.refresh_pending_request_location")));
+    await db.query("UPDATE public.cotizaciones SET propuesta_tecnica_payload=jsonb_set(propuesta_tecnica_payload,'{ubicacion_actividad}',$2::jsonb) WHERE id=$1", [dual, JSON.stringify({ latitude: 10.4, longitude: -75.5 })]);
+    assert.equal((await db.query("SELECT requires_financial_review FROM public.cotizaciones WHERE id=$1", [dual])).rows[0].requires_financial_review, true);
+    await db.query("UPDATE public.cotizaciones SET requires_financial_review=false,propuesta_economica_payload=jsonb_set(propuesta_economica_payload,'{matriz_presupuesto,rows,0,transportDestination}',to_jsonb('10.4000000,-75.5000000'::text)) WHERE id=$1", [dual]);
+    assert.equal((await db.query("SELECT requires_financial_review FROM public.cotizaciones WHERE id=$1", [dual])).rows[0].requires_financial_review, false);
+    await db.exec("ROLLBACK");
     const rpc = (name, values) => db.query("SELECT public." + name + "(" + values.map((_, i) => "$" + (i+1)).join(",") + ") AS result", values).then(result => result.rows[0].result);
     await assert.rejects(rpc("record_quotation_acceptance", ["VERSION-ROOT", "empresa", "Versión antigua"]), /no está disponible/);
     await assert.rejects(rpc("prepare_quotation_acceptance", [dual, updated, "dispatch-1", JSON.stringify([links[0], { ...links[1], email: links[0].email }])]), /Destinatarios/);
@@ -550,7 +570,7 @@ const uuid = () => crypto.randomUUID();
     await db.exec("ROLLBACK");
 
     const individual = uuid();
-    await db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,requires_financial_review,propuesta_tecnica_payload) VALUES ($1,'DIRECT','DESPACHADO','TECNICA_HIGIENE',false,$2::jsonb)", [
+    await db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,requires_financial_review,propuesta_tecnica_payload) VALUES ($1,'DIRECT','DESPACHADO','LUDICA_VIVENCIAL',false,$2::jsonb)", [
       individual, JSON.stringify({ flujo_presupuesto: true, titulo: "Approved fixture service", metodologia: "Fixture instructions" }),
     ]);
     await assert.rejects(rpc("record_quotation_acceptance", ["DIRECT", "arl", "No corresponde"]), /no corresponde/);
@@ -569,30 +589,64 @@ const uuid = () => crypto.randomUUID();
     // Accepted quote -> populated request -> technical assignment -> same calendar.
     // Use a transaction so this regression does not alter the other fixtures.
     await db.exec("BEGIN");
+    const mobileCalendarSql = fs.readFileSync("supabase/migrations/20261030000007_shared_flutter_calendar.sql", "utf8");
+    const technicalCommitSql = fs.readFileSync("supabase/migrations/20261117000001_fix_rls_arl_and_rpc_guards.sql", "utf8");
+    await db.exec("ALTER TABLE public.calendar_events ADD COLUMN IF NOT EXISTS arl_name text");
+    await db.exec(technicalCommitSql.slice(technicalCommitSql.indexOf("CREATE OR REPLACE FUNCTION public.commit_technical_workspace"), technicalCommitSql.lastIndexOf("COMMIT;")));
+    await db.exec(locationSql.slice(locationSql.indexOf("CREATE OR REPLACE FUNCTION public.normalize_activity_location"), locationSql.indexOf("CREATE OR REPLACE FUNCTION public.hydrate_quotation_location")));
+    const installIdentity = "FOR EACH ROW EXECUTE FUNCTION public.normalize_calendar_identity();";
+    await db.exec(mobileCalendarSql.slice(mobileCalendarSql.indexOf("CREATE OR REPLACE FUNCTION public.normalize_calendar_identity"), mobileCalendarSql.indexOf(installIdentity) + installIdentity.length));
+    await db.exec("CREATE TRIGGER guard_calendar_coordinates BEFORE INSERT OR UPDATE ON public.calendar_events FOR EACH ROW EXECUTE FUNCTION public.guard_calendar_coordinates()");
+    await db.exec(mobileCalendarSql.slice(mobileCalendarSql.indexOf("CREATE OR REPLACE FUNCTION public.check_ludica_calendar_availability"), mobileCalendarSql.indexOf("CREATE OR REPLACE FUNCTION public.get_mobile_calendar_users")));
+    await db.exec("CREATE TRIGGER check_ludica_calendar_availability BEFORE INSERT OR UPDATE ON public.calendar_events FOR EACH ROW EXECUTE FUNCTION public.check_ludica_calendar_availability()");
     await session(admin, "service_role");
     const bridgeWorkspace = structuredClone((await current()).payload);
     bridgeWorkspace.core.quoteId = individual;
     bridgeWorkspace.core.quoteReference = "DIRECT";
     const bridgeVisit = uuid();
-    bridgeWorkspace.assignments.push({ ...data.assignments[0], id: bridgeVisit });
+    const secondVisit = uuid();
+    const firstAppointment = { ...event, id: bridgeVisit, consecutivo_siggy: "DIRECT", title: "Accepted quote bridge", reason: "Bridge regression", start_time: "2027-01-25T13:00:00Z", end_time: "2027-01-25T15:00:00Z" };
+    const secondAppointment = { ...firstAppointment, id: secondVisit, start_time: "2027-01-26T13:00:00Z", end_time: "2027-01-26T15:00:00Z" };
+    for (const appointment of [firstAppointment, secondAppointment]) {
+      bridgeWorkspace.assignments.push({ ...data.assignments[0], id: appointment.id, start: appointment.start_time, end: appointment.end_time });
+    }
     const beforeBridge = await current();
-    await commit(bridgeWorkspace, beforeBridge.revision, [{ ...event, id: bridgeVisit, title: "Accepted quote bridge", reason: "Bridge regression" }]);
+    await commit(bridgeWorkspace, beforeBridge.revision, [firstAppointment, { ...secondAppointment, consecutivo_siggy: undefined }]);
     const linkedRequest = (await db.query("SELECT state,scheduled_event_id FROM public.activity_scheduling_requests WHERE quote_code='DIRECT'")).rows[0];
     assert.equal(linkedRequest.state, "scheduled");
     assert.equal(linkedRequest.scheduled_event_id, bridgeVisit);
-    const linkedEvent = (await db.query("SELECT consecutivo_siggy,assigned_worker_id,facilitador_id FROM public.calendar_events WHERE id=$1", [bridgeVisit])).rows[0];
-    assert.equal(linkedEvent.consecutivo_siggy, "DIRECT");
-    assert.equal(linkedEvent.assigned_worker_id, worker);
-    assert.equal(linkedEvent.facilitador_id, person);
+    const linkedEvents = (await db.query("SELECT consecutivo_siggy,cotizacion_id,assigned_worker_id,facilitador_id FROM public.calendar_events WHERE id IN ($1,$2)", [bridgeVisit, secondVisit])).rows;
+    assert.deepEqual(linkedEvents, Array(2).fill({ consecutivo_siggy: "DIRECT", cotizacion_id: individual, assigned_worker_id: worker, facilitador_id: person }));
     await db.exec("SAVEPOINT missing_calendar_account");
     await db.query("UPDATE public.app_user_access SET active=false WHERE user_id=$1", [worker]);
-    await assert.rejects(db.query("UPDATE public.calendar_events SET start_time=start_time+interval '1 day',end_time=end_time+interval '1 day' WHERE id=$1", [bridgeVisit]), /cuenta activa/);
+    await assert.rejects(db.query("UPDATE public.calendar_events SET start_time=start_time+interval '2 days',end_time=end_time+interval '2 days' WHERE id=$1", [bridgeVisit]), /cuenta activa/);
     await db.exec("ROLLBACK TO SAVEPOINT missing_calendar_account");
     const afterBridge = await current();
-    await commit(afterBridge.payload, afterBridge.revision, [{ ...event, id: bridgeVisit }]);
+    await commit(afterBridge.payload, afterBridge.revision, [firstAppointment, { ...secondAppointment, consecutivo_siggy: undefined }]);
     assert.equal((await db.query("SELECT count(*)::int AS total FROM public.calendar_events WHERE technical_assignment_id=$1", [bridgeVisit])).rows[0].total, 1);
+    const conflictingVisit = uuid();
+    const beforeConflict = await current();
+    const conflictingProject = structuredClone(beforeConflict.payload);
+    conflictingProject.assignments.push({ ...bridgeWorkspace.assignments.at(-1), id: conflictingVisit });
+    await db.exec("SAVEPOINT conflicting_appointment");
+    await assert.rejects(commit(conflictingProject, beforeConflict.revision, [{ ...secondAppointment, id: conflictingVisit }]), /ya tiene una actividad en ese horario/);
+    await db.exec("ROLLBACK TO SAVEPOINT conflicting_appointment");
+    assert.equal((await current()).revision, beforeConflict.revision);
+    assert.equal((await db.query("SELECT id FROM public.calendar_events WHERE id=$1", [conflictingVisit])).rows.length, 0);
+    await session(tech, "authenticated");
+    await db.query("UPDATE public.calendar_events SET start_time=start_time+interval '1 day',end_time=end_time+interval '1 day' WHERE id=$1", [secondVisit]);
+    const movedVisit = (await current()).payload.assignments.find(item => item.id === secondVisit);
+    assert.equal(movedVisit.start, "2027-01-27T13:00:00Z");
+    assert.equal((await db.query("SELECT scheduled_event_id FROM public.activity_scheduling_requests WHERE quote_code='DIRECT'")).rows[0].scheduled_event_id, bridgeVisit);
+    await session(admin, "service_role");
+    await db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa) VALUES ($1,'ORDINARY','BORRADOR_IA','LUDICA_VIVENCIAL')", [uuid()]);
+    const ordinaryVisit = "INSERT INTO public.calendar_events(id,consecutivo_siggy,status,latitude,longitude,location_address) VALUES ($1,'ORDINARY','pending',10.4,-75.5,'Sitio ficticio')";
+    await db.query(ordinaryVisit, [uuid()]);
+    await db.exec("SAVEPOINT ordinary_duplicate");
+    await assert.rejects(db.query(ordinaryVisit, [uuid()]), /ya tiene una actividad agendada/);
+    await db.exec("ROLLBACK TO SAVEPOINT ordinary_duplicate");
     await db.exec("ROLLBACK");
-    console.log("Accepted quotation bridge passed: one request, technical assignment, account/calendar identity and retry without duplicate events.");
+    console.log("Accepted quotation bridge passed: two linked assignments, one request, retry, conflict rollback and technical rescheduling after the Ludica handoff.");
     const preparations = await rpc("quotation_logistics_inbox", []);
     assert.ok(preparations.some(row => row.id === dual));
     assert.ok(!preparations.some(row => row.id === awaitingAcceptance));
@@ -605,11 +659,23 @@ const uuid = () => crypto.randomUUID();
     assert.equal(await rpc("claim_quotation_logistics_mail", [dual]), null);
     const blank = await rpc("open_quotation_logistics", [dual]);
     assert.equal(blank.revision, 0);
+    assert.deepEqual(blank.approved_transport, acceptedTransport);
+    // Simulate a historical accepted snapshot that predates the new transport check.
+    await db.exec("BEGIN; ALTER TABLE public.cotizaciones DISABLE TRIGGER validate_confirmed_quotation_transport; ALTER TABLE public.cotizaciones DISABLE TRIGGER protect_dispatched_budget_quote");
+    await db.query("UPDATE public.cotizaciones SET costo_transporte=1 WHERE id=$1", [dual]);
+    assert.deepEqual((await rpc("open_quotation_logistics", [dual])).approved_transport, { amount: null, items: [], needsReview: true });
+    await db.query("UPDATE public.cotizaciones SET costo_transporte=$2,propuesta_economica_payload=jsonb_set(propuesta_economica_payload,'{matriz_presupuesto,rows,0,transportDestination}',to_jsonb('10.4000000,-75.5000000'::text)) WHERE id=$1", [dual, acceptedTransport.amount]);
+    assert.deepEqual((await rpc("open_quotation_logistics", [dual])).approved_transport, { amount: null, items: [], needsReview: true });
+    await db.exec("ROLLBACK");
+    assert.equal(blank.preparation.materials.length, 1);
+    assert.equal(blank.preparation.materials[0].id, "material");
+    await assert.rejects(rpc("open_quotation_logistics", [awaitingAcceptance]), /no está disponible/);
     const preparation = { materials: [{ id: "test", name: "Insumo", needed: 10, stock: null, unitCost: 1000 }],
       commitments: [], access: { affiliation: true, requirements: "Test authorized entry requirements" } };
     const saveLogistics = (revision, payload, action, reference = "") =>
       rpc("save_quotation_logistics", [dual, revision, JSON.stringify(payload), action, reference]);
     const unsupplied = await saveLogistics(0, preparation, "save");
+    assert.deepEqual((await rpc("open_quotation_logistics", [dual])).approved_transport, acceptedTransport);
     await assert.rejects(saveLogistics(0, preparation, "save"), /Otro usuario/);
     await assert.rejects(saveLogistics(unsupplied.revision, preparation, "request"), /existencia verificada/);
     preparation.materials[0].stock = 3;

@@ -1,8 +1,8 @@
 /* All additions are scoped to secondary modules. The home/map is excluded. */
-html {
-  scrollbar-gutter: stable;
-}
 .module-workspace {
+  --module-page-gutter: 32px;
+  --module-control-height: 38px;
+  --module-control-font-size: 13px;
   --area-color: #305ba6;
   --area-tint: #edf3ff;
   --area-ink: #23477f;
@@ -37,7 +37,7 @@ html {
   min-height: 112px;
   padding: 22px 28px;
   margin: 22px auto 0;
-  width: calc(100% - 64px);
+  width: calc(100% - 2 * var(--module-page-gutter));
   max-width: 1376px;
   border: 1px solid var(--area-edge);
   border-left: 4px solid var(--area-color);
@@ -67,8 +67,15 @@ html {
   width: 100%;
   max-width: 1440px;
   margin-inline: auto;
-  padding: 24px 32px 40px;
+  padding: 24px var(--module-page-gutter) 40px;
 }
+.module-quick-guide {
+  width: 100%;
+  max-width: 1440px;
+  margin: 16px auto 0;
+  padding-inline: var(--module-page-gutter);
+}
+.module-quick-guide.is-collapsed { display: flex; justify-content: flex-end; margin-top: 12px; }
 
 .module-workspace .work-panel { border-color: var(--area-edge); border-radius: 12px; box-shadow: 0 3px 12px rgb(15 23 42 / .035); }
 .module-workspace .panel-header {
@@ -229,16 +236,20 @@ html {
 .module-workspace .proposal-expected-impact { margin-top: 16px; font-size: 13px; line-height: 1.8; }
 
 @media (max-width: 900px) {
-  .module-workspace .quote-toolbar { width: calc(100% - 40px); }
-  .module-workspace .operation-banner { width: calc(100% - 40px); }
+  .module-workspace { --module-page-gutter: 20px; }
+  .module-workspace :is(.quote-toolbar, .operation-banner) { width: calc(100% - 2 * var(--module-page-gutter)); }
 }
 @media (max-width: 768px) {
-  .module-workspace .quote-toolbar { width: calc(100% - 32px); margin-top: 14px; }
-  .module-workspace .operation-banner { width: calc(100% - 32px); gap: 10px; padding: 12px !important; margin-top: 14px; }
+  .module-workspace {
+    --module-page-gutter: 12px;
+    --module-control-height: 44px;
+    --module-control-font-size: 16px;
+  }
+  .module-workspace .quote-toolbar { margin-top: 14px; }
+  .module-workspace .operation-banner { gap: 10px; padding: 12px !important; margin-top: 14px; }
   .module-workspace .quote-toolbar .cotizador-mode-bar { padding: 14px; }
   .module-workspace .quote-toolbar .quote-history-bar { padding: 12px 14px; flex-wrap: wrap; gap: 10px; }
   .module-workspace .quote-history-pills { flex-basis: 100%; }
-  .module-workspace .tri-panel-workspace { padding-inline: 16px; }
   .module-workspace .quote-prompt-actions { align-items: stretch; }
   .module-workspace .quote-prompt-actions > button { width: 100%; margin-left: 0; }
 }
@@ -258,18 +269,17 @@ html {
   .module-workspace[data-module="FACILITADOR_PORTAL"] .grid-two-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 }
 @media (max-width: 900px) {
-  .module-workspace .module-heading { margin-top: 20px; width: calc(100% - 40px); padding: 22px 24px; }
+  .module-workspace .module-heading { margin-top: 20px; padding: 22px 24px; }
   .module-workspace .module-heading-copy { gap: 0 14px; }
-  .module-workspace .module-container, .module-workspace .tri-panel-workspace { padding-inline: 20px; }
 }
 @media (max-width: 768px) {
-  .module-workspace .module-heading { width: calc(100% - 32px); padding: 20px 18px; margin-top: 16px; gap: 18px; border-radius: 10px; min-height: 0; }
+  .module-workspace .module-heading { grid-template-columns: minmax(0, 1fr); padding: 16px; margin-top: 16px; gap: 12px; border-radius: 10px; min-height: 0; }
   .module-workspace .module-heading-copy { grid-template-columns: 36px minmax(0, 1fr); gap: 0 12px; }
+  .module-workspace .module-heading-index { display: none; }
   .module-workspace .module-heading-icon { width: 36px; height: 38px; border-radius: 9px; }
   .module-workspace .module-heading-icon svg { width: 21px; height: 21px; }
-  .module-workspace .module-heading p { grid-column: 1 / -1; margin-top: 14px; }
-  .module-workspace .module-heading-action { width: 100%; justify-content: center; }
-  .module-workspace .module-container, .module-workspace .tri-panel-workspace { padding-inline: 16px !important; }
+  .module-workspace .module-heading p { grid-column: 1 / -1; margin-top: 10px; }
+  .module-workspace .module-container, .module-workspace .tri-panel-workspace { padding-inline: var(--module-page-gutter) !important; }
   .module-workspace .panel-body { padding: 18px !important; }
   .module-workspace .panel-header { padding: 18px !important; }
   .module-workspace .calendar-toolbar { padding: 14px 16px !important; }
@@ -539,16 +549,16 @@ html {
   .input-clean:not(textarea),
   .input-text:not(textarea)
 ):not(.top-command-bar *) {
-  height: 38px;
-  min-height: 38px;
+  height: var(--module-control-height);
+  min-height: var(--module-control-height);
   padding: 0 12px;
-  font-size: 13px;
+  font-size: var(--module-control-font-size);
   line-height: 1.3;
   box-sizing: border-box;
 }
 
 .module-workspace :is(.action-btn-primary, .action-btn-outline, .action-btn-craft):not(.top-command-bar *) {
-  min-height: 38px;
+  min-height: var(--module-control-height);
   padding: 7px 14px;
   font-size: 12.5px;
   line-height: 1.3;
