@@ -308,16 +308,45 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   }, [editingAll, editorTarget]);
   const [showDrafts, setShowDrafts] = useState(false);
   const [deletingDraft, setDeletingDraft] = useState("");
-  const [transportMode, setTransportMode] = useState<TransportVehicleMode>("TAXI_APP");
-  const [transportNight, setTransportNight] = useState(false);
-  const cartagenaEstimate = React.useMemo(
+  const [transportIdaMode, setTransportIdaMode] = useState<TransportVehicleMode>("TAXI_APP");
+  const [transportVueltaMode, setTransportVueltaMode] = useState<TransportVehicleMode>("TAXI_APP");
+  const [transportNightIda, setTransportNightIda] = useState(false);
+  const [transportNightVuelta, setTransportNightVuelta] = useState(false);
+  const [includeVuelta, setIncludeVuelta] = useState(true);
+  const [customIda, setCustomIda] = useState<number | null>(null);
+  const [customVuelta, setCustomVuelta] = useState<number | null>(null);
+
+  const idaEstimate = React.useMemo(
     () =>
       calculateCartagenaRoundTripTransport(activityLocation, {
-        mode: transportMode,
-        nightSurcharge: transportNight,
+        mode: transportIdaMode,
+        nightSurcharge: transportNightIda,
       }),
-    [activityLocation, transportMode, transportNight],
+    [activityLocation, transportIdaMode, transportNightIda],
   );
+  const vueltaEstimate = React.useMemo(
+    () =>
+      calculateCartagenaRoundTripTransport(activityLocation, {
+        mode: transportVueltaMode,
+        nightSurcharge: transportNightVuelta,
+      }),
+    [activityLocation, transportVueltaMode, transportNightVuelta],
+  );
+  const suggestedIda = idaEstimate
+    ? idaEstimate.oneWayFare + idaEstimate.tollOneWay + Math.round(idaEstimate.nightSurchargeRoundTrip / 2)
+    : Math.round(financialBreakdown.costoTransporte / 2);
+  const suggestedVuelta = !includeVuelta
+    ? 0
+    : vueltaEstimate
+      ? vueltaEstimate.returnFare + vueltaEstimate.tollOneWay + Math.round(vueltaEstimate.nightSurchargeRoundTrip / 2)
+      : Math.max(0, financialBreakdown.costoTransporte - suggestedIda);
+  const effectiveIda = customIda ?? suggestedIda;
+  const effectiveVuelta = includeVuelta ? (customVuelta ?? suggestedVuelta) : 0;
+
+  useEffect(() => {
+    setCustomIda(null);
+    setCustomVuelta(null);
+  }, [activityLocation?.latitude, activityLocation?.longitude]);
   const drafts = visibleCotizaciones.filter(quote => quote.estado === "BORRADOR_IA");
   const shownQuotes = showDrafts ? drafts : visibleCotizaciones.slice(0, 8);
   const [generationSeconds, setGenerationSeconds] = useState(0);
@@ -1532,17 +1561,29 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <p className="text-muted" style={{ fontSize: 12, marginTop: 4 }}>Ubicación seleccionada en tiempo real: <strong>{municipioZona || "Selecciona el punto en el mapa de Cartagena"}</strong></p>
               {municipioZona && !matchedZonaTransporte.id && canSeeFinancials && !budgetFlow && <p className="text-muted" style={{ fontSize: 12 }}>Recorrido seleccionado en el mapa en tiempo real desde Sede El Nuevo Bosque. Ajusta la tarifa directamente abajo si aplica.</p>}
 
-              {/* TARIFA DE TRANSPORTE EDITABLE DESDE SEDE EL NUEVO BOSQUE (SOLO ROLES CON VISIBILIDAD FINANCIERA) */}
+              {/* TARIFA DE TRANSPORTE SEPARADA EN IDA Y VUELTA DESDE SEDE EL NUEVO BOSQUE */}
               {canSeeFinancials && !budgetFlow && (
               <div style={{ background: "var(--bg-surface-subtle)", padding: "12px 14px", borderRadius: "var(--radius-subtle)", border: "1px solid var(--border-hairline)", marginTop: 10, display: "grid", gap: 10 }}>
-                <div className="field-label" style={{ marginBottom: 0 }}>
-                  <span>Transporte ida y vuelta desde El Nuevo Bosque</span>
+                <div className="field-label" style={{ marginBottom: 0, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                  <span>Transporte separado: Ida y Vuelta (desde El Nuevo Bosque)</span>
                   <strong style={{ color: "var(--sura-blue)", fontSize: 15 }}>
-                    {formatCOPCurrency(financialBreakdown.costoTransporte)}
+                    Total: {formatCOPCurrency(financialBreakdown.costoTransporte)}
                   </strong>
                 </div>
 
-                {cartagenaEstimate && (
+                {idaEstimate && (
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 12 }}>
+                    <strong style={{ color: "var(--ink-primary)" }}>
+                      Distancia estimada: {idaEstimate.distanceOneWayKm} km por trayecto ({includeVuelta ? `${idaEstimate.distanceRoundTripKm} km I/V` : `${idaEstimate.distanceOneWayKm} km solo ida`})
+                    </strong>
+                    <span className="status-pill" data-tone="safe" style={{ fontSize: 10.5 }}>
+                      Tarifa Cartagena 2026
+                    </span>
+                  </div>
+                )}
+
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+                  {/* TARJETA 1: IDA */}
                   <div
                     style={{
                       padding: "10px 12px",
@@ -1550,112 +1591,220 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       background: "var(--bg-surface, #fff)",
                       border: "1px solid var(--border-hairline)",
                       display: "grid",
-                      gap: 8,
+                      gap: 7,
                       fontSize: 12,
                     }}
                   >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                      <strong style={{ color: "var(--ink-primary)" }}>
-                        Distancia estimada: {cartagenaEstimate.distanceOneWayKm} km ida ({cartagenaEstimate.distanceRoundTripKm} km I/V)
-                      </strong>
-                      <span className="status-pill" data-tone="safe" style={{ fontSize: 10.5 }}>
-                        Tarifa Cartagena 2026
-                      </span>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <strong style={{ color: "#0f766e" }}>1. Trayecto de IDA</strong>
+                      <span className="text-muted" style={{ fontSize: 11 }}>Base → Destino</span>
                     </div>
-
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8, alignItems: "center" }}>
-                      <select
+                    <select
+                      className="input-clean"
+                      style={{ fontSize: 12, height: 34, padding: "4px 8px" }}
+                      value={transportIdaMode}
+                      onChange={(e) => {
+                        const nextMode = e.target.value as TransportVehicleMode;
+                        setTransportIdaMode(nextMode);
+                        setCustomIda(null);
+                        const nextEst = calculateCartagenaRoundTripTransport(activityLocation, {
+                          mode: nextMode,
+                          nightSurcharge: transportNightIda,
+                        });
+                        if (nextEst && setCostoTransportePersonalizado) {
+                          const nextIda = nextEst.oneWayFare + nextEst.tollOneWay + Math.round(nextEst.nightSurchargeRoundTrip / 2);
+                          setCostoTransportePersonalizado(nextIda + effectiveVuelta);
+                        }
+                      }}
+                      aria-label="Modalidad de transporte ida"
+                    >
+                      <option value="TAXI_APP">Taxi / App (Auxiliar o Facilitador)</option>
+                      <option value="MOTO_AUXILIAR">Moto / Diligencia auxiliar</option>
+                      <option value="VAN_EQUIPOS">Vehículo / Van con equipos SST</option>
+                    </select>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={transportNightIda}
+                        onChange={(e) => {
+                          const nextNight = e.target.checked;
+                          setTransportNightIda(nextNight);
+                          setCustomIda(null);
+                          const nextEst = calculateCartagenaRoundTripTransport(activityLocation, {
+                            mode: transportIdaMode,
+                            nightSurcharge: nextNight,
+                          });
+                          if (nextEst && setCostoTransportePersonalizado) {
+                            const nextIda = nextEst.oneWayFare + nextEst.tollOneWay + Math.round(nextEst.nightSurchargeRoundTrip / 2);
+                            setCostoTransportePersonalizado(nextIda + effectiveVuelta);
+                          }
+                        }}
+                      />
+                      Nocturno ida (7 p.m. – 5 a.m.)
+                    </label>
+                    {idaEstimate && idaEstimate.tollOneWay > 0 && (
+                      <div className="text-muted" style={{ fontSize: 11 }}>
+                        Incluye {idaEstimate.tollName}: {formatCOPCurrency(idaEstimate.tollOneWay)}
+                      </div>
+                    )}
+                    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                      <span>Valor exacto IDA (COP)</span>
+                      <input
+                        type="number"
                         className="input-clean"
-                        style={{ fontSize: 12, height: 34, padding: "4px 8px" }}
-                        value={transportMode}
-                        onChange={(e) => setTransportMode(e.target.value as TransportVehicleMode)}
-                        aria-label="Modalidad de transporte"
-                      >
-                        <option value="TAXI_APP">Taxi / App (Auxiliar o Facilitador)</option>
-                        <option value="MOTO_AUXILIAR">Moto / Diligencia auxiliar</option>
-                        <option value="VAN_EQUIPOS">Vehículo / Van con equipos SST</option>
-                      </select>
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, cursor: "pointer", whiteSpace: "nowrap" }}>
+                        style={{ fontWeight: 700, fontSize: 13.5 }}
+                        step={500}
+                        min={0}
+                        value={effectiveIda}
+                        onChange={(e) => {
+                          const val = Math.max(0, Number(e.target.value) || 0);
+                          setCustomIda(val);
+                          setCostoTransportePersonalizado?.(val + effectiveVuelta);
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  {/* TARJETA 2: VUELTA */}
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 8,
+                      background: "var(--bg-surface, #fff)",
+                      border: "1px solid var(--border-hairline)",
+                      opacity: includeVuelta ? 1 : 0.65,
+                      display: "grid",
+                      gap: 7,
+                      fontSize: 12,
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                      <strong style={{ color: "#1d4ed8" }}>2. Trayecto de VUELTA</strong>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, cursor: "pointer" }}>
                         <input
                           type="checkbox"
-                          checked={transportNight}
-                          onChange={(e) => setTransportNight(e.target.checked)}
+                          checked={includeVuelta}
+                          onChange={(e) => {
+                            const nextInc = e.target.checked;
+                            setIncludeVuelta(nextInc);
+                            const nextVuelta = nextInc ? (customVuelta ?? (vueltaEstimate ? vueltaEstimate.returnFare + vueltaEstimate.tollOneWay + Math.round(vueltaEstimate.nightSurchargeRoundTrip / 2) : suggestedIda)) : 0;
+                            setCostoTransportePersonalizado?.(effectiveIda + nextVuelta);
+                          }}
                         />
-                        Nocturno (7 p.m.+)
+                        Incluir vuelta
                       </label>
                     </div>
+                    <select
+                      className="input-clean"
+                      style={{ fontSize: 12, height: 34, padding: "4px 8px" }}
+                      disabled={!includeVuelta}
+                      value={transportVueltaMode}
+                      onChange={(e) => {
+                        const nextMode = e.target.value as TransportVehicleMode;
+                        setTransportVueltaMode(nextMode);
+                        setCustomVuelta(null);
+                        const nextEst = calculateCartagenaRoundTripTransport(activityLocation, {
+                          mode: nextMode,
+                          nightSurcharge: transportNightVuelta,
+                        });
+                        if (nextEst && includeVuelta && setCostoTransportePersonalizado) {
+                          const nextV = nextEst.returnFare + nextEst.tollOneWay + Math.round(nextEst.nightSurchargeRoundTrip / 2);
+                          setCostoTransportePersonalizado(effectiveIda + nextV);
+                        }
+                      }}
+                      aria-label="Modalidad de transporte vuelta"
+                    >
+                      <option value="TAXI_APP">Taxi / App (Auxiliar o Facilitador)</option>
+                      <option value="MOTO_AUXILIAR">Moto / Diligencia auxiliar</option>
+                      <option value="VAN_EQUIPOS">Vehículo / Van con equipos SST</option>
+                    </select>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, cursor: includeVuelta ? "pointer" : "not-allowed" }}>
+                      <input
+                        type="checkbox"
+                        disabled={!includeVuelta}
+                        checked={transportNightVuelta}
+                        onChange={(e) => {
+                          const nextNight = e.target.checked;
+                          setTransportNightVuelta(nextNight);
+                          setCustomVuelta(null);
+                          const nextEst = calculateCartagenaRoundTripTransport(activityLocation, {
+                            mode: transportVueltaMode,
+                            nightSurcharge: nextNight,
+                          });
+                          if (nextEst && includeVuelta && setCostoTransportePersonalizado) {
+                            const nextV = nextEst.returnFare + nextEst.tollOneWay + Math.round(nextEst.nightSurchargeRoundTrip / 2);
+                            setCostoTransportePersonalizado(effectiveIda + nextV);
+                          }
+                        }}
+                      />
+                      Nocturno vuelta (7 p.m. – 5 a.m.)
+                    </label>
+                    {includeVuelta && vueltaEstimate && vueltaEstimate.tollOneWay > 0 && (
+                      <div className="text-muted" style={{ fontSize: 11 }}>
+                        Incluye {vueltaEstimate.tollName}: {formatCOPCurrency(vueltaEstimate.tollOneWay)}
+                      </div>
+                    )}
+                    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                      <span>Valor exacto VUELTA (COP)</span>
+                      <input
+                        type="number"
+                        className="input-clean"
+                        style={{ fontWeight: 700, fontSize: 13.5 }}
+                        step={500}
+                        min={0}
+                        disabled={!includeVuelta}
+                        value={effectiveVuelta}
+                        onChange={(e) => {
+                          const val = Math.max(0, Number(e.target.value) || 0);
+                          setCustomVuelta(val);
+                          setCostoTransportePersonalizado?.(effectiveIda + val);
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
 
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 6 }}>
-                      <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--bg-surface-subtle)" }}>
-                        <div className="text-muted" style={{ fontSize: 10.5 }}>Ida</div>
-                        <strong>{formatCOPCurrency(cartagenaEstimate.oneWayFare)}</strong>
-                      </div>
-                      <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--bg-surface-subtle)" }}>
-                        <div className="text-muted" style={{ fontSize: 10.5 }}>Vuelta</div>
-                        <strong>{formatCOPCurrency(cartagenaEstimate.returnFare)}</strong>
-                      </div>
-                      <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--bg-surface-subtle)" }}>
-                        <div className="text-muted" style={{ fontSize: 10.5 }}>
-                          {cartagenaEstimate.tollName ? cartagenaEstimate.tollName : "Peajes I/V"}
-                        </div>
-                        <strong>{formatCOPCurrency(cartagenaEstimate.tollRoundTrip)}</strong>
-                      </div>
-                      <div style={{ padding: "6px 8px", borderRadius: 6, background: "rgba(15, 118, 110, 0.08)", border: "1px solid rgba(15, 118, 110, 0.25)" }}>
-                        <div style={{ fontSize: 10.5, color: "#0f766e", fontWeight: 700 }}>Total ida y vuelta</div>
-                        <strong style={{ color: "#0f766e" }}>{formatCOPCurrency(cartagenaEstimate.totalRoundTrip)}</strong>
-                      </div>
-                    </div>
-
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                      <span className="text-muted" style={{ fontSize: 11 }}>
-                        {cartagenaEstimate.referenceNote}
-                      </span>
-                      {setCostoTransportePersonalizado && (
-                        <button
-                          type="button"
-                          className="action-btn-outline"
-                          style={{ fontSize: 11.5, padding: "4px 10px", whiteSpace: "nowrap" }}
-                          onClick={() => setCostoTransportePersonalizado(cartagenaEstimate.totalRoundTrip)}
-                        >
-                          Aplicar {formatCOPCurrency(cartagenaEstimate.totalRoundTrip)} (I/V)
-                        </button>
-                      )}
-                    </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, paddingTop: 4, borderTop: "1px solid var(--border-hairline)" }}>
+                  <div style={{ fontSize: 12 }}>
+                    Ida <strong>{formatCOPCurrency(effectiveIda)}</strong> + Vuelta <strong>{formatCOPCurrency(effectiveVuelta)}</strong> ={" "}
+                    <strong style={{ color: "#0f766e" }}>{formatCOPCurrency(effectiveIda + effectiveVuelta)}</strong>
+                  </div>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    {setCostoTransportePersonalizado && (
+                      <button
+                        type="button"
+                        className="action-btn-outline"
+                        style={{ fontSize: 11.5, padding: "4px 10px" }}
+                        onClick={() => {
+                          setCustomIda(null);
+                          setCustomVuelta(null);
+                          setCostoTransportePersonalizado(suggestedIda + suggestedVuelta);
+                        }}
+                      >
+                        Aplicar sugerido ({formatCOPCurrency(suggestedIda + suggestedVuelta)})
+                      </button>
+                    )}
+                    {costoTransportePersonalizado !== null && costoTransportePersonalizado !== undefined && setCostoTransportePersonalizado && (
+                      <button
+                        type="button"
+                        className="action-btn-outline"
+                        style={{ fontSize: 11.5, padding: "4px 10px" }}
+                        onClick={() => {
+                          setCustomIda(null);
+                          setCustomVuelta(null);
+                          setCostoTransportePersonalizado(null);
+                        }}
+                      >
+                        Restablecer
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {idaEstimate && (
+                  <div className="text-muted" style={{ fontSize: 11 }}>
+                    {idaEstimate.referenceNote}
                   </div>
                 )}
-
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <input
-                    type="number"
-                    className="input-clean"
-                    style={{ fontWeight: 700, fontSize: 14 }}
-                    step={1000}
-                    min={0}
-                    value={costoTransportePersonalizado ?? financialBreakdown.costoTransporte}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      if (setCostoTransportePersonalizado) {
-                        setCostoTransportePersonalizado(isNaN(val) ? 0 : val);
-                      }
-                    }}
-                    placeholder="Tarifa ida y vuelta en COP..."
-                  />
-                  {costoTransportePersonalizado !== null && costoTransportePersonalizado !== undefined && setCostoTransportePersonalizado && (
-                    <button
-                      type="button"
-                      className="action-btn-outline"
-                      style={{ fontSize: 11, padding: "0 10px", whiteSpace: "nowrap", height: 38, display: "inline-flex", alignItems: "center", gap: 5 }}
-                      onClick={() => setCostoTransportePersonalizado(null)}
-                      title="Restablecer al valor sugerido por distancia/zona"
-                    >
-                      <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2}><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
-                      <span>Sugerido</span>
-                    </button>
-                  )}
-                </div>
-                <div className="text-muted" style={{ fontSize: 11.5 }}>
-                  Valor exacto a pagar por transporte ida y vuelta. Puedes ajustarlo manualmente según el acuerdo real.
-                </div>
               </div>
               )}
             </div>
