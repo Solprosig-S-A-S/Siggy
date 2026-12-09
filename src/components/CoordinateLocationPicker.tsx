@@ -5,9 +5,9 @@ import "../styles/location-picker.css";
 import { hasCoordinates, MapLocation } from "../../supabase/functions/_shared/location.ts";
 import { cartagenaSearchArea, describePoint, searchPlaces, type SearchArea } from "../services/placeSearchService";
 
-interface Props { value: MapLocation | null; onChange: (place: MapLocation | null) => void; disabled?: boolean; focusCartagena?: boolean; }
+interface Props { value: MapLocation | null; onChange: (place: MapLocation | null) => void; disabled?: boolean; focusCartagena?: boolean; departure?: boolean; }
 
-export function CoordinateLocationPicker({ value, onChange, disabled = false, focusCartagena = false }: Props) {
+export function CoordinateLocationPicker({ value, onChange, disabled = false, focusCartagena = false, departure = false }: Props) {
   const id = useId();
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<Leaflet.Map | null>(null);
@@ -134,8 +134,8 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false, fo
     <ul id={`${id}-results`} className="coordinate-search-results" role="listbox" aria-label="Lugares encontrados" hidden={!results.length}>{results.map((place, index) => <li role="option" id={`${id}-option-${index}`} aria-selected={activeResult === index} key={`${place.latitude}:${place.longitude}:${index}`}><button type="button" disabled={disabled} onClick={() => selectResult(place)}><strong>{place.label}</strong><span>{place.latitude.toFixed(6)}, {place.longitude.toFixed(6)}</span></button></li>)}</ul>
     <div ref={container} className="coordinate-map" aria-label="Mapa interactivo OpenStreetMap. Haz clic para colocar el marcador." />
     {(mapError || error) && <p className="coordinate-error" role="alert">{error || mapError}</p>}
-    <p className="coordinate-help">Haz clic en el mapa o arrastra el marcador hasta el acceso del lugar. El punto seleccionado se conservará en el calendario.{focusCartagena && " Para buscar en otra región, acércate a ella en el mapa."}</p>
-    {focusCartagena && value && <label htmlFor={id + "-municipality"}>Municipio o localidad
+    <p className="coordinate-help">{departure ? "Coloca el marcador donde recogerá el carro." : "Haz clic en el mapa o arrastra el marcador hasta el acceso del lugar. El punto seleccionado se conservará en el calendario."}{focusCartagena && " Para buscar en otra región, acércate a ella en el mapa."}</p>
+    {focusCartagena && value && !departure && <label htmlFor={id + "-municipality"}>Municipio o localidad
       <input id={id + "-municipality"} className="input-clean" maxLength={100} disabled={disabled} value={value.municipality}
         onChange={event => { lookup.current?.abort(); onChange({ ...value, municipality: event.target.value }); }} />
     </label>}

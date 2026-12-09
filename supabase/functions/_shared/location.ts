@@ -13,6 +13,10 @@ export function hasCoordinates(point: unknown): point is { latitude: number; lon
     typeof value.longitude === "number" && Number.isFinite(value.longitude) && Math.abs(value.longitude) <= 180;
 }
 
+export function transportDestinationKey(point: unknown): string {
+  return hasCoordinates(point) ? `${point.latitude.toFixed(7)},${point.longitude.toFixed(7)}` : "";
+}
+
 export function normalizeMapLocation(value: unknown): MapLocation | null {
   if (!hasCoordinates(value)) return null;
   const raw = value as unknown as Record<string, unknown>;

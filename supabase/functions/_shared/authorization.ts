@@ -16,7 +16,7 @@ export async function requireAccess(req: Request, roles?: readonly AppRole[]) {
   if (!access?.active || !role) throw new AccessError("Esta cuenta no tiene acceso activo a la aplicación.");
   if (roles && !roles.includes(role)) throw new AccessError("Tu cuenta no tiene permiso para esta operación.");
   const operation = new URL(req.url).pathname.split("/").filter(Boolean).pop() || "unknown";
-  const limit = ["gemini-gateway", "generate-quote", "batch-quote-sura"].includes(operation) ? 10 : 120;
+  const limit = ["gemini-gateway", "generate-quote", "batch-quote-sura", "transport-route"].includes(operation) ? 10 : 120;
   const { data: allowed, error: limitError } = await admin.rpc("consume_security_request", {
     p_user: data.user.id, p_operation: operation, p_limit: limit,
   });

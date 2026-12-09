@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { CanalCliente, CotizacionGuardadaRecord } from "../types/enterprise";
 import { maxPersistedQuoteTotal, priceFromDirectCost } from "../../supabase/functions/_shared/quotationBudgetGate.ts";
+import { transportDestinationKey, type MapLocation } from "../../supabase/functions/_shared/location.ts";
 
 const maxAmount = Math.floor(maxPersistedQuoteTotal);
 const positiveQuantity = z.number().int().min(1).max(100_000);
@@ -24,6 +25,7 @@ const rowSchema = z.object({
   shift: z.string().max(100),
   level: z.string().max(100),
   estimate: z.boolean(),
+  transportDestination: z.string().regex(/^-?\d{1,3}\.\d{7},-?\d{1,3}\.\d{7}$/).optional(),
 });
 const experienceSchema = z.object({
   title: z.string().trim().min(1).max(100),
@@ -69,6 +71,16 @@ export function budgetFromRequestedRows(value: unknown, stored: unknown): QuoteB
 export function readQuoteBudget(value: unknown): QuoteBudget | null {
   const parsed = budgetSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
+}
+
+export function invalidateMovedTransport(plan: QuoteBudget | null, destination: MapLocation | null): QuoteBudget | null {
+  const key = transportDestinationKey(destination);
+  const stale = (row: BudgetRow) => row.kind === "transporte" && row.transportDestination && row.transportDestination !== key;
+  if (!plan?.rows.some(stale)) return plan;
+  return { ...plan, reviewed: false, rows: plan.rows.map(row => stale(row) ? {
+    ...row, description: "Transporte pendiente por cambio de destino", category: "", unitCost: null,
+    estimate: true, transportDestination: undefined,
+  } : row) };
 }
 
 export function newBudgetRow(kind: BudgetRow["kind"] = "material"): BudgetRow {
@@ -158,7 +170,7 @@ export function budgetHistory(quotes: CotizacionGuardadaRecord[], scope: {
     }).slice(0, 4);
 }
 
-const optionRows = rowSchema.omit({ id: true, estimate: true }).extend({ description: z.string().trim().min(1).max(180) });
+const optionRows = rowSchema.omit({ id: true, estimate: true, transportDestination: true }).extend({ description: z.string().trim().min(1).max(180) });
 const budgetOptionsSchema = z.object({ options: z.array(experienceSchema.extend({
   tradeoff: z.string().trim().min(1).max(700),
   assumptions: z.string().trim().min(1).max(700),

@@ -9,7 +9,7 @@ import type {
 import { bogotaDate, type LudicaCalendarEvent } from "../services/ludicaCalendarService";
 import { CuentasCobroService } from "../services/cuentasCobroService";
 import {
-  computeFacilitatorScorecard,
+  type FacilitatorScorecard,
   FacilitatorScoreService,
   type FacilitatorScoreLogEntry,
 } from "../services/facilitatorScoreService";
@@ -62,17 +62,25 @@ export const OperationalHealthSummary: React.FC<OperationalHealthSummaryProps> =
 }) => {
   const [scoreLogs, setScoreLogs] = useState<FacilitatorScoreLogEntry[]>([]);
   const [bills, setBills] = useState<CuentaCobroFacilitador[]>([]);
+  const [scores, setScores] = useState<FacilitatorScorecard[]>([]);
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    void FacilitatorScoreService.getAllScoreHistory()
-      .then((rows) => { if (alive) setScoreLogs(rows); })
-      .catch(() => {});
+    const refreshScores = () => {
+      void FacilitatorScoreService.getAllScoreHistory()
+        .then((rows) => { if (alive) setScoreLogs(rows); })
+        .catch(() => {});
+      void FacilitatorScoreService.getScores()
+        .then((rows) => { if (alive) setScores(rows); })
+        .catch(() => { if (alive) setScores([]); });
+    };
+    refreshScores();
+    window.addEventListener("siggy_facilitator_scores_updated", refreshScores);
     void CuentasCobroService.getCuentasCobro()
       .then((rows) => { if (alive) setBills(rows); })
       .catch(() => {});
-    return () => { alive = false; };
+    return () => { alive = false; window.removeEventListener("siggy_facilitator_scores_updated", refreshScores); };
   }, []);
 
   const issues = useMemo<HealthIssue[]>(() => {
@@ -103,8 +111,7 @@ export const OperationalHealthSummary: React.FC<OperationalHealthSummaryProps> =
 
     // 2. Facilitadores bloqueados por PILA con servicios próximos o en observación (< 60 pts)
     for (const f of facilitators) {
-      const facLogs = scoreLogs.filter((l) => l.facilitador_id === f.id);
-      const card = computeFacilitatorScorecard(f, events, bills, facLogs);
+      const card = scores.find(row => row.facilitatorId === f.id);
       const nameLow = (f.nombre_completo || "").trim().toLowerCase();
       const upcoming = events.filter((ev) => {
         if (ev.status === "cancelled") return false;
@@ -123,11 +130,11 @@ export const OperationalHealthSummary: React.FC<OperationalHealthSummaryProps> =
           severity: "critical",
           category: "PILA / Riesgo",
           title: `${f.nombre_completo} · PILA bloqueada con ${upcoming.length} servicio(s) próximo(s)`,
-          detail: `Puntuación actual ${card.score}/100 (${card.levelLabel}). Debe habilitarse antes de campo.`,
+          detail: `Debe habilitarse antes de campo.${card ? ` Puntuación ${card.score}/100 (${card.levelLabel}).` : ""}`,
           actionLabel: "Revisar ficha →",
           onAction: () => onOpenPerson(f),
         });
-      } else if (card.score < 60) {
+      } else if (card && card.score < 60) {
         list.push({
           id: `low-score-${f.id}`,
           severity: "warning",
@@ -276,7 +283,7 @@ export const OperationalHealthSummary: React.FC<OperationalHealthSummaryProps> =
     }
 
     return list.sort((a, b) => (a.severity === "critical" && b.severity !== "critical" ? -1 : a.severity !== "critical" && b.severity === "critical" ? 1 : 0));
-  }, [role, facilitators, events, orders, quotes, scoreLogs, bills, onOpenPerson, onOpenEvent, onOpenQuote, onOpenBilling, onOpenLogistics, onOpenPila, onOpenUsers]);
+  }, [role, facilitators, events, orders, quotes, scoreLogs, bills, scores, onOpenPerson, onOpenEvent, onOpenQuote, onOpenBilling, onOpenLogistics, onOpenPila, onOpenUsers]);
 
   const criticalCount = issues.filter((i) => i.severity === "critical").length;
   const warningCount = issues.filter((i) => i.severity === "warning").length;

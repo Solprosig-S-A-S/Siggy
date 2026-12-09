@@ -1,19 +1,29 @@
 import { hasCoordinates, type MapLocation } from "../../supabase/functions/_shared/location.ts";
 
-// Base operativa SOLPROSIG: Sede El Nuevo Bosque, Cartagena de Indias
+// Base operativa SOLPROSIG S.A.S.: Alto Bosque, Cartagena de Indias
 export const CARTAGENA_BASE_COORDS = {
   latitude: 10.391,
   longitude: -75.5055,
-  label: "Sede El Nuevo Bosque, Cartagena",
+  label: "Alto Bosque, Cartagena",
 } as const;
 
 export type TransportVehicleMode = "TAXI_APP" | "MOTO_AUXILIAR" | "VAN_EQUIPOS";
+
+export interface AltoBosqueTariffEntry {
+  destino: string;
+  zona: string;
+  tipo: string;
+  tarifaIda: number;
+  tarifaVuelta: number;
+}
 
 export interface CartagenaTransportEstimate {
   distanceOneWayKm: number;
   distanceRoundTripKm: number;
   mode: TransportVehicleMode;
   modeLabel: string;
+  matchedTariff: AltoBosqueTariffEntry | null;
+  internalSurchargePct: number;
   oneWayFare: number;
   returnFare: number;
   tollName: string | null;
@@ -24,8 +34,159 @@ export interface CartagenaTransportEstimate {
   referenceNote: string;
 }
 
+/**
+ * Tarifario Interno de Transporte – SOLPROSIG S.A.S.
+ * Origen / destino base: ALTO BOSQUE – Cartagena
+ * Referencia: Decreto 0051 del 20 de febrero de 2026 (Cuadro I: Centro y viceversa).
+ */
+export const ALTO_BOSQUE_TARIFF_TABLE: AltoBosqueTariffEntry[] = [
+  // Zona 1 · $14.000
+  ...[
+    "Lo Amador", "El Espinal", "El Cabrero", "Canapote", "Pedro Salazar",
+    "Pablo VI", "Santa Rita", "Torices", "Bocagrande", "Castillogrande",
+    "El Laguito", "Marbella", "Manga", "Mercado Turístico Barrio Chino",
+    "Terminal Marítimo (Manga)", "Crespo", "Pie de la Popa", "Pie del Cerro",
+  ].map((destino) => ({ destino, zona: "Zona 1", tipo: "Barrio / sector", tarifaIda: 14000, tarifaVuelta: 14000 })),
+
+  // Zona 2 · $16.000
+  ...[
+    "Daniel Le Maitre", "Alcibia", "Bruselas", "Amberes", "Esperanza",
+    "La María", "Martínez Martelo", "El Prado", "Club Suboficiales",
+    "Siete de Agosto", "Santa María", "San Francisco",
+  ].map((destino) => ({ destino, zona: "Zona 2", tipo: "Barrio / sector", tarifaIda: 16000, tarifaVuelta: 16000 })),
+
+  // Zona 3 · $18.000
+  ...[
+    "Armenia", "Boston", "Olaya Sector Rafael Núñez", "El Bosque", "Tesca",
+    "República del Líbano", "Piedra de Bolívar", "Junín", "Juan XXIII",
+    "España", "Amberes hasta los 4 Vientos", "Andalucía",
+    "Manzanillo (El Bosque)", "Alto Bosque", "Cartagenita",
+  ].map((destino) => ({ destino, zona: "Zona 3", tipo: "Barrio / sector", tarifaIda: 18000, tarifaVuelta: 18000 })),
+
+  // Zona 4 · $17.000
+  ...[
+    "Escallón Villa", "Unidad Deportiva (Estadio - Plaza de Toros)",
+    "Hospital Universitario", "Los Cerros", "República de Chile", "El Cairo",
+    "Las Brisas", "Zaragocilla", "Castillito", "José Antonio Galán",
+    "San Isidro", "Chiquinquirá", "República de Venezuela", "Cielo Mar",
+  ].map((destino) => ({ destino, zona: "Zona 4", tipo: "Barrio / sector", tarifaIda: 17000, tarifaVuelta: 17000 })),
+
+  // Zona 5 · $13.000 y $18.500
+  ...[
+    "Nuevo Bosque", "El Country (Clínica del Bosque, Univ. Sinú)", "Camagüey",
+    "Tacarigua", "La Floresta", "Chipre", "Contadora", "Calamares",
+    "La Campiña", "El Carmen",
+  ].map((destino) => ({ destino, zona: "Zona 5", tipo: "Barrio / sector", tarifaIda: 13000, tarifaVuelta: 13000 })),
+  ...[
+    "Olaya Herrera (hasta sector central)", "El Edén", "Las Gaviotas", "Ceballos",
+  ].map((destino) => ({ destino, zona: "Zona 5", tipo: "Barrio / sector", tarifaIda: 18500, tarifaVuelta: 18500 })),
+
+  // Zona 6 · $14.000, $18.000, $18.500
+  ...[
+    "Santa Clara", "Bomba del Amparo",
+  ].map((destino) => ({ destino, zona: "Zona 6", tipo: "Barrio / sector", tarifaIda: 14000, tarifaVuelta: 14000 })),
+  ...[
+    "El Milagro", "La Central", "San Pedro", "Santa Lucía",
+    "Blas de Lezo", "Almirante Colón", "La Fragata", "Los Alpes",
+  ].map((destino) => ({ destino, zona: "Zona 6", tipo: "Barrio / sector", tarifaIda: 18000, tarifaVuelta: 18000 })),
+  ...[
+    "Vista Hermosa", "Los Calamares", "Los Ángeles", "El Golf", "El Rubí",
+    "Los Almendros", "Villa Sandra", "La Castellana",
+  ].map((destino) => ({ destino, zona: "Zona 6", tipo: "Barrio / sector", tarifaIda: 18500, tarifaVuelta: 18500 })),
+  { destino: "Trece de Junio", zona: "Zona 6", tipo: "Barrio / sector", tarifaIda: 18500, tarifaVuelta: 23500 },
+
+  // Zona 7 · $20.000
+  ...[
+    "El Carmelo", "Plan 400", "Urbanización El Jardín", "Ciudad Sevilla",
+    "Univ. San Buenaventura", "El Educador", "Los Jardines", "La Consolata",
+    "Villa Rubia", "La Concepción", "San Fernando", "Ternera", "La Plazuela",
+    "El Recreo", "Urbanización Anita", "La Magdalena", "El Gallo",
+    "Las Palmeras", "Fredonia", "El Socorro", "La Princesa",
+  ].map((destino) => ({ destino, zona: "Zona 7", tipo: "Barrio / sector", tarifaIda: 20000, tarifaVuelta: 20000 })),
+
+  // Zona 8 · $20.000 y $30.000
+  { destino: "San José de los Campanos", zona: "Zona 8", tipo: "Barrio / sector", tarifaIda: 20000, tarifaVuelta: 20000 },
+  ...[
+    "Universidad Tecnológica - Ternera", "Cervecería Águila - Zona de Conurbación",
+    "Ciudadela Once de Noviembre", "Urb. Simón Bolívar", "María Cano",
+    "Camilo Torres", "Nazareno", "La Sierrita", "Veinte de Julio",
+    "El Reposo", "Las Reinas", "San Pedro Mártir", "Villa Rosa",
+    "Luis Carlos Galán", "Las Américas", "La Boquilla", "El Pozón",
+  ].map((destino) => ({ destino, zona: "Zona 8", tipo: "Barrio / sector", tarifaIda: 30000, tarifaVuelta: 30000 })),
+
+  // Zona 9 · $35.000
+  ...[
+    "Flor del Campo", "Villa de Aranjuez", "Bicentenario", "Colombiatón",
+    "Unidad Deportiva Rocky Valdez", "Urbanización India Catalina",
+  ].map((destino) => ({ destino, zona: "Zona 9", tipo: "Barrio / sector", tarifaIda: 35000, tarifaVuelta: 35000 })),
+  { destino: "Mamonal - Zona Industrial", zona: "Zona 9", tipo: "Zona industrial / sector especial", tarifaIda: 35000, tarifaVuelta: 35000 },
+  { destino: "Pasacaballos", zona: "Zona 9", tipo: "Zona industrial / sector especial", tarifaIda: 35000, tarifaVuelta: 35000 },
+
+  // Zona 10 · $40.000
+  ...[
+    "Conjunto Residencial Barcelona / Barceloneta", "Zona Franca",
+    "Terminal de Transporte Norte", "Pontezuela", "Laguna Club Terranova",
+    "Colegio George Washington", "Universidad Tadeo Lozano",
+    "Manzanillo del Mar (casco urbano)", "Punta Canoa",
+    "Comfenalco - Takurika", "Hotel Paradise", "Bayunca",
+    "Hoteles Spa Karimari, Estelar, Karibana", "Arroyo de Piedra",
+    "Arroyo de las Canoas",
+  ].map((destino) => ({ destino, zona: "Zona 10", tipo: "Barrio / sector", tarifaIda: 40000, tarifaVuelta: 40000 })),
+  { destino: "Arroyo Grande", zona: "Zona 10", tipo: "Incluye peaje Marahuaco", tarifaIda: 40000, tarifaVuelta: 40000 },
+
+  // Zona 11 · Barú y corregimientos
+  { destino: "Puente Barú", zona: "Zona 11", tipo: "Barrio / sector", tarifaIda: 50000, tarifaVuelta: 50000 },
+  { destino: "Ararca", zona: "Zona 11", tipo: "Barrio / sector", tarifaIda: 60000, tarifaVuelta: 60000 },
+  { destino: "Santa Ana", zona: "Zona 11", tipo: "Barrio / sector", tarifaIda: 65000, tarifaVuelta: 65000 },
+  { destino: "Playa Blanca", zona: "Zona 11", tipo: "Barrio / sector", tarifaIda: 70000, tarifaVuelta: 70000 },
+  { destino: "Aviario", zona: "Zona 11", tipo: "Barrio / sector", tarifaIda: 70000, tarifaVuelta: 70000 },
+  { destino: "Punta Iguana", zona: "Zona 11", tipo: "Barrio / sector", tarifaIda: 70000, tarifaVuelta: 70000 },
+  { destino: "Corregimiento de Barú (población)", zona: "Zona 11", tipo: "Barrio / sector", tarifaIda: 120000, tarifaVuelta: 120000 },
+];
+
+export const ALTO_BOSQUE_ZONE_SUMMARY = [
+  { zona: "Zona 1", tarifaMinima: 14000, nota: "Bocagrande, Castillogrande, Manga, Crespo, Cabrero, Torices, Pie de la Popa" },
+  { zona: "Zona 2", tarifaMinima: 16000, nota: "Alcibia, Bruselas, Amberes, El Prado, La María, Daniel Le Maitre, San Francisco" },
+  { zona: "Zona 3", tarifaMinima: 18000, nota: "Alto Bosque, El Bosque, Boston, Armenia, España, Piedra de Bolívar, Tesca" },
+  { zona: "Zona 4", tarifaMinima: 17000, nota: "Escallón Villa, Zaragocilla, Hospital Univ., Estadio, Chiquinquirá, Cielo Mar" },
+  { zona: "Zona 5", tarifaMinima: 13000, nota: "Nuevo Bosque, El Country, Calamares, Tacarigua ($13.000) · Gaviotas, Ceballos ($18.500)" },
+  { zona: "Zona 6", tarifaMinima: 14000, nota: "Santa Clara, Amparo ($14.000) · Blas de Lezo, Los Alpes ($18.000) · Castellana ($18.500)" },
+  { zona: "Zona 7", tarifaMinima: 20000, nota: "Ternera, San Fernando, La Plazuela, El Socorro, El Recreo, Fredonia, Las Palmeras" },
+  { zona: "Zona 8", tarifaMinima: 30000, nota: "La Boquilla, El Pozón, UTB Ternera, Conurbación, Simón Bolívar ($30.000)" },
+  { zona: "Zona 9", tarifaMinima: 35000, nota: "Mamonal Zona Industrial, Pasacaballos, Bicentenario, Flor del Campo, Colombiatón" },
+  { zona: "Zona 10", tarifaMinima: 40000, nota: "Zona Franca, Terminal Norte, Manzanillo del Mar, Barcelona, Bayunca, Karibana, Arroyo Grande" },
+  { zona: "Zona 11", tarifaMinima: 50000, nota: "Puente Barú ($50.000), Ararca ($60.000), Santa Ana ($65.000), Playa Blanca ($70.000), Barú ($120.000)" },
+] as const;
+
+function normalizeText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+export function matchAltoBosqueDestination(text: string): AltoBosqueTariffEntry | null {
+  const norm = normalizeText(text);
+  if (!norm) return null;
+
+  // 1. Coincidencia exacta por destino
+  const exact = ALTO_BOSQUE_TARIFF_TABLE.find((row) => normalizeText(row.destino) === norm);
+  if (exact) return exact;
+
+  // 2. Coincidencia por inclusión (priorizando nombres más largos para evitar falsos positivos)
+  const sorted = [...ALTO_BOSQUE_TARIFF_TABLE].sort((a, b) => b.destino.length - a.destino.length);
+  for (const row of sorted) {
+    const destNorm = normalizeText(row.destino);
+    const shortName = destNorm.split("(")[0].split("-")[0].trim();
+    if (shortName.length >= 4 && norm.includes(shortName)) {
+      return row;
+    }
+  }
+  return null;
+}
+
 const EARTH_RADIUS_KM = 6371;
-// Factor vial promedio en Cartagena (corredores de bahía, ciénaga y Mamonal)
 const ROAD_FACTOR = 1.32;
 
 function toRad(deg: number): number {
@@ -53,59 +214,45 @@ function roundTo500(value: number): number {
   return Math.round(value / 500) * 500;
 }
 
-/**
- * Detecta peajes vigentes de Bolívar (Categoría I · tarifas 2026)
- * según coordenadas o municipio destino desde El Nuevo Bosque, Cartagena.
- */
 function detectBolivarToll(
-  point: { latitude: number; longitude: number },
+  point: { latitude: number; longitude: number } | null,
   municipalityOrLabel: string,
+  matched: AltoBosqueTariffEntry | null,
 ): { name: string | null; oneWay: number; note?: string } {
-  const text = municipalityOrLabel.toLowerCase();
-
-  // Peaje Marahuaco (Vía al Mar · Ruta Costera): $22.200 Cat I
+  // Arroyo Grande ya incluye peaje Marahuaco en el tarifario interno
+  if (matched && normalizeText(matched.tipo).includes("incluye peaje")) {
+    return { name: null, oneWay: 0, note: `${matched.destino} (${matched.zona}) ya incluye peaje en el tarifario interno.` };
+  }
+  const text = normalizeText(municipalityOrLabel);
   if (
-    point.latitude >= 10.54 ||
+    (point && point.latitude >= 10.54) ||
     text.includes("marahuaco") ||
-    text.includes("arroyo grande") ||
     text.includes("lomita arena") ||
     text.includes("barranquilla")
   ) {
     return { name: "Peaje Marahuaco (Vía al Mar)", oneWay: 22200 };
   }
-
-  // Peaje Pasacaballos (hacia Barú / Isla Barú): $12.800 Cat I
   if (
-    point.latitude <= 10.265 ||
-    text.includes("barú") ||
+    (point && point.latitude <= 10.265) ||
     text.includes("baru") ||
     text.includes("playa blanca")
   ) {
     return { name: "Peaje Pasacaballos", oneWay: 12800 };
   }
-
-  // Peaje Bayunca (Cordialidad): $12.600 Cat I
   if (
-    (point.longitude >= -75.39 && point.latitude >= 10.42) ||
-    text.includes("bayunca") ||
+    (point && point.longitude >= -75.39 && point.latitude >= 10.42) ||
     text.includes("clemencia") ||
     text.includes("santa catalina")
   ) {
     return { name: "Peaje Bayunca (Cordialidad)", oneWay: 12600 };
   }
-
-  // Peaje Gambote (Troncal de Occidente sur): $12.600 Cat I
   if (
-    (point.latitude <= 10.26 && point.longitude >= -75.42) ||
+    (point && point.latitude <= 10.26 && point.longitude >= -75.42) ||
     text.includes("gambote") ||
-    text.includes("mahates") ||
-    text.includes("san juan") ||
-    text.includes("el carmen")
+    text.includes("mahates")
   ) {
     return { name: "Peaje Gambote", oneWay: 12600 };
   }
-
-  // Peaje Turbaco: suspensión vigente Cat I/II (referencia $5.800)
   if (text.includes("turbaco") || text.includes("arjona")) {
     return {
       name: null,
@@ -113,86 +260,120 @@ function detectBolivarToll(
       note: "Peaje Turbaco Cat. I/II con cobro suspendido (si se reactiva, sumar $5.800 por trayecto).",
     };
   }
-
   return { name: null, oneWay: 0 };
 }
 
 /**
- * Calcula el costo estimado de transporte IDA Y VUELTA desde Sede El Nuevo Bosque (Cartagena)
- * basado en distancia vial y tarifas de referencia 2026 (Decreto 0051 de 2026 DATT Cartagena).
+ * Calcula el costo de transporte desde/hacia ALTO BOSQUE (Cartagena):
+ * 1) Si coincide con un barrio/sector del Tarifario Interno SOLPROSIG (Decreto 0051 del 20/02/2026),
+ *    usa la tarifa oficial interna de Ida y Vuelta + recargo interno configurable (%).
+ * 2) Si no coincide con ningún barrio listado, calcula por distancia vial desde Alto Bosque.
  */
 export function calculateCartagenaRoundTripTransport(
   location: MapLocation | { latitude: number; longitude: number; label?: string; municipality?: string } | null | undefined,
   options?: {
     mode?: TransportVehicleMode;
     nightSurcharge?: boolean;
+    destinoNombre?: string;
+    internalSurchargePct?: number;
   },
 ): CartagenaTransportEstimate | null {
-  if (!hasCoordinates(location)) return null;
+  const hasCoords = hasCoordinates(location);
+  const labelText = [
+    options?.destinoNombre || "",
+    location?.label || "",
+    location?.municipality || "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const matched = matchAltoBosqueDestination(labelText);
+  if (!hasCoords && !matched) return null;
 
   const mode: TransportVehicleMode = options?.mode ?? "TAXI_APP";
   const nightSurcharge = Boolean(options?.nightSurcharge);
+  const internalSurchargePct = Math.max(0, Number(options?.internalSurchargePct) || 0);
+  const surchargeFactor = 1 + internalSurchargePct / 100;
 
-  const straightKm = haversineKm(
-    CARTAGENA_BASE_COORDS.latitude,
-    CARTAGENA_BASE_COORDS.longitude,
-    location.latitude,
-    location.longitude,
-  );
-  const distanceOneWayKm = Math.max(0.8, Number((straightKm * ROAD_FACTOR).toFixed(1)));
+  let distanceOneWayKm = 0;
+  if (hasCoords) {
+    const straightKm = haversineKm(
+      CARTAGENA_BASE_COORDS.latitude,
+      CARTAGENA_BASE_COORDS.longitude,
+      location.latitude,
+      location.longitude,
+    );
+    distanceOneWayKm = Math.max(0.8, Number((straightKm * ROAD_FACTOR).toFixed(1)));
+  }
   const distanceRoundTripKm = Number((distanceOneWayKm * 2).toFixed(1));
 
-  const labelText = `${location.municipality || ""} ${location.label || ""}`;
-  const toll = detectBolivarToll(location, labelText);
+  const toll = detectBolivarToll(hasCoords ? location : null, labelText, matched);
 
-  let oneWayFare = 0;
-  let modeLabel = "Taxi / App (Auxiliar / Facilitador)";
+  let baseIda = 0;
+  let baseVuelta = 0;
+  let modeLabel = "Taxi / App (Tarifario Alto Bosque)";
   let nightPerTrip = 0;
 
-  if (mode === "MOTO_AUXILIAR") {
-    modeLabel = "Moto / Diligencia auxiliar";
-    // Mínima $6.000 hasta 3 km + $1.300/km adicional
-    const extraKm = Math.max(0, distanceOneWayKm - 3);
-    oneWayFare = roundTo500(6000 + extraKm * 1300);
-    nightPerTrip = nightSurcharge ? 1000 : 0;
-  } else if (mode === "VAN_EQUIPOS") {
-    modeLabel = "Vehículo / Van con equipos";
-    // Base $22.000 hasta 3 km + $3.600/km adicional
-    const extraKm = Math.max(0, distanceOneWayKm - 3);
-    oneWayFare = roundTo500(22000 + extraKm * 3600);
-    nightPerTrip = nightSurcharge ? 2500 : 0;
+  if (matched) {
+    // Escala según modalidad respecto a la tarifa oficial taxi del Tarifario Alto Bosque
+    const modeMultiplier =
+      mode === "MOTO_AUXILIAR" ? 0.55 : mode === "VAN_EQUIPOS" ? 1.45 : 1;
+    baseIda = roundTo500(matched.tarifaIda * modeMultiplier * surchargeFactor);
+    baseVuelta = roundTo500(matched.tarifaVuelta * modeMultiplier * surchargeFactor);
+    modeLabel =
+      mode === "MOTO_AUXILIAR"
+        ? "Moto / Diligencia auxiliar"
+        : mode === "VAN_EQUIPOS"
+          ? "Vehículo / Van con equipos SST"
+          : "Taxi / App (Tarifario Alto Bosque)";
+    nightPerTrip = nightSurcharge
+      ? mode === "VAN_EQUIPOS"
+        ? 2500
+        : mode === "MOTO_AUXILIAR"
+          ? 1000
+          : 1100
+      : 0;
   } else {
-    // TAXI_APP · Referencia Decreto 0051 de 2026 DATT Cartagena:
-    // Mínima $12.250 (hasta 3 km) + $2.700/km adicional (ej. Mamonal ~13 km ≈ $39.500, Zona Norte ~16 km ≈ $47.500)
-    modeLabel = "Taxi oficial / App (Auxiliar / Facilitador)";
     const extraKm = Math.max(0, distanceOneWayKm - 3);
-    oneWayFare = distanceOneWayKm <= 3 ? 12250 : roundTo500(12250 + extraKm * 2700);
-    // Decreto 0051 de 2026: recargo nocturno 7:00 p.m. - 5:00 a.m. = $1.100
-    nightPerTrip = nightSurcharge ? 1100 : 0;
+    if (mode === "MOTO_AUXILIAR") {
+      modeLabel = "Moto / Diligencia auxiliar";
+      baseIda = roundTo500((6000 + extraKm * 1300) * surchargeFactor);
+      nightPerTrip = nightSurcharge ? 1000 : 0;
+    } else if (mode === "VAN_EQUIPOS") {
+      modeLabel = "Vehículo / Van con equipos SST";
+      baseIda = roundTo500((22000 + extraKm * 3600) * surchargeFactor);
+      nightPerTrip = nightSurcharge ? 2500 : 0;
+    } else {
+      modeLabel = "Taxi / App (Auxiliar / Facilitador)";
+      baseIda = roundTo500((distanceOneWayKm <= 3 ? 12250 : 12250 + extraKm * 2700) * surchargeFactor);
+      nightPerTrip = nightSurcharge ? 1100 : 0;
+    }
+    baseVuelta = baseIda;
   }
 
-  const returnFare = oneWayFare;
-  // Motos no pagan peaje en Colombia
-  const tollOneWay = mode === "MOTO_AUXILIAR" ? 0 : toll.oneWay;
+  // En el tarifario interno (Zonas 1-10 urbanas), no sumar peaje urbano salvo destinos explícitos fuera del perímetro
+  const tollOneWay =
+    mode === "MOTO_AUXILIAR" || (matched && !["Zona 11"].includes(matched.zona))
+      ? 0
+      : toll.oneWay;
   const tollRoundTrip = tollOneWay * 2;
   const nightSurchargeRoundTrip = nightPerTrip * 2;
-  const totalRoundTrip = oneWayFare + returnFare + tollRoundTrip + nightSurchargeRoundTrip;
+  const totalRoundTrip = baseIda + baseVuelta + tollRoundTrip + nightSurchargeRoundTrip;
 
-  const referenceNote =
-    toll.note ||
-    (mode === "TAXI_APP"
-      ? "Referencia Decreto 0051 de 2026 DATT Cartagena (mínima $12.250 · nocturno $1.100 desde 7:00 p.m.)."
-      : mode === "MOTO_AUXILIAR"
-        ? "Referencia transporte ligero/auxiliar en Cartagena (sin peajes)."
-        : "Referencia vehículo de carga liviana / equipos SST ida y vuelta desde El Nuevo Bosque.");
+  const referenceNote = matched
+    ? `Tarifario interno Alto Bosque (${matched.zona} · ${matched.destino}, Decreto 0051 del 20/02/2026${internalSurchargePct > 0 ? ` + ${internalSurchargePct}% recargo interno` : ""}).`
+    : toll.note ||
+      `Cálculo por distancia desde Alto Bosque (${distanceOneWayKm} km · Decreto 0051 de 2026${internalSurchargePct > 0 ? ` + ${internalSurchargePct}% recargo` : ""}).`;
 
   return {
     distanceOneWayKm,
     distanceRoundTripKm,
     mode,
     modeLabel,
-    oneWayFare,
-    returnFare,
+    matchedTariff: matched,
+    internalSurchargePct,
+    oneWayFare: baseIda,
+    returnFare: baseVuelta,
     tollName: tollOneWay > 0 ? toll.name : null,
     tollOneWay,
     tollRoundTrip,
@@ -202,53 +383,4 @@ export function calculateCartagenaRoundTripTransport(
   };
 }
 
-export const CARTAGENA_REFERENCE_ZONES_2026 = [
-  {
-    codigo: "CTG-URB-CERCANO",
-    nombre: "Cartagena Urbana Cercana (El Bosque, Manga, Pie de la Popa, Zaragocilla)",
-    distanciaIdaKm: "2 – 5 km",
-    taxiIdaVuelta: "$24.500 – $35.000",
-    vanIdaVuelta: "$44.000 – $58.000",
-    peajes: "Sin peaje",
-  },
-  {
-    codigo: "CTG-CENTRO-BOCA",
-    nombre: "Centro Histórico, Bocagrande, Castillogrande, Crespo, Aeropuerto",
-    distanciaIdaKm: "6 – 9 km",
-    taxiIdaVuelta: "$41.000 – $57.000",
-    vanIdaVuelta: "$66.000 – $88.000",
-    peajes: "Sin peaje",
-  },
-  {
-    codigo: "CTG-MAMONAL",
-    nombre: "Zona Industrial de Mamonal (Km 1 – Km 12) y Pasacaballos",
-    distanciaIdaKm: "10 – 17 km",
-    taxiIdaVuelta: "$63.000 – $96.000",
-    vanIdaVuelta: "$94.000 – $145.000",
-    peajes: "Sin peaje hasta Mamonal ($25.600 I/V si cruza Pasacaballos)",
-  },
-  {
-    codigo: "CTG-ZONA-NORTE",
-    nombre: "Zona Norte (Manzanillo, Serena del Mar, Terminal Norte, Zona Franca)",
-    distanciaIdaKm: "14 – 22 km",
-    taxiIdaVuelta: "$84.000 – $102.000",
-    vanIdaVuelta: "$123.000 – $180.000",
-    peajes: "$44.400 I/V si cruza Peaje Marahuaco",
-  },
-  {
-    codigo: "BOL-TURBACO",
-    nombre: "Turbaco y Conurbación (intermunicipal)",
-    distanciaIdaKm: "14 – 18 km",
-    taxiIdaVuelta: "$75.000 – $96.000",
-    vanIdaVuelta: "$120.000 – $155.000",
-    peajes: "Peaje Turbaco Cat. I/II suspendido (ref. $11.600 I/V)",
-  },
-  {
-    codigo: "BOL-ARJONA-BAYUNCA",
-    nombre: "Arjona, Bayunca, Clemencia, Gambote",
-    distanciaIdaKm: "24 – 38 km",
-    taxiIdaVuelta: "$135.000 – $210.000",
-    vanIdaVuelta: "$195.000 – $295.000",
-    peajes: "$25.200 I/V (Peaje Bayunca o Gambote)",
-  },
-] as const;
+export const CARTAGENA_REFERENCE_ZONES_2026 = ALTO_BOSQUE_ZONE_SUMMARY;

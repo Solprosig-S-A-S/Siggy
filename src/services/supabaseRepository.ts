@@ -75,6 +75,10 @@ const STORAGE_KEYS = {
   PAQUETES_SURA: "siggy_v45_paquetes_auditoria_sura",
 };
 
+const facilitatorDirectoryColumns = "id,user_id,nombre_completo,linea_operativa,especialidad,licencia_sst_numero,telefono,email,municipio_base,tarifa_hora,calificacion_promedio,activo,creado_en,technical_level";
+const facilitatorPaymentColumns = ["documento_identidad", "tipo_documento", "rut_numero", "regimen_tributario",
+  "banco_nombre", "tipo_cuenta_bancaria", "numero_cuenta_bancaria", "titular_cuenta", "eps_nombre", "arl_nombre", "afp_nombre"] as const;
+
 function readLocal<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -274,6 +278,7 @@ export const SupabaseEnterpriseRepository = {
     source: "SUPABASE_LIVE_POSTGRES" | "LOCAL_PERSISTENT_ENGINE";
   }> {
     const assertAccount = captureAccountGuard();
+    const isOpsOrAdmin = !identity?.role || ["gerencia_general", "admin_operaciones"].includes(identity.role);
     const localState = {
       bancoRag: (() => {
         const stored = readLocal<DinamicaRagItem[]>(STORAGE_KEYS.BANCO_RAG, []);
@@ -288,21 +293,30 @@ export const SupabaseEnterpriseRepository = {
       paquetesSura: readLocal<PaqueteAuditoriaSuraRecord[]>(STORAGE_KEYS.PAQUETES_SURA, []),
       trainingDiffs: readLocal<AiTrainingDiffRecord[]>(STORAGE_KEYS.TRAINING_DIFFS, []),
     };
+    if (!isOpsOrAdmin) {
+      localState.facilitadores = localState.facilitadores.map(person => {
+        const directory = { ...person };
+        for (const column of facilitatorPaymentColumns) delete (directory as Partial<FacilitadorConPila>)[column];
+        return { ...directory, documento_identidad: "" };
+      });
+      writeLocal(STORAGE_KEYS.FACILITADORES, localState.facilitadores);
+    }
 
     if (identity?.role === "facilitador_externo") {
       const client = getSupabaseClient();
       const empty = { ...localState, bancoRag: [], catalogoInsumos: [], zonasTransporte: [], cotizaciones: [], ordenesLogistica: [], bandejaOperaciones: [], paquetesSura: [], trainingDiffs: [] };
       if (!client) return { ...empty, facilitadores: [], facilitatorAgenda: [], source: "LOCAL_PERSISTENT_ENGINE" };
-      const [people, pila, agenda] = await Promise.all([
-        client.from("facilitadores").select("*").eq("user_id", identity.id).eq("activo", true),
+      const [people, pila, agenda, payments] = await Promise.all([
+        client.from("facilitadores").select(facilitatorDirectoryColumns).eq("user_id", identity.id).eq("activo", true),
         client.from("validaciones_seguridad_social").select("*").eq("facilitador_id", identity.facilitatorId || "00000000-0000-0000-0000-000000000000").order("periodo_mes_anio", { ascending: false }),
         client.rpc("get_my_facilitator_agenda"),
+        client.rpc("get_facilitator_payment_profiles"),
       ]);
       assertAccount();
       if (getAccountScope() !== identity.id) throw new Error("La cuenta activa cambio durante la consulta.");
       if (people.error || pila.error || agenda.error) throw new Error("No se pudo consultar tu agenda y tus soportes. No se cargaron datos de otras personas.");
       const period = bogotaDate().slice(0, 7);
-      const facilitadores = (people.data || []).map((person: any) => { const support = (pila.data || []).find((row: any) => row.facilitador_id === person.id && row.periodo_mes_anio === period); return { ...person, pila_periodo: support?.periodo_mes_anio || "", numero_planilla_pila: support?.numero_planilla_pila || "", arl_afiliada: support?.arl_afiliada || "", eps_afiliada: support?.eps_afiliada || "", soporte_pago_url: support?.soporte_pago_url || "", verificado_por_operaciones: !!support?.verificado_por_operaciones, bloqueado_para_servicio: !support || !!support.bloqueado_para_servicio }; });
+      const facilitadores = (people.data || []).map((person: any) => { const support = (pila.data || []).find((row: any) => row.facilitador_id === person.id && row.periodo_mes_anio === period); const payment = Array.isArray(payments.data) ? payments.data.find(row => row.id === person.id) : undefined; return { documento_identidad: "", ...person, ...payment, pila_periodo: support?.periodo_mes_anio || "", numero_planilla_pila: support?.numero_planilla_pila || "", arl_afiliada: support?.arl_afiliada || "", eps_afiliada: support?.eps_afiliada || "", soporte_pago_url: support?.soporte_pago_url || "", verificado_por_operaciones: !!support?.verificado_por_operaciones, bloqueado_para_servicio: !support || !!support.bloqueado_para_servicio }; });
       await Promise.all(facilitadores.map(async (person: FacilitadorConPila) => { if (!person.soporte_pago_url) return; try { person.soporte_pago_url = await resolveStoredFileUrl(person.soporte_pago_url); } catch { assertAccount(); } }));
       assertAccount();
       const facilitatorAgenda = (agenda.data || []) as FacilitatorAgendaItem[];
@@ -317,22 +331,22 @@ export const SupabaseEnterpriseRepository = {
     try {
       const supabase = getSupabaseClient();
       if (!supabase) return { ...localState, source: "LOCAL_PERSISTENT_ENGINE" };
-      const isOpsOrAdmin = !identity?.role || ["gerencia_general", "admin_operaciones"].includes(identity.role);
       const isDirection = !identity?.role || identity.role === "gerencia_general";
       const canSeeLudica = !identity?.role || ["gerencia_general", "admin_operaciones", "ludica_vivencial"].includes(identity.role);
       const canSeeTecnica = !identity?.role || ["gerencia_general", "admin_operaciones", "tecnica_higiene"].includes(identity.role);
       const emptyRes = Promise.resolve({ data: [] as any[], error: null });
-      const [zonasRes, insumosRes, diffsRes, dinamicasRes, tecnicasRes, facilitadoresRes, pilaRes, quotesRes, ordersRes, packagesRes] = await Promise.all([
+      const [zonasRes, insumosRes, diffsRes, dinamicasRes, tecnicasRes, facilitadoresRes, pilaRes, quotesRes, ordersRes, packagesRes, payments] = await Promise.all([
         supabase.from("zonas_transporte").select("*").eq("activo", true),
         supabase.from("insumos_catalogo").select("*").eq("activo", true),
         isDirection ? supabase.from("ai_training_diffs").select("*").order("creado_en", { ascending: false }).limit(30) : emptyRes,
         canSeeLudica ? supabase.from("dinamicas_ludicas").select("*").eq("activo", true) : emptyRes,
         canSeeTecnica ? supabase.from("servicios_tecnicos_no_ludicos").select("*").eq("activo", true) : emptyRes,
-        supabase.from("facilitadores").select("*").eq("activo", true),
+        supabase.from("facilitadores").select(facilitatorDirectoryColumns).eq("activo", true),
         supabase.from("validaciones_seguridad_social").select("*").order("periodo_mes_anio", { ascending: false }),
         supabase.rpc("get_my_quotations"),
         isOpsOrAdmin ? supabase.from("ordenes_logistica_insumos").select("*, cotizaciones(codigo_consecutivo, municipio_destino, empresas(nombre_razon_social))") : emptyRes,
         isOpsOrAdmin ? supabase.from("auditoria_sura_paquetes").select("*, cotizaciones(codigo_consecutivo, empresas(nombre_razon_social)), facilitadores(nombre_completo), validaciones_seguridad_social(numero_planilla_pila)") : emptyRes,
+        isOpsOrAdmin ? supabase.rpc("get_facilitator_payment_profiles") : emptyRes,
       ]);
       assertAccount();
       const actual = (response: { data: any[] | null; error: unknown }) => response.error ? [] : (response.data ?? []).filter(row => !isDemoRecord(row));
@@ -348,10 +362,11 @@ export const SupabaseEnterpriseRepository = {
         duracion_sugerida_min: Number(row.horas_minimas) * 60, fases_cronograma: [], requerimientos_empresa: [], insumos_skus: [], fotos_referencia_urls: [],
       }));
       const currentPeriod = bogotaDate().slice(0, 7);
+      const paymentById = new Map(actual(payments).map(row => [row.id, row]));
       const people: FacilitadorConPila[] = actual(facilitadoresRes).map(row => {
         const pila = actual(pilaRes).find(item => item.facilitador_id === row.id && item.periodo_mes_anio === currentPeriod);
         return {
-          ...row, pila_periodo: pila?.periodo_mes_anio ?? "", numero_planilla_pila: pila?.numero_planilla_pila ?? "",
+          documento_identidad: "", ...row, ...paymentById.get(row.id), pila_periodo: pila?.periodo_mes_anio ?? "", numero_planilla_pila: pila?.numero_planilla_pila ?? "",
           arl_afiliada: pila?.arl_afiliada ?? "", eps_afiliada: pila?.eps_afiliada ?? "", soporte_pago_url: isOpsOrAdmin ? (pila?.soporte_pago_url ?? "") : "",
           verificado_por_operaciones: Boolean(pila?.verificado_por_operaciones), bloqueado_para_servicio: !pila || Boolean(pila.bloqueado_para_servicio)
         };

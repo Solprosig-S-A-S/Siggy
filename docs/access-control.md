@@ -16,6 +16,8 @@ No hay contraseñas compartidas de la aplicación, selección manual de roles, a
 
 El servidor comprueba el usuario real de Supabase y `app_user_access.active` en cada solicitud protegida. Las políticas RLS consultan el mismo registro. El navegador vuelve a comprobar permisos al recuperar el foco y cada minuto; al cambiar de perfil se remonta el espacio de trabajo. Las tareas pendientes se detienen si cambia la identidad o el perfil.
 
+El directorio compartido de facilitadores ofrece los campos operativos. El RPC `get_facilitator_payment_profiles` entrega los datos de pago a Dirección, Operaciones y al facilitador de su propia ficha activa. Dirección y Operaciones registran las evaluaciones, con autor y período asignados por PostgreSQL. `get_facilitator_scores` calcula la puntuación en el servidor. El desglose financiero se devuelve a Dirección y Operaciones. Aplica las migraciones `20261209000001` y `20261209000002` antes de publicar los clientes que usan esos RPC.
+
 Los borradores, archivos y colas del navegador se separan por cuenta y perfil. No se importan automáticamente los borradores anónimos de versiones anteriores. Esto no elimina esos datos anteriores ni convierte el almacenamiento local en una copia compartida.
 
 ## Activación del entorno
