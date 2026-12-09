@@ -5,7 +5,10 @@
 import React, { useEffect, useState } from "react";
 import { InsumoHomologado, OrdenLogisticaRecord, ZonaTransporte } from "../types/enterprise";
 import { formatCOPCurrency } from "../lib/supabase";
-import { CARTAGENA_REFERENCE_ZONES_2026 } from "../services/cartagenaTransportCalculator";
+import {
+  ALTO_BOSQUE_TARIFF_TABLE,
+  ALTO_BOSQUE_ZONE_SUMMARY,
+} from "../services/cartagenaTransportCalculator";
 import { ModuloCarritoBodega } from "./ModuloCarritoBodega";
 
 export interface BodegaPresetTarget {
@@ -51,6 +54,7 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
   }, [initialBodegaTarget?.requestKey, initialBodegaTarget?.eventId, initialBodegaTarget?.consecutivoSiggy]);
   const [logisticaFilterState, setLogisticaFilterState] = useState<string>("TODOS");
   const [logisticaSearchQuery, setLogisticaSearchQuery] = useState<string>("");
+  const [tariffSearch, setTariffSearch] = useState<string>("");
   const [editingZonaId, setEditingZonaId] = useState<string | null>(null);
   const [editTarifaVal, setEditTarifaVal] = useState<number>(0);
 
@@ -332,7 +336,7 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
             </div>
             <div className="panel-body">
               <p className="text-muted" style={{ fontSize: 12.5 }}>
-                <strong>Sede Operativa Base: El Nuevo Bosque (Cartagena).</strong> Tarifas editables y configurables según condiciones de desplazamiento hacia Mamonal, Manga, conurbación Bolívar o corredor Caribe.
+                <strong>Sede Operativa Base: Alto Bosque (Cartagena).</strong> Tarifas editables y configurables según condiciones de desplazamiento hacia Mamonal, Manga, Zona Norte, conurbación Bolívar o corredor Caribe.
               </p>
               <div className="table-touch-container">
                 <table className="financial-breakdown-table">
@@ -428,37 +432,96 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
 
               <details style={{ marginTop: 16 }}>
                 <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 700, color: "var(--ink-primary)" }}>
-                  Guía de referencia ida y vuelta · Cartagena y Bolívar 2026 (Decreto 0051 DATT + peajes)
+                  Tarifario Interno de Transporte · SOLPROSIG S.A.S. (Base Alto Bosque · Zonas 1 a 11)
                 </summary>
                 <p className="text-muted" style={{ fontSize: 12, margin: "8px 0 10px" }}>
-                  Referencia desde <strong>Sede El Nuevo Bosque</strong>: carrera mínima oficial taxi 2026 <strong>$12.250</strong> ($24.500 I/V) · recargo nocturno (7:00 p.m. – 5:00 a.m.) <strong>+$1.100</strong> por trayecto. El Cotizador calcula automáticamente estos valores según el punto exacto en el mapa.
+                  Referencia interna desde/hacia <strong>Alto Bosque – Cartagena</strong> basada en el <strong>Decreto 0051 del 20 de febrero de 2026</strong> (Cuadro I: Centro y viceversa, aplicado como referencia interna para Alto Bosque; no corresponde a una matriz DATT publicada específicamente para Alto Bosque). Recargo nocturno (7:00 p.m. – 5:00 a.m.): <strong>+$1.100</strong> por trayecto.
                 </p>
-                <div className="table-touch-container">
-                  <table className="financial-breakdown-table">
-                    <thead>
-                      <tr>
-                        <th>Zona / Corredor</th>
-                        <th>Distancia ida</th>
-                        <th>Taxi / App (Ida y Vuelta)</th>
-                        <th>Van / Equipos (Ida y Vuelta)</th>
-                        <th>Peajes Bolívar 2026</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {CARTAGENA_REFERENCE_ZONES_2026.map((ref) => (
-                        <tr key={ref.codigo}>
-                          <td>
-                            <strong>{ref.nombre}</strong>
-                            <div className="mono-code text-muted" style={{ fontSize: 10.5 }}>{ref.codigo}</div>
-                          </td>
-                          <td className="mono-code">{ref.distanciaIdaKm}</td>
-                          <td className="mono-code"><strong>{ref.taxiIdaVuelta}</strong></td>
-                          <td className="mono-code">{ref.vanIdaVuelta}</td>
-                          <td style={{ fontSize: 11.5 }}>{ref.peajes}</td>
+
+                <div style={{ marginBottom: 14 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Resumen por Zona (Zonas 1 a 11)</div>
+                  <div className="table-touch-container">
+                    <table className="financial-breakdown-table">
+                      <thead>
+                        <tr>
+                          <th>Zona</th>
+                          <th>Tarifa base por trayecto</th>
+                          <th>Sectores principales incluidos</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {ALTO_BOSQUE_ZONE_SUMMARY.map((ref) => (
+                          <tr key={ref.zona}>
+                            <td className="mono-code"><strong>{ref.zona}</strong></td>
+                            <td className="mono-code"><strong>{formatCOPCurrency(ref.tarifaMinima)}</strong></td>
+                            <td style={{ fontSize: 11.5 }}>{ref.nota}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                    <strong style={{ fontSize: 12 }}>Buscador por barrio o sector ({ALTO_BOSQUE_TARIFF_TABLE.length} destinos)</strong>
+                    <input
+                      type="text"
+                      className="input-clean"
+                      style={{ maxWidth: 280, fontSize: 12, height: 32, padding: "4px 10px" }}
+                      placeholder="Buscar barrio o zona (ej. Mamonal, Zona 6, Barú)..."
+                      value={tariffSearch}
+                      onChange={(e) => setTariffSearch(e.target.value)}
+                    />
+                  </div>
+                  <div className="table-touch-container">
+                    <table className="financial-breakdown-table">
+                      <thead>
+                        <tr>
+                          <th>Barrio / Sector</th>
+                          <th>Zona</th>
+                          <th>Ida (Alto Bosque → Destino)</th>
+                          <th>Vuelta (Destino → Alto Bosque)</th>
+                          <th>Total I/V</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(() => {
+                          const q = tariffSearch.trim().toLowerCase();
+                          const filtered = q
+                            ? ALTO_BOSQUE_TARIFF_TABLE.filter(
+                                (r) =>
+                                  r.destino.toLowerCase().includes(q) ||
+                                  r.zona.toLowerCase().includes(q),
+                              )
+                            : ALTO_BOSQUE_TARIFF_TABLE.slice(0, 15);
+                          if (filtered.length === 0) {
+                            return (
+                              <tr>
+                                <td colSpan={5} className="text-muted" style={{ textAlign: "center", padding: 14 }}>
+                                  No se encontraron barrios que coincidan con "{tariffSearch}".
+                                </td>
+                              </tr>
+                            );
+                          }
+                          return filtered.map((row) => (
+                            <tr key={`${row.zona}-${row.destino}`}>
+                              <td><strong>{row.destino}</strong></td>
+                              <td className="mono-code">{row.zona}</td>
+                              <td className="mono-code">{formatCOPCurrency(row.tarifaIda)}</td>
+                              <td className="mono-code">{formatCOPCurrency(row.tarifaVuelta)}</td>
+                              <td className="mono-code"><strong>{formatCOPCurrency(row.tarifaIda + row.tarifaVuelta)}</strong></td>
+                            </tr>
+                          ));
+                        })()}
+                      </tbody>
+                    </table>
+                  </div>
+                  {!tariffSearch.trim() && (
+                    <p className="text-muted" style={{ fontSize: 11, marginTop: 6 }}>
+                      Mostrando los primeros 15 destinos. Usa el buscador para consultar cualquiera de los {ALTO_BOSQUE_TARIFF_TABLE.length} barrios y sectores del tarifario.
+                    </p>
+                  )}
                 </div>
               </details>
             </div>

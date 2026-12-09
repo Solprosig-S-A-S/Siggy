@@ -13,7 +13,39 @@ No se asigna ningún marcador por defecto. La vista inicial de Colombia sirve pa
 - La copia local de la propuesta también recibe los cambios del calendario. Si no hay conexión, el evento queda en su cola de sincronización; no se anuncia como compartido.
 - La agenda y el portal del facilitador abren OpenStreetMap con el marcador en esas coordenadas. Los documentos muestran el lugar y las coordenadas.
 
-La ubicación no crea una tarifa de transporte. El municipio debe coincidir con una zona real registrada; si el nombre geográfico difiere del catálogo, confirma el municipio utilizado por la operación. Un cambio de lugar queda pendiente de revisión económica antes del despacho.
+El municipio debe coincidir con una zona real registrada. Si el nombre geográfico difiere del catálogo, confirma el municipio utilizado por la operación. Un cambio de lugar queda pendiente de revisión económica antes del despacho.
+
+## Presupuesto de transporte en Cartagena
+
+En **Cotizador → Matriz de presupuesto → Estimar transporte → Cuota diaria**, Operaciones o Dirección selecciona el tipo de recorrido, la cantidad de vehículos, los trayectos diarios y los días. La referencia inicial es **$50.000 COP por vehículo al día** para dos carreras urbanas habituales. Puedes usarla antes de definir el punto exacto. Si el destino ya está identificado como Mamonal, se sugiere su referencia industrial.
+
+| Tipo de recorrido | Por trayecto | Por día con dos trayectos | Referencia usada para presupuestar |
+| --- | ---: | ---: | --- |
+| Urbano corto | $15.000 | $30.000 | El decreto fija $12.250 de Centro a Manga o Bocagrande. inDrive publica de $10.000 a $15.000 de la Ciudad Amurallada a San Felipe. |
+| Urbano habitual | $25.000 | **$50.000** | El decreto fija $18.250 de Centro a Nuevo Bosque, $23.500 a Los Alpes y $25.500 a El Recreo. Uber Taxi publica $22.280 para un viaje promedio de 16 minutos. |
+| Urbano extendido | $35.000 | $70.000 | El decreto fija $30.600 de Centro a La Boquilla o El Pozón. El trayecto Aeropuerto–Bocagrande, de $34.400, sirve como comparación, aunque para el aeropuerto se consulta el precio específico. |
+| Mamonal o Pasacaballos | $50.000 | $100.000 | El decreto fija $47.300 desde el Centro a la zona industrial y $51.600 desde la Terminal. |
+
+Son importes internos de presupuesto de diciembre de 2026, elegidos a partir de tarifas por zona y referencias de mercado. El taxi regulado tiene un recargo nocturno de $1.100 por carrera entre las 7 p. m. y las 5 a. m. En mayo de 2026, un usuario de DiDi reportó unos $9.000 de Manga al Centro fuera de hora pico y $29.000 del aeropuerto a Manga. En diciembre de 2024, El Universal documentó una cotización de inDrive de $24.000 para un desplazamiento que el usuario solía pagar a $12.000. Son observaciones puntuales. Los días de alta demanda conviene consultar el viaje antes de confirmar. [Decreto 0051 de 2026, págs. 3, 6–9, 11–12 y 20](https://www.transitocartagena.gov.co/links/decretos_resoluciones/DECRETO%20%20No%200051-FEB%20%20%20-20-2026.pdf) · [Alcaldía de Cartagena](https://www.cartagena.gov.co/noticias/distrito-fija-nuevas-tarifas-para-el-servicio-publico-taxi-cartagena) · [Uber Taxi Cartagena](https://www.uber.com/co/es/r/cities/taxi/cartagena-de-indias-bolivar-co/) · [inDrive Cartagena](https://indrive.com/es-co/cities/cartagena-de-indias) · [Foro r/cartagena](https://www.reddit.com/r/cartagena/comments/1toleq2/ubers_in_cartegena_getting_from_the_airport_to_el/) · [El Universal](https://www.eluniversal.com.co/cartagena/2024/12/28/plataformas-de-transportes-cobrando-el-doble-usuarios-se-quejan/)
+
+En **Por ruta** el destino viene del lugar de la actividad y se selecciona la salida. **Calcular ruta por carretera** obtiene distancia y duración de cada tramo. También se pueden introducir los datos de Google Maps. La referencia urbana opcional utiliza las cuotas por trayecto de la tabla. Clasifica como corto hasta 5 km y 20 minutos, habitual hasta 10 km y 35 minutos, y extendido hasta 20 km y 60 minutos. Son criterios de presupuesto de SIGGY para carro urbano. Fuera de esos límites se requiere un precio consultado.
+
+Para confirmar una carrera, consulta **UberX**, **inDrive en carro**, **DiDi Express** o el **taxi regulado** para el punto de recogida, destino y horario. Registra el precio de cada sentido por separado. Para una ruta específica de Mamonal, utiliza el precio de la portería exacta. Si el mapa solo muestra coordenadas, activa **Zona industrial, aeropuerto o viaje fuera de la ciudad**. [Estimador de Uber](https://www.uber.com/co/es/price-estimate/) · [Tarifas de inDrive](https://indrive.com/es-co/help/passengers/how-fares-are-calculated) · [Ayuda de DiDi](https://web.didiglobal.com/co/centro-de-ayuda/pasajero/)
+
+La cuota diaria suma el valor de los trayectos y los cargos identificados por vehículo al día, y lo multiplica por los días y los vehículos. La modalidad por ruta suma ida, regreso si aplica y cargos identificados, por vehículo. La partida entra como estimada y requiere confirmar su costo y después el presupuesto. Si se mueve el destino de un borrador, el sistema retira el importe anterior de la partida vinculada y pide revisarla.
+
+### Alto Bosque y Mamonal
+
+Se usó el Parque Alto Bosque como salida y dos puntos públicos de referencia en el corredor de Mamonal. Las distancias y duraciones son rutas en carro por la red vial, consultadas el 9 de diciembre de 2026 con OSRM. Los tiempos corresponden al perfil del motor y pueden cambiar con el tráfico y la portería. [Parque Alto Bosque, EPA](https://epacartagena.gov.co/web/wp-content/uploads/2022/10/INFORME%20DE%20GESTI%C3%93N%201%20de%20julio%20al%2015%20de%20septiembre%202021.pdf#page=19) · [Puntos en Mamonal, EPA](https://epacartagena.gov.co/web/wp-content/uploads/2025/08/INFORME-DE-GESTION-DE-INVERSION-A-JUNIO-30-DE-2025-%20EPA%20CARTAGENA.pdf#page=118) · [Datos © OpenStreetMap contributors](https://www.openstreetmap.org/copyright) · [Mejorar el mapa](https://www.openstreetmap.org/fixthemap)
+
+| Referencia en Mamonal | Ida | Regreso | Ruta de ida en carro |
+| --- | ---: | ---: | --- |
+| Km 3 · Transporte del Caribe | 7,17 km / 16 min | 6,21 km / 14 min | [OpenStreetMap](https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=10.3958333%2C-75.52%3B10.359107%2C-75.505031) |
+| Polideportivo Mexichem | 12,11 km / 21 min | 12,00 km / 21 min | [OpenStreetMap](https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=10.3958333%2C-75.52%3B10.328728%2C-75.504651) |
+
+En diciembre de 2022, un representante de conductores de inDrive reportó $30.000 COP para una carrera habitual hacia Mamonal y $40.000 con los trancones. El artículo no identifica un origen o una portería para esos importes. Uber publicó en 2016 un recargo histórico para Mamonal sobre tiempo y distancia. Las dos referencias ayudan a explicar por qué conviene cotizar este corredor por acceso y horario. Para confirmar el presupuesto usa una consulta reciente en cada sentido. [El Universal](https://www.eluniversal.com.co/cartagena/2022/12/22/por-las-nubes-quejas-por-costos-de-indriver-en-temporada-navidena/?outputType=amp) · [Uber, publicación de 2016](https://www.uber.com/co/es/newsroom/nuevas-tarifas-en-cartagena/)
+
+La consulta automática requiere desplegar la función `transport-route` y configurar `OSRM_ROUTING_URL` en Supabase con un servicio HTTPS compatible con [OSRM](https://project-osrm.org/docs/v26.6.1/http), habilitado para uso comercial y con cobertura vial en Cartagena. La función envía únicamente ambos puntos al proveedor al pulsar el botón. Los tiempos del motor representan el perfil de conducción configurado. Si el proveedor aún no está activo, los enlaces de Google Maps y la entrada manual siguen disponibles.
 
 ## Proveedores
 

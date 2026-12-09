@@ -7,7 +7,7 @@ import React, { useEffect, useMemo, useState, useRef } from "react";
 import { CuentaCobroFacilitador, FacilitadorConPila } from "../types/enterprise";
 import { CuentasCobroService } from "../services/cuentasCobroService";
 import {
-  computeFacilitatorScorecard,
+  type FacilitatorScorecard,
   FacilitatorScoreService,
   type FacilitatorScoreLogEntry,
 } from "../services/facilitatorScoreService";
@@ -97,16 +97,24 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
   const [activeSubTab, setActiveSubTab] = useState<"CUENTAS_COBRO" | "PILA_OCR" | "DESEMPENO" | "BANDEJA_SURA">(homeSection?.section === "PILA_OCR" ? "PILA_OCR" : "CUENTAS_COBRO");
   const [cuentasResumen, setCuentasResumen] = useState<CuentaCobroFacilitador[]>([]);
   const [scoreLogsAll, setScoreLogsAll] = useState<FacilitatorScoreLogEntry[]>([]);
+  const [scores, setScores] = useState<FacilitatorScorecard[]>([]);
   useEffect(() => {
     if (activeSubTab !== "PILA_OCR" && activeSubTab !== "DESEMPENO") return;
     let alive = true;
     void CuentasCobroService.getCuentasCobro()
       .then((rows) => { if (alive) setCuentasResumen(rows); })
       .catch(() => {});
-    void FacilitatorScoreService.getAllScoreHistory()
-      .then((rows) => { if (alive) setScoreLogsAll(rows); })
-      .catch(() => {});
-    return () => { alive = false; };
+    const refreshScores = () => {
+      void FacilitatorScoreService.getAllScoreHistory()
+        .then((rows) => { if (alive) setScoreLogsAll(rows); })
+        .catch(() => {});
+      void FacilitatorScoreService.getScores()
+        .then((rows) => { if (alive) setScores(rows); })
+        .catch(() => { if (alive) setScores([]); });
+    };
+    refreshScores();
+    window.addEventListener("siggy_facilitator_scores_updated", refreshScores);
+    return () => { alive = false; window.removeEventListener("siggy_facilitator_scores_updated", refreshScores); };
   }, [activeSubTab]);
 
   const facilitatorLoadMap = useMemo(() => {
@@ -333,15 +341,16 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
       {/* SUB-PESTAÑA 2B: DESEMPEÑO, PUNTUACIÓN Y QUEJAS DE FACILITADORES */}
       {activeSubTab === "DESEMPENO" && (() => {
         const ranked = facilitadores
-          .map((f) => {
+          .flatMap((f) => {
             const logs = scoreLogsAll.filter((l) => l.facilitador_id === f.id);
-            const card = computeFacilitatorScorecard(f, calendarEvents, cuentasResumen, logs);
+            const card = scores.find(row => row.facilitatorId === f.id);
+            if (!card) return [];
             const merits = logs.filter((l) => l.puntos > 0).length;
             const negatives = logs.filter((l) => l.puntos < 0).length;
             const complaints = logs.filter(
               (l) => l.puntos < 0 && (l.categoria === "SATISFACCION_CLIENTE" || l.tipo === "NO_CONFORMIDAD"),
             ).length;
-            return { person: f, card, merits, negatives, complaints, logsCount: logs.length };
+            return [{ person: f, card, merits, negatives, complaints, logsCount: logs.length }];
           })
           .sort((a, b) => b.card.score - a.card.score);
         const avgScore = ranked.length
@@ -397,7 +406,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                     {ranked.length === 0 ? (
                       <tr>
                         <td colSpan={6} style={{ textAlign: "center", padding: "24px 14px" }}>
-                          No hay facilitadores registrados todavía.
+                          No hay puntuaciones confirmadas para mostrar.
                         </td>
                       </tr>
                     ) : (
@@ -715,10 +724,10 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                       </div>
                       {(() => {
                         const load = facilitatorLoadMap.get(f.id);
-                        const card = computeFacilitatorScorecard(f, calendarEvents, cuentasResumen, []);
+                        const card = scores.find(row => row.facilitatorId === f.id);
                         return (
                           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
-                            <span
+                            {card && <span
                               style={{
                                 fontSize: 10.5,
                                 fontWeight: 700,
@@ -730,7 +739,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                               title="Puntuación operativa (clic en el nombre para ver historial completo)"
                             >
                               {card.score}/100 · {card.levelLabel}
-                            </span>
+                            </span>}
                             {load && load.upcoming > 0 && (
                               <span
                                 style={{

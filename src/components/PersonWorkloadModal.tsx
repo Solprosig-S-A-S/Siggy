@@ -10,7 +10,7 @@ import { hasCoordinates } from "../../supabase/functions/_shared/location.ts";
 import { InventarioTechService } from "../services/inventarioTechService";
 import { CuentasCobroService } from "../services/cuentasCobroService";
 import {
-  computeFacilitatorScorecard,
+  type FacilitatorScorecard,
   FacilitatorScoreService,
   type FacilitatorScoreLogEntry,
   type ScoreEventCategory,
@@ -25,8 +25,6 @@ interface PersonWorkloadModalProps {
   quotes: CotizacionGuardadaRecord[];
   canSeeFinancials: boolean;
   canEvaluate?: boolean;
-  actorId?: string | null;
-  actorName?: string | null;
   onOpenEvent: (eventId: string) => void;
   onOpenTechnical?: (workspaceId: string, assignmentId: string) => void;
   onOpenQuote?: (quote: CotizacionGuardadaRecord) => void;
@@ -61,8 +59,6 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
   quotes,
   canSeeFinancials,
   canEvaluate = false,
-  actorId,
-  actorName,
   onOpenEvent,
   onOpenTechnical,
   onOpenQuote,
@@ -73,6 +69,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
   const [devices, setDevices] = useState<DispositivoTecnologico[]>([]);
   const [bills, setBills] = useState<CuentaCobroFacilitador[]>([]);
   const [scoreLog, setScoreLog] = useState<FacilitatorScoreLogEntry[]>([]);
+  const [scorecard, setScorecard] = useState<FacilitatorScorecard>();
   const [activeTab, setActiveTab] = useState<"OPERACION" | "PUNTUACION">("OPERACION");
   const [showEvalForm, setShowEvalForm] = useState(false);
   const [evalType, setEvalType] = useState<ScoreEventType>("POSITIVO");
@@ -119,6 +116,10 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
         if (alive) setScoreLog(rows);
       })
       .catch(() => {});
+
+    void FacilitatorScoreService.getScores(person.id)
+      .then(([card]) => { if (alive) setScorecard(card); })
+      .catch(() => { if (alive) setScorecard(undefined); });
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -383,17 +384,6 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
     return items;
   }, [person, currentPeriod, upcomingEvents, overdueEvents, personEvents, personQuotes, bills, onOpenUsers, onOpenPila, onOpenBilling, onOpenEvent]);
 
-  const scorecard = useMemo(
-    () => (person ? computeFacilitatorScorecard(person, events, bills, scoreLog) : null),
-    [person, events, bills, scoreLog],
-  );
-
-  useEffect(() => {
-    if (!person || !scorecard || !canEvaluate) return;
-    if (person.puntuacion_actual === scorecard.score && person.nivel_desempeno === scorecard.level) return;
-    void FacilitatorScoreService.persistScoreSnapshot(person.id, scorecard.score, scorecard.level);
-  }, [person?.id, scorecard?.score, scorecard?.level, canEvaluate]);
-
   const handleSaveEvaluation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!person || !evalReason.trim() || savingEval) return;
@@ -412,13 +402,11 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
         categoria: evalCategory,
         puntos: signedPoints,
         motivo: evalReason.trim(),
-        registrado_por: actorId ?? null,
-        registrado_por_nombre: actorName ?? "Dirección / Operaciones",
       });
-      const nextLog = [saved, ...scoreLog];
-      setScoreLog(nextLog);
-      const nextCard = computeFacilitatorScorecard(person, events, bills, nextLog);
-      await FacilitatorScoreService.persistScoreSnapshot(person.id, nextCard.score, nextCard.level);
+      setScoreLog(previous => [saved, ...previous.filter(row => row.id !== saved.id)]);
+      const [card] = await FacilitatorScoreService.getScores(person.id).catch(() => []);
+      setScorecard(card);
+      window.dispatchEvent(new Event("siggy_facilitator_scores_updated"));
       setEvalReason("");
       setShowEvalForm(false);
     } catch (err) {
@@ -428,7 +416,8 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
     }
   };
 
-  if (!person || !scorecard) return null;
+  if (!person) return null;
+  const scoreColor = scorecard?.levelColor ?? "var(--ink-secondary)";
 
   const missingCount = flowChecks.filter((c) => c.status === "missing").length;
   const warningCount = flowChecks.filter((c) => c.status === "warning").length;
@@ -472,11 +461,11 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
                 fontWeight: 700,
                 padding: "3px 9px",
                 borderRadius: 999,
-                background: `${scorecard.levelColor}18`,
-                color: scorecard.levelColor,
+                background: scorecard ? `${scoreColor}18` : "var(--bg-surface-subtle)",
+                color: scoreColor,
               }}
             >
-              {scorecard.score}/100 · {scorecard.levelLabel}
+              {scorecard ? `${scorecard.score}/100 · ${scorecard.levelLabel}` : "Puntuación sin confirmar"}
             </span>
             <span
               className="status-pill"
@@ -521,7 +510,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
             style={{ fontSize: 12, padding: "6px 12px" }}
             onClick={() => setActiveTab("PUNTUACION")}
           >
-            Puntuación, quejas e historial ({scorecard.score}/100)
+            Puntuación, quejas e historial
           </button>
         </div>
 
@@ -531,8 +520,8 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
             style={{
               padding: "14px 16px",
               borderRadius: 12,
-              border: `1px solid ${scorecard.levelColor}33`,
-              background: `${scorecard.levelColor}0a`,
+              border: "1px solid var(--border-hairline)",
+              background: "var(--bg-surface-subtle)",
               display: "grid",
               gap: 10,
             }}
@@ -542,7 +531,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
                 <div style={{ fontSize: 10.5, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--ink-secondary)" }}>
                   Puntuación de desempeño SIGGY
                 </div>
-                <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 2 }}>
+                {scorecard && <div style={{ display: "flex", alignItems: "baseline", gap: 10, marginTop: 2 }}>
                   <strong style={{ fontSize: 28, color: scorecard.levelColor, fontVariantNumeric: "tabular-nums" }}>
                     {scorecard.score}
                     <span style={{ fontSize: 14, fontWeight: 600, opacity: 0.7 }}>/100</span>
@@ -559,7 +548,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
                   >
                     {scorecard.levelLabel}
                   </span>
-                </div>
+                </div>}
               </div>
               {canEvaluate && (
                 <button
@@ -576,10 +565,10 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
             <div style={{ height: 7, borderRadius: 999, background: "rgba(15, 23, 42, 0.1)", overflow: "hidden" }}>
               <div
                 style={{
-                  width: `${scorecard.score}%`,
+                  width: `${scorecard?.score ?? 0}%`,
                   height: "100%",
                   borderRadius: 999,
-                  background: scorecard.levelColor,
+                  background: scoreColor,
                   transition: "width 0.3s ease",
                 }}
               />
@@ -681,7 +670,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
               </form>
             )}
 
-            <details style={{ fontSize: 12 }}>
+            {scorecard && scorecard.breakdown.length > 0 && <details style={{ fontSize: 12 }}>
               <summary style={{ cursor: "pointer", fontWeight: 600, color: "var(--ink-secondary)" }}>
                 Ver cómo se calcula esta puntuación ({scorecard.breakdown.length} factores)
               </summary>
@@ -693,7 +682,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
                 {scorecard.breakdown.map((b, idx) => (
                   <div key={idx} style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 11.5 }}>
                     <span>
-                      <strong>{b.label}</strong> — <span className="text-muted">{b.detail}</span>
+                      <strong>{b.label}</strong>
                     </span>
                     <strong style={{ color: b.points > 0 ? "#0f766e" : "#b91c1c", whiteSpace: "nowrap" }}>
                       {b.points > 0 ? `+${b.points}` : b.points}
@@ -701,7 +690,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
                   </div>
                 ))}
               </div>
-            </details>
+            </details>}
 
             {scoreLog.length > 0 && (
               <div style={{ borderTop: "1px solid var(--border-hairline)", paddingTop: 8 }}>

@@ -38,7 +38,53 @@ function find(node, predicate) {
   return predicate(node) ? node : find(node.props?.children, predicate);
 }
 
+function checkTransportBudget() {
+  const { estimateUrbanCarFare, budgetTransportCost, isMamonalRoute, cartagenaTransportRates } = load("src/services/transportEstimate.ts");
+  const { transportDestinationKey } = load("supabase/functions/_shared/location.ts");
+  const { hasConfirmedQuotationBudget } = load("supabase/functions/_shared/quotationBudgetGate.ts");
+  const { readRoadRouteRequest, roadLeg, roadRouteUrl } = load("supabase/functions/_shared/roadRoute.ts");
+  const { invalidateMovedTransport, readQuoteBudget, newBudgetRow, budgetCosts } = load("src/services/quoteBudget.ts");
+  const departure = { latitude: 10.4, longitude: -75.49 };
+  const destination = { latitude: 10.42, longitude: -75.55 };
+  assert.equal(estimateUrbanCarFare(0, 12), null);
+  assert.equal(estimateUrbanCarFare(2, 8), 15_000);
+  assert.equal(estimateUrbanCarFare(8, 20), 25_000);
+  assert.equal(estimateUrbanCarFare(8, 45), 35_000);
+  assert.equal(estimateUrbanCarFare(21, 60), null);
+  assert.equal(cartagenaTransportRates.urbano.perRide * 2, 50_000);
+  assert.equal(cartagenaTransportRates.mamonal.perRide * 2, 100_000);
+  assert.equal(budgetTransportCost(18_200, 24_100, 3_050), 45_350);
+  assert.equal(budgetTransportCost(18_200, 0, 0), 18_200);
+  assert.equal(isMamonalRoute(null, { label: "Portería Mamonal km 3", municipality: "Cartagena" }), true);
+  assert.equal(isMamonalRoute({ label: "Zona Franca La Candelaria", municipality: "Cartagena" }, null), true);
+  assert.equal(isMamonalRoute({ label: "Mamonal Plaza", municipality: "Cartagena" }, { label: "Barrio La Candelaria", municipality: "Cartagena" }), false);
+  assert.equal(readRoadRouteRequest({ origin: departure, destination: departure, roundTrip: false }), null);
+  assert.equal(readRoadRouteRequest({ origin: departure, destination, roundTrip: true })?.roundTrip, true);
+  const roadUrl = roadRouteUrl("https://routes.example/osrm", destination, departure);
+  assert.equal(roadUrl.pathname, "/osrm/route/v1/driving/-75.5500000,10.4200000;-75.4900000,10.4000000");
+  assert.equal(roadUrl.searchParams.get("radiuses"), "300;300");
+  assert.throws(() => roadRouteUrl("http://routes.example", departure, destination));
+  assert.equal(roadLeg({ distanceMeters: 8_000, durationSeconds: Infinity }), null);
+  const transport = { ...newBudgetRow("transporte"), description: "Transporte en carro", quantity: 2, unitCost: 52_000,
+    transportDestination: transportDestinationKey(destination) };
+  const travelBudget = readQuoteBudget({ clientAmount: null, rows: [transport], reviewed: true });
+  const { financial } = budgetCosts(travelBudget, "ARL_SURA");
+  assert.equal(financial.costoTransporte, 104_000);
+  const saved = { activity_location: destination, canal: "ARL_SURA", requires_financial_review: false,
+    propuesta_tecnica_payload: { flujo_presupuesto: true }, propuesta_economica_payload: { matriz_presupuesto: travelBudget, matriz_generada: "generada" },
+    subtotal_insumos: 0, subtotal_honorarios: 0, costo_transporte: 104_000, subtotal_operativo: 104_000, total_propuesta: financial.totalPropuesta };
+  assert.equal(hasConfirmedQuotationBudget(saved), true);
+  assert.equal(hasConfirmedQuotationBudget({ ...saved, activity_location: departure }), false);
+  assert.equal(invalidateMovedTransport(travelBudget, destination), travelBudget);
+  const staleTravel = invalidateMovedTransport(travelBudget, departure);
+  assert.equal(staleTravel.reviewed, false);
+  assert.equal(staleTravel.rows[0].unitCost, null);
+  assert.equal(staleTravel.rows[0].quantity, 2);
+  assert.equal(budgetCosts(staleTravel, "ARL_SURA").valid, false);
+}
+
 (async () => {
+  checkTransportBudget();
   const seed = load("tests/fixtures/enterprise.ts");
   const { setAccountScope } = load("src/lib/accountStorage.ts");
   const { saveQuoteLocally, mergeSavedQuotes } = load("src/services/quoteDraftService.ts");

@@ -58,6 +58,9 @@ verify_jwt = true
 [functions.gemini-gateway]
 verify_jwt = true
 
+[functions.transport-route]
+verify_jwt = true
+
 [functions.manage-users]
 verify_jwt = true
 

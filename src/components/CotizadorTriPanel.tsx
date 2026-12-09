@@ -37,6 +37,7 @@ import {
 import { InventarioTechService } from "../services/inventarioTechService";
 import { formatCOPCurrency } from "../lib/supabase";
 import {
+  ALTO_BOSQUE_TARIFF_TABLE,
   calculateCartagenaRoundTripTransport,
   type TransportVehicleMode,
 } from "../services/cartagenaTransportCalculator";
@@ -313,6 +314,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const [transportNightIda, setTransportNightIda] = useState(false);
   const [transportNightVuelta, setTransportNightVuelta] = useState(false);
   const [includeVuelta, setIncludeVuelta] = useState(true);
+  const [selectedBarrio, setSelectedBarrio] = useState<string>("");
+  const [internalSurchargePct, setInternalSurchargePct] = useState<number>(0);
   const [customIda, setCustomIda] = useState<number | null>(null);
   const [customVuelta, setCustomVuelta] = useState<number | null>(null);
 
@@ -321,16 +324,20 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
       calculateCartagenaRoundTripTransport(activityLocation, {
         mode: transportIdaMode,
         nightSurcharge: transportNightIda,
+        destinoNombre: selectedBarrio,
+        internalSurchargePct,
       }),
-    [activityLocation, transportIdaMode, transportNightIda],
+    [activityLocation, transportIdaMode, transportNightIda, selectedBarrio, internalSurchargePct],
   );
   const vueltaEstimate = React.useMemo(
     () =>
       calculateCartagenaRoundTripTransport(activityLocation, {
         mode: transportVueltaMode,
         nightSurcharge: transportNightVuelta,
+        destinoNombre: selectedBarrio,
+        internalSurchargePct,
       }),
-    [activityLocation, transportVueltaMode, transportNightVuelta],
+    [activityLocation, transportVueltaMode, transportNightVuelta, selectedBarrio, internalSurchargePct],
   );
   const suggestedIda = idaEstimate
     ? idaEstimate.oneWayFare + idaEstimate.tollOneWay + Math.round(idaEstimate.nightSurchargeRoundTrip / 2)
@@ -1559,25 +1566,111 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <CoordinateLocationPicker key={consecutivoActual || "borrador"} value={activityLocation} onChange={onLocationChange} disabled={locationLocked || (budgetFlow && budgetLocked)} focusCartagena />
               {locationLocked && <p className="text-muted" style={{ fontSize: 12 }}>Esta propuesta ya está agendada. Modifica el lugar desde el calendario para conservar la misma ubicación en ambos.</p>}
               <p className="text-muted" style={{ fontSize: 12, marginTop: 4 }}>Ubicación seleccionada en tiempo real: <strong>{municipioZona || "Selecciona el punto en el mapa de Cartagena"}</strong></p>
-              {municipioZona && !matchedZonaTransporte.id && canSeeFinancials && !budgetFlow && <p className="text-muted" style={{ fontSize: 12 }}>Recorrido seleccionado en el mapa en tiempo real desde Sede El Nuevo Bosque. Ajusta la tarifa directamente abajo si aplica.</p>}
+              {municipioZona && !matchedZonaTransporte.id && canSeeFinancials && !budgetFlow && <p className="text-muted" style={{ fontSize: 12 }}>Recorrido seleccionado en el mapa en tiempo real desde Base Alto Bosque. Ajusta barrio, recargo interno o tarifa directamente abajo si aplica.</p>}
 
-              {/* TARIFA DE TRANSPORTE SEPARADA EN IDA Y VUELTA DESDE SEDE EL NUEVO BOSQUE */}
+              {/* TARIFA DE TRANSPORTE SEPARADA EN IDA Y VUELTA DESDE BASE ALTO BOSQUE (SOLPROSIG) */}
               {canSeeFinancials && !budgetFlow && (
               <div style={{ background: "var(--bg-surface-subtle)", padding: "12px 14px", borderRadius: "var(--radius-subtle)", border: "1px solid var(--border-hairline)", marginTop: 10, display: "grid", gap: 10 }}>
                 <div className="field-label" style={{ marginBottom: 0, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                  <span>Transporte separado: Ida y Vuelta (desde El Nuevo Bosque)</span>
+                  <span>Transporte separado: Ida y Vuelta (Base Alto Bosque)</span>
                   <strong style={{ color: "var(--sura-blue)", fontSize: 15 }}>
                     Total: {formatCOPCurrency(financialBreakdown.costoTransporte)}
                   </strong>
                 </div>
 
+                {/* SELECTOR DE BARRIO / SECTOR DEL TARIFARIO ALTO BOSQUE + RECARGO INTERNO (%) */}
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 128px", gap: 8, alignItems: "end" }}>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                    <span>Barrio / sector (Tarifario Interno Alto Bosque · Zonas 1–11)</span>
+                    <input
+                      type="text"
+                      list="alto-bosque-destinos"
+                      className="input-clean"
+                      style={{ fontSize: 12.5, height: 34, padding: "4px 8px" }}
+                      placeholder="Ej. Mamonal, Manga, Bocagrande, Trece de Junio, Barú..."
+                      value={selectedBarrio}
+                      onChange={(e) => {
+                        const nextBarrio = e.target.value;
+                        setSelectedBarrio(nextBarrio);
+                        setCustomIda(null);
+                        setCustomVuelta(null);
+                        const nextIdaEst = calculateCartagenaRoundTripTransport(activityLocation, {
+                          mode: transportIdaMode,
+                          nightSurcharge: transportNightIda,
+                          destinoNombre: nextBarrio,
+                          internalSurchargePct,
+                        });
+                        const nextVueltaEst = calculateCartagenaRoundTripTransport(activityLocation, {
+                          mode: transportVueltaMode,
+                          nightSurcharge: transportNightVuelta,
+                          destinoNombre: nextBarrio,
+                          internalSurchargePct,
+                        });
+                        if (nextIdaEst && setCostoTransportePersonalizado) {
+                          const nextI = nextIdaEst.oneWayFare + nextIdaEst.tollOneWay + Math.round(nextIdaEst.nightSurchargeRoundTrip / 2);
+                          const nextV = includeVuelta && nextVueltaEst
+                            ? nextVueltaEst.returnFare + nextVueltaEst.tollOneWay + Math.round(nextVueltaEst.nightSurchargeRoundTrip / 2)
+                            : 0;
+                          setCostoTransportePersonalizado(nextI + nextV);
+                        }
+                      }}
+                    />
+                    <datalist id="alto-bosque-destinos">
+                      {ALTO_BOSQUE_TARIFF_TABLE.map((row) => (
+                        <option key={`${row.zona}-${row.destino}`} value={row.destino}>
+                          {row.zona} · Ida {formatCOPCurrency(row.tarifaIda)} / Vuelta {formatCOPCurrency(row.tarifaVuelta)}
+                        </option>
+                      ))}
+                    </datalist>
+                  </label>
+                  <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11.5, fontWeight: 600 }}>
+                    <span>Recargo interno (%)</span>
+                    <input
+                      type="number"
+                      className="input-clean"
+                      style={{ fontSize: 12.5, height: 34, padding: "4px 8px", fontWeight: 700 }}
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={internalSurchargePct}
+                      onChange={(e) => {
+                        const nextPct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                        setInternalSurchargePct(nextPct);
+                        setCustomIda(null);
+                        setCustomVuelta(null);
+                        const nextIdaEst = calculateCartagenaRoundTripTransport(activityLocation, {
+                          mode: transportIdaMode,
+                          nightSurcharge: transportNightIda,
+                          destinoNombre: selectedBarrio,
+                          internalSurchargePct: nextPct,
+                        });
+                        const nextVueltaEst = calculateCartagenaRoundTripTransport(activityLocation, {
+                          mode: transportVueltaMode,
+                          nightSurcharge: transportNightVuelta,
+                          destinoNombre: selectedBarrio,
+                          internalSurchargePct: nextPct,
+                        });
+                        if (nextIdaEst && setCostoTransportePersonalizado) {
+                          const nextI = nextIdaEst.oneWayFare + nextIdaEst.tollOneWay + Math.round(nextIdaEst.nightSurchargeRoundTrip / 2);
+                          const nextV = includeVuelta && nextVueltaEst
+                            ? nextVueltaEst.returnFare + nextVueltaEst.tollOneWay + Math.round(nextVueltaEst.nightSurchargeRoundTrip / 2)
+                            : 0;
+                          setCostoTransportePersonalizado(nextI + nextV);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+
                 {idaEstimate && (
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6, fontSize: 12 }}>
                     <strong style={{ color: "var(--ink-primary)" }}>
-                      Distancia estimada: {idaEstimate.distanceOneWayKm} km por trayecto ({includeVuelta ? `${idaEstimate.distanceRoundTripKm} km I/V` : `${idaEstimate.distanceOneWayKm} km solo ida`})
+                      {idaEstimate.matchedTariff
+                        ? `${idaEstimate.matchedTariff.zona} · ${idaEstimate.matchedTariff.destino}${idaEstimate.distanceOneWayKm > 0 ? ` (${idaEstimate.distanceOneWayKm} km)` : ""}`
+                        : `Distancia estimada: ${idaEstimate.distanceOneWayKm} km por trayecto (${includeVuelta ? `${idaEstimate.distanceRoundTripKm} km I/V` : `${idaEstimate.distanceOneWayKm} km solo ida`})`}
                     </strong>
                     <span className="status-pill" data-tone="safe" style={{ fontSize: 10.5 }}>
-                      Tarifa Cartagena 2026
+                      {idaEstimate.matchedTariff ? "Tarifario Alto Bosque · Dec. 0051/2026" : "Tarifa Cartagena 2026"}
                     </span>
                   </div>
                 )}
@@ -1597,7 +1690,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                       <strong style={{ color: "#0f766e" }}>1. Trayecto de IDA</strong>
-                      <span className="text-muted" style={{ fontSize: 11 }}>Base → Destino</span>
+                      <span className="text-muted" style={{ fontSize: 11 }}>Alto Bosque → Destino</span>
                     </div>
                     <select
                       className="input-clean"
@@ -1610,6 +1703,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                         const nextEst = calculateCartagenaRoundTripTransport(activityLocation, {
                           mode: nextMode,
                           nightSurcharge: transportNightIda,
+                          destinoNombre: selectedBarrio,
+                          internalSurchargePct,
                         });
                         if (nextEst && setCostoTransportePersonalizado) {
                           const nextIda = nextEst.oneWayFare + nextEst.tollOneWay + Math.round(nextEst.nightSurchargeRoundTrip / 2);
@@ -1633,6 +1728,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                           const nextEst = calculateCartagenaRoundTripTransport(activityLocation, {
                             mode: transportIdaMode,
                             nightSurcharge: nextNight,
+                            destinoNombre: selectedBarrio,
+                            internalSurchargePct,
                           });
                           if (nextEst && setCostoTransportePersonalizado) {
                             const nextIda = nextEst.oneWayFare + nextEst.tollOneWay + Math.round(nextEst.nightSurchargeRoundTrip / 2);
@@ -1691,7 +1788,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                             setCostoTransportePersonalizado?.(effectiveIda + nextVuelta);
                           }}
                         />
-                        Incluir vuelta
+                        Destino → Alto Bosque
                       </label>
                     </div>
                     <select
@@ -1706,6 +1803,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                         const nextEst = calculateCartagenaRoundTripTransport(activityLocation, {
                           mode: nextMode,
                           nightSurcharge: transportNightVuelta,
+                          destinoNombre: selectedBarrio,
+                          internalSurchargePct,
                         });
                         if (nextEst && includeVuelta && setCostoTransportePersonalizado) {
                           const nextV = nextEst.returnFare + nextEst.tollOneWay + Math.round(nextEst.nightSurchargeRoundTrip / 2);
@@ -1730,6 +1829,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                           const nextEst = calculateCartagenaRoundTripTransport(activityLocation, {
                             mode: transportVueltaMode,
                             nightSurcharge: nextNight,
+                            destinoNombre: selectedBarrio,
+                            internalSurchargePct,
                           });
                           if (nextEst && includeVuelta && setCostoTransportePersonalizado) {
                             const nextV = nextEst.returnFare + nextEst.tollOneWay + Math.round(nextEst.nightSurchargeRoundTrip / 2);

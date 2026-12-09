@@ -4,6 +4,8 @@ import type { CanalCliente } from "../types/enterprise";
 import { budgetCosts, evaluateBudgetOption, budgetKinds, budgetNumber, budgetSuggestions, newBudgetRow, type BudgetOption, type BudgetRow, type QuoteBudget } from "../services/quoteBudget";
 import type { QuoteIdea } from "../services/geminiProposalService";
 import { budgetMarketSource, type BudgetMarketReference } from "../../supabase/functions/_shared/budgetMarket.ts";
+import { transportDestinationKey, type MapLocation } from "../../supabase/functions/_shared/location.ts";
+import { TransportEstimate } from "./TransportEstimate";
 import "./QuoteBudgetPlanner.css";
 
 const emptyBudget: QuoteBudget = { clientAmount: null, rows: [], reviewed: false };
@@ -12,6 +14,7 @@ const cop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP",
 
 interface Props {
   plan: QuoteBudget | null;
+  activityLocation: MapLocation | null;
   channel: CanalCliente;
   categories: string[];
   historyCount: number;
@@ -26,7 +29,7 @@ interface Props {
   suggest: (clientAmount: number | null) => Promise<unknown[]>;
 }
 
-export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, brief, onBriefChange, getMarketReferences, suggestOptions, readOnly, onChange, suggest, suggestIdeas, chooseIdea }: Props) {
+export function QuoteBudgetPlanner({ plan, activityLocation, channel, categories, historyCount, brief, onBriefChange, getMarketReferences, suggestOptions, readOnly, onChange, suggest, suggestIdeas, chooseIdea }: Props) {
   const categoriesId = useId();
   const [suggestions, setSuggestions] = useState<BudgetRow[]>([]);
   const [ideas, setIdeas] = useState<QuoteIdea[]>([]);
@@ -36,7 +39,10 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
   const [message, setMessage] = useState("");
   const [useMarket, setUseMarket] = useState(false);
   const [marketResult, setMarketResult] = useState<BudgetMarketReference[] | null>(null);
+  const [showTransport, setShowTransport] = useState(false);
   const current = plan ?? emptyBudget;
+  const transportRows = current.rows.flatMap((row, index) => row.kind === "transporte"
+    ? [{ id: row.id, label: row.description || `Partida ${index + 1}`, quantity: row.quantity }] : []);
   const { financial, valid, pending: rowsPending } = budgetCosts(current, channel);
   const comparisons = options.map(option => ({ option, ...evaluateBudgetOption(option, channel, current.clientAmount) }));
   const completePrices = comparisons.filter(entry => !entry.incomplete).map(entry => entry.financial.totalPropuesta);
@@ -46,7 +52,7 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
   const remaining = current.clientAmount === null ? null : current.clientAmount - financial.totalPropuesta;
   const update = (patch: Partial<QuoteBudget>) => onChange({ ...current, ...patch, reviewed: false });
   const updateRow = (id: string, patch: Partial<BudgetRow>) => update({
-    rows: current.rows.map(row => row.id === id ? { ...row, ...patch } : row),
+    rows: current.rows.map(row => row.id === id ? { ...row, ...patch, ...(patch.kind && patch.kind !== "transporte" ? { transportDestination: undefined } : {}) } : row),
   });
   const addRow = (row: BudgetRow) => update({ rows: [...current.rows, row] });
   const requestSuggestions = async () => {
@@ -207,10 +213,24 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
           <div className="quote-budget-actions">
             <button type="button" className="action-btn-outline" disabled={current.rows.length >= 100}
               onClick={() => addRow(newBudgetRow())}>Agregar recurso</button>
+            <button type="button" className="action-btn-outline" aria-expanded={showTransport && !readOnly}
+              disabled={pending !== null || (current.rows.length >= 100 && !transportRows.length)}
+              onClick={() => setShowTransport(value => !value)}>Estimar transporte</button>
             <button type="button" className="action-btn-outline" disabled={pending !== null || current.rows.length >= 100}
               onClick={() => void requestSuggestions()}>{pending === "resources" ? "Consultando IA…" : "Estimar recursos con IA"}</button>
           </div>
         </div>
+        {showTransport && !readOnly && <TransportEstimate key={transportDestinationKey(activityLocation)} destination={activityLocation}
+              transportRows={transportRows} canAddRow={current.rows.length < 100}
+              onApply={({ rowId, description, quantity, unitCost }) => {
+                const values = { description, quantity, unitCost, category: "Transporte en carro", estimate: true,
+                  transportDestination: transportDestinationKey(activityLocation) || undefined };
+                if (rowId && transportRows.some(row => row.id === rowId)) updateRow(rowId, values);
+                else if (!rowId && current.rows.length < 100) addRow({ ...newBudgetRow("transporte"), ...values });
+                else return;
+                setShowTransport(false);
+                setMessage("Estimado de transporte cargado. Revisa y confirma el costo en su partida.");
+              }} />}
         {current.rows.length === 0 && <p className="quote-budget-empty">Agrega un recurso o carga una propuesta de la IA para empezar.</p>}
         {current.rows.length > 0 && <div className="quote-budget-scroll" role="region" aria-label="Editar partidas del presupuesto" tabIndex={0}>
           <table className="quote-budget-table">

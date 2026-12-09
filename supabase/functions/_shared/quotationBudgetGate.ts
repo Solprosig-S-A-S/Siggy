@@ -1,3 +1,5 @@
+import { transportDestinationKey } from "./location.ts";
+
 export const maxPersistedQuoteTotal = 9_999_999_999.99;
 
 export function priceFromDirectCost(subtotalOperativo: number, channel: "ARL_SURA" | "PARTICULAR") {
@@ -15,6 +17,7 @@ export function priceFromDirectCost(subtotalOperativo: number, channel: "ARL_SUR
 
 export function hasConfirmedQuotationBudget(quote: {
   canal?: string;
+  activity_location?: unknown;
   requires_financial_review?: boolean;
   propuesta_tecnica_payload?: { flujo_presupuesto?: boolean };
   propuesta_economica_payload?: { matriz_presupuesto?: { reviewed?: boolean; rows?: unknown }; matriz_generada?: string };
@@ -33,14 +36,16 @@ export function hasConfirmedQuotationBudget(quote: {
 
   const costs = { material: 0, otro: 0, personal: 0, transporte: 0 };
   const ids = new Set<string>();
+  const destination = transportDestinationKey(quote.activity_location);
   for (const candidate of matrix.rows) {
     if (!candidate || typeof candidate !== "object") return false;
-    const { id, kind, quantity, unitCost, estimate, description, level } = candidate;
+    const { id, kind, quantity, unitCost, estimate, description, level, transportDestination } = candidate;
     if (typeof id !== "string" || !id || ids.has(id) || !Object.hasOwn(costs, kind) ||
       typeof description !== "string" || !description.trim() || estimate !== false ||
       !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100_000 ||
       !Number.isSafeInteger(unitCost) || unitCost < 0 || unitCost > maxPersistedQuoteTotal ||
-      (kind === "personal" && (typeof level !== "string" || !level.trim()))) return false;
+      (kind === "personal" && (typeof level !== "string" || !level.trim())) ||
+      (transportDestination !== undefined && (kind !== "transporte" || !destination || transportDestination !== destination))) return false;
     ids.add(id);
     costs[kind as keyof typeof costs] += quantity * unitCost;
   }
