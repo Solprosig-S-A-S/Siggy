@@ -6,6 +6,9 @@ import { hasCoordinates } from "./location.ts";
 
 export const DOCUMENT_BLUE = "#193d66", DOCUMENT_INK = "#273747", DOCUMENT_MUTED = "#617181";
 const TOP = 96, BOTTOM = 55, MARGIN = 42, MAX_PAGES = 60;
+const wholeCop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
+const fractionalCop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (value: number) => (Number.isInteger(value) ? wholeCop : fractionalCop).format(value);
 export interface SceneText {
   id: string; rootId: string; label: string; text: string; editKey?: string;
   page: number; x: number; y: number; width: number; height: number;
@@ -167,7 +170,6 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
     }
     if (variant === "commercial") {
       section("financial", "Resumen económico", settings.publicScope ? "02" : "01");
-      const money = (value: number) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(value);
       add("tax-base", "Base gravable " + money(input.liquidacion.baseGravable), { label: "Base gravable" });
       add("tax", "IVA (" + input.liquidacion.ivaPorcentaje + "%) " + money(input.liquidacion.valorIva), { label: "IVA" });
       add("grand-total", "Total " + money(input.liquidacion.totalPropuesta), { fontSize: 15, bold: true, color: DOCUMENT_BLUE, label: "Total" });
@@ -211,7 +213,6 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
     }
   } else {
     section("financial", "Detalle de la propuesta", "01");
-    const money = (value: number) => new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }).format(value);
     if (input.canal === "ARL_SURA") add("commercial-recipient", `Documento de gestión dirigido al gestor del convenio ${input.nombreArl || "ARL"}.`, { fontSize: 8.5, color: DOCUMENT_MUTED, label: "Destinatario de la propuesta económica" });
     if (!input.quoteFromBudget) add("financial-basis", `Honorarios: ${input.duracionHoras} horas × ${money(input.liquidacion.tarifaHora)} × factor de aforo ${input.liquidacion.factorAforo}.`, { fontSize: 9, color: DOCUMENT_MUTED, label: "Cálculo de honorarios" });
     const rows: Array<[string, string]> = [
@@ -232,8 +233,10 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
     add("commercial-activity", input.dinamica.titulo, { bold: true, label: "Servicio cotizado" });
     if (input.quoteFromBudget) {
       (input.equipoPrevisto ?? []).forEach((text, index) => add("commercial-team-" + index, text, { fontSize: 10, gap: 5, label: "Personal previsto" }));
-    } else add("commercial-facilitator", `Facilitador: ${input.facilitador.nombre_completo || "Por asignar"}`, { label: "Facilitador" });
-    add("commercial-transport", `Transporte: ${input.zonaTransporte.nombre_zona || input.municipioDestino}. ${input.zonaTransporte.proveedor_transporte_nombre || "Proveedor por asignar"}`, { label: "Coordinación de transporte" });
+    } else {
+      add("commercial-facilitator", `Facilitador: ${input.facilitador.nombre_completo || "Por asignar"}`, { label: "Facilitador" });
+      add("commercial-transport", `Transporte: ${input.zonaTransporte.nombre_zona || input.municipioDestino}. ${input.zonaTransporte.proveedor_transporte_nombre || "Proveedor por asignar"}`, { label: "Coordinación de transporte" });
+    }
     input.insumosIncluidos.forEach((item, index) => add(`commercial-supply-${index}`, `${item.cantidad} × ${item.nombre_insumo}${item.sku ? " (" + item.sku + ")" : ""}  /  ${money(item.subtotal)}${item.proveedor_principal ? `\nProveedor: ${item.proveedor_principal}` : ""}`, { fontSize: 9.5, gap: 6, label: `Material ${index + 1}` }));
   }
   anchors.appendix = { page, y: y + 12 };

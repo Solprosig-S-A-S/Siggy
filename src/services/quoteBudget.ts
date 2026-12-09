@@ -26,6 +26,7 @@ const rowSchema = z.object({
   level: z.string().max(100),
   estimate: z.boolean(),
   transportDestination: z.string().regex(/^-?\d{1,3}\.\d{7},-?\d{1,3}\.\d{7}$/).optional(),
+  transportProvisional: z.literal(true).optional(),
 });
 const experienceSchema = z.object({
   title: z.string().trim().min(1).max(100),
@@ -75,11 +76,12 @@ export function readQuoteBudget(value: unknown): QuoteBudget | null {
 
 export function invalidateMovedTransport(plan: QuoteBudget | null, destination: MapLocation | null): QuoteBudget | null {
   const key = transportDestinationKey(destination);
-  const stale = (row: BudgetRow) => row.kind === "transporte" && row.transportDestination && row.transportDestination !== key;
+  const stale = (row: BudgetRow) => row.kind === "transporte" &&
+    ((row.transportProvisional && Boolean(key)) || (row.transportDestination !== undefined && row.transportDestination !== key));
   if (!plan?.rows.some(stale)) return plan;
   return { ...plan, reviewed: false, rows: plan.rows.map(row => stale(row) ? {
     ...row, description: "Transporte pendiente por cambio de destino", category: "", unitCost: null,
-    estimate: true, transportDestination: undefined,
+    estimate: true, transportDestination: key || undefined, transportProvisional: key ? undefined : true,
   } : row) };
 }
 
@@ -109,7 +111,7 @@ export function budgetCosts(plan: QuoteBudget, channel: CanalCliente) {
   let pending = 0;
   let overflow = false;
   for (const row of plan.rows) {
-    if (!row.description.trim() || row.quantity === null || row.unitCost === null || row.estimate ||
+    if (!row.description.trim() || row.quantity === null || row.unitCost === null || row.estimate || row.transportProvisional ||
         (row.kind === "personal" && !row.level.trim())) pending++;
     if (row.quantity !== null && row.unitCost !== null) {
       const lineTotal = row.quantity * row.unitCost;
@@ -170,7 +172,7 @@ export function budgetHistory(quotes: CotizacionGuardadaRecord[], scope: {
     }).slice(0, 4);
 }
 
-const optionRows = rowSchema.omit({ id: true, estimate: true, transportDestination: true }).extend({ description: z.string().trim().min(1).max(180) });
+const optionRows = rowSchema.omit({ id: true, estimate: true, transportDestination: true, transportProvisional: true }).extend({ description: z.string().trim().min(1).max(180) });
 const budgetOptionsSchema = z.object({ options: z.array(experienceSchema.extend({
   tradeoff: z.string().trim().min(1).max(700),
   assumptions: z.string().trim().min(1).max(700),

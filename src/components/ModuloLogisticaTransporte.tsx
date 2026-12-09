@@ -435,8 +435,7 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                   Tarifario Interno de Transporte · SOLPROSIG S.A.S. (Base Alto Bosque · Zonas 1 a 11)
                 </summary>
                 <p className="text-muted" style={{ fontSize: 12, margin: "8px 0 10px" }}>
-                  Referencia interna desde/hacia <strong>Alto Bosque – Cartagena</strong> basada en el <strong>Decreto 0051 del 20 de febrero de 2026</strong> (Cuadro I: Centro y viceversa, aplicado como referencia interna para Alto Bosque; no corresponde a una matriz DATT publicada específicamente para Alto Bosque). Recargo nocturno (7:00 p.m. – 5:00 a.m.): <strong>+$1.100</strong> por trayecto.
-                </p>
+                  Valores internos para traslados desde o hacia <strong>Alto Bosque, Cartagena</strong>. Las rutas oficiales del Decreto 0051 de 2026 se consultan en el Cotizador, en «Por ruta».</p>
 
                 <div style={{ marginBottom: 14 }}>
                   <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Resumen por Zona (Zonas 1 a 11)</div>

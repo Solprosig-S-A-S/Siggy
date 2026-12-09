@@ -76,12 +76,14 @@ const money = (value: number | null) =>
 function Detail({
   label,
   children,
+  wide = false,
 }: {
   label: string;
   children: React.ReactNode;
+  wide?: boolean;
 }) {
   return (
-    <div className="technical-detail">
+    <div className={wide ? "technical-detail technical-detail-wide" : "technical-detail"}>
       <dt>{label}</dt>
       <dd>{children === "" || children == null ? "Sin registrar" : children}</dd>
     </div>
@@ -235,6 +237,7 @@ export function TechnicalSections({
     review = canReviewTechnical(actor, data) && data.state !== "closed",
     finance = canManageTechnicalFinance(actor);
   const summary = useMemo(() => technicalSummary(data), [data]);
+  const transportItems = data.core.sourceTechnical?.operatingItems?.filter(item => item.kind === "transporte") ?? [];
   const activityById = useMemo(() => new Map(data.activities.map(item => [item.id, item])), [data.activities]);
   const assignmentById = useMemo(() => new Map(data.assignments.map(item => [item.id, item])), [data.assignments]);
   const edit = (kind: TechnicalFormKind, item: object) =>
@@ -409,6 +412,7 @@ export function TechnicalSections({
         <section className="technical-surface">
           <h3>Alcance y condiciones</h3>
           {data.core.sourceTechnical?.operatingAmount !== undefined && <Detail label="Recurso operativo de la cotización aprobada">{money(data.core.sourceTechnical.operatingAmount)}</Detail>}
+          {transportItems.length > 0 && <Detail label="Transporte de la cotización aprobada">{money(transportItems.reduce((sum, item) => sum + item.quantity * item.unitCost, 0))}</Detail>}
           {data.core.sourceTechnical?.operatingItems?.length ? <details>
             <summary>Partidas del presupuesto aprobado</summary>
             <ul>{data.core.sourceTechnical.operatingItems.map((item, index) => <li key={index}>
@@ -762,7 +766,7 @@ export function TechnicalSections({
         {visibleAssignments.length ? (
           <div className="technical-card-list">
             {visibleAssignments.map((assignment) => (
-              <article key={assignment.id} id={`technical-record-assignments-${assignment.id}`} tabIndex={-1} className="technical-surface">
+              <article key={assignment.id} id={`technical-record-assignments-${assignment.id}`} tabIndex={-1} className="technical-surface technical-assignment-card">
                 <header>
                   <div>
                     <small>{activityName(assignment.activityId)}</small>
@@ -774,9 +778,9 @@ export function TechnicalSections({
                   <Detail label="Horas asignadas">{assignment.hours}</Detail>
                   {canManageTechnical(actor) && (() => {
                     const order = technicalAssignmentOrder(data, assignment);
-                    if (order?.status === "active") return <Detail label="Orden en firme">{order.reference}</Detail>;
-                    if (order?.status === "provisional") return <Detail label="Orden provisional">{order.reference}</Detail>;
-                    if (!order && (data.core.origin === "arl" || data.core.origin === "provisional")) return <Detail label="Orden">Pendiente de registrar</Detail>;
+                    if (order?.status === "active") return <Detail label="Orden en firme" wide>{order.reference}</Detail>;
+                    if (order?.status === "provisional") return <Detail label="Orden provisional" wide>{order.reference}</Detail>;
+                    if (!order && (data.core.origin === "arl" || data.core.origin === "provisional")) return <Detail label="Orden" wide>Pendiente de registrar</Detail>;
                     return null;
                   })()}
                   {canManageTechnical(actor) && (
@@ -850,7 +854,7 @@ export function TechnicalSections({
                         })
                       : "Sin agendar"}
                   </Detail>
-                  <Detail label="Ubicación">
+                  <Detail label="Ubicación" wide>
                     {assignment.location?.label ||
                       assignment.location?.municipality}
                   </Detail>

@@ -4,7 +4,7 @@ import type { DualDocumentCompilerInput } from "../../supabase/functions/_shared
 import { canSeeEconomics } from "../../supabase/functions/_shared/accessControl.ts";
 import { updateQuoteProposal } from "./quoteDraftService";
 
-import { budgetCosts, readQuoteBudget, readRequestedQuoteRows, type QuoteBudget, type RequestedQuoteRow } from "./quoteBudget";
+import { budgetCosts, invalidateMovedTransport, readQuoteBudget, readRequestedQuoteRows, type QuoteBudget, type RequestedQuoteRow } from "./quoteBudget";
 
 export interface QuotationSnapshotContext {
   input: DualDocumentCompilerInput;
@@ -26,7 +26,8 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 export function composeManualTechnicalQuote(stored: CotizacionGuardadaRecord | undefined, draft: StructuredProposalDraft, context: QuotationSnapshotContext): CotizacionGuardadaRecord {
-  const { input, role, line, topic, budget } = context;
+  const { input, role, line, topic } = context;
+  const budget = invalidateMovedTransport(context.budget ?? null, input.activityLocation ?? null);
   if (line !== "TECNICA_HIGIENE" || !canSeeEconomics(role, line) || !budget?.reviewed || !budgetCosts(budget, input.canal).valid)
     throw new Error("Confirma el presupuesto de la propuesta técnica antes de guardarla.");
   if (stored && stored.estado !== "BORRADOR_IA") throw new Error("Solo se pueden editar cotizaciones en borrador.");
@@ -84,9 +85,11 @@ export function composeQuotationSnapshot(stored: CotizacionGuardadaRecord, draft
   const planningDraft = stored.propuesta_tecnica_payload.flujo_presupuesto === true;
   if ((storedBudget || planningDraft) && (stored.estado === "DESPACHADO" || stored.estado === "EJECUTADO_AUDITADO")) return stored;
   const updated = updateQuoteProposal(stored, draft), { input, role, line, topic, supplies } = context;
-  const technical = updated.propuesta_tecnica_payload, economic = updated.propuesta_economica_payload, financial = input.liquidacion;
+  const technical = updated.propuesta_tecnica_payload, economic = updated.propuesta_economica_payload;
   const resolvedArl = input.canal === "ARL_SURA" ? (input.nombreArl || stored.nombre_arl || "ARL SURA") : undefined;
-  const budget = canSeeEconomics(role, line) ? context.budget : null;
+  const budget = canSeeEconomics(role, line) ? invalidateMovedTransport(context.budget ?? null, input.activityLocation ?? null) : null;
+  const pricedBudget = budget ? budgetCosts(budget, input.canal) : null;
+  const financial = pricedBudget?.financial ?? input.liquidacion;
   const canRecalculate = budget ? true : !storedBudget && !planningDraft && Boolean(input.dinamica.id && input.zonaTransporte.id && financial.tarifaHora > 0 && Number.isFinite(financial.totalPropuesta));
   return {
     ...updated, activity_location: input.activityLocation, empresa_nombre: input.empresaNombre, empresa_nit: input.empresaNit,
@@ -99,7 +102,7 @@ export function composeQuotationSnapshot(stored: CotizacionGuardadaRecord, draft
       empresa_usuaria: { ...record(technical.empresa_usuaria), razon_social: input.empresaNombre, nit: input.empresaNit, municipio_ejecucion: input.municipioDestino,
         espacio_intervenido: input.espacio, aforo_estimado: input.aforo, duracion_total_horas: input.duracionHoras } },
     ...(canRecalculate ? {
-      requires_financial_review: budget ? !budget.reviewed || !budgetCosts(budget, input.canal).valid || economic.matriz_generada !== budgetGenerationKey(budget, input, topic, line) : !canSeeEconomics(role, line),
+      requires_financial_review: budget ? !budget.reviewed || !pricedBudget?.valid || economic.matriz_generada !== budgetGenerationKey(budget, input, topic, line) : !canSeeEconomics(role, line),
       propuesta_economica_payload: { ...economic, ...financial, ...(budget ? { matriz_presupuesto: budget } : {}), canal_comercial: input.canal, nombre_arl: resolvedArl,
         desglose_honorarios: { ...record(economic.desglose_honorarios), horas_cotizadas: input.duracionHoras, tarifa_hora_aplicada: financial.tarifaHora, factor_aforo_aplicado: financial.factorAforo, subtotal_honorarios: financial.subtotalHonorarios },
         desglose_insumos_domicilio: { ...record(economic.desglose_insumos_domicilio), items_valorizados: supplies.map(item => ({ sku: item.sku, nombre_insumo: item.nombre_insumo, cantidad: item.cantidad, costo_unitario: item.costo_unitario, subtotal_item: item.subtotal, proveedor_principal: item.proveedor_principal })), subtotal_insumos: financial.subtotalInsumos },

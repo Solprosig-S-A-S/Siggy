@@ -127,17 +127,7 @@ export const ModuleQuickGuideBanner: React.FC<{
 
   if (!open) {
     return (
-      <div
-        style={{
-          boxSizing: "border-box",
-          display: "flex",
-          justifyContent: "flex-end",
-          padding: "12px 32px 0",
-          maxWidth: 1440,
-          margin: "0 auto",
-          width: "100%",
-        }}
-      >
+      <div className="module-quick-guide is-collapsed">
         <button
           type="button"
           className="action-btn-outline"
@@ -151,16 +141,7 @@ export const ModuleQuickGuideBanner: React.FC<{
   }
 
   return (
-    <section
-      aria-label={guide.eyebrow}
-      style={{
-        boxSizing: "border-box",
-        maxWidth: 1440,
-        margin: "16px auto 0",
-        padding: "0 32px",
-        width: "100%",
-      }}
-    >
+    <section className="module-quick-guide" aria-label={guide.eyebrow}>
       <div
         style={{
           background: "var(--bg-surface-subtle, #f4f7fa)",

@@ -1,8 +1,12 @@
 # Conexión entre SIGGY y Flutter
 
+Flutter muestra las partidas de transporte y su subtotal en el expediente técnico para los perfiles de coordinación autorizados por el servidor. El facilitador consulta el lugar y las indicaciones de su visita. Los importes se proyectan desde el presupuesto operativo recibido por Técnica y quedan fuera de `calendar_events`.
+
 Al volver a Flutter, la agenda vuelve a consultar los cambios compartidos. Cuando está abierta la vista del expediente o de una cuenta de cobro, se recupera su estado vigente de SIGGY. Las partidas técnicas conservan la referencia al proyecto, la asignación y la ejecución reconocida para abrir el registro exacto desde la cuenta. El detalle de la visita y los períodos del cobro usan la hora de Cartagena.
 
 Flutter consulta los datos de pago autorizados de la ficha y precarga la PILA del período elegido. La cuenta registra el PDF generado y el soporte PILA en referencias independientes. La precarga de datos de pago usa la migración `20261209000001_protect_facilitator_payment_profiles.sql`.
+
+Al radicar desde Flutter, el PDF y el registro usan la misma selección de actividades, horas e importes. Si las actividades se recalculan durante la preparación, se pide revisar el período de nuevo. Un fallo de envío conserva el formulario disponible para reintentar.
 
 ## Jornada y seguimiento desde Flutter
 

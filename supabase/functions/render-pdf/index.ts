@@ -50,7 +50,9 @@ Deno.serve(async req => {
     const title = methodology.titulo_intervencion || technical.titulo;
     const objective = methodology.objetivo_general_pedagogico || technical.objetivo;
     const narrative = methodology.metodologia_vivencial_detalle || technical.metodologia;
-    if (!company.nombre_razon_social || !company.nit || !title || !objective || !narrative || phases.length < 2) throw new Error("Completa empresa, objetivo, metodología y cronograma antes de emitir el documento.");
+    if (!company.nombre_razon_social || !company.nit || !title || !objective || !narrative || !Array.isArray(phases) || !phases.length) {
+      throw new Error("Completa empresa, objetivo, metodología y al menos una fase del cronograma antes de emitir el documento.");
+    }
     const number = (value: unknown, field: string) => {
       if (value === null || value === undefined || !Number.isFinite(Number(value)) || Number(value) < 0) {
         if (!includeEconomic) return 0;

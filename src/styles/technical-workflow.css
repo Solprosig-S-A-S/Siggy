@@ -1794,6 +1794,28 @@ fieldset.technical-form-fields {
   margin: 12px 0;
   align-items: end;
 }
+.technical-quick-assign-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+.technical-quick-assign-actions > label { min-width: 0; }
+.technical-quick-assign-actions button { white-space: nowrap; }
+.technical-assignment-card dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.technical-assignment-card .technical-detail-wide { grid-column: 1 / -1; }
+@media (max-width: 550px) {
+  .technical-quick-assign-actions { grid-template-columns: minmax(0, 1fr); }
+  .technical-assignment-card dl { gap: 8px; }
+  .technical-assignment-card .technical-actions > :is(button, a) {
+    flex: 1 1 9rem;
+    min-height: var(--module-control-height);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+}
 .technical-inline-grid > label {
   display: flex;
   flex-direction: column;
@@ -1862,6 +1884,22 @@ fieldset.technical-record-table > legend {
 .technical-table-scroll input, .technical-table-scroll textarea { width: 100%; box-sizing: border-box; }
 .technical-table-scroll input[type="number"] { min-width: 90px; }
 .technical-table-scroll textarea { min-width: 150px; min-height: 72px; }
+
+.quotation-logistics > fieldset { min-inline-size: 0; }
+.quotation-logistics-toolbar { align-items: end; }
+.quotation-logistics-toolbar > label { display: grid; flex: 1 1 18rem; gap: 4px; min-width: 0; }
+.quotation-transport-items { list-style: none; margin: 12px 0 0; padding: 0; }
+.quotation-transport-items > li + li { margin-top: 12px; }
+.quotation-transport-items dl { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 0; }
+@media (max-width: 550px) {
+  .quotation-logistics-toolbar > label { flex-basis: 100%; }
+  .quotation-logistics-toolbar :is(select, button) { min-height: 44px; }
+  .enterprise-shell .quotation-logistics > fieldset { padding: 10px; }
+  .quotation-logistics .quotation-transport { padding: 12px; }
+  .quotation-transport-items dl { gap: 6px; }
+  .quotation-transport-items .technical-detail { padding: 7px 6px; }
+  .quotation-transport-items dt { overflow-wrap: anywhere; }
+}
 
 .technical-workspace .technical-required-mark,
 .technical-form .technical-required-mark {
