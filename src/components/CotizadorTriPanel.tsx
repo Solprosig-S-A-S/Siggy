@@ -36,6 +36,10 @@ import {
 } from "../types/enterprise";
 import { InventarioTechService } from "../services/inventarioTechService";
 import { formatCOPCurrency } from "../lib/supabase";
+import {
+  calculateCartagenaRoundTripTransport,
+  type TransportVehicleMode,
+} from "../services/cartagenaTransportCalculator";
 import { AgentExecutionStepLog } from "../services/geminiMultiAgentEngine";
 import { ProposalEditor, ProposalSummary } from "./ProposalEditor";
 import { ProposalApproach, ProposalGenerationOptions, StructuredProposalDraft } from "../types/proposal";
@@ -304,6 +308,16 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   }, [editingAll, editorTarget]);
   const [showDrafts, setShowDrafts] = useState(false);
   const [deletingDraft, setDeletingDraft] = useState("");
+  const [transportMode, setTransportMode] = useState<TransportVehicleMode>("TAXI_APP");
+  const [transportNight, setTransportNight] = useState(false);
+  const cartagenaEstimate = React.useMemo(
+    () =>
+      calculateCartagenaRoundTripTransport(activityLocation, {
+        mode: transportMode,
+        nightSurcharge: transportNight,
+      }),
+    [activityLocation, transportMode, transportNight],
+  );
   const drafts = visibleCotizaciones.filter(quote => quote.estado === "BORRADOR_IA");
   const shownQuotes = showDrafts ? drafts : visibleCotizaciones.slice(0, 8);
   const [generationSeconds, setGenerationSeconds] = useState(0);
@@ -838,6 +852,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
       {budgetFlow && canSeeFinancials && <QuoteBudgetPlanner
         key={JSON.stringify([consecutivoActual, tematicaSst, tipoActividad, aforoPersonas, espacio, duracionHoras, canal])}
         plan={quoteBudget} channel={canal} categories={budgetCategories} readOnly={budgetLocked} onChange={onChangeBudget}
+        activityLocation={activityLocation}
         historyCount={budgetExamples.length}
         brief={generationOptions.instructions ?? ""}
         onBriefChange={instructions => onChangeGenerationOptions({ ...generationOptions, instructions })}
@@ -1519,19 +1534,102 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
 
               {/* TARIFA DE TRANSPORTE EDITABLE DESDE SEDE EL NUEVO BOSQUE (SOLO ROLES CON VISIBILIDAD FINANCIERA) */}
               {canSeeFinancials && !budgetFlow && (
-              <div style={{ background: "var(--bg-surface-subtle)", padding: "12px 14px", borderRadius: "var(--radius-subtle)", border: "1px solid var(--border-hairline)", marginTop: 10 }}>
-                <div className="field-label" style={{ marginBottom: 6 }}>
-                  <span>Tarifa Transporte (Editable desde El Nuevo Bosque)</span>
-                  <strong style={{ color: "var(--sura-blue)", fontSize: 14 }}>
+              <div style={{ background: "var(--bg-surface-subtle)", padding: "12px 14px", borderRadius: "var(--radius-subtle)", border: "1px solid var(--border-hairline)", marginTop: 10, display: "grid", gap: 10 }}>
+                <div className="field-label" style={{ marginBottom: 0 }}>
+                  <span>Transporte ida y vuelta desde El Nuevo Bosque</span>
+                  <strong style={{ color: "var(--sura-blue)", fontSize: 15 }}>
                     {formatCOPCurrency(financialBreakdown.costoTransporte)}
                   </strong>
                 </div>
+
+                {cartagenaEstimate && (
+                  <div
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: 8,
+                      background: "var(--bg-surface, #fff)",
+                      border: "1px solid var(--border-hairline)",
+                      display: "grid",
+                      gap: 8,
+                      fontSize: 12,
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                      <strong style={{ color: "var(--ink-primary)" }}>
+                        Distancia estimada: {cartagenaEstimate.distanceOneWayKm} km ida ({cartagenaEstimate.distanceRoundTripKm} km I/V)
+                      </strong>
+                      <span className="status-pill" data-tone="safe" style={{ fontSize: 10.5 }}>
+                        Tarifa Cartagena 2026
+                      </span>
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8, alignItems: "center" }}>
+                      <select
+                        className="input-clean"
+                        style={{ fontSize: 12, height: 34, padding: "4px 8px" }}
+                        value={transportMode}
+                        onChange={(e) => setTransportMode(e.target.value as TransportVehicleMode)}
+                        aria-label="Modalidad de transporte"
+                      >
+                        <option value="TAXI_APP">Taxi / App (Auxiliar o Facilitador)</option>
+                        <option value="MOTO_AUXILIAR">Moto / Diligencia auxiliar</option>
+                        <option value="VAN_EQUIPOS">Vehículo / Van con equipos SST</option>
+                      </select>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, cursor: "pointer", whiteSpace: "nowrap" }}>
+                        <input
+                          type="checkbox"
+                          checked={transportNight}
+                          onChange={(e) => setTransportNight(e.target.checked)}
+                        />
+                        Nocturno (7 p.m.+)
+                      </label>
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(110px, 1fr))", gap: 6 }}>
+                      <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--bg-surface-subtle)" }}>
+                        <div className="text-muted" style={{ fontSize: 10.5 }}>Ida</div>
+                        <strong>{formatCOPCurrency(cartagenaEstimate.oneWayFare)}</strong>
+                      </div>
+                      <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--bg-surface-subtle)" }}>
+                        <div className="text-muted" style={{ fontSize: 10.5 }}>Vuelta</div>
+                        <strong>{formatCOPCurrency(cartagenaEstimate.returnFare)}</strong>
+                      </div>
+                      <div style={{ padding: "6px 8px", borderRadius: 6, background: "var(--bg-surface-subtle)" }}>
+                        <div className="text-muted" style={{ fontSize: 10.5 }}>
+                          {cartagenaEstimate.tollName ? cartagenaEstimate.tollName : "Peajes I/V"}
+                        </div>
+                        <strong>{formatCOPCurrency(cartagenaEstimate.tollRoundTrip)}</strong>
+                      </div>
+                      <div style={{ padding: "6px 8px", borderRadius: 6, background: "rgba(15, 118, 110, 0.08)", border: "1px solid rgba(15, 118, 110, 0.25)" }}>
+                        <div style={{ fontSize: 10.5, color: "#0f766e", fontWeight: 700 }}>Total ida y vuelta</div>
+                        <strong style={{ color: "#0f766e" }}>{formatCOPCurrency(cartagenaEstimate.totalRoundTrip)}</strong>
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                      <span className="text-muted" style={{ fontSize: 11 }}>
+                        {cartagenaEstimate.referenceNote}
+                      </span>
+                      {setCostoTransportePersonalizado && (
+                        <button
+                          type="button"
+                          className="action-btn-outline"
+                          style={{ fontSize: 11.5, padding: "4px 10px", whiteSpace: "nowrap" }}
+                          onClick={() => setCostoTransportePersonalizado(cartagenaEstimate.totalRoundTrip)}
+                        >
+                          Aplicar {formatCOPCurrency(cartagenaEstimate.totalRoundTrip)} (I/V)
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                   <input
                     type="number"
                     className="input-clean"
                     style={{ fontWeight: 700, fontSize: 14 }}
-                    step={5000}
+                    step={1000}
                     min={0}
                     value={costoTransportePersonalizado ?? financialBreakdown.costoTransporte}
                     onChange={(e) => {
@@ -1540,7 +1638,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                         setCostoTransportePersonalizado(isNaN(val) ? 0 : val);
                       }
                     }}
-                    placeholder="Tarifa en COP..."
+                    placeholder="Tarifa ida y vuelta en COP..."
                   />
                   {costoTransportePersonalizado !== null && costoTransportePersonalizado !== undefined && setCostoTransportePersonalizado && (
                     <button
@@ -1548,15 +1646,15 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       className="action-btn-outline"
                       style={{ fontSize: 11, padding: "0 10px", whiteSpace: "nowrap", height: 38, display: "inline-flex", alignItems: "center", gap: 5 }}
                       onClick={() => setCostoTransportePersonalizado(null)}
-                      title="Restablecer al valor sugerido por zona"
+                      title="Restablecer al valor sugerido por distancia/zona"
                     >
                       <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2}><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
                       <span>Sugerido</span>
                     </button>
                   )}
                 </div>
-                <div className="text-muted" style={{ fontSize: 11.5, marginTop: 4 }}>
-                  Ajusta la tarifa según el recorrido desde El Nuevo Bosque.
+                <div className="text-muted" style={{ fontSize: 11.5 }}>
+                  Valor exacto a pagar por transporte ida y vuelta. Puedes ajustarlo manualmente según el acuerdo real.
                 </div>
               </div>
               )}

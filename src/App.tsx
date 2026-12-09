@@ -78,12 +78,13 @@ const LineProgressStrip = React.lazy(() => import("./components/LineProgressStri
 const OperationalAlertsPopover = React.lazy(() => import("./components/OperationalAlertsPopover").then(module => ({ default: module.OperationalAlertsPopover })));
 const OperationalHealthSummary = React.lazy(() => import("./components/OperationalHealthSummary").then(module => ({ default: module.OperationalHealthSummary })));
 import { bogotaDate, bogotaTime, getActualLocalEvents, loadLudicaCalendar, LudicaCalendarEvent } from "./services/ludicaCalendarService";
-import { budgetCosts, budgetFromRequestedRows, budgetHistory, readQuoteBudget, readRequestedQuoteRows, type QuoteBudget, type RequestedQuoteRow } from "./services/quoteBudget";
+import { budgetCosts, budgetFromRequestedRows, budgetHistory, invalidateMovedTransport, readQuoteBudget, readRequestedQuoteRows, type QuoteBudget, type RequestedQuoteRow } from "./services/quoteBudget";
 import { GeminiRequestError } from "./services/geminiClient";
 import { generateMethodologicalDraft, IncompleteProposalError } from "./services/geminiProposalService";
 import { batchRowToQuote } from "./services/batchQuoteRecordService";
 import { enqueueSchedulingRequest } from "./services/schedulingRequestService";
 import { isDispatchedBudgetQuote, mergeSavedQuotes, saveQuoteLocally } from "./services/quoteDraftService";
+import { calculateCartagenaRoundTripTransport } from "./services/cartagenaTransportCalculator";
 import { ConnectionStatusPanel } from "./components/ConnectionStatusPanel";
 
 import { moduleFromSearch, modulePath, type ActiveModule } from "./lib/moduleNavigation";
@@ -247,7 +248,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const [espacio, setEspacio] = useState<TipoEspacio>("ABIERTO");
   const [municipioZona, setMunicipioZona] = useState<string>("");
   const [activityLocation, setActivityLocation] = useState<MapLocation | null>(null);
-  const [quoteBudget, setQuoteBudget] = useState<QuoteBudget | null>(null);
+  const [savedQuoteBudget, setQuoteBudget] = useState<QuoteBudget | null>(null);
+  const quoteBudget = useMemo(() => invalidateMovedTransport(savedQuoteBudget, activityLocation), [savedQuoteBudget, activityLocation]);
   const [requestedQuoteRows, setRequestedQuoteRows] = useState<RequestedQuoteRow[]>([]);
   const [costoTransporteCustom, setCostoTransporteCustom] = useState<number | null>(null);
   const [duracionHoras, setDuracionHoras] = useState<number>(2);
@@ -522,10 +524,18 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       0,
     );
 
-    const costoTransporteCalculado =
+    const zonaCost =
       matchedZonaTransporte.tarifa_base_transporte +
       matchedZonaTransporte.peajes_estimados +
       matchedZonaTransporte.viaticos_alimentacion;
+    const distanceEstimate =
+      zonaCost === 0 && activityLocation
+        ? calculateCartagenaRoundTripTransport(activityLocation, {
+            mode: requiereEquiposTech ? "VAN_EQUIPOS" : "TAXI_APP",
+          })
+        : null;
+    const costoTransporteCalculado =
+      zonaCost > 0 ? zonaCost : (distanceEstimate?.totalRoundTrip ?? 0);
 
     const costoTransporte = costoTransporteCustom ?? costoTransporteCalculado;
 
@@ -563,6 +573,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     duracionHoras,
     resolvedInsumos,
     matchedZonaTransporte,
+    activityLocation,
+    requiereEquiposTech,
     costoTransporteCustom,
   ]);
 
@@ -2266,7 +2278,10 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           locationLocked={scheduledActivities.some(event => event.consecutivo_siggy === consecutivoActual && event.status !== "cancelled")}
           onLocationChange={place => {
             assertAccount();
-            if (place?.latitude !== activityLocation?.latitude || place?.longitude !== activityLocation?.longitude) requireBudgetReview();
+            if (place?.latitude !== activityLocation?.latitude || place?.longitude !== activityLocation?.longitude) {
+              requireBudgetReview();
+              setQuoteBudget(previous => invalidateMovedTransport(previous, place));
+            }
             setActivityLocation(place);
             setMunicipioZona(place?.municipality || "");
           }}
@@ -2714,14 +2729,13 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       {selectedWorkloadPerson && (
         <React.Suspense fallback={null}>
           <PersonWorkloadModal
+            key={selectedWorkloadPerson.id}
             person={selectedWorkloadPerson}
             onClose={() => setSelectedWorkloadPerson(null)}
             events={scheduledActivities}
             quotes={cotizacionesGuardadas}
             canSeeFinancials={canSeeFinancials}
-            canEvaluate={currentRole !== "facilitador_externo"}
-            actorId={identity.id}
-            actorName={identity.displayName || authenticatedEmail}
+            canEvaluate={currentRole === "gerencia_general" || currentRole === "admin_operaciones"}
             onOpenEvent={(eventId) => {
               setAgendaFocusId(eventId);
               setAgendaRequestCode(null);
