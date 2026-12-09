@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from "react";
 import { InsumoHomologado, OrdenLogisticaRecord, ZonaTransporte } from "../types/enterprise";
 import { formatCOPCurrency } from "../lib/supabase";
+import { CARTAGENA_REFERENCE_ZONES_2026 } from "../services/cartagenaTransportCalculator";
 import { ModuloCarritoBodega } from "./ModuloCarritoBodega";
 
 export interface BodegaPresetTarget {
@@ -424,6 +425,42 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                   </tbody>
                 </table>
               </div>
+
+              <details style={{ marginTop: 16 }}>
+                <summary style={{ cursor: "pointer", fontSize: 13, fontWeight: 700, color: "var(--ink-primary)" }}>
+                  Guía de referencia ida y vuelta · Cartagena y Bolívar 2026 (Decreto 0051 DATT + peajes)
+                </summary>
+                <p className="text-muted" style={{ fontSize: 12, margin: "8px 0 10px" }}>
+                  Referencia desde <strong>Sede El Nuevo Bosque</strong>: carrera mínima oficial taxi 2026 <strong>$12.250</strong> ($24.500 I/V) · recargo nocturno (7:00 p.m. – 5:00 a.m.) <strong>+$1.100</strong> por trayecto. El Cotizador calcula automáticamente estos valores según el punto exacto en el mapa.
+                </p>
+                <div className="table-touch-container">
+                  <table className="financial-breakdown-table">
+                    <thead>
+                      <tr>
+                        <th>Zona / Corredor</th>
+                        <th>Distancia ida</th>
+                        <th>Taxi / App (Ida y Vuelta)</th>
+                        <th>Van / Equipos (Ida y Vuelta)</th>
+                        <th>Peajes Bolívar 2026</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {CARTAGENA_REFERENCE_ZONES_2026.map((ref) => (
+                        <tr key={ref.codigo}>
+                          <td>
+                            <strong>{ref.nombre}</strong>
+                            <div className="mono-code text-muted" style={{ fontSize: 10.5 }}>{ref.codigo}</div>
+                          </td>
+                          <td className="mono-code">{ref.distanciaIdaKm}</td>
+                          <td className="mono-code"><strong>{ref.taxiIdaVuelta}</strong></td>
+                          <td className="mono-code">{ref.vanIdaVuelta}</td>
+                          <td style={{ fontSize: 11.5 }}>{ref.peajes}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
             </div>
           </section>
 
