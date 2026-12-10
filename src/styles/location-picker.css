@@ -13,6 +13,8 @@
 .siggy-location-pin { background:transparent; border:0; }
 .siggy-location-pin span { display:block; width:27px; height:27px; border:3px solid #fff; border-radius:50% 50% 50% 0; transform:rotate(-45deg); background:#245790; box-shadow:0 2px 7px #172b4966; }
 .siggy-location-pin span::after { content:""; position:absolute; width:7px; height:7px; background:#fff; border-radius:50%; left:7px; top:7px; }
+.siggy-route-pin { display:grid; place-items:center; box-sizing:border-box; border:2px solid #fff; border-radius:50%; background:#245790; color:#fff; box-shadow:0 2px 7px #172b4966; font-weight:700; }
+.siggy-route-pin--destination { background:#983869; }
 .coordinate-picker .coordinate-help,.coordinate-picker .coordinate-empty { font-size:12px; line-height:1.6; margin:0; color:var(--ink-muted,#64748b); }
 .coordinate-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .coordinate-actions a { font-size:12px; color:#245790; padding:8px 0; }

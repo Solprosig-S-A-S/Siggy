@@ -1,15 +1,17 @@
 import { hasCoordinates } from "./location.ts";
 
 type Point = { latitude: number; longitude: number };
-export interface RoadLeg { distanceMeters: number; durationSeconds: number }
+export interface RoadLeg { distanceMeters: number; durationSeconds: number; path?: [number, number][] }
 export interface RoadRoute { outbound: RoadLeg; inbound?: RoadLeg }
 
 export function roadLeg(value: unknown): RoadLeg | null {
   if (!value || typeof value !== "object") return null;
-  const { distanceMeters, durationSeconds } = value as Partial<RoadLeg>;
+  const { distanceMeters, durationSeconds, path } = value as Partial<RoadLeg>;
   if (typeof distanceMeters !== "number" || !(distanceMeters > 0 && distanceMeters <= 1_500_000) ||
       typeof durationSeconds !== "number" || !(durationSeconds > 0 && durationSeconds <= 86_400)) return null;
-  return { distanceMeters, durationSeconds };
+  const validPath = Array.isArray(path) && path.length >= 2 && path.length <= 10_000 &&
+    path.every(point => Array.isArray(point) && point.length === 2 && hasCoordinates({ latitude: point[0], longitude: point[1] }));
+  return validPath ? { distanceMeters, durationSeconds, path } : { distanceMeters, durationSeconds };
 }
 
 export function readRoadRouteRequest(value: unknown) {
@@ -25,7 +27,7 @@ export function roadRouteUrl(base: string, origin: Point, destination: Point): U
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error("Proveedor de rutas inválido.");
   const coordinates = [origin, destination].map(({ longitude, latitude }) => `${longitude.toFixed(7)},${latitude.toFixed(7)}`).join(";");
   url.pathname = `${url.pathname.replace(/\/$/, "")}/route/v1/driving/${coordinates}`;
-  url.search = new URLSearchParams({ overview: "false", steps: "false", radiuses: "300;300" }).toString();
+  url.search = new URLSearchParams({ overview: "simplified", geometries: "geojson", steps: "false", radiuses: "300;300" }).toString();
   return url;
 }
 
@@ -36,7 +38,11 @@ export async function fetchRoadLeg(base: string, origin: Point, destination: Poi
   if (!response.ok) throw new Error("No se encontró una ruta por carretera.");
   const { code, routes } = await response.json();
   const first = Array.isArray(routes) ? routes[0] : undefined;
-  const leg = code === "Ok" && first && roadLeg({ distanceMeters: first.distance, durationSeconds: first.duration });
+  const geometry = first?.geometry;
+  const path = geometry?.type === "LineString" && Array.isArray(geometry.coordinates) && geometry.coordinates.length <= 10_000
+    ? geometry.coordinates.map((point: unknown) => Array.isArray(point) && point.length === 2 ? [point[1], point[0]] : null)
+    : undefined;
+  const leg = code === "Ok" && first && roadLeg({ distanceMeters: first.distance, durationSeconds: first.duration, path });
   if (!leg) throw new Error("No se encontró una ruta por carretera.");
   return leg;
 }
