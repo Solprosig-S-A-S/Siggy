@@ -839,6 +839,34 @@ const uuid = () => crypto.randomUUID();
       [tech],
     );
     await assert.rejects(page(), /activo/);
+    for (const name of ["20261210000001_transport_fare_observations.sql", "20261210000002_transport_fare_consistency.sql"]) {
+      await db.exec(fs.readFileSync(path.join("supabase/migrations", name), "utf8"));
+    }
+    const fareRoute = ["UberX", 10.4231, -75.54935, 10.42271, -75.53937];
+    const fareHistory = async (route, page = 0) =>
+      (await db.query("SELECT public.get_transport_fare_history($1,$2,$3,$4,$5,$6) AS history", [...route, page])).rows[0].history;
+    const recordFare = async (amount, included) =>
+      (await db.query("SELECT public.record_transport_fare($1,$2,$3,$4,$5,$6,$7) AS inserted", [...fareRoute, amount, included])).rows[0].inserted;
+    await assert.rejects(fareHistory(fareRoute), /No tienes acceso/);
+    await assert.rejects(recordFare(10000, true), /No tienes acceso/);
+    await session(admin);
+    for (const fare of [10000, 12000, 14000]) assert.equal(await recordFare(fare, true), true);
+    assert.equal(await recordFare(14000, false), false);
+    await db.exec(`
+      INSERT INTO public.transport_fare_observations
+        (id, provider, origin_lat, origin_lng, destination_lat, destination_lng, amount_cop, included, observed_at)
+      SELECT gen_random_uuid(), 'UberX', 10.4231, -75.54935, 10.42271, -75.53937, 99999, false, now() + interval '1 second'
+      FROM generate_series(1,55);
+    `);
+    const currentFares = await fareHistory(fareRoute);
+    assert.equal(currentFares.count, 3);
+    assert.equal(currentFares.average, 12000);
+    assert.equal(currentFares.rows.length, 50);
+    assert.ok(currentFares.rows.every(row => !row.included));
+    assert.equal(currentFares.hasMore, true);
+    assert.equal((await fareHistory(fareRoute, 1)).rows.length, 8);
+    assert.equal((await fareHistory(["UberX", ...fareRoute.slice(3), ...fareRoute.slice(1, 3)])).count, 0);
+    assert.equal((await fareHistory(["inDrive", ...fareRoute.slice(1)])).count, 0);
     console.log(
       "Technical SQL runtime passed: quotation revision history, mixed acceptance with ARL, technical handoff, cursor pagination/search/privacy, calendar/project atomic rollback, conflict protection, shared movements, retained calendar status/cancellation reason, review deadlines from dispatch, explicit rejection, approved reports, versioned 011 plans and deduplicated overdue notices. Isolated dependency schema and selected policy composition; real Supabase Auth/Storage APIs, complete legacy policies, email and device synchronization not exercised.",
     );

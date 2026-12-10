@@ -26,6 +26,13 @@ const rowSchema = z.object({
   level: z.string().max(100),
   estimate: z.boolean(),
   transportDestination: z.string().regex(/^-?\d{1,3}\.\d{7},-?\d{1,3}\.\d{7}$/).optional(),
+  transportOrigin: z.object({
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+    label: z.string().max(255),
+    municipality: z.string().max(100),
+    source: z.enum(["map", "search", "device"]),
+  }).optional(),
   transportProvisional: z.literal(true).optional(),
 });
 const experienceSchema = z.object({
@@ -177,7 +184,7 @@ export function budgetHistory(quotes: CotizacionGuardadaRecord[], scope: {
     }).slice(0, 4);
 }
 
-const optionRows = rowSchema.omit({ id: true, estimate: true, transportDestination: true, transportProvisional: true }).extend({ description: z.string().trim().min(1).max(180) });
+const optionRows = rowSchema.omit({ id: true, estimate: true, transportDestination: true, transportOrigin: true, transportProvisional: true }).extend({ description: z.string().trim().min(1).max(180) });
 const budgetOptionsSchema = z.object({ options: z.array(experienceSchema.extend({
   tradeoff: z.string().trim().min(1).max(700),
   assumptions: z.string().trim().min(1).max(700),

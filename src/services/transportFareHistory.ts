@@ -22,55 +22,50 @@ export interface FareRoute {
 
 export const fareHistoryMinimum = 3;
 export const fareHistoryDays = 90;
-const maxCoordinateDifference = 0.002;
 const fareTable = "transport_fare_observations";
 
-function fareHistoryClient() {
+export interface FareHistoryPage {
+  count: number;
+  average: number | null;
+  total: number;
+  hasMore: boolean;
+  rows: FareObservation[];
+}
+
+function requireClient() {
   const client = getSupabaseClient();
   if (!client) throw new Error("Sin conexión con SIGGY.");
-  return client.from(fareTable);
+  return client;
 }
 
-export function meanFare(rows: FareObservation[]) {
-  const prices = rows.filter(row => row.included);
-  const average = prices.length >= fareHistoryMinimum
-    ? Math.round(prices.reduce((sum, row) => sum + row.amount_cop, 0) / prices.length) : null;
-  return { count: prices.length, average };
+function routeArguments({ provider, from, to }: FareRoute) {
+  return { p_provider: provider, p_origin_lat: from.latitude, p_origin_lng: from.longitude,
+    p_destination_lat: to.latitude, p_destination_lng: to.longitude };
 }
 
-export async function readFareHistory({ provider, from, to }: FareRoute, signal?: AbortSignal): Promise<FareObservation[]> {
+export async function readFareHistory(route: FareRoute, page: number, signal: AbortSignal): Promise<FareHistoryPage> {
   const verifyAccount = captureAccountGuard();
-  const date = new Date(Date.now() - fareHistoryDays * 86_400_000).toISOString();
-  const endpointSeparation = Math.max(Math.abs(from.latitude - to.latitude), Math.abs(from.longitude - to.longitude));
-  const tolerance = Math.min(maxCoordinateDifference, endpointSeparation / 3);
-  const query = fareHistoryClient().select("id, amount_cop, included, observed_at")
-    .eq("provider", provider).gte("observed_at", date)
-    .gte("origin_lat", from.latitude - tolerance).lte("origin_lat", from.latitude + tolerance)
-    .gte("origin_lng", from.longitude - tolerance).lte("origin_lng", from.longitude + tolerance)
-    .gte("destination_lat", to.latitude - tolerance).lte("destination_lat", to.latitude + tolerance)
-    .gte("destination_lng", to.longitude - tolerance).lte("destination_lng", to.longitude + tolerance)
-    .order("observed_at", { ascending: false }).order("id").limit(50);
-  const { data, error } = await (signal ? query.abortSignal(signal) : query);
+  const { data, error } = await requireClient().rpc("get_transport_fare_history", {
+    ...routeArguments(route), p_page: page,
+  }).abortSignal(signal);
   verifyAccount();
   if (error) throw error;
-  return data ?? [];
+  return data;
 }
 
-export async function recordFare({ provider, from, to }: FareRoute, id: string, amount: number, included: boolean) {
+export async function recordFare(route: FareRoute, amount: number, included: boolean) {
   const verifyAccount = captureAccountGuard();
-  const { error } = await fareHistoryClient().upsert({
-    id, provider,
-    origin_lat: from.latitude, origin_lng: from.longitude,
-    destination_lat: to.latitude, destination_lng: to.longitude,
-    amount_cop: amount, included,
-  }, { onConflict: "id", ignoreDuplicates: true });
+  const { data, error } = await requireClient().rpc("record_transport_fare", {
+    ...routeArguments(route), p_amount_cop: amount, p_included: included,
+  });
   verifyAccount();
   if (error) throw error;
+  return data === true;
 }
 
 export async function setFareIncluded(id: string, included: boolean) {
   const verifyAccount = captureAccountGuard();
-  const { data, error } = await fareHistoryClient().update({ included }).eq("id", id).select("included").single();
+  const { data, error } = await requireClient().from(fareTable).update({ included }).eq("id", id).select("included").single();
   verifyAccount();
   if (error) throw error;
   return data.included === true;

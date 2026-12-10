@@ -2,6 +2,7 @@ import type { CotizacionGuardadaRecord, InsumoHomologado, RolSistema, TipoLineaM
 import type { StructuredProposalDraft } from "../types/proposal";
 import type { DualDocumentCompilerInput } from "../../supabase/functions/_shared/pdfCompiler.ts";
 import { canSeeEconomics } from "../../supabase/functions/_shared/accessControl.ts";
+import { transportDestinationKey } from "../../supabase/functions/_shared/location.ts";
 import { updateQuoteProposal } from "./quoteDraftService";
 
 import { budgetCosts, invalidateMovedTransport, readQuoteBudget, readRequestedQuoteRows, type QuoteBudget, type RequestedQuoteRow } from "./quoteBudget";
@@ -15,7 +16,11 @@ export interface QuotationSnapshotContext {
   supplies: Array<Pick<InsumoHomologado, "sku" | "nombre_insumo" | "costo_unitario" | "proveedor_principal"> & { cantidad: number; subtotal: number }>;
 }
 export function budgetGenerationKey(plan: QuoteBudget, input: DualDocumentCompilerInput, topic: string, line: TipoLineaMisional): string {
-  const fields = [plan.rows.map(row => [row.kind, row.description, row.category, row.quantity, row.unitCost, row.group, row.shift, row.level]),
+  const rows = plan.rows.map(row => {
+    const fields = [row.kind, row.description, row.category, row.quantity, row.unitCost, row.group, row.shift, row.level];
+    return row.transportOrigin ? [...fields, transportDestinationKey(row.transportOrigin)] : fields;
+  });
+  const fields = [rows,
     input.canal, input.empresaNombre, input.empresaNit, topic, line, input.aforo, input.duracionHoras, input.espacio, input.municipioDestino,
     input.activityLocation?.latitude, input.activityLocation?.longitude];
   return JSON.stringify(plan.experience ? [...fields, plan.experience] : fields);

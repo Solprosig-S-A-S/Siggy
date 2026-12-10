@@ -809,7 +809,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const destinationKey = transportDestinationKey(activityLocation);
   const budgetRows = quoteBudget?.rows ?? [];
   const locationTransportRows = budgetRows.flatMap((row, index) => row.kind === "transporte"
-    ? [{ id: row.id, label: row.description || `Partida ${index + 1}`, quantity: row.quantity }] : []);
+    ? [{ id: row.id, label: row.description || `Partida ${index + 1}`, quantity: row.quantity, origin: row.transportOrigin }] : []);
   const editingTransport = transportEditorQuote === consecutivoActual && !budgetLocked;
   const locationPicker = <>
     <CoordinateLocationPicker key={consecutivoActual || "borrador"} value={activityLocation} onChange={onLocationChange}
@@ -915,9 +915,9 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
           {editingTransport && <TransportEstimate key={consecutivoActual} destination={activityLocation} destinationLocked={locationLocked}
             onDestinationChange={onLocationChange} mode={transportMode} setMode={setTransportMode}
             transportRows={locationTransportRows} canAddRow={budgetRows.length < 100}
-            onApply={({ rowId, description, quantity, unitCost }) => {
+            onApply={({ rowId, description, quantity, unitCost, transportOrigin }) => {
               const values = { description, quantity, unitCost, category: "Transporte en carro", estimate: true,
-                transportDestination: destinationKey || undefined, transportProvisional: destinationKey ? undefined : true as const };
+                transportOrigin, transportDestination: destinationKey || undefined, transportProvisional: destinationKey ? undefined : true as const };
               if (rowId ? !locationTransportRows.some(row => row.id === rowId) : budgetRows.length >= 100) return;
               const rows = rowId ? budgetRows.map(row => row.id === rowId ? { ...row, ...values } : row)
                 : [...budgetRows, { ...newBudgetRow("transporte"), ...values }];

@@ -40,7 +40,6 @@ function find(node, predicate) {
 
 function checkTransportBudget() {
   const { estimateUrbanCarFare, budgetTransportCost, canUseOfficialTaxiRoute, isMamonalRoute, cartagenaTransportRates, transportBudgetTotals, officialTaxiFare } = load("src/services/transportEstimate.ts");
-  const { meanFare } = load("src/services/transportFareHistory.ts");
   const { calculateCartagenaRoundTripTransport, matchAltoBosqueDestination } = load("src/services/cartagenaTransportCalculator.ts");
   const { transportDestinationKey } = load("supabase/functions/_shared/location.ts");
   const { hasConfirmedQuotationBudget } = load("supabase/functions/_shared/quotationBudgetGate.ts");
@@ -48,10 +47,6 @@ function checkTransportBudget() {
   const { invalidateMovedTransport, readQuoteBudget, newBudgetRow, budgetCosts } = load("src/services/quoteBudget.ts");
   const departure = { latitude: 10.4, longitude: -75.49 };
   const destination = { latitude: 10.42, longitude: -75.55 };
-  const rates = [10_000, 12_000, 14_000].map(amount_cop => ({ amount_cop, included: true }));
-  assert.deepEqual(meanFare(rates.slice(0, 2)), { count: 2, average: null });
-  assert.deepEqual(meanFare([...rates, { amount_cop: 60_000, included: false }]), { count: 3, average: 12_000 });
-  assert.deepEqual(meanFare([...rates, { amount_cop: 60_000, included: true }]), { count: 4, average: 24_000 });
   assert.equal(estimateUrbanCarFare(0, 12), null);
   assert.equal(estimateUrbanCarFare(2, 8), 15_000);
   assert.equal(estimateUrbanCarFare(8, 20), 25_000);
@@ -113,9 +108,12 @@ function checkTransportBudget() {
   const legMetrics = { distanceMeters: 8_000, durationSeconds: 900 };
   assert.deepEqual(roadLeg({ ...legMetrics, path: routePath }), { ...legMetrics, path: routePath });
   assert.deepEqual(roadLeg({ ...legMetrics, path: [[10.4, -75.49], [91, -75.55]] }), legMetrics);
+  const transportOrigin = { ...departure, label: "Salida", municipality: "Cartagena", source: "map" };
   const transport = { ...newBudgetRow("transporte"), description: "Transporte en carro", quantity: 2, unitCost: transportTotals.unitCost,
-    transportDestination: transportDestinationKey(destination) };
+    transportOrigin, transportDestination: transportDestinationKey(destination) };
   const travelBudget = readQuoteBudget({ clientAmount: null, rows: [transport], reviewed: true });
+  assert.deepEqual(travelBudget.rows[0].transportOrigin, transportOrigin);
+  assert.deepEqual(invalidateMovedTransport(travelBudget, departure).rows[0].transportOrigin, transportOrigin);
   const { financial } = budgetCosts(travelBudget, "ARL_SURA");
   assert.equal(financial.costoTransporte, transportTotals.total);
   const saved = { activity_location: destination, canal: "ARL_SURA", requires_financial_review: false,
@@ -501,6 +499,12 @@ function checkTransportBudget() {
     const context = { input: { ...quoteFromMatrix, insumosIncluidos: inputSupplies }, budget, role: "admin_operaciones", line, topic: quoteTopic, supplies: inputSupplies };
     const saved = composeQuotationSnapshot(before, draft, context);
     const transportPlan = { ...budget, rows: [{ ...transport, quantity: 2, unitCost: 157500 }] };
+    const planForOrigin = latitude => ({
+      ...transportPlan,
+      rows: [{ ...transportPlan.rows[0], transportOrigin: { latitude, longitude: -75.52, label: "Salida", municipality: "", source: "map" } }],
+    });
+    assert.notEqual(budgetGenerationKey(planForOrigin(10.39), quoteFromMatrix, quoteTopic, line),
+      budgetGenerationKey(planForOrigin(10.4), quoteFromMatrix, quoteTopic, line));
     const acceptedTransport = composeManualTechnicalQuote(undefined, draft, {
       ...context, line: "TECNICA_HIGIENE", budget: transportPlan,
       input: { ...context.input, empresaNit: "900000001", liquidacion: { ...context.input.liquidacion, costoTransporte: 0 } },
