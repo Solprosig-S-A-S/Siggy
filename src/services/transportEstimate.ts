@@ -42,6 +42,7 @@ const taxiSectorNames = {
 };
 
 export function canUseOfficialTaxiRoute(route: OfficialTaxiRoute, origin: MapLocation | null, destination: MapLocation | null): boolean {
+  if ([origin, destination].some(point => point?.municipality.trim() && !isCartagenaMunicipality(point.municipality))) return false;
   const detect = (point: MapLocation | null) => {
     const name = (point?.label || point?.municipality || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
     return Object.entries(taxiSectorNames).find(([, pattern]) => pattern.test(name))?.[0];
@@ -58,6 +59,10 @@ export const transportFareSources = {
   "Taxi de Cartagena": cartagenaTaxiDecree,
 };
 export const mamonalFareReference = "https://www.eluniversal.com.co/cartagena/2022/12/22/por-las-nubes-quejas-por-costos-de-indriver-en-temporada-navidena/";
+
+export function isCartagenaMunicipality(municipality: string): boolean {
+  return /^(?:distrito (?:de )?)?cartagena(?: de indias)?$/i.test(municipality.trim());
+}
 
 // Referencias de presupuesto de diciembre de 2026, sustentadas en docs/map-locations.md.
 export const cartagenaTransportRates = {

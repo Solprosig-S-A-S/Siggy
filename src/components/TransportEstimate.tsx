@@ -5,7 +5,7 @@ import { getSupabaseClient } from "../lib/supabase";
 import { captureAccountGuard } from "../lib/accountStorage";
 import { budgetNumber } from "../services/quoteBudget";
 import { isRideApp } from "../services/transportFareHistory";
-import { budgetTransportCost, canUseOfficialTaxiRoute, cartagenaOfficialTaxiRoutes, cartagenaTaxiDecree, cartagenaTaxiNightCop, cartagenaTransportRates, estimateUrbanCarFare, isMamonalRoute, mamonalFareReference, officialTaxiFare, transportBudgetTotals, transportFareSources, type OfficialTaxiRoute } from "../services/transportEstimate";
+import { budgetTransportCost, canUseOfficialTaxiRoute, cartagenaOfficialTaxiRoutes, cartagenaTaxiDecree, cartagenaTaxiNightCop, cartagenaTransportRates, estimateUrbanCarFare, isCartagenaMunicipality, isMamonalRoute, mamonalFareReference, officialTaxiFare, transportBudgetTotals, transportFareSources, type OfficialTaxiRoute } from "../services/transportEstimate";
 import {
   ALTO_BOSQUE_TARIFF_TABLE,
   matchAltoBosqueDestination,
@@ -17,7 +17,10 @@ import { TransportFareHistory } from "./TransportFareHistory";
 export type EstimateMode = "tarifario" | "daily" | "route";
 type FareSource = "" | "urbano" | keyof typeof transportFareSources;
 type TransportBand = keyof typeof cartagenaTransportRates;
-interface LegInput { km: string; minutes: string; measured?: RoadLeg; source: FareSource; fare: string; historicalFare?: boolean; officialRoute: OfficialTaxiRoute | ""; officialRouteConfirmed: boolean; night: boolean }
+interface LegInput {
+  km: string; minutes: string; measuredKm?: number; measuredMinutes?: number;
+  source: FareSource; fare: string; historicalFare?: boolean; officialRoute: OfficialTaxiRoute | ""; officialRouteConfirmed: boolean; night: boolean;
+}
 const emptyLeg: LegInput = { km: "", minutes: "", source: "", fare: "", officialRoute: "", officialRouteConfirmed: false, night: false };
 const cop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 const decimal = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
@@ -28,7 +31,7 @@ function priceForLeg(leg: LegInput, specificRoute: boolean, routeMatches: boolea
   if (!leg.source || (leg.source === "urbano" && specificRoute)) return null;
   if (leg.officialRoute && (!leg.officialRouteConfirmed || !routeMatches)) return null;
   const fare = leg.source === "urbano"
-    ? estimateUrbanCarFare(leg.measured ? leg.measured.distanceMeters / 1_000 : km, leg.measured ? leg.measured.durationSeconds / 60 : minutes)
+    ? estimateUrbanCarFare(leg.measuredKm ?? km, leg.measuredMinutes ?? minutes)
     : leg.source === "Taxi de Cartagena" && leg.officialRoute ? officialTaxiFare(leg.officialRoute, leg.night)
     : budgetNumber(leg.fare);
   return fare !== null && fare > 0 ? fare : null;
@@ -38,7 +41,12 @@ function measuredLeg(previous: LegInput, measured: RoadLeg, canSuggestUrban: boo
   const km = measured.distanceMeters / 1_000;
   const minutes = measured.durationSeconds / 60;
   const source = previous.source || (canSuggestUrban && estimateUrbanCarFare(km, minutes) !== null ? "urbano" : "");
-  return { ...previous, measured, source, km: Math.max(.01, km).toFixed(2), minutes: Math.max(.1, minutes).toFixed(1) };
+  return { ...previous, measuredKm: km, measuredMinutes: minutes, source, km: Math.max(.01, km).toFixed(2), minutes: Math.max(.1, minutes).toFixed(1) };
+}
+
+function discardMeasuredLeg(leg: LegInput): LegInput {
+  return { ...leg, km: leg.measuredKm === undefined ? leg.km : "", minutes: leg.measuredMinutes === undefined ? leg.minutes : "",
+    measuredKm: undefined, measuredMinutes: undefined };
 }
 
 function LegFields({ label, value, price, specificRoute, routeMatches, from, to, onChange }: {
@@ -57,11 +65,11 @@ function LegFields({ label, value, price, specificRoute, routeMatches, from, to,
     <div className="transport-estimate-fields">
       <label>Kilómetros por carretera
         <input className="input-clean" type="number" step="0.01" min="0.01" max="1500"
-          value={value.km} onChange={event => onChange({ km: event.target.value, measured: undefined })} />
+          value={value.km} onChange={event => onChange({ km: event.target.value, measuredKm: undefined })} />
       </label>
       <label>Minutos de viaje
         <input className="input-clean" type="number" step="0.1" min="0.1" max="1440"
-          value={value.minutes} onChange={event => onChange({ minutes: event.target.value, measured: undefined })} />
+          value={value.minutes} onChange={event => onChange({ minutes: event.target.value, measuredMinutes: undefined })} />
       </label>
       <label>Referencia de precio
         <select className="input-clean" value={source} onChange={event => onChange({ source: event.target.value as FareSource, fare: "", historicalFare: false, officialRoute: "", officialRouteConfirmed: false, night: false })}>
@@ -155,8 +163,10 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
   const mamonal = isMamonalRoute(origin, destination);
   const places = [origin, destination].flatMap(point => point ? [point.label, point.municipality] : [])
     .join(" ").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-  const specificRoute = mamonal || special || /\b(?:aeropuerto|baru|manzanillo|turbaco|zona industrial)\b/.test(places);
-  const canSuggestUrban = !specificRoute && Boolean(origin?.label.trim() && destination?.label.trim());
+  const outsideCartagena = [origin, destination].some(point => point?.municipality.trim() && !isCartagenaMunicipality(point.municipality));
+  const specificRoute = mamonal || special || outsideCartagena || /\b(?:aeropuerto|baru|manzanillo|turbaco|zona industrial)\b/.test(places);
+  const canSuggestUrban = !specificRoute && Boolean(origin && destination &&
+    isCartagenaMunicipality(origin.municipality) && isCartagenaMunicipality(destination.municipality));
   const selectedBand = band ?? (isMamonalRoute(destination) ? "mamonal" : "urbano");
   const rate = cartagenaTransportRates[selectedBand];
   const matchedTariff: AltoBosqueTariffEntry | null = matchAltoBosqueDestination(barrioQuery);
@@ -198,32 +208,47 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
     setInbound(emptyLeg);
     setMessage("");
     setRoad(null);
+    setExtras("0");
+    setSpecial(false);
     return () => { revision.current++; };
   }, [origin?.latitude, origin?.longitude, destination?.latitude, destination?.longitude]);
+  useLayoutEffect(() => {
+    setCustomBarrio(null);
+    setTariffCustomIda(null);
+    setTariffCustomVuelta(null);
+    setTariffExtras("0");
+    setBand(null);
+    setDailyExtras("0");
+  }, [destination?.latitude, destination?.longitude]);
 
   const calculateRoute = async () => {
-    const client = getSupabaseClient();
-    if (!route || !client || busy) return;
+    if (!route || busy) return;
     const request = ++revision.current;
     setMessage("");
     setBusy(true);
     try {
       const guard = captureAccountGuard();
+      const client = getSupabaseClient();
+      if (!client) throw new Error("Sin conexión con SIGGY.");
       const points = [route.origin, route.destination].map(({ latitude, longitude }) => ({ latitude, longitude }));
       const { data, error } = await client.functions.invoke("transport-route", {
         body: { origin: points[0], destination: points[1], roundTrip },
       });
       guard();
-      const ida = roadLeg(data?.outbound), vuelta = roadLeg(data?.inbound);
+      const ida = roadLeg(data?.outbound), vuelta = roundTrip ? roadLeg(data?.inbound) : null;
       if (error || (!ida && !vuelta)) throw new Error();
       if (request !== revision.current) return;
-      setRoad({ outbound: ida ?? undefined, inbound: vuelta ?? undefined });
-      if (ida) setOutbound(value => measuredLeg(value, ida, canSuggestUrban));
-      if (vuelta) setInbound(value => measuredLeg(value, vuelta, canSuggestUrban));
+      setRoad(previous => ({ outbound: ida ?? undefined, inbound: roundTrip ? vuelta ?? undefined : previous?.inbound }));
+      setOutbound(value => ida ? measuredLeg(value, ida, canSuggestUrban) : discardMeasuredLeg(value));
+      if (roundTrip) setInbound(value => vuelta ? measuredLeg(value, vuelta, canSuggestUrban) : discardMeasuredLeg(value));
       setMessage(ida && (!roundTrip || vuelta) ? "Distancia y duración estimadas por carretera."
         : `Consulta ${ida ? "el regreso" : "la ida"} en Google Maps e introduce su distancia y duración.`);
     } catch {
-      if (request === revision.current) setMessage("La ruta automática no está disponible. Abre Google Maps e introduce la distancia y la duración en carro.");
+      if (request !== revision.current) return;
+      setRoad(previous => roundTrip ? null : { inbound: previous?.inbound });
+      setOutbound(discardMeasuredLeg);
+      if (roundTrip) setInbound(discardMeasuredLeg);
+      setMessage("La ruta automática no está disponible. Verifica la distancia y la duración en carro con Google Maps.");
     } finally {
       if (request === revision.current) setBusy(false);
     }
@@ -263,6 +288,7 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
               setCustomBarrio(event.target.value);
               setTariffCustomIda(null);
               setTariffCustomVuelta(null);
+              setTariffExtras("0");
             }}
           />
           <datalist id="budget-alto-bosque-destinos">
@@ -388,7 +414,7 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
       <small>Consulta cada carrera para el punto y la hora previstos. Registra solamente los cargos adicionales que queden por pagar.</small>
     </fieldset>
     </>}
-    <fieldset disabled={mode === "route" && (!route || busy)} className="transport-estimate-inputs">
+    <fieldset disabled={mode === "route" && busy} className="transport-estimate-inputs">
       <div className="transport-estimate-fields">
         <label>Vehículos<input className="input-clean" type="number" min="1" step="1" value={vehicles} onChange={event => setVehicles(event.target.value)} /></label>
         {mode === "route" && <>

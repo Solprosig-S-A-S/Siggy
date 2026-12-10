@@ -1,8 +1,9 @@
-import { hasCoordinates } from "./location.ts";
+import { hasCoordinates, haversineKm } from "./location.ts";
 
 type Point = { latitude: number; longitude: number };
 export interface RoadLeg { distanceMeters: number; durationSeconds: number; path?: [number, number][] }
 export interface RoadRoute { outbound?: RoadLeg; inbound?: RoadLeg }
+const snapRadiusMeters = 300;
 
 export function roadLeg(value: unknown): RoadLeg | null {
   if (!value || typeof value !== "object") return null;
@@ -27,8 +28,31 @@ export function roadRouteUrl(base: string, origin: Point, destination: Point): U
   if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) throw new Error("Proveedor de rutas inválido.");
   const coordinates = [origin, destination].map(({ longitude, latitude }) => `${longitude.toFixed(7)},${latitude.toFixed(7)}`).join(";");
   url.pathname = `${url.pathname.replace(/\/$/, "")}/route/v1/driving/${coordinates}`;
-  url.search = new URLSearchParams({ overview: "simplified", geometries: "geojson", steps: "false", radiuses: "300;300" }).toString();
+  url.search = new URLSearchParams({ overview: "simplified", geometries: "geojson", steps: "false", radiuses: `${snapRadiusMeters};${snapRadiusMeters}` }).toString();
   return url;
+}
+
+export function readOsrmLeg(value: unknown, origin: Point, destination: Point): RoadLeg | null {
+  if (!value || typeof value !== "object") return null;
+  const { code, routes } = value as Record<string, unknown>;
+  if (code !== "Ok") return null;
+  const first = Array.isArray(routes) ? routes[0] : undefined;
+  if (!first) return null;
+  const geometry = first?.geometry;
+  const path = geometry?.type === "LineString" && Array.isArray(geometry.coordinates) && geometry.coordinates.length <= 10_000
+    ? geometry.coordinates.map((point: unknown) => Array.isArray(point) && point.length === 2 ? [point[1], point[0]] : null)
+    : undefined;
+  const leg = roadLeg({ distanceMeters: first.distance, durationSeconds: first.duration, path });
+  if (leg?.path) {
+    const [startLat, startLon] = leg.path[0];
+    const [endLat, endLon] = leg.path[leg.path.length - 1];
+    // Allow a few meters for rounding and differences between geodesic models.
+    const maxSnapKm = (snapRadiusMeters + 5) / 1_000;
+    if (haversineKm(origin.latitude, origin.longitude, startLat, startLon) > maxSnapKm ||
+        haversineKm(destination.latitude, destination.longitude, endLat, endLon) > maxSnapKm ||
+        leg.distanceMeters + 5 < haversineKm(startLat, startLon, endLat, endLon) * 995) return null;
+  }
+  return leg;
 }
 
 export async function fetchRoadLeg(base: string, origin: Point, destination: Point): Promise<RoadLeg> {
@@ -36,13 +60,7 @@ export async function fetchRoadLeg(base: string, origin: Point, destination: Poi
     redirect: "error", signal: AbortSignal.timeout(7_000),
   });
   if (!response.ok) throw new Error("No se encontró una ruta por carretera.");
-  const { code, routes } = await response.json();
-  const first = Array.isArray(routes) ? routes[0] : undefined;
-  const geometry = first?.geometry;
-  const path = geometry?.type === "LineString" && Array.isArray(geometry.coordinates) && geometry.coordinates.length <= 10_000
-    ? geometry.coordinates.map((point: unknown) => Array.isArray(point) && point.length === 2 ? [point[1], point[0]] : null)
-    : undefined;
-  const leg = code === "Ok" && first && roadLeg({ distanceMeters: first.distance, durationSeconds: first.duration, path });
+  const leg = readOsrmLeg(await response.json(), origin, destination);
   if (!leg) throw new Error("No se encontró una ruta por carretera.");
   return leg;
 }
