@@ -1,6 +1,6 @@
 import { normalizeMapLocation } from "./location.ts";
 import type { MapLocation } from "./location.ts";
-import { quotationDurationHours } from "./quotationBudgetGate.ts";
+import { personnelUnitCost, quotationDurationHours } from "./quotationBudgetGate.ts";
 export interface QuotationOperatingItem {
   kind: string;
   description: string;
@@ -10,6 +10,7 @@ export interface QuotationOperatingItem {
   group: string;
   shift: string;
   level: string;
+  staff?: { minutes: number; hourlyRate: number };
 }
 export interface TechnicalQuotationSource {
   operatingItems?: QuotationOperatingItem[];
@@ -64,8 +65,11 @@ export function technicalQuotationSource(
         typeof quantity !== "number" || !Number.isSafeInteger(quantity) || quantity <= 0 ||
         typeof unitCost !== "number" || !Number.isSafeInteger(unitCost) || unitCost < 0 ||
         !Number.isSafeInteger(unitCost * quantity) || Number(unitCost * quantity) > 1_000_000_000_000) return [];
+    const staff = item.staff && typeof item.staff === "object" ? item.staff as Record<string, unknown> : null;
     return [{ kind, description: text(item.description).slice(0, 180), category: text(item.category).slice(0, 100),
-      quantity, unitCost, group: text(item.group).slice(0, 100), shift: text(item.shift).slice(0, 100), level: text(item.level).slice(0, 100) }];
+      quantity, unitCost, group: text(item.group).slice(0, 100), shift: text(item.shift).slice(0, 100), level: text(item.level).slice(0, 100),
+      ...(kind === "personal" && staff && typeof staff.minutes === "number" && typeof staff.hourlyRate === "number" &&
+        personnelUnitCost(staff.minutes, staff.hourlyRate) === unitCost ? { staff: { minutes: staff.minutes, hourlyRate: staff.hourlyRate } } : {}) }];
   });
   return {
     ...(operatingItems.length ? { operatingItems } : {}),

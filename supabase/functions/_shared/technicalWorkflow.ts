@@ -9,6 +9,7 @@ import { validateTechnicalRecordData } from "./technicalRecordData.ts";
 import type { TechnicalRecordRows } from "./technicalRecordData.ts";
 import type { TechnicalProjectData, TechnicalProjectDataCommand } from "./technicalProjectData.ts";
 import type { TechnicalQuotationSource } from "./technicalQuotationSource.ts";
+import { personnelUnitCost } from "./quotationBudgetGate.ts";
 import { canReviewTechnicalItem, type TechnicalReviewSettings } from "./technicalReviewRouting.ts";
 export type TechnicalRole =
   | "gerencia_general"
@@ -548,6 +549,9 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
         oneOf(item.kind, ["material", "personal", "transporte", "otro"]);
         number(item.quantity, "Cantidad presupuestada");
         number(item.unitCost, "Costo unitario presupuestado");
+        if (item.staff !== undefined) requireCondition(item.kind === "personal" && item.staff &&
+          personnelUnitCost(item.staff.minutes, item.staff.hourlyRate) === item.unitCost,
+          "Los minutos y la tarifa del personal deben coincidir con el costo unitario de origen.");
         string(item.description, "Recurso presupuestado", 180);
         for (const detail of [item.category, item.group, item.shift, item.level]) string(detail, "Detalle del recurso", 100);
       }

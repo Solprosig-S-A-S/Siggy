@@ -18,6 +18,7 @@ import { TechnicalExportMenu } from "./TechnicalExportMenu";
 import { TechnicalClientReviewLink } from "./TechnicalClientReviewLink";
 import { TechnicalOperationalRecordView } from "./TechnicalOperationalRecordEditor";
 import { formatCOPCurrency } from "../../lib/supabase";
+import { formatPersonnelDuration } from "../../services/quoteBudget";
 import { bogotaDate, getActualLocalEvents } from "../../services/ludicaCalendarService";
 import { resolveStoredFileUrl } from "../../services/fileUploadService";
 import {
@@ -238,6 +239,7 @@ export function TechnicalSections({
     finance = canManageTechnicalFinance(actor);
   const summary = useMemo(() => technicalSummary(data), [data]);
   const transportItems = data.core.sourceTechnical?.operatingItems?.filter(item => item.kind === "transporte") ?? [];
+  const personnelItems = data.core.sourceTechnical?.operatingItems?.filter(item => item.kind === "personal") ?? [];
   const activityById = useMemo(() => new Map(data.activities.map(item => [item.id, item])), [data.activities]);
   const assignmentById = useMemo(() => new Map(data.assignments.map(item => [item.id, item])), [data.assignments]);
   const edit = (kind: TechnicalFormKind, item: object) =>
@@ -413,11 +415,15 @@ export function TechnicalSections({
           <h3>Alcance y condiciones</h3>
           {data.core.sourceTechnical?.operatingAmount !== undefined && <Detail label="Recurso operativo de la cotización aprobada">{money(data.core.sourceTechnical.operatingAmount)}</Detail>}
           {transportItems.length > 0 && <Detail label="Transporte de la cotización aprobada">{money(transportItems.reduce((sum, item) => sum + item.quantity * item.unitCost, 0))}</Detail>}
+          {personnelItems.length > 0 && <Detail label="Personal de la cotización aprobada">
+            {personnelItems.reduce((sum, item) => sum + item.quantity, 0)} personas · {money(personnelItems.reduce((sum, item) => sum + item.quantity * item.unitCost, 0))}
+          </Detail>}
           {data.core.sourceTechnical?.operatingItems?.length ? <details>
             <summary>Partidas del presupuesto aprobado</summary>
             <ul>{data.core.sourceTechnical.operatingItems.map((item, index) => <li key={index}>
               <strong>{item.description}</strong> · {item.quantity} × {money(item.unitCost)} · {money(item.quantity * item.unitCost)}
               {[item.category, item.level, item.group, item.shift].filter(Boolean).length > 0 && <div>{[item.category, item.level, item.group, item.shift].filter(Boolean).join(" · ")}</div>}
+              {item.staff && <div>{formatPersonnelDuration(item.staff.minutes)} por persona · {money(item.staff.hourlyRate)} por hora presupuestada</div>}
             </li>)}</ul>
           </details> : null}
           {data.core.sourceTechnical && (
