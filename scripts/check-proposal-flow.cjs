@@ -51,6 +51,11 @@ function checkTransportBudget() {
   assert.equal(estimateUrbanCarFare(2, 8), 15_000);
   assert.equal(estimateUrbanCarFare(8, 20), 25_000);
   assert.equal(estimateUrbanCarFare(8, 45), 35_000);
+  assert.equal(estimateUrbanCarFare(5, 20), 15_000);
+  assert.equal(estimateUrbanCarFare(5.001, 20), 25_000);
+  assert.equal(estimateUrbanCarFare(5, 20.001), 25_000);
+  assert.equal(estimateUrbanCarFare(10.001, 35), 35_000);
+  assert.equal(estimateUrbanCarFare(20, 60.001), null);
   assert.equal(estimateUrbanCarFare(21, 60), null);
   assert.equal(cartagenaTransportRates.urbano.perRide * 2, 50_000);
   assert.equal(cartagenaTransportRates.mamonal.perRide * 2, 100_000);

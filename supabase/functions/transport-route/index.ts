@@ -16,9 +16,10 @@ Deno.serve(async req => {
     if (!provider) return jsonResponse({ message: "El servicio de rutas de SIGGY todavía no está configurado." }, 503);
     const { origin, destination, roundTrip } = route;
     const [outbound, inbound] = await Promise.all([
-      fetchRoadLeg(provider, origin, destination),
-      roundTrip ? fetchRoadLeg(provider, destination, origin) : undefined,
+      fetchRoadLeg(provider, origin, destination).catch(() => undefined),
+      roundTrip ? fetchRoadLeg(provider, destination, origin).catch(() => undefined) : undefined,
     ]);
+    if (!outbound && !inbound) throw new Error("No se encontró una ruta por carretera.");
     return jsonResponse({ outbound, inbound });
   } catch (error) {
     if (error instanceof AccessError) return jsonResponse({ message: error.message }, error.status);
