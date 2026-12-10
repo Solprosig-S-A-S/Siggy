@@ -1,4 +1,4 @@
-.quote-budget {
+.quote-budget, .quote-location-panel {
   display: grid;
   gap: 1.2rem;
   width: calc(100% - 2 * var(--module-page-gutter, 32px));
@@ -11,6 +11,9 @@
   background: var(--bg-surface, #fff);
   color: var(--ink-primary, #142339);
 }
+.quote-location-panel { scroll-margin-top: calc(var(--app-header-height, 72px) + 12px); }
+.quote-location-panel h2, .quote-location-panel p { margin: 0; }
+.quote-location-transport { display: grid; gap: .75rem; min-width: 0; }
 .quote-budget h2, .quote-budget h3, .quote-budget p { margin: 0; }
 .quote-budget-header, .quote-budget-resource-heading, .quote-budget-summary {
   display: flex;
@@ -129,6 +132,15 @@
   border-radius: .5rem;
 }
 .quote-budget-options h3 { margin: 0 0 .4rem; }
+.quote-budget-options :is(ol, ul) { margin: .4rem 0 .7rem; padding-inline-start: 1.25rem; }
+.quote-budget-costs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  margin: .6rem 0;
+}
+.quote-budget-costs dt { color: var(--ink-muted, #51647b); font-size: .8rem; }
+.quote-budget-costs dd { margin: .15rem 0 0; font-weight: 650; }
 .quote-budget-scroll { overflow: auto; min-width: 0; }
 .quote-budget-table { width: 100%; border-collapse: collapse; }
 .quote-budget-table th,

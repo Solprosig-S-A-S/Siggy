@@ -213,7 +213,9 @@ function checkTransportBudget() {
   const details = { steps: ["Presentar el reto", "Resolver en equipos y compartir conclusiones"],
     tradeoff: "Usar tarjetas reutilizables", assumptions: "Confirmar disponibilidad de las tarjetas" };
   const aiOptions = { options: [
-    { ...details, title: "Básica", description: "Sesión por grupos", rows: [supplies] },
+    { ...details, title: "Básica", description: "Sesión por grupos", rows: [
+      { ...supplies, quantity: 10 }, { ...staff, unitCost: 20000 },
+    ] },
     { ...details, title: "Ampliada", description: "Dos estaciones", rows: [{ ...supplies, quantity: 40 }, { ...staff, unitCost: null }] },
   ] };
   const candidates = readBudgetOptions(aiOptions);
@@ -225,6 +227,15 @@ function checkTransportBudget() {
   assert.equal(evaluateBudgetOption(candidates[1], "ARL_SURA", 70800).balance, null);
   assert.equal(evaluateBudgetOption(candidates[1], "ARL_SURA", 70800).knownOverage, 23600);
   assert.equal(evaluateBudgetOption(candidates[0], "ARL_SURA", null).financial.totalPropuesta, 70800);
+  assert.equal(evaluateBudgetOption(candidates[0], "ARL_SURA", null).financial.subtotalHonorarios, 40000);
+  const unstaffed = readBudgetOptions({ options: [
+    { ...aiOptions.options[0], rows: [supplies, { ...transport, unitCost: 30000 }] }, aiOptions.options[1],
+  ] })[0];
+  assert.equal(unstaffed.rows.some(row => row.kind === "transporte"), false);
+  assert.equal(unstaffed.rows.find(row => row.kind === "personal").quantity, null);
+  assert.equal(evaluateBudgetOption(unstaffed, "ARL_SURA", 70800).balance, null);
+  const withTravel = { ...candidates[0], rows: [...candidates[0].rows, { ...transport, unitCost: 30000 }] };
+  assert.equal(evaluateBudgetOption(withTravel, "ARL_SURA", null).financial.totalPropuesta, 106200);
   for (const channel of ["ARL_SURA", "PARTICULAR"]) {
     assert.equal(maximumDirectCost(0, channel), 0);
     for (const limit of [100, 350000]) {
@@ -331,7 +342,7 @@ function checkTransportBudget() {
     assert.deepEqual(requests.shift().body, { operation: "budget-market", marketLine: "LUDICA", marketTopic: "Comunicación" });
     const generatedBudgets = await suggestBudgetOptions({
       topic: budgetScope.topic, participants: 35, hours: 2, space: "ABIERTO", line: budgetScope.line,
-      channel: budgetScope.channel, clientAmount: 350000, examples: comparable, marketReferences: references,
+      channel: budgetScope.channel, clientAmount: 350000, examples: comparable, marketReferences: references, transportCost: 30000,
     });
     assert.equal(generatedBudgets.length, 2);
     const budgetRequest = requests.shift().body;
@@ -341,6 +352,7 @@ function checkTransportBudget() {
     assert.ok(generatedBudgets.every(option => option.rows.every(row => row.estimate)));
     assert.equal(budgetPrompt.markupPercent, 18);
     assert.equal(budgetPrompt.directCostLimit, maximumDirectCost(350000, "ARL_SURA"));
+    assert.equal(budgetPrompt.optionCostLimit, budgetPrompt.directCostLimit - 30000);
     assert.equal(budgetPrompt.examples[0].rows[0].unitCost, 2000);
     const withoutClientAmount = await suggestBudgetOptions({
       topic: budgetScope.topic, participants: 35, hours: 2, space: "ABIERTO", line: budgetScope.line,

@@ -1,9 +1,10 @@
-import { MapLocation } from "../../supabase/functions/_shared/location.ts";
+import { transportDestinationKey, type MapLocation } from "../../supabase/functions/_shared/location.ts";
 import { canUseLine, hasPermission, normalizeRole } from "../../supabase/functions/_shared/accessControl.ts";
 import { QuoteBudgetPlanner } from "./QuoteBudgetPlanner";
 import { LudicaQuoteQuantities } from "./LudicaQuoteQuantities";
-import type { QuoteBudget, budgetHistory } from "../services/quoteBudget";
+import { newBudgetRow, type QuoteBudget, type budgetHistory } from "../services/quoteBudget";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
+import { TransportEstimate } from "./TransportEstimate";
 import type { ProposalEditorTarget, ProposalGenerationFeedback } from "../types/proposal";
 import { DocumentLayoutEditor } from "./DocumentLayoutEditor";
 import type { DualDocumentCompilerInput } from "../../supabase/functions/_shared/pdfCompiler.ts";
@@ -309,6 +310,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   }, [editingAll, editorTarget]);
   const [showDrafts, setShowDrafts] = useState(false);
   const [deletingDraft, setDeletingDraft] = useState("");
+  const [transportEditorQuote, setTransportEditorQuote] = useState<string | null>(null);
   const [transportIdaMode, setTransportIdaMode] = useState<TransportVehicleMode>("TAXI_APP");
   const [transportVueltaMode, setTransportVueltaMode] = useState<TransportVehicleMode>("TAXI_APP");
   const [transportNightIda, setTransportNightIda] = useState(false);
@@ -803,6 +805,17 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
     {generationFeedback.state === "success" && <button type="button" onClick={handleViewDocument}>Ver documento generado ↓</button>}
   </div> : null;
 
+  const destinationKey = transportDestinationKey(activityLocation);
+  const budgetRows = quoteBudget?.rows ?? [];
+  const locationTransportRows = budgetRows.flatMap((row, index) => row.kind === "transporte"
+    ? [{ id: row.id, label: row.description || `Partida ${index + 1}`, quantity: row.quantity }] : []);
+  const editingTransport = transportEditorQuote === consecutivoActual && !budgetLocked;
+  const locationPicker = <>
+    <CoordinateLocationPicker key={consecutivoActual || "borrador"} value={activityLocation} onChange={onLocationChange}
+      disabled={locationLocked || (budgetFlow && budgetLocked)} focusCartagena />
+    {locationLocked && <p className="text-muted">Esta propuesta ya está agendada. Modifica el lugar desde el calendario.</p>}
+  </>;
+
   return (
     <>
       {/* BARRA SUPERIOR DE UBICACIÓN Y CONTROL DEL COTIZADOR */}
@@ -881,6 +894,33 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
 
       {quoteVersions}
       {ludicaQuantities && <LudicaQuoteQuantities {...ludicaQuantities} />}
+      {budgetFlow && <section id="ubicacion-cotizacion" className="quote-location-panel" aria-labelledby="quote-location-title">
+        <header className="quote-budget-header">
+          <h2 id="quote-location-title">{canSeeFinancials ? "Ubicación y transporte" : "Ubicación de la actividad"}</h2>
+        </header>
+        {locationPicker}
+        {canSeeFinancials && <div className="quote-location-transport">
+          <div className="quote-budget-actions">
+            <button type="button" className="action-btn-outline" aria-expanded={editingTransport}
+              disabled={budgetLocked || (budgetRows.length >= 100 && !locationTransportRows.length)}
+              onClick={() => setTransportEditorQuote(editingTransport ? null : consecutivoActual)}>Estimar transporte</button>
+            {locationTransportRows.length > 0 && <span>
+              {locationTransportRows.length === 1 ? "1 partida de transporte en la matriz" : `${locationTransportRows.length} partidas de transporte en la matriz`}
+            </span>}
+          </div>
+          {editingTransport && <TransportEstimate key={`${consecutivoActual}:${destinationKey}`} destination={activityLocation}
+            transportRows={locationTransportRows} canAddRow={budgetRows.length < 100}
+            onApply={({ rowId, description, quantity, unitCost }) => {
+              const values = { description, quantity, unitCost, category: "Transporte en carro", estimate: true,
+                transportDestination: destinationKey || undefined, transportProvisional: destinationKey ? undefined : true as const };
+              if (rowId ? !locationTransportRows.some(row => row.id === rowId) : budgetRows.length >= 100) return;
+              const rows = rowId ? budgetRows.map(row => row.id === rowId ? { ...row, ...values } : row)
+                : [...budgetRows, { ...newBudgetRow("transporte"), ...values }];
+              onChangeBudget({ ...quoteBudget, clientAmount: quoteBudget?.clientAmount ?? null, rows, reviewed: false });
+              setTransportEditorQuote(null);
+            }} />}
+        </div>}
+      </section>}
       {!budgetConfirmed && !quoteArchived && <p className="quote-budget-gate" role="status">
         {canSeeFinancials ? "Confirma el presupuesto para habilitar la generación y exportación de la cotización."
           : "Operaciones o Dirección debe confirmar el presupuesto y generar la cotización."}
@@ -888,7 +928,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
       {budgetFlow && canSeeFinancials && <QuoteBudgetPlanner
         key={JSON.stringify([consecutivoActual, tematicaSst, tipoActividad, aforoPersonas, espacio, duracionHoras, canal])}
         plan={quoteBudget} channel={canal} categories={budgetCategories} readOnly={budgetLocked} onChange={onChangeBudget}
-        activityLocation={activityLocation}
         historyCount={budgetExamples.length}
         brief={generationOptions.instructions ?? ""}
         onBriefChange={instructions => onChangeGenerationOptions({ ...generationOptions, instructions })}
@@ -896,6 +935,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
         suggestOptions={(clientAmount, fitOnly, marketReferences) => suggestBudgetOptions({
           topic: tematicaSst, participants: aforoPersonas, hours: duracionHoras, space: espacio,
           line: tipoActividad, channel: canal, clientAmount, examples: budgetExamples, instructions: generationOptions.instructions, fitOnly, marketReferences,
+          transportCost: quoteBudget ? financialBreakdown.costoTransporte : 0,
         })}
         suggestIdeas={(clientAmount, marketReferences) => suggestQuoteIdeas({
           topic: tematicaSst, participants: aforoPersonas, space: espacio, hours: duracionHoras,
@@ -1559,12 +1599,11 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             </div>
 
             {/* 8. UBICACIÓN EN CARTAGENA & TARIFA TRANSPORTE */}
-            <div className="field-group">
+            {!budgetFlow && <div className="field-group">
               <div className="field-label">
                 <span>8. Ubicación en Cartagena &amp; Logística de Transporte</span>
               </div>
-              <CoordinateLocationPicker key={consecutivoActual || "borrador"} value={activityLocation} onChange={onLocationChange} disabled={locationLocked || (budgetFlow && budgetLocked)} focusCartagena />
-              {locationLocked && <p className="text-muted" style={{ fontSize: 12 }}>Esta propuesta ya está agendada. Modifica el lugar desde el calendario para conservar la misma ubicación en ambos.</p>}
+              {locationPicker}
               <p className="text-muted" style={{ fontSize: 12, marginTop: 4 }}>Ubicación seleccionada en tiempo real: <strong>{municipioZona || "Selecciona el punto en el mapa de Cartagena"}</strong></p>
               {municipioZona && !matchedZonaTransporte.id && canSeeFinancials && !budgetFlow && <p className="text-muted" style={{ fontSize: 12 }}>Recorrido seleccionado en el mapa en tiempo real desde Base Alto Bosque. Ajusta barrio, recargo interno o tarifa directamente abajo si aplica.</p>}
 
@@ -1898,7 +1937,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 )}
               </div>
               )}
-            </div>
+            </div>}
           </div>
 
             {/* Recursos de cotizaciones anteriores */}

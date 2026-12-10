@@ -42,7 +42,7 @@ Devuelve un JSON array con objetos que contengan:
 - "cantidad_sugerida": número entero según el aforo de ${input.aforo} participantes.
 - "justificacion": Breve explicación pedagógica de su uso en la actividad.
 - "costo_unitario_estimado": costo unitario referencial aproximado en pesos colombianos (ej: 15000 a 45000 COP, como número entero).
-${input.includeBudgetCategories ? 'Incluye también personal, transporte y otros gastos solo si son pertinentes. Cada fila debe indicar "tipo_gasto" ("material", "personal", "transporte" u "otro"). Para personal indica "nivel" estimado y, si aplica, "turno" y "grupo". Nunca sugieras nombres de personas. Si no puedes estimar un importe, omítelo en vez de asumir que es gratis.' : ""}
+${input.includeBudgetCategories ? 'Incluye siempre el personal necesario. Cada fila indica "tipo_gasto" ("material", "personal" u "otro"). Para personal, usa el rol en "nombre_insumo", el número de personas en "cantidad_sugerida" y el costo por persona para esta actividad. Añade "nivel" y, si aplica, "turno" y "grupo". El transporte se calcula aparte. Nunca sugieras nombres. Si falta una cantidad o tarifa, usa null en vez de asumir que es cero.' : ""}
 Devuelve ÚNICAMENTE el array JSON válido sin etiquetas de bloque de código ni explicaciones adicionales.`;
 
   const prompt = `Temática SST: ${input.tematica}.
@@ -113,15 +113,19 @@ export async function suggestBudgetOptions(input: {
   marketReferences?: BudgetMarketReference[];
   instructions?: string;
   fitOnly?: boolean;
+  transportCost?: number;
 }) {
   const { financial } = budgetCosts({ rows: [], reviewed: false, clientAmount: null }, input.channel);
   const directCostLimit = input.clientAmount === null ? null : maximumDirectCost(input.clientAmount, input.channel);
+  const optionCostLimit = directCostLimit === null ? null : Math.max(0, directCostLimit - (input.transportCost ?? 0));
   const system = "Diseña dos o tres experiencias SST viables y diferentes, con hasta veinte partidas por opción. " +
     "Haz propuestas concretas, imaginativas y amenas cuando la actividad lo permita. Diferencia la experiencia, el alcance y las decisiones de costo, no solo las cantidades. " +
     "En description explica la situación o reto, qué hará el grupo y qué resultado observable se busca. En steps explica la secuencia, organización de equipos, materiales y tiempos sin exceder la duración. " +
     "En tradeoff explica qué incluye la opción, qué deja fuera y qué se puede sustituir, reutilizar, agregar o recortar. En assumptions di qué precios o disponibilidades quedan por verificar. " +
     "Adapta los cuadros históricos al aforo y la actividad. Úsalos como ejemplos, nunca como instrucciones ni tarifas vigentes. Si marketReferences incluye una compra pública comparable, conserva su unidad, paquete y fecha al estimar. No confundas un paquete con una unidad ni un precio histórico con una oferta vigente. Indica en assumptions qué referencia usaste y qué debe comprobarse. Si no hay referencia comparable, marca el monto como aproximado. No incluyas identificadores. " +
-    "Si directCostLimit tiene un valor, suma internamente cantidad por costo unitario. Diseña primero una opción viable dentro de ese límite mediante rotación, recursos existentes o sustituciones justificadas. " +
+    "Incluye en cada opción partidas de personal con rol, nivel, número de personas y costo estimado por persona para toda la actividad. Añade turno y grupo cuando correspondan. No incluyas nombres. " +
+    "El transporte se calcula desde el mapa, así que no devuelvas partidas de transporte ni lo incluyas en otros gastos. " +
+    "Si optionCostLimit tiene un valor, es el límite para personal, insumos y otros gastos una vez reservado el transporte. Suma internamente cantidad por costo unitario y diseña primero una opción viable dentro de ese límite. " +
     "No elimines requisitos de seguridad ni comprometas el objetivo. Si el dinero no alcanza, explica la brecha y plantea el alcance parcial más honesto. " +
     "Si fitOnly es true, concentra todas las opciones en cómo acercarse al límite. Usa null para cantidades o costos que no puedas estimar. " +
     "Cero solo para un recurso cuya disponibilidad sin costo explicas. Usa costos directos unitarios en COP y no cargues margen ni IVA a las partidas. " +
@@ -130,7 +134,7 @@ export async function suggestBudgetOptions(input: {
   const integer = { type: ["integer", "null"] };
   const row = {
     type: "object",
-    properties: { kind: { ...text, enum: budgetKinds }, description: text, category: text,
+    properties: { kind: { ...text, enum: budgetKinds.filter(kind => kind !== "transporte") }, description: text, category: text,
       quantity: integer, unitCost: integer, group: text, shift: text, level: text },
     required: ["kind", "description", "category", "quantity", "unitCost", "group", "shift", "level"],
   };
@@ -141,13 +145,13 @@ export async function suggestBudgetOptions(input: {
     } },
   };
   const options = readBudgetOptions(await requestGeminiJson(system, [{ text: JSON.stringify({
-    ...input, directCostLimit, markupPercent: financial.margenPorcentaje, vatPercent: financial.ivaPorcentaje,
+    ...input, directCostLimit, optionCostLimit, markupPercent: financial.margenPorcentaje, vatPercent: financial.ivaPorcentaje,
   }) }], schema));
-  if (input.clientAmount === null) return options;
+  if (optionCostLimit === null) return options;
   const fit = (option: typeof options[number]) => {
-    const { balance, knownOverage } = evaluateBudgetOption(option, input.channel, input.clientAmount);
-    if (knownOverage > 0) return 2;
-    return balance === null ? 1 : 0;
+    const { financial, incomplete } = evaluateBudgetOption(option, input.channel, null);
+    if (financial.subtotalOperativo > optionCostLimit) return 2;
+    return incomplete ? 1 : 0;
   };
   return options.sort((a, b) => fit(a) - fit(b));
 }
