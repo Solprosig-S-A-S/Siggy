@@ -1,5 +1,5 @@
 import { quotationDocumentHash, quotationPdfPath } from "../_shared/quotationAcceptanceToken.ts";
-import { hasConfirmedQuotationBudget } from "../_shared/quotationBudgetGate.ts";
+import { hasConfirmedQuotationBudget, quotationDurationHours } from "../_shared/quotationBudgetGate.ts";
 import { readRequestText } from "../_shared/requestBody.ts";
 import { hasCoordinates, normalizeMapLocation } from "../_shared/location.ts";
 import { requireAccess, assertLine, AccessError } from "../_shared/authorization.ts";
@@ -66,7 +66,7 @@ Deno.serve(async req => {
       empresaNombre: company.nombre_razon_social, empresaNit: company.nit,
       contactoEmail: company.contacto_email || "", gestorSuraEmail: company.gestor_sura_email || "", municipioDestino: quote.municipio_destino || "Por completar",
       activityLocation: venue,
-      aforo: quote.aforo, duracionHoras: quote.duracion_horas, espacio: quote.espacio,
+      aforo: quote.aforo, duracionHoras: quotationDurationHours(quote.duracion_horas, technical) ?? quote.duracion_horas, espacio: quote.espacio,
       dinamica: {
         titulo: title, objetivo_pedagogico: objective, normativa_sst_referencia: methodology.marco_normativo_sst || "Por completar",
         requerimientos_empresa: logistics.requerimientos_locativos_empresa_usuaria || technical.requerimientos_empresa || [], fotos_referencia_urls: technical.galeria_referencia_storage || [], linea: quote.linea_operativa

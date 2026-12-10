@@ -6,6 +6,7 @@ import { AuthenticatedIdentity } from "./services/authService";
 import { canAccessModule, canUseLine, canSeeEconomics, hasPermission, normalizeRole, ROLE_LABELS, Permission } from "../supabase/functions/_shared/accessControl.ts";
 import { appStorage as localStorage, getAccountScope, captureAccountGuard } from "./lib/accountStorage";
 import { assertQuoteFields } from "../supabase/functions/_shared/inputConstraints.ts";
+import { quotationDurationHours } from "../supabase/functions/_shared/quotationBudgetGate.ts";
 import type { WorkspaceDraft } from "./types/workspace";
 import { useWorkspaceDraft } from "./hooks/useWorkspaceDraft";
 import { useThemePreference } from "./hooks/useThemePreference";
@@ -78,7 +79,7 @@ const LineProgressStrip = React.lazy(() => import("./components/LineProgressStri
 const OperationalAlertsPopover = React.lazy(() => import("./components/OperationalAlertsPopover").then(module => ({ default: module.OperationalAlertsPopover })));
 const OperationalHealthSummary = React.lazy(() => import("./components/OperationalHealthSummary").then(module => ({ default: module.OperationalHealthSummary })));
 import { bogotaDate, bogotaTime, getActualLocalEvents, loadLudicaCalendar, LudicaCalendarEvent } from "./services/ludicaCalendarService";
-import { budgetCosts, budgetFromRequestedRows, budgetHistory, invalidateMovedTransport, readQuoteBudget, readRequestedQuoteRows, type QuoteBudget, type RequestedQuoteRow } from "./services/quoteBudget";
+import { budgetCosts, budgetFromRequestedRows, budgetHistory, formatPersonnelDuration, invalidateMovedTransport, readQuoteBudget, readRequestedQuoteRows, repriceBudgetStaff, type QuoteBudget, type RequestedQuoteRow } from "./services/quoteBudget";
 import { GeminiRequestError } from "./services/geminiClient";
 import { generateMethodologicalDraft, IncompleteProposalError } from "./services/geminiProposalService";
 import { batchRowToQuote } from "./services/batchQuoteRecordService";
@@ -249,10 +250,11 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const [municipioZona, setMunicipioZona] = useState<string>("");
   const [activityLocation, setActivityLocation] = useState<MapLocation | null>(null);
   const [savedQuoteBudget, setQuoteBudget] = useState<QuoteBudget | null>(null);
-  const quoteBudget = useMemo(() => invalidateMovedTransport(savedQuoteBudget, activityLocation), [savedQuoteBudget, activityLocation]);
   const [requestedQuoteRows, setRequestedQuoteRows] = useState<RequestedQuoteRow[]>([]);
   const [costoTransporteCustom, setCostoTransporteCustom] = useState<number | null>(null);
   const [duracionHoras, setDuracionHoras] = useState<number>(2);
+  const quoteBudget = useMemo(() => repriceBudgetStaff(invalidateMovedTransport(savedQuoteBudget, activityLocation), duracionHoras),
+    [savedQuoteBudget, activityLocation, duracionHoras]);
   const [requiereInsumos, setRequiereInsumos] = useState<boolean>(true);
   const [requiereEquiposTech, setRequiereEquiposTech] = useState<boolean>(false);
   const [tipoEquipoTech, setTipoEquipoTech] = useState<TipoTecnologia>("REALIDAD_VIRTUAL");
@@ -817,7 +819,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     setTematicaSst(cot.tematica);
     setEspacio(cot.espacio);
     setAforoPersonas(cot.aforo);
-    setDuracionHoras(cot.duracion_horas);
+    setDuracionHoras(quotationDurationHours(cot.duracion_horas, cot.propuesta_tecnica_payload) ?? cot.duracion_horas);
     const place = normalizeMapLocation(cot.activity_location || (cot.propuesta_tecnica_payload as any)?.ubicacion_actividad);
     setActivityLocation(place);
     setMunicipioZona(place?.municipality || cot.municipio_destino);
@@ -1489,7 +1491,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         zonaTransporte: matchedZonaTransporte,
         quoteFromBudget: budgetFlow,
         equipoPrevisto: quoteBudget?.rows.flatMap(row => row.kind === "personal" && row.quantity !== null ? [
-          [row.quantity + " × " + row.description, row.level, row.group, row.shift].filter(Boolean).join(" · "),
+          [row.quantity + " × " + row.description, row.level, row.group, row.shift,
+            row.staff?.minutes ? `${formatPersonnelDuration(row.staff.minutes)} por persona` : ""].filter(Boolean).join(" · "),
         ] : []),
         facilitador: budgetFlow ? EMPTY_FACILITADOR : selectedFacilitador,
         sha256Hash: sha256FirewallHash,

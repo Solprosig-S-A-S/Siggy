@@ -932,7 +932,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
       </p>}
       {budgetFlow && canSeeFinancials && <QuoteBudgetPlanner
         key={JSON.stringify([consecutivoActual, tematicaSst, tipoActividad, aforoPersonas, espacio, duracionHoras, canal])}
-        plan={quoteBudget} channel={canal} categories={budgetCategories} readOnly={budgetLocked} onChange={onChangeBudget}
+        plan={quoteBudget} channel={canal} categories={budgetCategories} readOnly={budgetLocked} onChange={onChangeBudget} durationHours={duracionHoras}
         historyCount={budgetExamples.length}
         brief={generationOptions.instructions ?? ""}
         onBriefChange={instructions => onChangeGenerationOptions({ ...generationOptions, instructions })}
@@ -941,6 +941,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
           topic: tematicaSst, participants: aforoPersonas, hours: duracionHoras, space: espacio,
           line: tipoActividad, channel: canal, clientAmount, examples: budgetExamples, instructions: generationOptions.instructions, fitOnly, marketReferences,
           transportCost: quoteBudget ? financialBreakdown.costoTransporte : 0,
+          personnelHourlyRate: quoteBudget?.personnelHourlyRate ?? null,
         })}
         suggestIdeas={(clientAmount, marketReferences) => suggestQuoteIdeas({
           topic: tematicaSst, participants: aforoPersonas, space: espacio, hours: duracionHoras,

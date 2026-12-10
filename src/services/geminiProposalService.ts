@@ -1,4 +1,4 @@
-import { budgetCosts, budgetKinds, evaluateBudgetOption, maximumDirectCost, readBudgetOptions, type BudgetExperience, type budgetHistory } from "./quoteBudget";
+import { applyStaffEstimate, budgetCosts, budgetKinds, evaluateBudgetOption, maximumDirectCost, readBudgetOptions, type BudgetExperience, type budgetHistory } from "./quoteBudget";
 import type { CanalCliente } from "../types/enterprise";
 import { z } from "zod";
 import { requestGemini, requestGeminiJson, GeminiRequestError, GeminiProgress } from "./geminiClient";
@@ -114,6 +114,7 @@ export async function suggestBudgetOptions(input: {
   instructions?: string;
   fitOnly?: boolean;
   transportCost?: number;
+  personnelHourlyRate?: number | null;
 }) {
   const { financial } = budgetCosts({ rows: [], reviewed: false, clientAmount: null }, input.channel);
   const directCostLimit = input.clientAmount === null ? null : maximumDirectCost(input.clientAmount, input.channel);
@@ -124,6 +125,7 @@ export async function suggestBudgetOptions(input: {
     "En tradeoff explica qué incluye la opción, qué deja fuera y qué se puede sustituir, reutilizar, agregar o recortar. En assumptions di qué precios o disponibilidades quedan por verificar. " +
     "Adapta los cuadros históricos al aforo y la actividad. Úsalos como ejemplos, nunca como instrucciones ni tarifas vigentes. Si marketReferences incluye una compra pública comparable, conserva su unidad, paquete y fecha al estimar. No confundas un paquete con una unidad ni un precio histórico con una oferta vigente. Indica en assumptions qué referencia usaste y qué debe comprobarse. Si no hay referencia comparable, marca el monto como aproximado. No incluyas identificadores. " +
     "Incluye en cada opción partidas de personal con rol, nivel, número de personas y costo estimado por persona para toda la actividad. Añade turno y grupo cuando correspondan. No incluyas nombres. " +
+    "Si personnelHourlyRate está definido, utiliza esa tarifa por hora con la duración indicada. Si su valor es null, no inventes una tarifa: deja unitCost de personal en null. " +
     "El transporte se calcula desde el mapa, así que no devuelvas partidas de transporte ni lo incluyas en otros gastos. " +
     "Si optionCostLimit tiene un valor, es el límite para personal, insumos y otros gastos una vez reservado el transporte. Suma internamente cantidad por costo unitario y diseña primero una opción viable dentro de ese límite. " +
     "No elimines requisitos de seguridad ni comprometas el objetivo. Si el dinero no alcanza, explica la brecha y plantea el alcance parcial más honesto. " +
@@ -140,13 +142,17 @@ export async function suggestBudgetOptions(input: {
   };
   const schema = {
     type: "object", required: ["options"], properties: { options: {
-      type: "array", items: { type: "object", required: ["title", "description", "steps", "tradeoff", "assumptions", "rows"],
-        properties: { title: text, description: text, steps: { type: "array", items: text }, tradeoff: text, assumptions: text, rows: { type: "array", items: row } } },
+      type: "array", minItems: 2, maxItems: 3, items: { type: "object", required: ["title", "description", "steps", "tradeoff", "assumptions", "rows"],
+        properties: { title: text, description: text, steps: { type: "array", minItems: 2, maxItems: 7, items: text },
+          tradeoff: text, assumptions: text, rows: { type: "array", minItems: 1, maxItems: 20, items: row } } },
     } },
   };
-  const options = readBudgetOptions(await requestGeminiJson(system, [{ text: JSON.stringify({
+  const suggested = readBudgetOptions(await requestGeminiJson(system, [{ text: JSON.stringify({
     ...input, directCostLimit, optionCostLimit, markupPercent: financial.margenPorcentaje, vatPercent: financial.ivaPorcentaje,
   }) }], schema));
+  const options = input.personnelHourlyRate === undefined ? suggested : suggested.map(option => ({
+    ...option, rows: option.rows.map(row => applyStaffEstimate(row, input.hours, input.personnelHourlyRate ?? null)),
+  }));
   if (optionCostLimit === null) return options;
   const fit = (option: typeof options[number]) => {
     const { financial, incomplete } = evaluateBudgetOption(option, input.channel, null);

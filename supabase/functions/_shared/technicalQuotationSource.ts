@@ -1,5 +1,6 @@
 import { normalizeMapLocation } from "./location.ts";
 import type { MapLocation } from "./location.ts";
+import { quotationDurationHours } from "./quotationBudgetGate.ts";
 export interface QuotationOperatingItem {
   kind: string;
   description: string;
@@ -85,10 +86,7 @@ export function technicalQuotationSource(
       payload.requerimientos_empresa || sheet.requerimientos_empresa,
     ),
     deliverables: list(payload.entregables_documentales || payload.entregables),
-    hours:
-      typeof hours === "number" && Number.isFinite(hours) && hours >= 0
-        ? hours
-        : null,
+    hours: quotationDurationHours(hours, payload),
     location: normalizeMapLocation(location || payload.ubicacion_actividad),
   };
 }

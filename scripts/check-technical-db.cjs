@@ -867,6 +867,26 @@ const uuid = () => crypto.randomUUID();
     assert.equal((await fareHistory(fareRoute, 1)).rows.length, 8);
     assert.equal((await fareHistory(["UberX", ...fareRoute.slice(3), ...fareRoute.slice(1, 3)])).count, 0);
     assert.equal((await fareHistory(["inDrive", ...fareRoute.slice(1)])).count, 0);
+    await db.exec("ALTER TABLE public.cotizaciones ADD COLUMN IF NOT EXISTS subtotal_honorarios numeric");
+    await db.exec(fs.readFileSync("supabase/migrations/20261210000003_quotation_hourly_personnel.sql", "utf8"));
+    const hourlyQuote = uuid();
+    const staffMatrix = { matriz_presupuesto: { reviewed: true, personnelHourlyRate: 40000,
+      rows: [{ kind: "personal", description: "Facilitación", quantity: 3, unitCost: 60000, estimate: false,
+        staff: { minutes: 90, hourlyRate: 40000, useQuoteDuration: true, useStandardRate: true } }] } };
+    await db.query(`INSERT INTO public.cotizaciones
+      (id,codigo_consecutivo,estado,linea_operativa,duracion_horas,subtotal_honorarios,costo_transporte,requires_financial_review,propuesta_tecnica_payload,propuesta_economica_payload)
+      VALUES ($1,'HORAS-PERSONAL','BORRADOR_IA','LUDICA_VIVENCIAL',1.5,180000,0,false,'{"flujo_presupuesto":true}'::jsonb,$2::jsonb)`,
+    [hourlyQuote, JSON.stringify(staffMatrix)]);
+    await assert.rejects(db.query("UPDATE public.cotizaciones SET duracion_horas=2 WHERE id=$1", [hourlyQuote]), /horas y tarifa/);
+    await assert.rejects(db.query("UPDATE public.cotizaciones SET subtotal_honorarios=60000 WHERE id=$1", [hourlyQuote]), /subtotal de honorarios/);
+    await assert.rejects(db.query(`UPDATE public.cotizaciones SET propuesta_economica_payload =
+      jsonb_set(propuesta_economica_payload,'{matriz_presupuesto,personnelHourlyRate}','30000') WHERE id=$1`, [hourlyQuote]), /horas y tarifa/);
+    const exactStaff = { ...staffMatrix.matriz_presupuesto, rows: [{ ...staffMatrix.matriz_presupuesto.rows[0], unitCost: 60667,
+      staff: { ...staffMatrix.matriz_presupuesto.rows[0].staff, minutes: 91 } }] };
+    await db.query(`UPDATE public.cotizaciones SET subtotal_honorarios=182001, propuesta_tecnica_payload=$2::jsonb,
+      propuesta_economica_payload=$3::jsonb WHERE id=$1`, [hourlyQuote,
+      JSON.stringify({ flujo_presupuesto: true, empresa_usuaria: { duracion_total_horas: 91 / 60 } }),
+      JSON.stringify({ matriz_presupuesto: exactStaff })]);
     console.log(
       "Technical SQL runtime passed: quotation revision history, mixed acceptance with ARL, technical handoff, cursor pagination/search/privacy, calendar/project atomic rollback, conflict protection, shared movements, retained calendar status/cancellation reason, review deadlines from dispatch, explicit rejection, approved reports, versioned 011 plans and deduplicated overdue notices. Isolated dependency schema and selected policy composition; real Supabase Auth/Storage APIs, complete legacy policies, email and device synchronization not exercised.",
     );

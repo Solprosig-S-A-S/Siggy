@@ -1,11 +1,17 @@
 import { z } from "zod";
 import type { CanalCliente, CotizacionGuardadaRecord } from "../types/enterprise";
-import { maxPersistedQuoteTotal, priceFromDirectCost } from "../../supabase/functions/_shared/quotationBudgetGate.ts";
+import { maxPersistedQuoteTotal, maxPersonnelMinutes, personnelUnitCost, priceFromDirectCost } from "../../supabase/functions/_shared/quotationBudgetGate.ts";
 import { transportDestinationKey, type MapLocation } from "../../supabase/functions/_shared/location.ts";
 
 const maxAmount = Math.floor(maxPersistedQuoteTotal);
 const positiveQuantity = z.number().int().min(1).max(100_000);
 const money = z.number().int().min(0).max(maxAmount);
+const staffSchema = z.object({
+  minutes: z.number().int().min(1).max(maxPersonnelMinutes).nullable(),
+  hourlyRate: money.min(1).nullable(),
+  useQuoteDuration: z.boolean(),
+  useStandardRate: z.boolean(),
+});
 export const budgetKinds = ["material", "personal", "transporte", "otro"] as const;
 const requestedRowsSchema = z.array(z.object({
   id: z.string().regex(/^alcance-[a-f0-9-]{36}$/),
@@ -25,6 +31,7 @@ const rowSchema = z.object({
   shift: z.string().max(100),
   level: z.string().max(100),
   estimate: z.boolean(),
+  staff: staffSchema.optional(),
   transportDestination: z.string().regex(/^-?\d{1,3}\.\d{7},-?\d{1,3}\.\d{7}$/).optional(),
   transportOrigin: z.object({
     latitude: z.number().min(-90).max(90),
@@ -45,12 +52,45 @@ export type BudgetExperience = z.infer<typeof experienceSchema>;
 export const budgetSchema = z.object({
   experience: experienceSchema.optional(),
   clientAmount: money.nullable(),
+  personnelHourlyRate: money.min(1).nullable().optional(),
   rows: z.array(rowSchema).max(100),
   requestedRows: requestedRowsSchema.optional(),
   reviewed: z.boolean(),
 }).refine(plan => new Set(plan.rows.map(row => row.id)).size === plan.rows.length);
 export type QuoteBudget = z.infer<typeof budgetSchema>;
 export type BudgetRow = z.infer<typeof rowSchema>;
+export type BudgetStaff = z.infer<typeof staffSchema>;
+
+export function newBudgetStaff(): BudgetStaff {
+  return { minutes: null, hourlyRate: null, useQuoteDuration: true, useStandardRate: true };
+}
+
+export function repriceStaffRow(row: BudgetRow, hours: number, standardRate: number | null): BudgetRow {
+  if (row.kind !== "personal" || !row.staff) return row;
+  const quotedMinutes = Math.round(hours * 60);
+  const { staff } = row;
+  const minutes = staff.useQuoteDuration ? (quotedMinutes >= 1 && quotedMinutes <= maxPersonnelMinutes ? quotedMinutes : null) : staff.minutes;
+  const hourlyRate = staff.useStandardRate ? standardRate : staff.hourlyRate;
+  const unitCost = personnelUnitCost(minutes, hourlyRate);
+  if (minutes === staff.minutes && hourlyRate === staff.hourlyRate && unitCost === row.unitCost) return row;
+  return { ...row, unitCost, estimate: true, staff: { ...staff, minutes, hourlyRate } };
+}
+
+export function repriceBudgetStaff(plan: QuoteBudget | null, hours: number): QuoteBudget | null {
+  if (!plan) return null;
+  const rows = plan.rows.map(row => repriceStaffRow(row, hours, plan.personnelHourlyRate ?? null));
+  return rows.some((row, index) => row !== plan.rows[index]) ? { ...plan, rows, reviewed: false } : plan;
+}
+
+export function applyStaffEstimate(row: BudgetRow, hours: number, hourlyRate: number | null): BudgetRow {
+  return row.kind === "personal" ? repriceStaffRow({ ...row, staff: newBudgetStaff() }, hours, hourlyRate) : row;
+}
+
+export function formatPersonnelDuration(minutes: number) {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return [hours ? `${hours} h` : "", remainder ? `${remainder} min` : ""].filter(Boolean).join(" ") || "0 h";
+}
 
 export function budgetRowsWithPersonnel(rows: BudgetRow[]): BudgetRow[] {
   return rows.some(row => row.kind === "personal") ? rows : [
@@ -76,7 +116,8 @@ export function budgetFromRequestedRows(value: unknown, stored: unknown): QuoteB
     const previous = previousRows.get(row.id);
     return priced && previous && previous.kind === row.kind && previous.description === row.description
       ? { ...priced, quantity: row.quantity }
-      : { ...row, unitCost: null, category: "", group: "", shift: "", level: "", estimate: false };
+      : { ...row, unitCost: null, category: "", group: "", shift: "", level: "", estimate: false,
+          staff: row.kind === "personal" ? newBudgetStaff() : undefined };
   });
   const additions = plan?.rows.filter(row => !previousRows.has(row.id) && !requestedRows.some(item => item.id === row.id)) ?? [];
   return { ...plan, clientAmount: plan?.clientAmount ?? null, rows: [...imported, ...additions], requestedRows, reviewed: false };
@@ -124,8 +165,9 @@ export function budgetCosts(plan: QuoteBudget, channel: CanalCliente) {
   let pending = 0;
   let overflow = false;
   for (const row of plan.rows) {
-    if (!row.description.trim() || row.estimate || budgetRowHasPendingPrice(row)) pending++;
-    if (row.quantity !== null && row.unitCost !== null) {
+    const consistentStaff = !row.staff || row.kind === "personal" && personnelUnitCost(row.staff.minutes, row.staff.hourlyRate) === row.unitCost;
+    if (!row.description.trim() || row.estimate || !consistentStaff || budgetRowHasPendingPrice(row)) pending++;
+    if (row.quantity !== null && row.unitCost !== null && consistentStaff) {
       const lineTotal = row.quantity * row.unitCost;
       if (!Number.isSafeInteger(lineTotal) || lineTotal > maxPersistedQuoteTotal) overflow = true;
       costs[row.kind] += lineTotal;
@@ -184,7 +226,7 @@ export function budgetHistory(quotes: CotizacionGuardadaRecord[], scope: {
     }).slice(0, 4);
 }
 
-const optionRows = rowSchema.omit({ id: true, estimate: true, transportDestination: true, transportOrigin: true, transportProvisional: true }).extend({ description: z.string().trim().min(1).max(180) });
+const optionRows = rowSchema.omit({ id: true, estimate: true, staff: true, transportDestination: true, transportOrigin: true, transportProvisional: true }).extend({ description: z.string().trim().min(1).max(180) });
 const budgetOptionsSchema = z.object({ options: z.array(experienceSchema.extend({
   tradeoff: z.string().trim().min(1).max(700),
   assumptions: z.string().trim().min(1).max(700),
