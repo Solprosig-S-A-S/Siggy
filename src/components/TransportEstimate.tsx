@@ -99,7 +99,7 @@ function LegFields({ label, value, price, specificRoute, routeMatches, from, to,
     {isRideApp(source) && from && to && (from.latitude !== to.latitude || from.longitude !== to.longitude) &&
       <TransportFareHistory key={`${source}:${from.latitude},${from.longitude}:${to.latitude},${to.longitude}`}
         route={{ provider: source, from, to }} manualFare={value.historicalFare ? null : budgetNumber(value.fare)}
-        usingAverage={Boolean(value.historicalFare)} onAverage={amount =>
+        appliedAverage={value.historicalFare ? budgetNumber(value.fare) : null} onAverage={amount =>
           onChange({ fare: amount === null ? "" : String(amount), historicalFare: amount !== null })} />}
     {source === "urbano" && Number(value.km) > 0 && Number(value.minutes) > 0 && price === null &&
       <small>Consulta el precio del trayecto con un proveedor.</small>}
@@ -113,9 +113,9 @@ interface Props {
   onDestinationChange: (point: MapLocation | null) => void;
   mode: EstimateMode;
   setMode: (mode: EstimateMode) => void;
-  transportRows: { id: string; label: string; quantity: number | null }[];
+  transportRows: { id: string; label: string; quantity: number | null; origin?: MapLocation }[];
   canAddRow: boolean;
-  onApply: (details: { rowId: string; description: string; quantity: number; unitCost: number }) => void;
+  onApply: (details: { rowId: string; description: string; quantity: number; unitCost: number; transportOrigin?: MapLocation }) => void;
 }
 
 export function TransportEstimate({ destination, destinationLocked, onDestinationChange, mode, setMode, transportRows, canAddRow, onApply }: Props) {
@@ -136,7 +136,7 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
   const [days, setDays] = useState("1");
   const [trips, setTrips] = useState("2");
   const [dailyExtras, setDailyExtras] = useState("0");
-  const [origin, setOrigin] = useState<MapLocation | null>(null);
+  const [origin, setOrigin] = useState<MapLocation | null>(transportRows.length === 1 ? transportRows[0].origin ?? null : null);
   const [selectedEndpoint, setSelectedEndpoint] = useState<"origin" | "destination">("origin");
   const endpoint = destinationLocked ? "origin" : selectedEndpoint;
   const [road, setRoad] = useState<RoadRoute | null>(null);
@@ -398,8 +398,10 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
         {transportRows.length > 0 && <label>Partida de transporte
           <select className="input-clean" value={rowId} onChange={event => {
             const id = event.target.value;
+            const selected = transportRows.find(row => row.id === id);
             setRowId(id);
-            setVehicles(String(transportRows.find(row => row.id === id)?.quantity ?? 1));
+            setVehicles(String(selected?.quantity ?? 1));
+            if (selected?.origin) setOrigin(selected.origin);
           }}>
             {canAddRow && <option value="">Agregar partida nueva</option>}
             {!canAddRow && !rowId && <option value="" disabled>Selecciona una partida</option>}
@@ -423,7 +425,7 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
           const routeDescription = route && origin && destination
             ? `Carro${routeDayCount && routeDayCount > 1 ? ` · ${routeDayCount} días` : ""} · ${transportPointLabel(origin).slice(0, 30)} → ${transportPointLabel(destination).slice(0, 30)} · Ida ${describeLeg(outbound)}${roundTrip ? ` · Regreso ${describeLeg(inbound)}` : ""}`
             : "";
-          onApply({ rowId, quantity: count, unitCost: totals.unitCost,
+          onApply({ rowId, quantity: count, unitCost: totals.unitCost, transportOrigin: mode === "route" ? origin ?? undefined : undefined,
             description: mode === "tarifario"
               ? tariffDesc.slice(0, 180)
               : mode === "daily"

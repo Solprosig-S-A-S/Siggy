@@ -50,7 +50,7 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
   const remaining = current.clientAmount === null ? null : current.clientAmount - financial.totalPropuesta;
   const update = (patch: Partial<QuoteBudget>) => onChange({ ...current, ...patch, reviewed: false });
   const updateRow = (id: string, patch: Partial<BudgetRow>) => update({
-    rows: current.rows.map(row => row.id === id ? { ...row, ...patch, ...(patch.kind && patch.kind !== "transporte" ? { transportDestination: undefined, transportProvisional: undefined } : {}) } : row),
+    rows: current.rows.map(row => row.id === id ? { ...row, ...patch, ...(patch.kind && patch.kind !== "transporte" ? { transportDestination: undefined, transportOrigin: undefined, transportProvisional: undefined } : {}) } : row),
   });
   const addRow = (row: BudgetRow) => update({ rows: [...current.rows, row] });
   const requestSuggestions = async () => {
