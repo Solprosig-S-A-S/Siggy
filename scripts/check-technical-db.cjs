@@ -887,6 +887,26 @@ const uuid = () => crypto.randomUUID();
       propuesta_economica_payload=$3::jsonb WHERE id=$1`, [hourlyQuote,
       JSON.stringify({ flujo_presupuesto: true, empresa_usuaria: { duracion_total_horas: 91 / 60 } }),
       JSON.stringify({ matriz_presupuesto: exactStaff })]);
+    const queueExactQuote = async code => {
+      await db.query(`INSERT INTO public.cotizaciones
+        (id,codigo_consecutivo,estado,linea_operativa,duracion_horas,costo_transporte,requires_financial_review,propuesta_tecnica_payload)
+        VALUES ($1,$2,'DESPACHADO','LUDICA_VIVENCIAL',1.5,0,false,$3::jsonb)`,
+      [uuid(), code, JSON.stringify({ flujo_presupuesto: true, empresa_usuaria: { duracion_total_horas: 91 / 60 } })]);
+      await rpc("record_quotation_acceptance", [code, "empresa", "Confirmada"]);
+    };
+    const requestedMinutes = async code => (await db.query(
+      "SELECT (payload->>'durationMinutes')::integer AS minutes FROM public.activity_scheduling_requests WHERE quote_code=$1", [code]
+    )).rows[0].minutes;
+    await queueExactQuote("DURATION-PENDING");
+    await queueExactQuote("DURATION-EDITED");
+    assert.equal(await requestedMinutes("DURATION-PENDING"), 90);
+    await db.query(`UPDATE public.activity_scheduling_requests SET payload=jsonb_set(payload,'{durationMinutes}','105')
+      WHERE quote_code='DURATION-EDITED'`);
+    await db.exec(fs.readFileSync("supabase/migrations/20261210000004_accepted_quote_exact_duration.sql", "utf8"));
+    assert.equal(await requestedMinutes("DURATION-PENDING"), 91);
+    assert.equal(await requestedMinutes("DURATION-EDITED"), 105);
+    await queueExactQuote("DURATION-NEW");
+    assert.equal(await requestedMinutes("DURATION-NEW"), 91);
     console.log(
       "Technical SQL runtime passed: quotation revision history, mixed acceptance with ARL, technical handoff, cursor pagination/search/privacy, calendar/project atomic rollback, conflict protection, shared movements, retained calendar status/cancellation reason, review deadlines from dispatch, explicit rejection, approved reports, versioned 011 plans and deduplicated overdue notices. Isolated dependency schema and selected policy composition; real Supabase Auth/Storage APIs, complete legacy policies, email and device synchronization not exercised.",
     );

@@ -775,15 +775,20 @@ console.log("Reviewer routing checks passed: training, consulting, linked suppor
   assert.equal(canReceiveTechnicalQuote({ ...acceptedEntry, aceptacion_confirmada: true, requires_financial_review: true }), false);
   const imported = technicalQuotationSource({}, 2, null, 399000, {
     rows: [{ kind: "material", description: "Insumo", quantity: 2, unitCost: 42000, category: "Viaje", commercialAmount: 189000 },
-      { kind: "transporte", description: "Transporte diario · Urbano habitual · 3 días", quantity: 2, unitCost: 157500 }],
+      { kind: "transporte", description: "Transporte diario · Urbano habitual · 3 días", quantity: 2, unitCost: 157500 },
+      { kind: "personal", description: "Facilitación", quantity: 3, unitCost: 60000, staff: { minutes: 90, hourlyRate: 40000 } },
+      { kind: "personal", description: "Apoyo", quantity: 1, unitCost: 20000, staff: { minutes: 90, hourlyRate: 40000 } }],
   });
   assert.equal(imported.operatingItems[0].unitCost, 42000);
   const projectWithBudget = { ...data, core: { ...data.core, sourceTechnical: imported } };
   assert.equal(projectTechnicalWorkspace(projectWithBudget, worker).core.sourceTechnical.operatingItems, undefined);
   const coordinatorItems = projectTechnicalWorkspace(projectWithBudget, coordinator).core.sourceTechnical.operatingItems;
-  assert.equal(coordinatorItems.length, 2);
+  assert.equal(coordinatorItems.length, 4);
   assert.equal(coordinatorItems[1].kind, "transporte");
   assert.equal(coordinatorItems[1].quantity * coordinatorItems[1].unitCost, 315000);
+  assert.deepEqual(coordinatorItems[2].staff, { minutes: 90, hourlyRate: 40000 });
+  assert.equal(coordinatorItems[2].quantity * coordinatorItems[2].unitCost, 180000);
+  assert.equal(coordinatorItems[3].staff, undefined);
   assert.ok(!JSON.stringify(imported).includes("189000"));
   const source = technicalQuotationSource(
     {
