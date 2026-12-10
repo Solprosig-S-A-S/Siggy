@@ -4,6 +4,7 @@ import { readRoadRouteRequest, roadLeg, type RoadLeg, type RoadRoute } from "../
 import { getSupabaseClient } from "../lib/supabase";
 import { captureAccountGuard } from "../lib/accountStorage";
 import { budgetNumber } from "../services/quoteBudget";
+import { isRideApp } from "../services/transportFareHistory";
 import { budgetTransportCost, canUseOfficialTaxiRoute, cartagenaOfficialTaxiRoutes, cartagenaTaxiDecree, cartagenaTaxiNightCop, cartagenaTransportRates, estimateUrbanCarFare, isMamonalRoute, mamonalFareReference, officialTaxiFare, transportBudgetTotals, transportFareSources, type OfficialTaxiRoute } from "../services/transportEstimate";
 import {
   ALTO_BOSQUE_TARIFF_TABLE,
@@ -11,11 +12,12 @@ import {
   type AltoBosqueTariffEntry,
 } from "../services/cartagenaTransportCalculator";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
+import { TransportFareHistory } from "./TransportFareHistory";
 
 export type EstimateMode = "tarifario" | "daily" | "route";
 type FareSource = "" | "urbano" | keyof typeof transportFareSources;
 type TransportBand = keyof typeof cartagenaTransportRates;
-interface LegInput { km: string; minutes: string; measured?: RoadLeg; source: FareSource; fare: string; officialRoute: OfficialTaxiRoute | ""; officialRouteConfirmed: boolean; night: boolean }
+interface LegInput { km: string; minutes: string; measured?: RoadLeg; source: FareSource; fare: string; historicalFare?: boolean; officialRoute: OfficialTaxiRoute | ""; officialRouteConfirmed: boolean; night: boolean }
 const emptyLeg: LegInput = { km: "", minutes: "", source: "", fare: "", officialRoute: "", officialRouteConfirmed: false, night: false };
 const cop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 const decimal = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
@@ -39,7 +41,16 @@ function measuredLeg(previous: LegInput, measured: RoadLeg, canSuggestUrban: boo
   return { ...previous, measured, source, km: Math.max(.01, km).toFixed(2), minutes: Math.max(.1, minutes).toFixed(1) };
 }
 
-function LegFields({ label, value, price, specificRoute, routeMatches, onChange }: { label: string; value: LegInput; price: number | null; specificRoute: boolean; routeMatches: boolean; onChange: (patch: Partial<LegInput>) => void }) {
+function LegFields({ label, value, price, specificRoute, routeMatches, from, to, onChange }: {
+  label: string;
+  value: LegInput;
+  price: number | null;
+  specificRoute: boolean;
+  routeMatches: boolean;
+  from: MapLocation | null;
+  to: MapLocation | null;
+  onChange: (patch: Partial<LegInput>) => void;
+}) {
   const source = value.source === "urbano" && specificRoute ? "" : value.source;
   return <div className="transport-estimate-leg" role="group" aria-label={label}>
     <strong>{label}</strong>
@@ -53,15 +64,15 @@ function LegFields({ label, value, price, specificRoute, routeMatches, onChange 
           value={value.minutes} onChange={event => onChange({ minutes: event.target.value, measured: undefined })} />
       </label>
       <label>Referencia de precio
-        <select className="input-clean" value={source} onChange={event => onChange({ source: event.target.value as FareSource, fare: "", officialRoute: "", officialRouteConfirmed: false, night: false })}>
+        <select className="input-clean" value={source} onChange={event => onChange({ source: event.target.value as FareSource, fare: "", historicalFare: false, officialRoute: "", officialRouteConfirmed: false, night: false })}>
           <option value="">Selecciona una referencia</option>
           {Object.keys(transportFareSources).map(source => <option key={source}>{source}</option>)}
           {!specificRoute && <option value="urbano">Aproximado urbano de SIGGY</option>}
         </select>
       </label>
-      {source && source !== "urbano" && !value.officialRoute && <label>Precio consultado (COP)
+      {source && source !== "urbano" && !value.officialRoute && <label>{value.historicalFare ? "Promedio histórico (COP)" : "Precio consultado (COP)"}
         <input className="input-clean" type="number" step="1" min="1" value={value.fare}
-          onChange={event => onChange({ fare: event.target.value })} />
+          onChange={event => onChange({ fare: event.target.value, historicalFare: false })} />
       </label>}
     </div>
     {source === "Taxi de Cartagena" && <div className="transport-estimate-fields">
@@ -85,9 +96,14 @@ function LegFields({ label, value, price, specificRoute, routeMatches, onChange 
       </>}
     </div>}
     {source && source !== "urbano" && <a href={transportFareSources[source]} target="_blank" rel="noreferrer">Consultar {source}</a>}
+    {isRideApp(source) && from && to && (from.latitude !== to.latitude || from.longitude !== to.longitude) &&
+      <TransportFareHistory key={`${source}:${from.latitude},${from.longitude}:${to.latitude},${to.longitude}`}
+        route={{ provider: source, from, to }} manualFare={value.historicalFare ? null : budgetNumber(value.fare)}
+        usingAverage={Boolean(value.historicalFare)} onAverage={amount =>
+          onChange({ fare: amount === null ? "" : String(amount), historicalFare: amount !== null })} />}
     {source === "urbano" && Number(value.km) > 0 && Number(value.minutes) > 0 && price === null &&
       <small>Consulta el precio del trayecto con un proveedor.</small>}
-    {price !== null && <p><strong>{cop.format(price)}</strong> por carrera{source === "urbano" && " · estimado SIGGY"}</p>}
+    {price !== null && <p><strong>{cop.format(price)}</strong> por carrera{source === "urbano" && " · estimado SIGGY"}{value.historicalFare && " · promedio registrado"}</p>}
   </div>;
 }
 
@@ -365,8 +381,10 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
         : <label className="quote-budget-market-toggle"><input type="checkbox" checked={special} onChange={event => setSpecial(event.target.checked)} />
           Zona industrial, aeropuerto o viaje fuera de la ciudad
         </label>}
-      <LegFields label="Ida" value={outbound} price={outboundPrice} specificRoute={specificRoute} routeMatches={outboundMatches} onChange={patch => setOutbound(value => ({ ...value, ...patch }))} />
-      {roundTrip && <LegFields label="Regreso" value={inbound} price={inboundPrice} specificRoute={specificRoute} routeMatches={inboundMatches} onChange={patch => setInbound(value => ({ ...value, ...patch }))} />}
+      <LegFields label="Ida" value={outbound} price={outboundPrice} specificRoute={specificRoute} routeMatches={outboundMatches}
+        from={origin} to={destination} onChange={patch => setOutbound(value => ({ ...value, ...patch }))} />
+      {roundTrip && <LegFields label="Regreso" value={inbound} price={inboundPrice} specificRoute={specificRoute} routeMatches={inboundMatches}
+        from={destination} to={origin} onChange={patch => setInbound(value => ({ ...value, ...patch }))} />}
       <small>Consulta cada carrera para el punto y la hora previstos. Registra solamente los cargos adicionales que queden por pagar.</small>
     </fieldset>
     </>}
@@ -394,7 +412,10 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
         {totals && <p><strong>{cop.format(totals.total)} total estimado</strong> · {cop.format(totals.unitCost)} por vehículo</p>}
         <button type="button" className="action-btn-primary" disabled={!totals || !validRow} onClick={() => {
           if (count === null || !totals || !validRow) return;
-          const describeLeg = (leg: LegInput) => `${decimal.format(Number(leg.km))} km / ${decimal.format(Number(leg.minutes))} min (${leg.officialRoute ? "Taxi DATT 2026" : leg.source === "urbano" ? "estim. SIGGY" : leg.source})`;
+          const describeLeg = (leg: LegInput) => {
+            const source = leg.officialRoute ? "Taxi DATT 2026" : leg.source === "urbano" ? "estim. SIGGY" : leg.source;
+            return `${decimal.format(Number(leg.km))} km / ${decimal.format(Number(leg.minutes))} min (${leg.historicalFare ? "prom. " : ""}${source})`;
+          };
           const tariffLabel = matchedTariff
             ? `${matchedTariff.destino} (${matchedTariff.zona})`
             : (barrioQuery.trim() || "Cartagena");
