@@ -39,11 +39,11 @@ function find(node, predicate) {
 }
 
 function checkTransportBudget() {
-  const { estimateUrbanCarFare, budgetTransportCost, canUseOfficialTaxiRoute, isMamonalRoute, cartagenaTransportRates, transportBudgetTotals, officialTaxiFare } = load("src/services/transportEstimate.ts");
+  const { estimateUrbanCarFare, budgetTransportCost, canUseOfficialTaxiRoute, isCartagenaMunicipality, isMamonalRoute, cartagenaTransportRates, transportBudgetTotals, officialTaxiFare } = load("src/services/transportEstimate.ts");
   const { calculateCartagenaRoundTripTransport, matchAltoBosqueDestination } = load("src/services/cartagenaTransportCalculator.ts");
   const { transportDestinationKey } = load("supabase/functions/_shared/location.ts");
   const { hasConfirmedQuotationBudget } = load("supabase/functions/_shared/quotationBudgetGate.ts");
-  const { readRoadRouteRequest, roadLeg, roadRouteUrl } = load("supabase/functions/_shared/roadRoute.ts");
+  const { readRoadRouteRequest, readOsrmLeg, roadLeg, roadRouteUrl } = load("supabase/functions/_shared/roadRoute.ts");
   const { invalidateMovedTransport, readQuoteBudget, newBudgetRow, budgetCosts } = load("src/services/quoteBudget.ts");
   const departure = { latitude: 10.4, longitude: -75.49 };
   const destination = { latitude: 10.42, longitude: -75.55 };
@@ -86,6 +86,9 @@ function checkTransportBudget() {
   assert.equal(canUseOfficialTaxiRoute("aeropuertoManga", place("Aeropuerto Rafael Núñez, Crespo"), place("Barrio Manga")), true);
   assert.equal(canUseOfficialTaxiRoute("centroBocagrande", place("Aeropuerto Rafael Núñez, Crespo"), place("Bocagrande")), false);
   assert.equal(canUseOfficialTaxiRoute("centroManga", place("Cartagena"), place("Manga")), true);
+  assert.equal(canUseOfficialTaxiRoute("centroManga", { ...place("Centro"), municipality: "Bogotá" }, place("Manga")), false);
+  assert.equal(isCartagenaMunicipality("Cartagena de Indias"), true);
+  assert.equal(isCartagenaMunicipality("Cartagena del Chairá"), false);
   assert.deepEqual(transportBudgetTotals(budgetTransportCost(officialTaxiFare("centroMamonal", false), officialTaxiFare("centroMamonal", true), 0), 1, 1), { unitCost: 95700, total: 95700 });
   const playa = calculateCartagenaRoundTripTransport({ latitude: 10.23, longitude: -75.60, label: "Playa Blanca" }, { nightSurcharge: true });
   assert.equal(playa.totalRoundTrip, 142200);
@@ -108,6 +111,12 @@ function checkTransportBudget() {
   const legMetrics = { distanceMeters: 8_000, durationSeconds: 900 };
   assert.deepEqual(roadLeg({ ...legMetrics, path: routePath }), { ...legMetrics, path: routePath });
   assert.deepEqual(roadLeg({ ...legMetrics, path: [[10.4, -75.49], [91, -75.55]] }), legMetrics);
+  const providerReply = coordinates => ({ code: "Ok", routes: [{ distance: 8000, duration: 900, geometry: { type: "LineString", coordinates } }] });
+  assert.deepEqual(readOsrmLeg(providerReply([[-75.49, 10.4], [-75.55, 10.42]]), departure, destination), { ...legMetrics, path: routePath });
+  assert.equal(readOsrmLeg(providerReply([[-75.55, 10.42], [-75.49, 10.4]]), departure, destination), null);
+  const impossible = providerReply([[-75.49, 10.4], [-75.55, 10.42]]);
+  impossible.routes[0].distance = 150;
+  assert.equal(readOsrmLeg(impossible, departure, destination), null);
   const transportOrigin = { ...departure, label: "Salida", municipality: "Cartagena", source: "map" };
   const transport = { ...newBudgetRow("transporte"), description: "Transporte en carro", quantity: 2, unitCost: transportTotals.unitCost,
     transportOrigin, transportDestination: transportDestinationKey(destination) };
