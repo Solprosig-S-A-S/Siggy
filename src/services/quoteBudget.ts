@@ -45,6 +45,12 @@ export const budgetSchema = z.object({
 export type QuoteBudget = z.infer<typeof budgetSchema>;
 export type BudgetRow = z.infer<typeof rowSchema>;
 
+export function budgetRowsWithPersonnel(rows: BudgetRow[]): BudgetRow[] {
+  return rows.some(row => row.kind === "personal") ? rows : [
+    ...rows, { ...newBudgetRow("personal"), description: "Personal por definir", quantity: null, estimate: true },
+  ];
+}
+
 export function readRequestedQuoteRows(value: unknown): RequestedQuoteRow[] {
   const parsed = requestedRowsSchema.safeParse(value);
   return parsed.success ? parsed.data : [];
@@ -111,8 +117,7 @@ export function budgetCosts(plan: QuoteBudget, channel: CanalCliente) {
   let pending = 0;
   let overflow = false;
   for (const row of plan.rows) {
-    if (!row.description.trim() || row.quantity === null || row.unitCost === null || row.estimate || row.transportProvisional ||
-        (row.kind === "personal" && !row.level.trim())) pending++;
+    if (!row.description.trim() || row.estimate || budgetRowHasPendingPrice(row)) pending++;
     if (row.quantity !== null && row.unitCost !== null) {
       const lineTotal = row.quantity * row.unitCost;
       if (!Number.isSafeInteger(lineTotal) || lineTotal > maxPersistedQuoteTotal) overflow = true;
@@ -180,9 +185,14 @@ const budgetOptionsSchema = z.object({ options: z.array(experienceSchema.extend(
 })).min(2).max(3) });
 export interface BudgetOption extends BudgetExperience { tradeoff: string; assumptions: string; rows: BudgetRow[] }
 
+export function budgetRowHasPendingPrice(row: BudgetRow): boolean {
+  return row.quantity === null || row.unitCost === null || row.transportProvisional === true ||
+    (row.kind === "personal" && !row.level.trim());
+}
+
 export function evaluateBudgetOption(option: BudgetOption, channel: CanalCliente, clientAmount: number | null) {
   const { financial } = budgetCosts({ rows: option.rows, clientAmount, reviewed: false }, channel);
-  const incomplete = option.rows.some(row => row.quantity === null || row.unitCost === null);
+  const incomplete = option.rows.some(budgetRowHasPendingPrice);
   const balance = clientAmount === null || incomplete ? null : clientAmount - financial.totalPropuesta;
   const knownOverage = clientAmount === null ? 0 : Math.max(0, financial.totalPropuesta - clientAmount);
   return { financial, incomplete, balance, knownOverage };
@@ -191,10 +201,11 @@ export function evaluateBudgetOption(option: BudgetOption, channel: CanalCliente
 export function readBudgetOptions(value: unknown): BudgetOption[] {
   const result = budgetOptionsSchema.safeParse(value);
   if (!result.success) throw new Error("La IA no devolvió al menos dos presupuestos válidos.");
-  const distinct = new Set(result.data.options.map(option => JSON.stringify(option.rows.map(row => JSON.stringify(row)).sort())));
-  if (distinct.size !== result.data.options.length) throw new Error("La IA devolvió presupuestos repetidos. Vuelve a solicitar opciones.");
-  return result.data.options.map(option => ({
-    ...option, rows: option.rows.map(row => ({ ...row, id: crypto.randomUUID(), estimate: true })),
+  const options = result.data.options.map(option => ({ ...option, rows: option.rows.filter(row => row.kind !== "transporte") }));
+  const distinct = new Set(options.map(option => JSON.stringify(option.rows.map(row => JSON.stringify(row)).sort())));
+  if (distinct.size !== options.length) throw new Error("La IA devolvió presupuestos repetidos. Vuelve a solicitar opciones.");
+  return options.map(option => ({
+    ...option, rows: budgetRowsWithPersonnel(option.rows.map(row => ({ ...row, id: crypto.randomUUID(), estimate: true }))),
   }));
 }
 

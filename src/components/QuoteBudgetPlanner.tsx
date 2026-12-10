@@ -1,11 +1,9 @@
 import React, { useId, useState } from "react";
 import { FIELD_LIMITS } from "../../supabase/functions/_shared/inputConstraints.ts";
 import type { CanalCliente } from "../types/enterprise";
-import { budgetCosts, evaluateBudgetOption, budgetKinds, budgetNumber, budgetSuggestions, newBudgetRow, type BudgetOption, type BudgetRow, type QuoteBudget } from "../services/quoteBudget";
+import { budgetCosts, budgetRowHasPendingPrice, budgetRowsWithPersonnel, evaluateBudgetOption, budgetKinds, budgetNumber, budgetSuggestions, newBudgetRow, type BudgetOption, type BudgetRow, type QuoteBudget } from "../services/quoteBudget";
 import type { QuoteIdea } from "../services/geminiProposalService";
 import { budgetMarketSource, type BudgetMarketReference } from "../../supabase/functions/_shared/budgetMarket.ts";
-import { transportDestinationKey, type MapLocation } from "../../supabase/functions/_shared/location.ts";
-import { TransportEstimate } from "./TransportEstimate";
 import "./QuoteBudgetPlanner.css";
 
 const emptyBudget: QuoteBudget = { clientAmount: null, rows: [], reviewed: false };
@@ -14,7 +12,6 @@ const cop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP",
 
 interface Props {
   plan: QuoteBudget | null;
-  activityLocation: MapLocation | null;
   channel: CanalCliente;
   categories: string[];
   historyCount: number;
@@ -29,7 +26,7 @@ interface Props {
   suggest: (clientAmount: number | null) => Promise<unknown[]>;
 }
 
-export function QuoteBudgetPlanner({ plan, activityLocation, channel, categories, historyCount, brief, onBriefChange, getMarketReferences, suggestOptions, readOnly, onChange, suggest, suggestIdeas, chooseIdea }: Props) {
+export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, brief, onBriefChange, getMarketReferences, suggestOptions, readOnly, onChange, suggest, suggestIdeas, chooseIdea }: Props) {
   const categoriesId = useId();
   const [suggestions, setSuggestions] = useState<BudgetRow[]>([]);
   const [ideas, setIdeas] = useState<QuoteIdea[]>([]);
@@ -39,15 +36,16 @@ export function QuoteBudgetPlanner({ plan, activityLocation, channel, categories
   const [message, setMessage] = useState("");
   const [useMarket, setUseMarket] = useState(false);
   const [marketResult, setMarketResult] = useState<BudgetMarketReference[] | null>(null);
-  const [showTransport, setShowTransport] = useState(false);
   const current = plan ?? emptyBudget;
-  const transportRows = current.rows.flatMap((row, index) => row.kind === "transporte"
-    ? [{ id: row.id, label: row.description || `Partida ${index + 1}`, quantity: row.quantity }] : []);
+  const transportRows = current.rows.filter(row => row.kind === "transporte");
   const { financial, valid, pending: rowsPending } = budgetCosts(current, channel);
-  const comparisons = options.map(option => ({ option, ...evaluateBudgetOption(option, channel, current.clientAmount) }));
+  const comparisons = options.map(option => {
+    const combined = { ...option, rows: [...option.rows, ...transportRows] };
+    return { option: combined, ...evaluateBudgetOption(combined, channel, current.clientAmount) };
+  });
   const completePrices = comparisons.filter(entry => !entry.incomplete).map(entry => entry.financial.totalPropuesta);
   const lacksFit = current.clientAmount !== null && comparisons.length > 0 && !comparisons.some(entry => entry.balance !== null && entry.balance >= 0);
-  const incompleteMatrix = current.rows.some(row => row.quantity === null || row.unitCost === null);
+  const incompleteMatrix = current.rows.some(budgetRowHasPendingPrice);
   const priceLabel = incompleteMatrix ? "Precio parcial estimado" : current.reviewed ? "Precio de la propuesta" : "Precio aproximado";
   const remaining = current.clientAmount === null ? null : current.clientAmount - financial.totalPropuesta;
   const update = (patch: Partial<QuoteBudget>) => onChange({ ...current, ...patch, reviewed: false });
@@ -60,8 +58,8 @@ export function QuoteBudgetPlanner({ plan, activityLocation, channel, categories
     setMessage("");
     setSuggestions([]);
     try {
-      const rows = budgetSuggestions(await suggest(current.clientAmount));
-      setSuggestions(rows);
+      const rows = budgetSuggestions(await suggest(current.clientAmount)).filter(row => row.kind !== "transporte");
+      setSuggestions(rows.length ? budgetRowsWithPersonnel(rows) : []);
       if (!rows.length) setMessage("La IA no devolvió recursos utilizables.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "No se pudieron estimar los recursos.");
@@ -196,10 +194,20 @@ export function QuoteBudgetPlanner({ plan, activityLocation, channel, categories
               <p><strong>Qué incluye y qué se puede ajustar</strong> {option.tradeoff}</p>
               <p><strong>Supuestos por verificar</strong> {option.assumptions}</p>
               <p>{incomplete ? "Precio parcial estimado" : "Precio estimado"} <strong>{cop.format(financial.totalPropuesta)}</strong></p>
+              <dl className="quote-budget-costs" aria-label="Desglose del precio estimado">
+                <div><dt>Personal</dt><dd>{option.rows.some(row => row.kind === "personal" && row.unitCost !== null && row.quantity !== null) ? cop.format(financial.subtotalHonorarios) : "Por estimar"}</dd></div>
+                <div><dt>Insumos y otros gastos</dt><dd>{cop.format(financial.subtotalInsumos)}</dd></div>
+                <div><dt>Transporte</dt><dd>{!transportRows.length ? "Sin partida" : transportRows.some(row => row.unitCost !== null && row.quantity !== null) ? cop.format(financial.costoTransporte) : "Por estimar"}</dd></div>
+              </dl>
               {incomplete && knownOverage > 0 && <p>Las partidas estimadas ya superan el monto en {cop.format(knownOverage)}.</p>}
               {balance !== null && <p>{balance < 0 ? "Excede el presupuesto en" : balance === 0 ? "Cabe justo en el monto" : "Cabe en el monto. Saldo estimado"} {balance !== 0 && cop.format(Math.abs(balance))}</p>}
-              <ul>{option.rows.map(row => <li key={row.id}>{row.quantity ?? "Pendiente"} · {row.description} · {row.unitCost === null ? "Costo pendiente" : cop.format(row.unitCost) + " por unidad"}</li>)}</ul>
-              <button type="button" className="action-btn-outline" disabled={pending !== null} onClick={() => {
+              <ul>{option.rows.map(row => <li key={row.id}>
+                <strong>{kindLabels[row.kind]}</strong> · {row.description}
+                {row.kind === "personal" && [row.level, row.shift, row.group].filter(Boolean).map(item => ` · ${item}`).join("")}
+                {" · "}{row.quantity ?? "Cantidad pendiente"} · {row.unitCost === null ? "Costo pendiente" : cop.format(row.unitCost) + (row.kind === "personal" ? " por persona" : " por unidad")}
+              </li>)}</ul>
+              {option.rows.length > 100 && <p>Reduce las partidas de transporte para cargar esta opción en la matriz.</p>}
+              <button type="button" className="action-btn-outline" disabled={pending !== null || option.rows.length > 100} onClick={() => {
                 update({ rows: option.rows, experience: { title: option.title, description: option.description, steps: option.steps } });
                 setOptions([]);
                 setSuggestions([]);
@@ -213,25 +221,11 @@ export function QuoteBudgetPlanner({ plan, activityLocation, channel, categories
           <div className="quote-budget-actions">
             <button type="button" className="action-btn-outline" disabled={current.rows.length >= 100}
               onClick={() => addRow(newBudgetRow())}>Agregar recurso</button>
-            <button type="button" className="action-btn-outline" aria-expanded={showTransport && !readOnly}
-              disabled={pending !== null || (current.rows.length >= 100 && !transportRows.length)}
-              onClick={() => setShowTransport(value => !value)}>Estimar transporte</button>
+            <a className="action-btn-outline" href="#ubicacion-cotizacion">Ir a ubicación y transporte</a>
             <button type="button" className="action-btn-outline" disabled={pending !== null || current.rows.length >= 100}
               onClick={() => void requestSuggestions()}>{pending === "resources" ? "Consultando IA…" : "Estimar recursos con IA"}</button>
           </div>
         </div>
-        {showTransport && !readOnly && <TransportEstimate key={transportDestinationKey(activityLocation)} destination={activityLocation}
-              transportRows={transportRows} canAddRow={current.rows.length < 100}
-              onApply={({ rowId, description, quantity, unitCost }) => {
-                const destination = transportDestinationKey(activityLocation);
-                const values = { description, quantity, unitCost, category: "Transporte en carro", estimate: true,
-                  transportDestination: destination || undefined, transportProvisional: destination ? undefined : true as const };
-                if (rowId && transportRows.some(row => row.id === rowId)) updateRow(rowId, values);
-                else if (!rowId && current.rows.length < 100) addRow({ ...newBudgetRow("transporte"), ...values });
-                else return;
-                setShowTransport(false);
-                setMessage("Estimado de transporte cargado. Revisa y confirma el costo en su partida.");
-              }} />}
         {current.rows.length === 0 && <p className="quote-budget-empty">Agrega un recurso o carga una propuesta de la IA para empezar.</p>}
         {current.rows.length > 0 && <div className="quote-budget-scroll" role="region" aria-label="Editar partidas del presupuesto" tabIndex={0}>
           <table className="quote-budget-table">
@@ -282,6 +276,7 @@ export function QuoteBudgetPlanner({ plan, activityLocation, channel, categories
         {message && <p role="status">{message}</p>}
         <footer className="quote-budget-summary">
           <dl>
+            {current.rows.some(row => row.kind === "personal") && <div><dt>Personal</dt><dd>{current.rows.some(row => row.kind === "personal" && row.quantity !== null && row.unitCost !== null) ? cop.format(financial.subtotalHonorarios) : "Por estimar"}</dd></div>}
             <div><dt>Costos directos</dt><dd>{cop.format(financial.subtotalOperativo)}</dd></div>
             {current.rows.length > 0 && <div><dt>{priceLabel}</dt><dd>{cop.format(financial.totalPropuesta)}</dd></div>}
             {remaining !== null && current.rows.length > 0 && !incompleteMatrix && <div data-over={remaining < 0 ? "true" : undefined}>
