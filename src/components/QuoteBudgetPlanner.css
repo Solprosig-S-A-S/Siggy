@@ -109,6 +109,11 @@
 .transport-route-endpoints span { display: block; overflow-wrap: anywhere; margin-top: .25rem; font-size: .85em; }
 .transport-estimate-inputs { display: grid; gap: .75rem; min-inline-size: 0; margin: 0; border: 0; padding: 0; }
 .transport-estimate-leg { display: grid; gap: .45rem; border-top: 1px solid var(--border-hairline, #dae3ef); padding-top: .65rem; }
+.transport-fare-history { border: 1px solid var(--border-hairline, #dae3ef); border-radius: .5rem; padding: .55rem .7rem; }
+.transport-fare-history summary { cursor: pointer; font-weight: 600; }
+.transport-fare-history-content { display: grid; gap: .6rem; margin-top: .6rem; }
+.transport-fare-history ul { display: grid; gap: .35rem; margin: 0; padding: 0; list-style: none; max-height: 15rem; overflow: auto; }
+.transport-fare-history li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .35rem .7rem; }
 .transport-estimate-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); gap: .65rem; }
 .transport-estimate-fields label { display: grid; gap: .25rem; align-content: start; }
 .transport-estimate-fields .quote-budget-market-toggle { display: flex; align-items: center; }
