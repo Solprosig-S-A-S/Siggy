@@ -42,9 +42,9 @@ function checkTransportBudget() {
   const { estimateUrbanCarFare, budgetTransportCost, canUseOfficialTaxiRoute, isCartagenaMunicipality, isMamonalRoute, cartagenaTransportRates, transportBudgetTotals, officialTaxiFare } = load("src/services/transportEstimate.ts");
   const { calculateCartagenaRoundTripTransport, matchAltoBosqueDestination } = load("src/services/cartagenaTransportCalculator.ts");
   const { transportDestinationKey } = load("supabase/functions/_shared/location.ts");
-  const { hasConfirmedQuotationBudget } = load("supabase/functions/_shared/quotationBudgetGate.ts");
+  const { hasConfirmedQuotationBudget, personnelUnitCost, quotationDurationHours } = load("supabase/functions/_shared/quotationBudgetGate.ts");
   const { readRoadRouteRequest, readOsrmLeg, roadLeg, roadRouteUrl } = load("supabase/functions/_shared/roadRoute.ts");
-  const { invalidateMovedTransport, readQuoteBudget, newBudgetRow, budgetCosts } = load("src/services/quoteBudget.ts");
+  const { invalidateMovedTransport, readQuoteBudget, newBudgetRow, newBudgetStaff, repriceBudgetStaff, budgetCosts } = load("src/services/quoteBudget.ts");
   const departure = { latitude: 10.4, longitude: -75.49 };
   const destination = { latitude: 10.42, longitude: -75.55 };
   assert.equal(estimateUrbanCarFare(0, 12), null);
@@ -132,6 +132,33 @@ function checkTransportBudget() {
     base_gravable: financial.baseGravable, iva_porcentaje: financial.ivaPorcentaje, valor_iva: financial.valorIva,
     total_propuesta: financial.totalPropuesta };
   assert.equal(hasConfirmedQuotationBudget(saved), true);
+  assert.equal(personnelUnitCost(45, 50001), 37501);
+  assert.equal(personnelUnitCost(90, null), null);
+  const exactDuration = { flujo_presupuesto: true, empresa_usuaria: { duracion_total_horas: 91 / 60 } };
+  assert.equal(quotationDurationHours(1.5, exactDuration), 91 / 60);
+  assert.equal(quotationDurationHours(2, exactDuration), 2);
+  const personnelRows = [
+    { ...newBudgetRow("personal"), description: "Facilitación", level: "Profesional", quantity: 3, staff: newBudgetStaff() },
+    { ...newBudgetRow("personal"), description: "Apoyo", level: "Auxiliar", quantity: 1,
+      staff: { minutes: 45, hourlyRate: 50000, useQuoteDuration: false, useStandardRate: false } },
+  ];
+  const computedStaff = repriceBudgetStaff(readQuoteBudget({ clientAmount: null, personnelHourlyRate: 40000, rows: personnelRows, reviewed: false }), 1.5);
+  assert.deepEqual(computedStaff.rows.map(row => row.unitCost), [60000, 37500]);
+  const confirmedStaff = { ...computedStaff, reviewed: true, rows: computedStaff.rows.map(row => ({ ...row, estimate: false })) };
+  const personnelFinancial = budgetCosts(confirmedStaff, "ARL_SURA");
+  assert.equal(personnelFinancial.valid, true);
+  assert.equal(personnelFinancial.financial.subtotalHonorarios, 217500);
+  const changedDuration = repriceBudgetStaff(confirmedStaff, 2);
+  assert.deepEqual(changedDuration.rows.map(row => row.unitCost), [80000, 37500]);
+  assert.deepEqual(changedDuration.rows.map(row => row.estimate), [true, false]);
+  assert.equal(changedDuration.reviewed, false);
+  const staffQuote = { ...saved, duracion_horas: 1.5, costo_transporte: 0,
+    subtotal_honorarios: 217500, subtotal_operativo: 217500, valor_margen_comercial: 39150, base_gravable: 256650, total_propuesta: 256650,
+    propuesta_economica_payload: { ...saved.propuesta_economica_payload, matriz_presupuesto: confirmedStaff } };
+  assert.equal(hasConfirmedQuotationBudget(staffQuote), true);
+  assert.equal(hasConfirmedQuotationBudget({ ...staffQuote, duracion_horas: "1.50" }), true);
+  assert.equal(hasConfirmedQuotationBudget({ ...staffQuote, duracion_horas: 2 }), false);
+  assert.equal(budgetCosts({ ...confirmedStaff, rows: [{ ...confirmedStaff.rows[0], unitCost: 10000 }] }, "ARL_SURA").valid, false);
   assert.equal(hasConfirmedQuotationBudget({ ...saved, costo_transporte: transportTotals.unitCost }), false);
   assert.equal(hasConfirmedQuotationBudget({ ...saved, activity_location: departure }), false);
   const provisional = readQuoteBudget({ ...travelBudget, rows: [{ ...transport, transportDestination: undefined, transportProvisional: true }] });

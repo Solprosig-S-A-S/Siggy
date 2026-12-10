@@ -1,7 +1,8 @@
 import React, { useId, useState } from "react";
 import { FIELD_LIMITS } from "../../supabase/functions/_shared/inputConstraints.ts";
+import { maxPersonnelMinutes } from "../../supabase/functions/_shared/quotationBudgetGate.ts";
 import type { CanalCliente } from "../types/enterprise";
-import { budgetCosts, budgetRowHasPendingPrice, budgetRowsWithPersonnel, evaluateBudgetOption, budgetKinds, budgetNumber, budgetSuggestions, newBudgetRow, type BudgetOption, type BudgetRow, type QuoteBudget } from "../services/quoteBudget";
+import { applyStaffEstimate, budgetCosts, budgetRowHasPendingPrice, budgetRowsWithPersonnel, evaluateBudgetOption, budgetKinds, budgetNumber, budgetSuggestions, formatPersonnelDuration, newBudgetRow, newBudgetStaff, repriceStaffRow, type BudgetOption, type BudgetRow, type QuoteBudget } from "../services/quoteBudget";
 import type { QuoteIdea } from "../services/geminiProposalService";
 import { budgetMarketSource, type BudgetMarketReference } from "../../supabase/functions/_shared/budgetMarket.ts";
 import "./QuoteBudgetPlanner.css";
@@ -13,6 +14,7 @@ const cop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP",
 interface Props {
   plan: QuoteBudget | null;
   channel: CanalCliente;
+  durationHours: number;
   categories: string[];
   historyCount: number;
   brief: string;
@@ -26,7 +28,7 @@ interface Props {
   suggest: (clientAmount: number | null) => Promise<unknown[]>;
 }
 
-export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, brief, onBriefChange, getMarketReferences, suggestOptions, readOnly, onChange, suggest, suggestIdeas, chooseIdea }: Props) {
+export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, historyCount, brief, onBriefChange, getMarketReferences, suggestOptions, readOnly, onChange, suggest, suggestIdeas, chooseIdea }: Props) {
   const categoriesId = useId();
   const [suggestions, setSuggestions] = useState<BudgetRow[]>([]);
   const [ideas, setIdeas] = useState<QuoteIdea[]>([]);
@@ -37,10 +39,15 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
   const [useMarket, setUseMarket] = useState(false);
   const [marketResult, setMarketResult] = useState<BudgetMarketReference[] | null>(null);
   const current = plan ?? emptyBudget;
+  const standardRate = current.personnelHourlyRate ?? null;
+  const personnelRows = current.rows.filter(row => row.kind === "personal");
+  const plannedPeople = personnelRows.reduce((count, row) => count + (row.quantity ?? 0), 0);
+  const plannedPersonnelMinutes = personnelRows.every(row => row.quantity !== null && row.staff?.minutes)
+    ? personnelRows.reduce((minutes, row) => minutes + (row.quantity ?? 0) * (row.staff?.minutes ?? 0), 0) : null;
   const transportRows = current.rows.filter(row => row.kind === "transporte");
   const { financial, valid, pending: rowsPending } = budgetCosts(current, channel);
   const comparisons = options.map(option => {
-    const combined = { ...option, rows: [...option.rows, ...transportRows] };
+    const combined = { ...option, rows: [...option.rows.map(row => repriceStaffRow(row, durationHours, standardRate)), ...transportRows] };
     return { option: combined, ...evaluateBudgetOption(combined, channel, current.clientAmount) };
   });
   const completePrices = comparisons.filter(entry => !entry.incomplete).map(entry => entry.financial.totalPropuesta);
@@ -50,7 +57,16 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
   const remaining = current.clientAmount === null ? null : current.clientAmount - financial.totalPropuesta;
   const update = (patch: Partial<QuoteBudget>) => onChange({ ...current, ...patch, reviewed: false });
   const updateRow = (id: string, patch: Partial<BudgetRow>) => update({
-    rows: current.rows.map(row => row.id === id ? { ...row, ...patch, ...(patch.kind && patch.kind !== "transporte" ? { transportDestination: undefined, transportOrigin: undefined, transportProvisional: undefined } : {}) } : row),
+    rows: current.rows.map(row => {
+      if (row.id !== id) return row;
+      const updated = { ...row, ...patch };
+      if (updated.kind === row.kind) return updated;
+      return { ...updated,
+        ...(updated.kind !== "transporte" ? { transportDestination: undefined, transportOrigin: undefined, transportProvisional: undefined } : {}),
+        staff: updated.kind === "personal" ? newBudgetStaff() : undefined,
+        unitCost: updated.kind === "personal" || row.kind === "personal" ? null : updated.unitCost,
+      };
+    }),
   });
   const addRow = (row: BudgetRow) => update({ rows: [...current.rows, row] });
   const requestSuggestions = async () => {
@@ -59,7 +75,7 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
     setSuggestions([]);
     try {
       const rows = budgetSuggestions(await suggest(current.clientAmount)).filter(row => row.kind !== "transporte");
-      setSuggestions(rows.length ? budgetRowsWithPersonnel(rows) : []);
+      setSuggestions(rows.length ? budgetRowsWithPersonnel(rows).map(row => applyStaffEstimate(row, durationHours, standardRate)) : []);
       if (!rows.length) setMessage("La IA no devolvió recursos utilizables.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "No se pudieron estimar los recursos.");
@@ -128,6 +144,27 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
             </span>
             <small>Déjalo vacío para comparar precios estimados.</small>
           </label>
+        </div>
+        <div className="quote-budget-personnel">
+          <div>
+            <h3>Facilitadores y personal</h3>
+            <label>Tarifa estándar por hora (COP)
+              <input className="input-clean" type="number" min="1" step="1" placeholder="Por definir"
+                value={standardRate ?? ""} onChange={event => update({ personnelHourlyRate: budgetNumber(event.target.value) || null })} />
+            </label>
+          </div>
+          <div className="quote-budget-actions">
+            <button type="button" className="action-btn-outline" disabled={current.rows.length >= 100}
+              onClick={() => addRow({ ...newBudgetRow("personal"), quantity: null, description: "Facilitación", category: "Facilitador", staff: newBudgetStaff(), estimate: true })}>
+              Agregar facilitadores
+            </button>
+            {personnelRows.length > 0 && <p>
+              {personnelRows.some(row => row.quantity === null) ? `${plannedPeople} personas con cantidad definida` : `${plannedPeople} personas previstas`}
+              {" · "}{cop.format(financial.subtotalHonorarios)} en honorarios estimados
+            </p>}
+            {plannedPersonnelMinutes !== null && plannedPersonnelMinutes > 0 &&
+              <p>Tiempo total del equipo {formatPersonnelDuration(plannedPersonnelMinutes)}</p>}
+          </div>
         </div>
         {!readOnly && <label className="quote-budget-market-toggle">
           <input type="checkbox" checked={useMarket} disabled={pending !== null}
@@ -204,7 +241,10 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
               <ul>{option.rows.map(row => <li key={row.id}>
                 <strong>{kindLabels[row.kind]}</strong> · {row.description}
                 {row.kind === "personal" && [row.level, row.shift, row.group].filter(Boolean).map(item => ` · ${item}`).join("")}
-                {" · "}{row.quantity ?? "Cantidad pendiente"} · {row.unitCost === null ? "Costo pendiente" : cop.format(row.unitCost) + (row.kind === "personal" ? " por persona" : " por unidad")}
+                {" · "}{row.quantity ?? "Cantidad pendiente"}
+                {row.staff?.minutes && ` · ${formatPersonnelDuration(row.staff.minutes)} por persona`}
+                {row.staff?.hourlyRate && ` · ${cop.format(row.staff.hourlyRate)}/h`}
+                {" · "}{row.unitCost === null ? "Costo pendiente" : cop.format(row.unitCost) + (row.kind === "personal" ? " por persona" : " por unidad")}
               </li>)}</ul>
               {option.rows.length > 100 && <p>Reduce las partidas de transporte para cargar esta opción en la matriz.</p>}
               <button type="button" className="action-btn-outline" disabled={pending !== null || option.rows.length > 100} onClick={() => {
@@ -233,6 +273,7 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
               <th key={header} scope="col">{header}</th>)}</tr></thead>
             <tbody>{current.rows.map((row, index) => {
               const label = (field: string) => field + ", partida " + (index + 1);
+              const staff = row.kind === "personal" ? row.staff : undefined;
               return <tr key={row.id}>
                 <td><select aria-label={label("Tipo")} className="input-clean" value={row.kind}
                   onChange={event => updateRow(row.id, { kind: event.target.value as BudgetRow["kind"] })}>
@@ -242,10 +283,31 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
                   onChange={event => updateRow(row.id, { description: event.target.value })} /></td>
                 <td><input aria-label={label("Categoría")} className="input-clean" list={categoriesId} maxLength={100} value={row.category}
                   onChange={event => updateRow(row.id, { category: event.target.value })} /></td>
-                <td><input aria-label={label("Cantidad")} className="input-clean" type="number" min="1" step="1" value={row.quantity ?? ""}
+                <td><input aria-label={label(row.kind === "personal" ? "Cantidad de personas" : "Cantidad")} className="input-clean" type="number" min="1" step="1" value={row.quantity ?? ""}
                   onChange={event => updateRow(row.id, { quantity: budgetNumber(event.target.value, true) })} /></td>
-                <td><input aria-label={label("Costo unitario")} className="input-clean" type="number" min="0" step="1" value={row.unitCost ?? ""}
-                  onChange={event => updateRow(row.id, { unitCost: budgetNumber(event.target.value) })} /></td>
+                <td>{staff ? <div className="quote-budget-personnel-fields">
+                  <label><input type="checkbox" checked={staff.useQuoteDuration} aria-label={label("Usar duración de la cotización")}
+                    onChange={event => updateRow(row.id, { staff: { ...staff, useQuoteDuration: event.target.checked } })} /> Usar duración de la cotización</label>
+                  {staff.useQuoteDuration ? <small>{staff.minutes === null ? "Duración pendiente" : formatPersonnelDuration(staff.minutes) + " por persona"}</small>
+                    : <label>Minutos por persona<input className="input-clean" type="number" min="1" max={maxPersonnelMinutes} step="1"
+                      aria-label={label("Minutos por persona")} value={staff.minutes ?? ""}
+                      onChange={event => {
+                        const minutes = budgetNumber(event.target.value, true);
+                        updateRow(row.id, { staff: { ...staff, minutes: minutes !== null && minutes <= maxPersonnelMinutes ? minutes : null } });
+                      }} /></label>}
+                  <label><input type="checkbox" checked={staff.useStandardRate} aria-label={label("Usar tarifa estándar")}
+                    onChange={event => updateRow(row.id, { staff: { ...staff, useStandardRate: event.target.checked } })} /> Usar tarifa estándar</label>
+                  {staff.useStandardRate ? <small>{staff.hourlyRate ? cop.format(staff.hourlyRate) + "/h" : "Tarifa pendiente"}</small>
+                    : <label>Tarifa por hora (COP)<input className="input-clean" type="number" min="1" step="1"
+                      aria-label={label("Tarifa por hora")} value={staff.hourlyRate ?? ""}
+                      onChange={event => updateRow(row.id, { staff: { ...staff, hourlyRate: budgetNumber(event.target.value) || null } })} /></label>}
+                  <output aria-label={label("Costo por persona")}>{row.unitCost === null ? "Costo por persona pendiente" : cop.format(row.unitCost) + " por persona"}</output>
+                </div> : <>
+                  <input aria-label={label("Costo unitario")} className="input-clean" type="number" min="0" step="1" value={row.unitCost ?? ""}
+                    onChange={event => updateRow(row.id, { unitCost: budgetNumber(event.target.value) })} />
+                  {row.kind === "personal" && <button type="button" className="action-btn-outline"
+                    onClick={() => updateRow(row.id, { staff: newBudgetStaff(), estimate: true })}>Desglosar por hora</button>}
+                </>}</td>
                 <td><input aria-label={label("Grupo")} className="input-clean" maxLength={100} value={row.group}
                   onChange={event => updateRow(row.id, { group: event.target.value })} /></td>
                 {row.kind === "personal" ? <>
@@ -267,11 +329,14 @@ export function QuoteBudgetPlanner({ plan, channel, categories, historyCount, br
           </table>
         </div>}
         {suggestions.length > 0 && <ul>
-          {suggestions.map(row => <li key={row.id}>
-            {kindLabels[row.kind]} · {row.description} {row.unitCost === null ? "· Costo pendiente" : "· " + cop.format(row.unitCost) + " estimado por unidad"}
-            {" "}<button type="button" className="action-btn-outline" disabled={current.rows.length >= 100}
-              onClick={() => { addRow(row); setSuggestions(previous => previous.filter(item => item.id !== row.id)); }}>Agregar</button>
-          </li>)}
+          {suggestions.map(suggestion => {
+            const row = repriceStaffRow(suggestion, durationHours, standardRate);
+            return <li key={row.id}>
+              {kindLabels[row.kind]} · {row.description} {row.unitCost === null ? "· Costo pendiente" : "· " + cop.format(row.unitCost) + " estimado por unidad"}
+              {" "}<button type="button" className="action-btn-outline" disabled={current.rows.length >= 100}
+                onClick={() => { addRow(row); setSuggestions(previous => previous.filter(item => item.id !== row.id)); }}>Agregar</button>
+            </li>;
+          })}
         </ul>}
         {message && <p role="status">{message}</p>}
         <footer className="quote-budget-summary">

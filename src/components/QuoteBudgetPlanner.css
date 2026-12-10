@@ -162,6 +162,10 @@
 .quote-budget-table select { width: 100%; min-width: 6rem; }
 .quote-budget-table td:nth-child(2) input { min-width: 12rem; }
 .quote-budget-table td:nth-child(9) { white-space: nowrap; }
+.quote-budget-personnel { display: flex; flex-wrap: wrap; align-items: end; column-gap: 1rem; row-gap: .5rem; }
+.quote-budget-personnel-fields { display: grid; gap: .35rem; min-width: 12rem; }
+.quote-budget-personnel-fields input[type="checkbox"] { width: auto; min-width: 0; }
+.quote-budget-personnel-fields output { font-weight: 600; }
 .quote-budget-actions {
   display: flex;
   flex-wrap: wrap;

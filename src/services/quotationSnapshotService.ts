@@ -5,7 +5,7 @@ import { canSeeEconomics } from "../../supabase/functions/_shared/accessControl.
 import { transportDestinationKey } from "../../supabase/functions/_shared/location.ts";
 import { updateQuoteProposal } from "./quoteDraftService";
 
-import { budgetCosts, invalidateMovedTransport, readQuoteBudget, readRequestedQuoteRows, type QuoteBudget, type RequestedQuoteRow } from "./quoteBudget";
+import { budgetCosts, invalidateMovedTransport, readQuoteBudget, readRequestedQuoteRows, repriceBudgetStaff, type QuoteBudget, type RequestedQuoteRow } from "./quoteBudget";
 
 export interface QuotationSnapshotContext {
   input: DualDocumentCompilerInput;
@@ -18,6 +18,7 @@ export interface QuotationSnapshotContext {
 export function budgetGenerationKey(plan: QuoteBudget, input: DualDocumentCompilerInput, topic: string, line: TipoLineaMisional): string {
   const rows = plan.rows.map(row => {
     const fields = [row.kind, row.description, row.category, row.quantity, row.unitCost, row.group, row.shift, row.level];
+    if (row.staff) return [...fields, row.staff.minutes, row.staff.hourlyRate];
     return row.transportOrigin ? [...fields, transportDestinationKey(row.transportOrigin)] : fields;
   });
   const fields = [rows,
@@ -32,7 +33,7 @@ function record(value: unknown): Record<string, unknown> {
 
 export function composeManualTechnicalQuote(stored: CotizacionGuardadaRecord | undefined, draft: StructuredProposalDraft, context: QuotationSnapshotContext): CotizacionGuardadaRecord {
   const { input, role, line, topic } = context;
-  const budget = invalidateMovedTransport(context.budget ?? null, input.activityLocation ?? null);
+  const budget = repriceBudgetStaff(invalidateMovedTransport(context.budget ?? null, input.activityLocation ?? null), input.duracionHoras);
   if (line !== "TECNICA_HIGIENE" || !canSeeEconomics(role, line) || !budget?.reviewed || !budgetCosts(budget, input.canal).valid)
     throw new Error("Confirma el presupuesto de la propuesta técnica antes de guardarla.");
   if (stored && stored.estado !== "BORRADOR_IA") throw new Error("Solo se pueden editar cotizaciones en borrador.");
@@ -92,7 +93,7 @@ export function composeQuotationSnapshot(stored: CotizacionGuardadaRecord, draft
   const updated = updateQuoteProposal(stored, draft), { input, role, line, topic, supplies } = context;
   const technical = updated.propuesta_tecnica_payload, economic = updated.propuesta_economica_payload;
   const resolvedArl = input.canal === "ARL_SURA" ? (input.nombreArl || stored.nombre_arl || "ARL SURA") : undefined;
-  const budget = canSeeEconomics(role, line) ? invalidateMovedTransport(context.budget ?? null, input.activityLocation ?? null) : null;
+  const budget = canSeeEconomics(role, line) ? repriceBudgetStaff(invalidateMovedTransport(context.budget ?? null, input.activityLocation ?? null), input.duracionHoras) : null;
   const pricedBudget = budget ? budgetCosts(budget, input.canal) : null;
   const financial = pricedBudget?.financial ?? input.liquidacion;
   const canRecalculate = budget ? true : !storedBudget && !planningDraft && Boolean(input.dinamica.id && input.zonaTransporte.id && financial.tarifaHora > 0 && Number.isFinite(financial.totalPropuesta));
@@ -109,7 +110,11 @@ export function composeQuotationSnapshot(stored: CotizacionGuardadaRecord, draft
     ...(canRecalculate ? {
       requires_financial_review: budget ? !budget.reviewed || !pricedBudget?.valid || economic.matriz_generada !== budgetGenerationKey(budget, input, topic, line) : !canSeeEconomics(role, line),
       propuesta_economica_payload: { ...economic, ...financial, ...(budget ? { matriz_presupuesto: budget } : {}), canal_comercial: input.canal, nombre_arl: resolvedArl,
-        desglose_honorarios: { ...record(economic.desglose_honorarios), horas_cotizadas: input.duracionHoras, tarifa_hora_aplicada: financial.tarifaHora, factor_aforo_aplicado: financial.factorAforo, subtotal_honorarios: financial.subtotalHonorarios },
+        desglose_honorarios: { ...record(economic.desglose_honorarios), horas_cotizadas: input.duracionHoras, tarifa_hora_aplicada: financial.tarifaHora, factor_aforo_aplicado: financial.factorAforo,
+          ...(budget ? { partidas: budget.rows.filter(row => row.kind === "personal").map(row => ({
+            rol: row.description, cantidad: row.quantity, minutos_por_persona: row.staff?.minutes ?? null, tarifa_por_hora: row.staff?.hourlyRate ?? null,
+            costo_por_persona: row.unitCost, subtotal: row.quantity !== null && row.unitCost !== null ? row.quantity * row.unitCost : null,
+          })) } : {}), subtotal_honorarios: financial.subtotalHonorarios },
         desglose_insumos_domicilio: { ...record(economic.desglose_insumos_domicilio), items_valorizados: supplies.map(item => ({ sku: item.sku, nombre_insumo: item.nombre_insumo, cantidad: item.cantidad, costo_unitario: item.costo_unitario, subtotal_item: item.subtotal, proveedor_principal: item.proveedor_principal })), subtotal_insumos: financial.subtotalInsumos },
         desglose_transporte_parametrico: { ...record(economic.desglose_transporte_parametrico), municipio_destino: input.municipioDestino, codigo_zona: input.zonaTransporte.codigo_zona, proveedor_transporte: input.zonaTransporte.proveedor_transporte_nombre, costo_total_transporte: financial.costoTransporte },
         liquidacion_final: { subtotal_operativo: financial.subtotalOperativo, margen_comercial_porcentaje: financial.margenPorcentaje, valor_margen_comercial: financial.valorMargen, base_gravable: financial.baseGravable, iva_porcentaje: financial.ivaPorcentaje, valor_iva: financial.valorIva, total_neto_pagar: financial.totalPropuesta },
