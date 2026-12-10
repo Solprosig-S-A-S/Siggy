@@ -96,8 +96,13 @@ function checkTransportBudget() {
   const roadUrl = roadRouteUrl("https://routes.example/osrm", destination, departure);
   assert.equal(roadUrl.pathname, "/osrm/route/v1/driving/-75.5500000,10.4200000;-75.4900000,10.4000000");
   assert.equal(roadUrl.searchParams.get("radiuses"), "300;300");
+  assert.equal(roadUrl.searchParams.get("geometries"), "geojson");
   assert.throws(() => roadRouteUrl("http://routes.example", departure, destination));
   assert.equal(roadLeg({ distanceMeters: 8_000, durationSeconds: Infinity }), null);
+  const routePath = [[10.4, -75.49], [10.42, -75.55]];
+  const legMetrics = { distanceMeters: 8_000, durationSeconds: 900 };
+  assert.deepEqual(roadLeg({ ...legMetrics, path: routePath }), { ...legMetrics, path: routePath });
+  assert.deepEqual(roadLeg({ ...legMetrics, path: [[10.4, -75.49], [91, -75.55]] }), legMetrics);
   const transport = { ...newBudgetRow("transporte"), description: "Transporte en carro", quantity: 2, unitCost: transportTotals.unitCost,
     transportDestination: transportDestinationKey(destination) };
   const travelBudget = readQuoteBudget({ clientAmount: null, rows: [transport], reviewed: true });

@@ -4,7 +4,7 @@ import { QuoteBudgetPlanner } from "./QuoteBudgetPlanner";
 import { LudicaQuoteQuantities } from "./LudicaQuoteQuantities";
 import { newBudgetRow, type QuoteBudget, type budgetHistory } from "../services/quoteBudget";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
-import { TransportEstimate } from "./TransportEstimate";
+import { TransportEstimate, type EstimateMode } from "./TransportEstimate";
 import type { ProposalEditorTarget, ProposalGenerationFeedback } from "../types/proposal";
 import { DocumentLayoutEditor } from "./DocumentLayoutEditor";
 import type { DualDocumentCompilerInput } from "../../supabase/functions/_shared/pdfCompiler.ts";
@@ -311,6 +311,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const [showDrafts, setShowDrafts] = useState(false);
   const [deletingDraft, setDeletingDraft] = useState("");
   const [transportEditorQuote, setTransportEditorQuote] = useState<string | null>(null);
+  const [transportMode, setTransportMode] = useState<EstimateMode>("route");
   const [transportIdaMode, setTransportIdaMode] = useState<TransportVehicleMode>("TAXI_APP");
   const [transportVueltaMode, setTransportVueltaMode] = useState<TransportVehicleMode>("TAXI_APP");
   const [transportNightIda, setTransportNightIda] = useState(false);
@@ -898,17 +899,21 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
         <header className="quote-budget-header">
           <h2 id="quote-location-title">{canSeeFinancials ? "Ubicación y transporte" : "Ubicación de la actividad"}</h2>
         </header>
-        {locationPicker}
+        {(!canSeeFinancials || !editingTransport || transportMode !== "route") && locationPicker}
         {canSeeFinancials && <div className="quote-location-transport">
           <div className="quote-budget-actions">
             <button type="button" className="action-btn-outline" aria-expanded={editingTransport}
               disabled={budgetLocked || (budgetRows.length >= 100 && !locationTransportRows.length)}
-              onClick={() => setTransportEditorQuote(editingTransport ? null : consecutivoActual)}>Estimar transporte</button>
+              onClick={() => {
+                if (!editingTransport) setTransportMode("route");
+                setTransportEditorQuote(editingTransport ? null : consecutivoActual);
+              }}>Estimar transporte</button>
             {locationTransportRows.length > 0 && <span>
               {locationTransportRows.length === 1 ? "1 partida de transporte en la matriz" : `${locationTransportRows.length} partidas de transporte en la matriz`}
             </span>}
           </div>
-          {editingTransport && <TransportEstimate key={`${consecutivoActual}:${destinationKey}`} destination={activityLocation}
+          {editingTransport && <TransportEstimate key={consecutivoActual} destination={activityLocation} destinationLocked={locationLocked}
+            onDestinationChange={onLocationChange} mode={transportMode} setMode={setTransportMode}
             transportRows={locationTransportRows} canAddRow={budgetRows.length < 100}
             onApply={({ rowId, description, quantity, unitCost }) => {
               const values = { description, quantity, unitCost, category: "Transporte en carro", estimate: true,

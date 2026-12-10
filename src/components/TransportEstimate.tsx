@@ -1,6 +1,6 @@
-import React, { useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import type { MapLocation } from "../../supabase/functions/_shared/location.ts";
-import { readRoadRouteRequest, roadLeg } from "../../supabase/functions/_shared/roadRoute.ts";
+import { readRoadRouteRequest, roadLeg, type RoadRoute } from "../../supabase/functions/_shared/roadRoute.ts";
 import { getSupabaseClient } from "../lib/supabase";
 import { captureAccountGuard } from "../lib/accountStorage";
 import { budgetNumber } from "../services/quoteBudget";
@@ -12,7 +12,7 @@ import {
 } from "../services/cartagenaTransportCalculator";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
 
-type EstimateMode = "tarifario" | "daily" | "route";
+export type EstimateMode = "tarifario" | "daily" | "route";
 type FareSource = "" | "urbano" | keyof typeof transportFareSources;
 type TransportBand = keyof typeof cartagenaTransportRates;
 interface LegInput { km: string; minutes: string; source: FareSource; fare: string; officialRoute: OfficialTaxiRoute | ""; officialRouteConfirmed: boolean; night: boolean }
@@ -85,17 +85,21 @@ function LegFields({ label, value, specificRoute, routeMatches, onChange }: { la
 
 interface Props {
   destination: MapLocation | null;
+  destinationLocked: boolean;
+  onDestinationChange: (point: MapLocation | null) => void;
+  mode: EstimateMode;
+  setMode: (mode: EstimateMode) => void;
   transportRows: { id: string; label: string; quantity: number | null }[];
   canAddRow: boolean;
   onApply: (details: { rowId: string; description: string; quantity: number; unitCost: number }) => void;
 }
 
-export function TransportEstimate({ destination, transportRows, canAddRow, onApply }: Props) {
+export function TransportEstimate({ destination, destinationLocked, onDestinationChange, mode, setMode, transportRows, canAddRow, onApply }: Props) {
   const initialMatchedTariff = matchAltoBosqueDestination(
     `${destination?.label || ""} ${destination?.municipality || ""}`,
   );
-  const [mode, setMode] = useState<EstimateMode>("tarifario");
-  const [barrioQuery, setBarrioQuery] = useState(initialMatchedTariff?.destino ?? "");
+  const [customBarrio, setCustomBarrio] = useState<string | null>(null);
+  const barrioQuery = customBarrio ?? initialMatchedTariff?.destino ?? "";
   const [internalSurchargePct, setInternalSurchargePct] = useState("0");
   const [tariffDays, setTariffDays] = useState("1");
   const [tariffIncludeReturn, setTariffIncludeReturn] = useState(true);
@@ -109,7 +113,9 @@ export function TransportEstimate({ destination, transportRows, canAddRow, onApp
   const [trips, setTrips] = useState("2");
   const [dailyExtras, setDailyExtras] = useState("0");
   const [origin, setOrigin] = useState<MapLocation | null>(null);
-  const [showOriginMap, setShowOriginMap] = useState(false);
+  const [selectedEndpoint, setSelectedEndpoint] = useState<"origin" | "destination">("origin");
+  const endpoint = destinationLocked ? "origin" : selectedEndpoint;
+  const [road, setRoad] = useState<RoadRoute | null>(null);
   const [outbound, setOutbound] = useState(emptyLeg);
   const [inbound, setInbound] = useState(emptyLeg);
   const [roundTrip, setRoundTrip] = useState(false);
@@ -158,16 +164,14 @@ export function TransportEstimate({ destination, transportRows, canAddRow, onApp
     return `https://www.google.com/maps/dir/?${params}`;
   };
 
-  const updateOrigin = (point: MapLocation | null) => {
-    if (point?.latitude !== origin?.latitude || point?.longitude !== origin?.longitude) {
-      revision.current++;
-      setBusy(false);
-      setOutbound(emptyLeg);
-      setInbound(emptyLeg);
-      setMessage("");
-    }
-    setOrigin(point);
-  };
+  useLayoutEffect(() => {
+    setBusy(false);
+    setOutbound(emptyLeg);
+    setInbound(emptyLeg);
+    setMessage("");
+    setRoad(null);
+    return () => { revision.current++; };
+  }, [origin?.latitude, origin?.longitude, destination?.latitude, destination?.longitude]);
 
   const calculateRoute = async () => {
     const client = getSupabaseClient();
@@ -185,6 +189,7 @@ export function TransportEstimate({ destination, transportRows, canAddRow, onApp
       const ida = roadLeg(data?.outbound), vuelta = roadLeg(data?.inbound);
       if (error || !ida || (roundTrip && !vuelta)) throw new Error();
       if (request !== revision.current) return;
+      setRoad({ outbound: ida, inbound: vuelta ?? undefined });
       setOutbound(value => ({ ...value, km: Math.max(.01, ida.distanceMeters / 1_000).toFixed(2), minutes: Math.max(.1, ida.durationSeconds / 60).toFixed(1) }));
       if (vuelta) setInbound(value => ({ ...value, km: Math.max(.01, vuelta.distanceMeters / 1_000).toFixed(2), minutes: Math.max(.1, vuelta.durationSeconds / 60).toFixed(1) }));
       setMessage("Distancia y duración estimadas por carretera.");
@@ -202,7 +207,7 @@ export function TransportEstimate({ destination, transportRows, canAddRow, onApp
   const count = budgetNumber(vehicles, true), additional = budgetNumber(extras);
   const dayCount = budgetNumber(days, true), tripCount = budgetNumber(trips, true), dayExtras = budgetNumber(dailyExtras);
   const costPerDay = tripCount === null || dayExtras === null ? null : rate.perRide * tripCount + dayExtras;
-  const routeCost = outboundPrice === null || inboundPrice === null || additional === null
+  const routeCost = !route || outboundPrice === null || inboundPrice === null || additional === null
     ? null : budgetTransportCost(outboundPrice, inboundPrice, additional);
   const totals = mode === "tarifario" ? transportBudgetTotals(validSurcharge ? tariffPerDay : null, tariffDayCount, count)
     : mode === "daily" ? transportBudgetTotals(costPerDay, dayCount, count)
@@ -225,7 +230,7 @@ export function TransportEstimate({ destination, transportRows, canAddRow, onApp
             placeholder="Ej. Mamonal, Manga, Bocagrande, Trece de Junio..."
             value={barrioQuery}
             onChange={event => {
-              setBarrioQuery(event.target.value);
+              setCustomBarrio(event.target.value);
               setTariffCustomIda(null);
               setTariffCustomVuelta(null);
             }}
@@ -313,12 +318,21 @@ export function TransportEstimate({ destination, transportRows, canAddRow, onApp
       </div>
       {costPerDay !== null && <p><strong>{cop.format(costPerDay)} por vehículo al día</strong></p>}
       <small>Referencia de presupuesto de diciembre de 2026. Para aeropuerto, traslados fuera de la ciudad o una tarifa consultada, usa «Por ruta». <a href={cartagenaTaxiDecree} target="_blank" rel="noreferrer">Ver tarifario de taxis de Cartagena</a></small>
-    </> : !destination ? <p role="status">Selecciona el lugar de la actividad en el mapa para cotizar por ruta.</p> : <>
-    <p>Destino de la actividad <strong>{destination.label || destination.municipality || transportPointLabel(destination)}</strong></p>
-    <details onToggle={event => setShowOriginMap(event.currentTarget.open)}>
-      <summary>{origin ? `Salida · ${origin.label || transportPointLabel(origin)}` : "Elegir punto de salida"}</summary>
-      {showOriginMap && <CoordinateLocationPicker value={origin} onChange={updateOrigin} focusCartagena departure />}
-    </details>
+    </> : <>
+    <div className="transport-route-endpoints" role="group" aria-label="Puntos del recorrido">
+      <button type="button" className="action-btn-outline" aria-pressed={endpoint === "origin"} onClick={() => setSelectedEndpoint("origin")}>
+        A · Salida<span>{origin ? transportPointLabel(origin) : "Seleccionar punto de recogida"}</span>
+      </button>
+      <button type="button" className="action-btn-outline" aria-pressed={endpoint === "destination"} disabled={destinationLocked} onClick={() => setSelectedEndpoint("destination")}>
+        B · Llegada<span>{destination ? transportPointLabel(destination) : "Seleccionar ubicación de la actividad"}</span>
+      </button>
+    </div>
+    <CoordinateLocationPicker value={endpoint === "origin" ? origin : destination}
+      onChange={endpoint === "origin" ? setOrigin : onDestinationChange} focusCartagena
+      routeMap={{ endpoint, otherPoint: endpoint === "origin" ? destination : origin,
+        outbound: road?.outbound.path, inbound: roundTrip ? road?.inbound?.path : undefined }} />
+    {destinationLocked && <p className="text-muted">Esta propuesta ya está agendada. Modifica el lugar desde el calendario.</p>}
+    {!route && <p role="status">{origin && destination ? "La salida y la llegada deben ser puntos distintos." : "Selecciona ambos puntos para consultar el recorrido."}</p>}
     <label className="quote-budget-market-toggle">
       <input type="checkbox" checked={roundTrip} disabled={busy} onChange={event => setRoundTrip(event.target.checked)} />
       Incluir regreso al punto de salida
@@ -330,6 +344,7 @@ export function TransportEstimate({ destination, transportRows, canAddRow, onApp
       {route && <a href={mapsLink(false)} target="_blank" rel="noreferrer">Ver ida en Google Maps</a>}
       {route && roundTrip && <a href={mapsLink(true)} target="_blank" rel="noreferrer">Ver regreso en Google Maps</a>}
     </div>
+    {road?.outbound.path && roundTrip && road.inbound?.path && <small>Ida en azul · Regreso en línea punteada</small>}
     {message && <p role="status">{message}</p>}
     <fieldset disabled={!route || busy} className="transport-estimate-inputs">
       {mamonal ? <p>En Mamonal, consulta el precio para la portería y el horario de cada tramo. El Universal documentó carreras de inDrive hacia la zona de $30.000 a $40.000 COP en 2022. <a href={mamonalFareReference} target="_blank" rel="noreferrer">Ver referencia histórica</a></p>
@@ -366,12 +381,15 @@ export function TransportEstimate({ destination, transportRows, canAddRow, onApp
             ? `${matchedTariff.destino} (${matchedTariff.zona})`
             : (barrioQuery.trim() || "Cartagena");
           const tariffDesc = `Transporte Alto Bosque · ${tariffLabel} · ${tariffIncludeReturn ? "Ida y vuelta" : "Solo ida"}${tariffDayCount && tariffDayCount > 1 ? ` · ${tariffDayCount} días` : ""}`;
+          const routeDescription = route && origin && destination
+            ? `Carro · ${transportPointLabel(origin).slice(0, 30)} → ${transportPointLabel(destination).slice(0, 30)} · Ida ${describeLeg(outbound)}${roundTrip ? ` · Regreso ${describeLeg(inbound)}` : ""}`
+            : "";
           onApply({ rowId, quantity: count, unitCost: totals.unitCost,
             description: mode === "tarifario"
               ? tariffDesc.slice(0, 180)
               : mode === "daily"
                 ? `Transporte diario · ${rate.label} · ${dayCount} ${dayCount === 1 ? "día" : "días"} · ${tripCount} ${tripCount === 1 ? "trayecto" : "trayectos"} por día`
-                : `Carro · Ida ${describeLeg(outbound)}${roundTrip ? ` · Regreso ${describeLeg(inbound)}` : ""}`,
+                : routeDescription.slice(0, 180),
           });
         }}>{rowId ? "Reemplazar partida con el estimado" : "Agregar estimado al presupuesto"}</button>
       </div>
@@ -380,5 +398,5 @@ export function TransportEstimate({ destination, transportRows, canAddRow, onApp
 }
 
 function transportPointLabel(point: MapLocation) {
-  return `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`;
+  return point.label || `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`;
 }
