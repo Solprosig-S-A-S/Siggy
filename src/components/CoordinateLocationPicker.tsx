@@ -81,7 +81,11 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false, fo
         const bounds = instance.getBounds();
         const area: SearchArea = [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
         const valid = area[0] >= -180 && area[1] >= -90 && area[2] <= 180 && area[3] <= 90;
-        setSearchArea(valid && instance.getZoom() >= 7 ? area : cartagenaSearchArea);
+        const center = instance.getCenter();
+        const [west, south, east, north] = cartagenaSearchArea;
+        const inCartagenaArea = center.lng >= west && center.lng <= east && center.lat >= south && center.lat <= north;
+        // Searching for B must still cover Cartagena after the map zooms in to A.
+        setSearchArea(valid && instance.getZoom() >= 7 && !(current.current.endpoint && inCartagenaArea) ? area : cartagenaSearchArea);
       });
       instance.on("click", event => choosePoint(event.latlng.lat, event.latlng.wrap().lng));
       observer = new ResizeObserver(() => instance.invalidateSize({ animate: false })); observer.observe(container.current);

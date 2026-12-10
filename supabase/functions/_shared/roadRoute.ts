@@ -2,7 +2,7 @@ import { hasCoordinates } from "./location.ts";
 
 type Point = { latitude: number; longitude: number };
 export interface RoadLeg { distanceMeters: number; durationSeconds: number; path?: [number, number][] }
-export interface RoadRoute { outbound: RoadLeg; inbound?: RoadLeg }
+export interface RoadRoute { outbound?: RoadLeg; inbound?: RoadLeg }
 
 export function roadLeg(value: unknown): RoadLeg | null {
   if (!value || typeof value !== "object") return null;
