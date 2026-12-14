@@ -3,7 +3,7 @@ import type * as Leaflet from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "../styles/location-picker.css";
 import { hasCoordinates, MapLocation } from "../../supabase/functions/_shared/location.ts";
-import { cartagenaSearchArea, describePoint, searchPlaces, type SearchArea } from "../services/placeSearchService";
+import { cartagenaSearchArea, cartagenaSearchCenter, describePoint, searchPlaces } from "../services/placeSearchService";
 
 type RouteEndpoint = "origin" | "destination";
 interface RouteMap {
@@ -24,7 +24,7 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false, fo
   const current = useRef({ value, onChange, disabled, endpoint }); current.current = { value, onChange, disabled, endpoint };
   const request = useRef<AbortController | null>(null);
   const lookup = useRef<AbortController | null>(null);
-  const [searchArea, setSearchArea] = useState<SearchArea | undefined>(() => focusCartagena ? cartagenaSearchArea : undefined);
+  const searchArea = focusCartagena ? cartagenaSearchArea : undefined;
   const revision = useRef(0);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [query, setQuery] = useState("");
@@ -70,23 +70,12 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false, fo
       map.current = instance;
       // A general Colombia viewport is not a selected venue and is never persisted.
       if (focusCartagena) {
-        const [west, south, east, north] = cartagenaSearchArea;
-        instance.fitBounds([[south, west], [north, east]], { padding: [14, 14] });
+        instance.setView([cartagenaSearchCenter.latitude, cartagenaSearchCenter.longitude], 11);
       } else instance.fitBounds([[-4.3, -79.2], [13.5, -66.8]]);
       L.tileLayer(import.meta.env.VITE_MAP_TILE_URL || "https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 19, updateWhenIdle: true,
         attribution: import.meta.env.VITE_MAP_ATTRIBUTION || '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
       }).on("tileerror", () => { if (!disposed) setMapError("No se pudieron cargar algunas zonas del mapa. Comprueba la conexión."); }).addTo(instance);
-      if (focusCartagena) instance.on("moveend", () => {
-        const bounds = instance.getBounds();
-        const area: SearchArea = [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
-        const valid = area[0] >= -180 && area[1] >= -90 && area[2] <= 180 && area[3] <= 90;
-        const center = instance.getCenter();
-        const [west, south, east, north] = cartagenaSearchArea;
-        const inCartagenaArea = center.lng >= west && center.lng <= east && center.lat >= south && center.lat <= north;
-        // Searching for B must still cover Cartagena after the map zooms in to A.
-        setSearchArea(valid && instance.getZoom() >= 7 && !(current.current.endpoint && inCartagenaArea) ? area : cartagenaSearchArea);
-      });
       instance.on("click", event => choosePoint(event.latlng.lat, event.latlng.wrap().lng));
       observer = new ResizeObserver(() => instance.invalidateSize({ animate: false })); observer.observe(container.current);
       setReady(true);
@@ -158,7 +147,7 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false, fo
     try {
       const places = await searchPlaces(query, controller.signal, searchArea);
       if (controller.signal.aborted || version !== revision.current || current.current.disabled) return;
-      if (!places.length) setError(searchArea ? "No encontramos resultados en esta zona. Mueve el mapa a la región que quieres buscar o selecciona el punto directamente." : "No se encontraron resultados.");
+      if (!places.length) setError(searchArea ? "No encontramos resultados en Cartagena y alrededores. Prueba con otra dirección o marca el punto en el mapa." : "No se encontraron resultados.");
       else setResults(places);
     } catch (error) { if (!controller.signal.aborted && version === revision.current) setError(error instanceof Error ? error.message : "No se pudo buscar el lugar."); }
     finally { if (version === revision.current) setBusy(false); }
@@ -192,7 +181,7 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false, fo
     <ul id={`${id}-results`} className="coordinate-search-results" role="listbox" aria-label="Lugares encontrados" hidden={!results.length}>{results.map((place, index) => <li role="option" id={`${id}-option-${index}`} aria-selected={activeResult === index} key={`${place.latitude}:${place.longitude}:${index}`}><button type="button" disabled={disabled} onClick={() => selectResult(place)}><strong>{place.label}</strong><span>{place.latitude.toFixed(6)}, {place.longitude.toFixed(6)}</span></button></li>)}</ul>
     <div ref={container} className="coordinate-map" aria-label="Mapa interactivo OpenStreetMap. Haz clic para colocar el marcador." />
     {(mapError || error) && <p className="coordinate-error" role="alert">{error || mapError}</p>}
-    <p className="coordinate-help">{endpoint === "origin" ? "Marca el lugar donde recogerá el carro." : "Selecciona el acceso exacto de la actividad. El punto de llegada se usa también para la agenda."}{focusCartagena && " Para buscar en otra región, acércate a ella en el mapa."}</p>
+    <p className="coordinate-help">{endpoint === "origin" ? "Marca el lugar donde recogerá el carro." : "Selecciona el acceso exacto de la actividad. El punto de llegada se usa también para la agenda."}{focusCartagena && " La búsqueda muestra opciones de Cartagena y alrededores."}</p>
     {focusCartagena && value && endpoint !== "origin" && <label htmlFor={id + "-municipality"}>Municipio o localidad
       <input id={id + "-municipality"} className="input-clean" maxLength={100} disabled={disabled} value={value.municipality}
         onChange={event => { lookup.current?.abort(); onChange({ ...value, municipality: event.target.value }); }} />
