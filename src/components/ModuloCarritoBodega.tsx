@@ -11,6 +11,7 @@ import {
   ItemCarritoPedido,
   PedidoBodegaRecord,
   PedidosBodegaService,
+  SolicitudInsumoFacilitadorRecord,
 } from "../services/pedidosBodegaService";
 import { getActualLocalEvents } from "../services/ludicaCalendarService";
 import { appStorage } from "../lib/accountStorage";
@@ -37,10 +38,12 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
 }) => {
   const [catalogo, setCatalogo] = useState<InsumoBodegaItem[]>([]);
   const [pedidos, setPedidos] = useState<PedidoBodegaRecord[]>([]);
+  const [solicitudesExtra, setSolicitudesExtra] = useState<SolicitudInsumoFacilitadorRecord[]>([]);
   const [carrito, setCarrito] = useState<ItemCarritoPedido[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [categoriaFiltro, setCategoriaFiltro] = useState("TODAS");
-  const [activeTab, setActiveTab] = useState<"CATALOGO" | "PEDIDOS_ACTIVOS">("CATALOGO");
+  const [activeTab, setActiveTab] = useState<"CATALOGO" | "PEDIDOS_ACTIVOS" | "SOLICITUDES_FACILITADOR">("CATALOGO");
+  const [solicitudFeedback, setSolicitudFeedback] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [pedidoExitoso, setPedidoExitoso] = useState<PedidoBodegaRecord | null>(null);
   const [observacionesPedido, setObservacionesPedido] = useState("");
@@ -155,12 +158,14 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
   const cargarDatos = async () => {
     setIsLoading(true);
     try {
-      const [cats, peds] = await Promise.all([
+      const [cats, peds, sols] = await Promise.all([
         PedidosBodegaService.getCatalogoInsumos(),
         PedidosBodegaService.getPedidosBodega(eventId),
+        PedidosBodegaService.getSolicitudesAdicionales(eventId),
       ]);
       setCatalogo(cats);
       setPedidos(peds);
+      setSolicitudesExtra(sols);
     } finally {
       setIsLoading(false);
     }
@@ -171,11 +176,45 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
     const handleActualizacion = () => cargarDatos();
     window.addEventListener("siggy_catalogo_insumos_updated", handleActualizacion);
     window.addEventListener("siggy_pedidos_bodega_updated", handleActualizacion);
+    window.addEventListener("siggy_solicitudes_insumos_updated", handleActualizacion);
     return () => {
       window.removeEventListener("siggy_catalogo_insumos_updated", handleActualizacion);
       window.removeEventListener("siggy_pedidos_bodega_updated", handleActualizacion);
+      window.removeEventListener("siggy_solicitudes_insumos_updated", handleActualizacion);
     };
   }, [eventId]);
+
+  const handleRevisarSolicitudExtra = async (
+    sol: SolicitudInsumoFacilitadorRecord,
+    aprobar: boolean,
+  ) => {
+    const nota = window.prompt(
+      aprobar
+        ? "Nota opcional para el facilitador (ej. Aprobado, pasa por bodega antes de salir):"
+        : "Indica el motivo del rechazo para el facilitador:",
+      aprobar ? "Autorizado y agregado al pedido de la actividad." : "",
+    );
+    if (nota === null) return;
+    if (!aprobar && !nota.trim()) {
+      setSolicitudFeedback("Debes escribir un motivo cuando rechazas una solicitud.");
+      return;
+    }
+    setIsLoading(true);
+    setSolicitudFeedback(null);
+    try {
+      await PedidosBodegaService.revisarSolicitudAdicional(sol.id, aprobar, nota);
+      setSolicitudFeedback(
+        aprobar
+          ? `Solicitud de ${sol.requested_by_name} permitida y agregada al pedido de bodega.`
+          : `Solicitud de ${sol.requested_by_name} marcada como rechazada.`,
+      );
+      await cargarDatos();
+    } catch (err) {
+      setSolicitudFeedback(err instanceof Error ? err.message : "No se pudo revisar la solicitud.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   const agregarAlCarrito = (item: InsumoBodegaItem) => {
     setCarrito((prev) => {
@@ -304,6 +343,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
   const totalUnidadesCarrito = carrito.reduce((sum, it) => sum + it.cantidad_solicitada, 0);
   const pedidosEnCampo = pedidos.filter((p) => p.estado_pedido === "DESPACHADO_BODEGA").length;
   const pedidosPendientes = pedidos.filter((p) => p.estado_pedido === "SOLICITADO").length;
+  const solicitudesExtraPendientes = solicitudesExtra.filter((s) => s.estado === "PENDIENTE").length;
 
   return (
     <section className="work-panel">
@@ -337,6 +377,14 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
             style={{ fontSize: 12, padding: "6px 14px" }}
           >
             Historial de Pedidos ({pedidos.length})
+          </button>
+          <button
+            type="button"
+            className={activeTab === "SOLICITUDES_FACILITADOR" ? "action-btn-primary" : "action-btn-outline"}
+            onClick={() => setActiveTab("SOLICITUDES_FACILITADOR")}
+            style={{ fontSize: 12, padding: "6px 14px" }}
+          >
+            Solicitudes de Campo ({solicitudesExtraPendientes > 0 ? `${solicitudesExtraPendientes} pend.` : solicitudesExtra.length})
           </button>
           <button
             type="button"
@@ -727,6 +775,141 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                   : `Confirmar Pedido (${totalUnidadesCarrito} elementos)`}
               </button>
             </aside>
+          </div>
+        )}
+
+        {/* VISTA 3: SOLICITUDES ADICIONALES DESDE LA APP DEL FACILITADOR */}
+        {activeTab === "SOLICITUDES_FACILITADOR" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {solicitudFeedback && (
+              <div
+                className="surface-card"
+                style={{
+                  padding: "10px 14px",
+                  border: "1px solid var(--border-strong)",
+                  background: "var(--bg-surface-elevated)",
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                }}
+              >
+                {solicitudFeedback}
+              </div>
+            )}
+
+            {solicitudesExtra.length === 0 ? (
+              <div
+                className="surface-card"
+                style={{ textAlign: "center", padding: "48px 20px", color: "var(--ink-muted)" }}
+              >
+                Ningún facilitador ha pedido materiales adicionales todavía. Cuando soliciten algo desde la app aparecerá aquí para permitirlo.
+              </div>
+            ) : (
+              <div className="table-touch-container">
+                <table className="financial-breakdown-table">
+                  <thead>
+                    <tr>
+                      <th>Fecha</th>
+                      <th>Facilitador</th>
+                      <th>Materiales solicitados</th>
+                      <th>Motivo</th>
+                      <th>Estado</th>
+                      <th>Decisión en SIGGY</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {solicitudesExtra.map((sol) => {
+                      const tone =
+                        sol.estado === "APROBADA"
+                          ? "safe"
+                          : sol.estado === "RECHAZADA"
+                            ? "danger"
+                            : "warning";
+                      return (
+                        <tr key={sol.id}>
+                          <td className="mono-code" style={{ fontSize: 11 }}>
+                            {sol.creado_en
+                              ? new Date(sol.creado_en).toLocaleString("es-CO", {
+                                  dateStyle: "short",
+                                  timeStyle: "short",
+                                })
+                              : "Reciente"}
+                          </td>
+                          <td>
+                            <strong>{sol.requested_by_name}</strong>
+                            {sol.consecutivo_siggy && (
+                              <div className="mono-code text-muted" style={{ fontSize: 10.5 }}>
+                                {sol.consecutivo_siggy}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                              {(sol.items_solicitados || []).map((it, idx) => (
+                                <span
+                                  key={`${sol.id}-${it.sku}-${idx}`}
+                                  className="mono-code"
+                                  style={{
+                                    background: "var(--bg-surface-subtle)",
+                                    border: "1px solid var(--border-hairline)",
+                                    borderRadius: 5,
+                                    padding: "2px 6px",
+                                    fontSize: 11,
+                                    color: "var(--ink-primary)",
+                                  }}
+                                >
+                                  <strong>{it.nombre_insumo}</strong> ({it.cantidad}x)
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td style={{ fontSize: 12, maxWidth: 240 }}>
+                            {sol.motivo || "Sin observación adicional"}
+                            {sol.respuesta_siggy && (
+                              <div className="text-muted" style={{ fontSize: 11, marginTop: 4 }}>
+                                Respuesta: {sol.respuesta_siggy}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <span className="status-pill" data-tone={tone}>
+                              {sol.estado}
+                            </span>
+                          </td>
+                          <td>
+                            {sol.estado === "PENDIENTE" ? (
+                              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                <button
+                                  type="button"
+                                  className="action-btn-primary"
+                                  disabled={isLoading}
+                                  onClick={() => handleRevisarSolicitudExtra(sol, true)}
+                                  style={{ fontSize: 11.5, padding: "5px 10px" }}
+                                >
+                                  Permitir y Agregar
+                                </button>
+                                <button
+                                  type="button"
+                                  className="action-btn-outline"
+                                  disabled={isLoading}
+                                  onClick={() => handleRevisarSolicitudExtra(sol, false)}
+                                  style={{ fontSize: 11.5, padding: "5px 10px" }}
+                                >
+                                  Rechazar
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="mono-code text-muted" style={{ fontSize: 11 }}>
+                                {sol.revisado_por_nombre || "Revisado"}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 

@@ -189,4 +189,5 @@ function load(file) {
     );
     console.log('Security PostgreSQL checks passed: scope, disabled/unapproved users, mutations, anonymous access, rate limits and logic guards');
   } finally { await db.close(); }
+  await require('./check-facilitator-material-db.cjs')(PGlite);
 })().catch(error => { console.error(error); process.exitCode=1; });
