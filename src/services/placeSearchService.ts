@@ -4,7 +4,8 @@ import { hasCoordinates, MapLocation, normalizeMapLocation } from "../../supabas
 // A configurable Photon instance can replace the public demo.
 const endpoint = import.meta.env?.VITE_PHOTON_URL || "https://photon.komoot.io";
 export type SearchArea = [west: number, south: number, east: number, north: number];
-export const cartagenaSearchArea: SearchArea = [-76.20, 9.37, -75.28, 10.71];
+export const cartagenaSearchArea: SearchArea = [-75.95, 10.08, -75.24, 10.71];
+export const cartagenaSearchCenter = { latitude: 10.391, longitude: -75.5055 };
 const cache = new Map<string, MapLocation[]>();
 let nextRequest = 0;
 let queue = Promise.resolve();
@@ -70,8 +71,11 @@ export async function searchPlaces(query: string, signal: AbortSignal, area?: Se
   if (!area) return request("/api/", params, signal);
   const [west, south, east, north] = area;
   params.set("bbox", area.join(","));
-  params.set("lon", String((west + east) / 2));
-  params.set("lat", String((south + north) / 2));
+  const center = area === cartagenaSearchArea
+    ? cartagenaSearchCenter
+    : { latitude: (south + north) / 2, longitude: (west + east) / 2 };
+  params.set("lon", String(center.longitude));
+  params.set("lat", String(center.latitude));
   const places = await request("/api/", params, signal);
   return places.filter(({ latitude, longitude }) => longitude >= west && longitude <= east && latitude >= south && latitude <= north);
 }

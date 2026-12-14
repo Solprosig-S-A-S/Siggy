@@ -221,17 +221,27 @@ function checkTransportBudget() {
   assert.notEqual(companyToken, await quotationAcceptanceToken("test-only-secret", "quote-id", "version-two", "empresa"));
   assert.notEqual(companyToken, await quotationAcceptanceHash(companyToken));
   assert.notEqual(await quotationDocumentHash({ total_propuesta: 100 }, {}), await quotationDocumentHash({ total_propuesta: 101 }, {}));
-  const { searchPlaces, cartagenaSearchArea } = load("src/services/placeSearchService.ts");
+  const { searchPlaces, cartagenaSearchArea, cartagenaSearchCenter } = load("src/services/placeSearchService.ts");
   const previousFetch = global.fetch;
   const feature = (name, longitude, latitude) => ({ geometry: { type: "Point", coordinates: [longitude, latitude] }, properties: { name } });
   try {
     global.fetch = async url => {
-      const bounds = new URL(url).searchParams.get("bbox");
+      const params = new URL(url).searchParams;
+      const bounds = params.get("bbox");
       assert.ok([cartagenaSearchArea.join(","), "-76,3,-75,5"].includes(bounds));
-      return { ok: true, json: async () => ({ features: [feature("Turbaco", -75.415, 10.332), feature("Región consultada", -75.5, 4), feature("Otro país", -0.1, 51.5)] }) };
+      if (bounds === cartagenaSearchArea.join(",")) {
+        assert.equal(Number(params.get("lat")), cartagenaSearchCenter.latitude);
+        assert.equal(Number(params.get("lon")), cartagenaSearchCenter.longitude);
+      }
+      return { ok: true, json: async () => ({ features: [
+        feature("Mamonal, Venezuela", -70.074019, 11.837457),
+        feature("Turbaco", -75.415, 10.332),
+        feature("Puerto de Mamonal", -75.5070647, 10.3388278),
+        feature("Región consultada", -75.5, 4),
+      ] }) };
     };
     const signal = new AbortController().signal;
-    assert.deepEqual((await searchPlaces("Lugar", signal, cartagenaSearchArea)).map(row => row.label), ["Turbaco"]);
+    assert.deepEqual((await searchPlaces("Mamonal", signal, cartagenaSearchArea)).map(row => row.label), ["Turbaco", "Puerto de Mamonal"]);
     assert.deepEqual((await searchPlaces("Lugar", signal, [-76, 3, -75, 5])).map(row => row.label), ["Región consultada"]);
   } finally { global.fetch = previousFetch; }
   const { budgetCosts, budgetNumber, readQuoteBudget, budgetSuggestions, budgetHistory, readBudgetOptions, evaluateBudgetOption, maximumDirectCost } = load("src/services/quoteBudget.ts");

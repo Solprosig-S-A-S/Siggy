@@ -61,6 +61,8 @@ La consulta automática requiere desplegar la función `transport-route` y confi
 
 ## Proveedores
 
+En **Ubicación y transporte** del cotizador, la búsqueda de la actividad, la salida y la llegada se limita a Cartagena y sus alrededores. El mapa abre centrado en Cartagena. Desplazarlo o cambiar el zoom conserva el área de búsqueda. Puedes marcar manualmente un punto para servicios fuera de la zona.
+
 [Leaflet](https://leafletjs.com/reference.html) se instala como dependencia; no se carga una biblioteca ejecutable desde un CDN. La cartografía predeterminada usa `https://tile.openstreetmap.org/{z}/{x}/{y}.png`, con atribución visible, caché normal del navegador y solicitudes de las zonas que el usuario consulta. No se implementa descarga de mapas ni precarga fuera de la vista. Consulta la [política de teselas de OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/).
 
 Las sugerencias usan [Photon](https://github.com/komoot/photon), un geocodificador de código abierto que permite búsquedas mientras se escribe. Se espera una pausa de 700 ms, se cancelan consultas antiguas, se serializan las solicitudes y se conservan hasta 100 resultados en memoria para evitar repeticiones. La instancia pública es un servicio de demostración de uso moderado, sin garantía de disponibilidad. Para mayor tráfico utiliza una instancia propia o un proveedor adecuado. **No se utiliza la API pública de Nominatim para autocompletar.** Si falla el buscador, sigue disponible la selección directa del mapa.
