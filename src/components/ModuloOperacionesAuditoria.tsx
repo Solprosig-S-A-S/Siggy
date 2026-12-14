@@ -975,7 +975,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                     className="input-clean"
                     value={formEspecialidad}
                     onChange={(e) => setFormEspecialidad(e.target.value)}
-                    placeholder="Ej. Higiene Industrial / Ergonomía"
+                    placeholder="Ej. Consultoría Técnica SST / Ergonomía / Proyectos"
                   />
                 </div>
               </div>

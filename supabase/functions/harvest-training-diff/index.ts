@@ -1,6 +1,6 @@
 import { readRequestText } from "../_shared/requestBody.ts";
 import { canSeeEconomics } from "../_shared/accessControl.ts";
-import { requireAccess, assertLine, assertFacilitator, AccessError } from "../_shared/authorization.ts";
+import { requireAccess, assertLine, AccessError } from "../_shared/authorization.ts";
 // ========================================================================================
 // EDGE FUNCTION 4: harvest-training-diff
 // ========================================================================================
@@ -11,7 +11,6 @@ import { requireAccess, assertLine, assertFacilitator, AccessError } from "../_s
 // ========================================================================================
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { z } from "https://esm.sh/zod@4.6.7";
 import { handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
 import {
@@ -20,9 +19,6 @@ import {
 } from "../_shared/firewall.ts";
 import { PropuestaTecnicaPayloadSchema } from "../_shared/schemas.ts";
 
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const SUPABASE_SERVICE_ROLE_KEY =
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
 const HarvestDiffSchema = z.object({
   cotizacion_id: z.string().uuid(),

@@ -1,11 +1,12 @@
 import { errorMessage } from "../lib/errors";
 import React, { useEffect, useRef, useState } from "react";
-import { App } from "../App";
 import { getSupabaseClient } from "../lib/supabase";
 import { setAccountScope } from "../lib/accountStorage";
 import { AuthenticatedIdentity, getCurrentSessionEmail, verifyCurrentIdentity } from "../services/authService";
 import { AuthGateModal } from "./AuthGateModal";
 import { ROLE_LABELS } from "../../supabase/functions/_shared/accessControl.ts";
+
+const App = React.lazy(() => import("../App").then(({ App }) => ({ default: App })));
 
 function hasAuthSetupParams(): boolean {
   const params = new URLSearchParams(location.search);
@@ -307,5 +308,13 @@ export function AuthBoundary() {
     );
   }
 
-  return <App key={identity.id + ":" + identity.role} identity={identity} onSignOut={logout} />;
+  return (
+    <React.Suspense fallback={
+      <main className="auth-page">
+        <p className="auth-access-card auth-loading-card" role="status">Cargando tu espacio de trabajo…</p>
+      </main>
+    }>
+      <App key={identity.id + ":" + identity.role} identity={identity} onSignOut={logout} />
+    </React.Suspense>
+  );
 }

@@ -1,6 +1,4 @@
 // Shared compiler ensures the downloaded and server-generated documents use the same layout.
-import { generateBinaryPdfSalida1A, generateBinaryPdfSalida1B } from "../../supabase/functions/_shared/pdfCompiler.ts";
-import type { DualDocumentCompilerInput } from "../../supabase/functions/_shared/pdfCompiler.ts";
 export * from "../../supabase/functions/_shared/pdfCompiler.ts";
 
 export function downloadOrOpenBinaryPdf(
@@ -27,30 +25,4 @@ export function downloadOrOpenBinaryPdf(
   }
 
   return blobUrl;
-}
-
-export function compileSalida1ASinPreciosHtml(
-  input: DualDocumentCompilerInput,
-): string {
-  const bytes = generateBinaryPdfSalida1A(input);
-  return downloadOrOpenBinaryPdf(
-    bytes,
-    `${input.consecutivo}_SALIDA_1A_EMPRESA_USUARIA_SIN_PRECIOS.pdf`,
-    "OPEN_TAB",
-  );
-}
-
-export function compileSalida1BFinancieraHtml(
-  input: DualDocumentCompilerInput,
-): string {
-  const bytes = generateBinaryPdfSalida1B(input);
-  return downloadOrOpenBinaryPdf(
-    bytes,
-    `${input.consecutivo}_SALIDA_1B_FINANCIERA_${input.canal}.pdf`,
-    "OPEN_TAB",
-  );
-}
-
-export function openCompiledDocumentInNewWindow(_urlOrHtml: string): void {
-  // Handled directly by downloadOrOpenBinaryPdf with application/pdf Blob
 }

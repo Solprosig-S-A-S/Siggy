@@ -10,7 +10,7 @@ export function canUseLine(role: AppRole, line: string): boolean {
   const normalizedLine = line === "LUDICA" ? "LUDICA_VIVENCIAL" : line === "NO_LUDICA" ? "TECNICA_HIGIENE" : line === "MIXTA_INTEGRAL" ? "MIXTA" : line;
   return ["gerencia_general", "admin_operaciones"].includes(role) || (role === "ludica_vivencial" && normalizedLine === "LUDICA_VIVENCIAL") || (role === "tecnica_higiene" && normalizedLine === "TECNICA_HIGIENE");
 }
-export function canSeeEconomics(role: AppRole, line: string): boolean {
+export function canSeeEconomics(role: AppRole, _line: string): boolean {
   // Commercial sales/margins are distinct from a project's operational budget.
   return ["gerencia_general", "admin_operaciones"].includes(role);
 }

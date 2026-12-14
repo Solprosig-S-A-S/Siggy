@@ -128,7 +128,6 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
     }
     if (style.page === undefined && style.y === undefined) { page = lastPage; y = lastY + gap; }
     else { // Keep automatic content flowing; manual placements are never silently shifted.
-      const naturalLines = Math.max(1, Math.floor((height - BOTTOM - y) / step));
       let remaining = lines.length;
       while (remaining > 0) {
         const count = Math.max(1, Math.floor((height - BOTTOM - y) / step));

@@ -1,6 +1,6 @@
 import { readRequestText } from "../_shared/requestBody.ts";
 import { canSeeEconomics } from "../_shared/accessControl.ts";
-import { requireAccess, assertLine, assertFacilitator, AccessError } from "../_shared/authorization.ts";
+import { requireAccess, assertLine, AccessError } from "../_shared/authorization.ts";
 import { executeGemini } from "../_shared/geminiGateway.ts";
 import { proposalResponseSchema, normalizeProposalTimeline } from "../_shared/proposalStructure.ts";
 // ========================================================================================
@@ -13,7 +13,6 @@ import { proposalResponseSchema, normalizeProposalTimeline } from "../_shared/pr
 // ========================================================================================
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
 import {
   PropuestaEconomicaPayload,
@@ -26,12 +25,8 @@ import {
 import {
   assertZeroMonetaryLeakage,
   FirewallBreachError,
-  sanitizeAiPedagogicalText,
 } from "../_shared/firewall.ts";
 
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const SUPABASE_SERVICE_ROLE_KEY =
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 
 async function generateQueryEmbedding(text: string): Promise<number[] | null> {
@@ -140,7 +135,7 @@ serve(async (req: Request) => {
       lineaMisional === "LUDICA_VIVENCIAL"
         ? "Líder Pedagógico — Dirección Pedagógica y Facilitación Vivencial (Línea A)"
         : lineaMisional === "TECNICA_HIGIENE"
-          ? "Dirección Técnica — Dirección Técnica de Consultoría e Higiene SST (Línea B)"
+          ? "Dirección Técnica — Consultoría Técnica, Órdenes y Proyectos Específicos (Línea B)"
           : "Líder Pedagógico & Dirección Técnica — Célula Integrada Lúdico-Técnica (Líneas A+B Separadas)";
 
     // 4. Búsqueda RAG Vectorial en `dinamicas_ludicas` o `servicios_tecnicos_no_ludicos` (con filtro anti-repetición por empresa)
@@ -250,7 +245,6 @@ serve(async (req: Request) => {
       selectedDinamica.objetivo_pedagogico,
     );
 
-    const totalMinutos = Math.round(input.parametros_evento.duracion_horas * 60);
     const cronogramaMinutos = aiPedagogy.fases_cronograma;
 
     // 7. Ensamblaje de SALIDA 1A: Propuesta Técnica-Pedagógica (CERO PRECIOS)

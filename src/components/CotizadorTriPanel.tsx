@@ -11,7 +11,7 @@ import type { DualDocumentCompilerInput } from "../../supabase/functions/_shared
 import { normalizeDocumentLayout } from "../../supabase/functions/_shared/documentLayout.ts";
 import { EmailField } from "./EmailField";
 import { FIELD_LIMITS, nitError } from "../../supabase/functions/_shared/inputConstraints.ts";
-import { bogotaDate, bogotaTime, LudicaCalendarEvent } from "../services/ludicaCalendarService";
+import { bogotaTime, LudicaCalendarEvent } from "../services/ludicaCalendarService";
 // ========================================================================================
 // COTIZADOR TRI-PANEL CONTINUO (SISTEMA INTEGRAL SST · GOOGLE GEMINI · SUPABASE CORE)
 // ========================================================================================
@@ -45,7 +45,7 @@ import {
 import { AgentExecutionStepLog } from "../services/geminiMultiAgentEngine";
 import { ProposalEditor, ProposalSummary } from "./ProposalEditor";
 import { ProposalApproach, ProposalGenerationOptions, StructuredProposalDraft } from "../types/proposal";
-import { sugerirInsumosConGemini, getBudgetMarketReferences, suggestBudgetOptions, suggestQuoteIdeas, InsumoSugeridoIA } from "../services/geminiProposalService";
+import { sugerirInsumosConGemini, getBudgetMarketReferences, suggestBudgetOptions, suggestQuoteIdeas } from "../services/geminiProposalService";
 
 export interface ItemGastoPresupuestado {
   id: string;
@@ -58,13 +58,6 @@ export interface ItemGastoPresupuestado {
   incluido: boolean;
   origen: "IA" | "CATALOGO" | "MANUAL";
   justificacion?: string;
-}
-
-interface TimelinePhaseItem {
-  minuto_inicio: number;
-  minuto_fin: number;
-  fase: string;
-  descripcion_vivencial: string;
 }
 
 interface FinancialBreakdownData {
@@ -139,7 +132,6 @@ interface CotizadorTriPanelProps {
   setCostoTransportePersonalizado?: (val: number | null) => void;
 
   matchedDinamica: DinamicaRagItem;
-  onUpdateObjective: (objective: string) => void;
   buildDocumentInput: (orientation?: "portrait" | "landscape") => DualDocumentCompilerInput;
   proposalDraft: StructuredProposalDraft;
   quoteBudget: QuoteBudget | null;
@@ -158,13 +150,6 @@ interface CotizadorTriPanelProps {
   ludicaQuantities?: React.ComponentProps<typeof LudicaQuoteQuantities>;
   generationOptions: ProposalGenerationOptions;
   onChangeGenerationOptions: (options: ProposalGenerationOptions) => void;
-  cosineSimilarityScore: number;
-  timelinePhases: TimelinePhaseItem[];
-  isEditingTimelinePhases: boolean;
-  setIsEditingTimelinePhases: (editing: boolean) => void;
-  handleUpdateTimelinePhase: (idx: number, field: "fase" | "descripcion_vivencial", val: string) => void;
-  customMethodologicalNotes: string;
-  setCustomMethodologicalNotes: (notes: string) => void;
 
   isRunningPipeline: boolean;
   generationFeedback?: ProposalGenerationFeedback | null;
@@ -245,20 +230,12 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   setCostoTransportePersonalizado,
 
   matchedDinamica,
-  onUpdateObjective,
   buildDocumentInput,
   proposalDraft,
   quoteBudget, budgetCategories, budgetExamples, budgetFlow, budgetConfirmed, quoteArchived, budgetLocked, onChangeBudget, onNewQuote, catalogPhotos, quoteVersions,
   onUpdateProposal, onSaveManualTechnicalQuote, ludicaQuantities,
   generationOptions,
   onChangeGenerationOptions,
-  cosineSimilarityScore,
-  timelinePhases,
-  isEditingTimelinePhases,
-  setIsEditingTimelinePhases,
-  handleUpdateTimelinePhase,
-  customMethodologicalNotes,
-  setCustomMethodologicalNotes,
 
   isRunningPipeline,
   generationFeedback,
@@ -371,8 +348,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const customPrompt = generationOptions.instructions ?? "";
   const [quickUpdateText, setQuickUpdateText] = useState("");
   const setCustomPrompt = (instructions: string) => onChangeGenerationOptions({ ...generationOptions, instructions });
-  const objectiveText = matchedDinamica.objetivo_pedagogico;
-  const setObjectiveText = onUpdateObjective;
 
   // Estados para orientación PDF, edición en vivo y diagramación de imágenes
   const docOrientation = proposalDraft.layout?.orientation || "portrait";
@@ -489,6 +464,18 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
     });
   };
 
+  const goToQuoteSection = (id: string) => {
+    if (id === "datos-cotizacion") {
+      setIsCol1Collapsed(false);
+      setMobileCol(1);
+    }
+    requestAnimationFrame(() => {
+      const section = document.getElementById(id);
+      section?.focus({ preventScroll: true });
+      section?.scrollIntoView({ block: "start" });
+    });
+  };
+
   const handleSelectEnfoque = (approach: ProposalApproach) => {
     onChangeGenerationOptions({ ...generationOptions, approach });
   };
@@ -516,8 +503,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const [tarifaReteFuentePresupuesto, setTarifaReteFuentePresupuesto] = useState<number>(10);
   const [tarifaReteIcaPresupuesto, setTarifaReteIcaPresupuesto] = useState<number>(9.66);
 
-  const [incluirTransporte, setIncluirTransporte] = useState(true);
-  const [customCostoTransporte, setCustomCostoTransporte] = useState<number | null>(null);
   const [guardadoPresupuestoFeedback, setGuardadoPresupuestoFeedback] = useState<string | null>(null);
 
   // Sincronizar catálogo e insumos iniciales cuando cambie consecutivoActual, resolvedInsumos o proposalDraft.materialesSugeridosIA
@@ -833,7 +818,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               type="button"
               className="btn-toggle-col"
               onClick={() => setIsCol1Collapsed(!isCol1Collapsed)}
-              title="Ocultar panel"
+              aria-controls="datos-cotizacion"
+              aria-expanded={!isCol1Collapsed}
             >
               <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
                 {isCol1Collapsed ? <polyline points="9 18 15 12 9 6"/> : <polyline points="15 18 9 12 15 6"/>}
@@ -848,6 +834,12 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             </button>
           </div>
         </div>
+
+        {budgetFlow && <nav className="quote-section-links" aria-label="Secciones de la cotización">
+          <button type="button" className="action-btn-outline" onClick={() => goToQuoteSection("datos-cotizacion")}>Datos del servicio</button>
+          <button type="button" className="action-btn-outline" onClick={() => goToQuoteSection("ubicacion-cotizacion")}>{canSeeFinancials ? "Ubicación y transporte" : "Ubicación de la actividad"}</button>
+          {canSeeFinancials && <button type="button" className="action-btn-outline" onClick={() => goToQuoteSection("presupuesto-cotizacion")}>Presupuesto</button>}
+        </nav>}
 
         {/* HISTORIAL RÁPIDO DE COTIZACIONES ACTIVAS */}
         <div className="quote-history-bar">
@@ -895,7 +887,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
 
       {quoteVersions}
       {ludicaQuantities && <LudicaQuoteQuantities {...ludicaQuantities} />}
-      {budgetFlow && <section id="ubicacion-cotizacion" className="quote-location-panel" aria-labelledby="quote-location-title">
+      {budgetFlow && <section id="ubicacion-cotizacion" tabIndex={-1} className="quote-location-panel" aria-labelledby="quote-location-title">
         <header className="quote-budget-header">
           <h2 id="quote-location-title">{canSeeFinancials ? "Ubicación y transporte" : "Ubicación de la actividad"}</h2>
         </header>
@@ -995,6 +987,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
       <main className={`tri-panel-workspace ${isCol1Collapsed ? "col1-collapsed" : ""}`}>
         {/* PANEL 1: INYECCIÓN DE PARÁMETROS */}
         <section
+          id="datos-cotizacion"
+          tabIndex={-1}
           className={`work-panel quote-configuration-panel ${mobileCol === 1 ? "mobile-active" : ""}`}
           aria-label="Panel 1: Inyección de Parámetros"
         >

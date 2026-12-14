@@ -15,8 +15,6 @@ import {
   OFFICIAL_TECHNICAL_FORMATS,
   calculateGpsFor009FinancialControl,
   GPS_FOR_009_OFFICIAL_PROFILE_TARIFFS,
-  parseGps003PreviaFromDocuments,
-  parseGps009OfferFromDocuments,
   projectPriorInformation,
   projectOfferCharacteristics,
 } from "./technicalOfficialFormats";

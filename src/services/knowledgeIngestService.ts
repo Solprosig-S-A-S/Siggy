@@ -1,5 +1,4 @@
-import { captureAccountGuard } from "../lib/accountStorage";
-import { appStorage as localStorage } from "../lib/accountStorage";
+import { appStorage as localStorage, captureAccountGuard } from "../lib/accountStorage";
 // ========================================================================================
 // SIGGY SST ENTERPRISE v4.5 — INGESTA DE DOCUMENTOS BASE / FEW-SHOT PARA APRENDIZAJE RAG
 // Procesa ejemplos de cotizaciones previas, propuestas comerciales y fichas técnicas SST
@@ -25,8 +24,6 @@ const DEMO_KNOWLEDGE_IDS = new Set([
   "solprosig-fs-004",
   "solprosig-fs-005",
 ]);
-
-export const SOLPROSIG_FEW_SHOT_KNOWLEDGE: KnowledgeDocument[] = [];
 
 export function getLocalKnowledgeBase(): KnowledgeDocument[] {
   try {

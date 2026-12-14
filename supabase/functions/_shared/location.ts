@@ -34,11 +34,6 @@ export function normalizeMapLocation(value: unknown): MapLocation | null {
   return { latitude: Number(value.latitude.toFixed(7)), longitude: Number(value.longitude.toFixed(7)), label: raw.label.trim().slice(0, 255), municipality: raw.municipality.trim().slice(0, 100), source };
 }
 
-export function openStreetMapUrl(point: { latitude: number; longitude: number }): string {
-  if (!hasCoordinates(point)) throw new Error("Selecciona un punto válido en el mapa.");
-  return `https://www.openstreetmap.org/?mlat=${point.latitude}&mlon=${point.longitude}#map=18/${point.latitude}/${point.longitude}`;
-}
-
 export function googleMapsDirectionsUrl(point: { latitude: number; longitude: number }): string {
   if (!hasCoordinates(point)) throw new Error("Selecciona un punto válido en el mapa.");
   return `https://www.google.com/maps/dir/?api=1&destination=${point.latitude},${point.longitude}&travelmode=driving`;

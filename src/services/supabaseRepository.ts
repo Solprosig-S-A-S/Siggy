@@ -40,8 +40,6 @@ import {
   InsumoHomologado,
   OrdenLogisticaRecord,
   PaqueteAuditoriaSuraRecord,
-  TipoEspacio,
-  TipoLineaMisional,
   ZonaTransporte,
 } from "../types/enterprise";
 import { BANCO_RAG_SEED } from "../data/catalogSeed";

@@ -6,6 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "tecnica:simular": "vite --config scripts/technical-simulation.vite.mjs --mode technical-simulation",
+    "tecnica:empaquetar": "node scripts/build-technical-simulation.mjs",
     "build": "tsc && vite build",
     "test": "node scripts/run-local-checks.mjs",
     "test:db": "node scripts/check-technical-db.cjs",

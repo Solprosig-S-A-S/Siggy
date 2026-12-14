@@ -11,7 +11,6 @@ import React, { useState, useEffect, useMemo } from "react";
 import {
   CustodiaDispositivo,
   DispositivoTecnologico,
-  EstadoOperativoActivo,
   FacilitadorConPila,
   TipoTecnologia,
 } from "../types/enterprise";
@@ -31,7 +30,6 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
   const [filtroTipo, setFiltroTipo] = useState<string>("TODOS");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [showModalCrear, setShowModalCrear] = useState<boolean>(false);
-  const [dispositivoSeleccionado, setDispositivoSeleccionado] = useState<DispositivoTecnologico | null>(null);
   const [custodyModalDevice, setCustodyModalDevice] = useState<DispositivoTecnologico | null>(null);
   const [custodyFacilitatorId, setCustodyFacilitatorId] = useState<string>("");
   const [custodyEventId, setCustodyEventId] = useState<string>("");

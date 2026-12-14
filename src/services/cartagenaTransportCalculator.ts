@@ -301,5 +301,3 @@ export function calculateCartagenaRoundTripTransport(
     referenceNote,
   };
 }
-
-export const CARTAGENA_REFERENCE_ZONES_2026 = ALTO_BOSQUE_ZONE_SUMMARY;

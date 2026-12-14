@@ -8,11 +8,8 @@ import {
   exportTechnicalReport,
   exportTechnicalCompliance,
   exportTechnicalDocumentOfficial,
-  exportTechnicalPdtCronogramaGps003,
-  exportTechnicalActivityManagementGps011,
   exportTechnicalFinancialControlGps009,
 } from "../../services/technicalExportService";
-import { calculateGpsFor009FinancialControl } from "../../services/technicalOfficialFormats";
 import React, { useMemo, useState } from "react";
 import { TechnicalExportMenu } from "./TechnicalExportMenu";
 import { TechnicalClientReviewLink } from "./TechnicalClientReviewLink";
@@ -722,7 +719,6 @@ export function TechnicalSections({
         {review && clientReviewsEnabled && data.activities.length > 0 && <section className="technical-surface"><h3>Revisión del cliente · Gestión de actividades (011)</h3><TechnicalClientReviewLink workspaceId={data.core.id} documentId={data.core.id} sourceKind="activities" recipientEmail={data.core.contactEmail} disabled={busy} /></section>}
         <Gps003And011PdtHeaderWorkbench
           key={data.core.id}
-          actor={actor}
           data={data}
           people={people}
           manage={manage}

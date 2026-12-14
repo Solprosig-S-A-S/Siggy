@@ -12,9 +12,19 @@ Aplicación de gestión de servicios SST con React, TypeScript y Supabase. Inclu
 
 En PowerShell puede utilizarse `npm.cmd` en lugar de `npm`. `npm run build` genera la distribución web en `dist/`.
 
+### Simulador de Línea Técnica
+
+Ejecuta `npm.cmd run tecnica:simular` y abre [Línea Técnica de prueba](http://127.0.0.1:5194/). Los botones generan una cotización técnica aprobada, un pase de Línea A desde Agenda o una orden ARL que abre el formulario de alta. Para las dos primeras, pulsa **Recibir y planificar** en **Entradas comerciales por recibir**.
+
+La práctica usa los formularios, cálculos, validaciones y exportaciones de Línea Técnica con un perfil ficticio de Dirección. Puedes continuar en el mismo navegador. Agenda y Bodega muestran una vista previa del pase. La sincronización con Supabase y Flutter, las revisiones externas y el correo requieren el entorno conectado de SIGGY.
+
+`npm.cmd run tecnica:empaquetar` genera `tmp/technical-simulation-package/`. Copia esa carpeta completa para usarla por separado. Con Python 3 instalado, ejecuta **Abrir simulador.cmd** y abre la misma dirección local. El paquete funciona por su cuenta y mantiene los casos existentes si usas el mismo navegador y la misma dirección.
+
 ## Verificación
 
 El [plan de pruebas paso a paso](docs/plan-pruebas-siggy.md) incluye preparación, resultados esperados y recorrido por perfiles desde cotización hasta cierre y Flutter.
+
+El [acceso de la agenda de Línea A](docs/demos/agenda-ludica.html) redirige al módulo correspondiente cuando se sirve desde el mismo dominio que SIGGY.
 
 Las cotizaciones aceptadas generan automáticamente una solicitud en **Agenda → Por agendar**. **Asignar desde Técnica** abre la entrada o proyecto correspondiente; al compartir una asignación con fecha y una cuenta activa vinculada se crea el evento personal y se consume la solicitud. Las migraciones `20261202000001` y `20261202000002` conectan este recorrido en la base de datos.
 

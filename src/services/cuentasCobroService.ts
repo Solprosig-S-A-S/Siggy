@@ -34,13 +34,6 @@ const STORAGE_KEYS = {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Tarifa por hora de honorarios de facilitador por defecto (sin valor inventado)
-export const TARIFA_HORA_FACILITADOR_DEFECTO = 0;
-
-// Sin cuentas demostrativas ficticias; solo registros reales o lista limpia
-const CUENTAS_INICIALES: CuentaCobroFacilitador[] = [];
-const NOTIFICACIONES_INICIALES: NotificacionFacilitador[] = [];
-
 export const CuentasCobroService = {
   // Carga todas las cuentas de cobro (o filtradas por facilitador)
   async getCuentasCobro(

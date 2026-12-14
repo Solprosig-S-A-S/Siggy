@@ -1,10 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { appStorage as localStorage } from "../../lib/accountStorage";
 import type { AuthenticatedIdentity } from "../../services/authService";
-import type {
-  CotizacionGuardadaRecord,
-  FacilitadorConPila,
-} from "../../types/enterprise";
+import type { FacilitadorConPila } from "../../types/enterprise";
+import type { TechnicalQuotationEntry } from "../../services/technicalWorkflowService";
 import { TechnicalWorkspace, type TechnicalWorkspaceFocus } from "./TechnicalWorkspace";
 import { TechnicalDirectory } from "./TechnicalDirectory";
 import { TechnicalObservations } from "./TechnicalObservations";
@@ -12,9 +10,9 @@ import { TechnicalQuickGuide } from "./TechnicalQuickGuide";
 
 interface Props {
   identity: AuthenticatedIdentity;
-  quotes: CotizacionGuardadaRecord[];
-  facilitators: FacilitadorConPila[];
-  onOpenCalendar: (id: string) => void;
+  quotes: TechnicalQuotationEntry[];
+  facilitators?: FacilitadorConPila[];
+  onOpenCalendar?: (id: string) => void;
   onRequestBodega?: (target: {
     consecutivoSiggy?: string;
     empresaNombre?: string;

@@ -30,10 +30,9 @@ import {
   TipoLineaMisional,
   ZonaTransporte,
 } from "../types/enterprise";
-import { getRuntimeConfig } from "../lib/supabase";
 import { getLocalKnowledgeBase } from "./knowledgeIngestService";
 import { ProposalGenerationOptions } from "../types/proposal";
-import { generatedProposalSchema, normalizeProposalTimeline, proposalResponseSchema } from "./proposalStructure";
+import { generatedProposalSchema, normalizeProposalTimeline } from "./proposalStructure";
 
 export interface AgentExecutionStepLog {
   agentId: string;
@@ -314,7 +313,7 @@ export async function runMultiAgentCognitivePipeline(params: {
     lineaMisional === "LUDICA_VIVENCIAL"
       ? "Dirección Pedagógica Línea A (Actividades Lúdico-Vivenciales)"
       : lineaMisional === "TECNICA_HIGIENE"
-        ? "Dirección Técnica Línea B (Consultoría Normativa e Higiene SST)"
+        ? "Dirección Técnica Línea B (Consultoría Técnica, Órdenes y Proyectos Específicos)"
         : "Célula Dual (Flujos Lúdico y Técnico Estancos)";
 
   logs.push({

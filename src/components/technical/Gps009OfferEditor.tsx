@@ -3,9 +3,7 @@ import { TechnicalRequiredMark } from "./TechnicalRequiredMark";
 import { canManageTechnical } from "../../services/technicalWorkflowService";
 import type { TechnicalActor, TechnicalCommand, TechnicalWorkspace } from "../../services/technicalWorkflowService";
 import { projectOfferCharacteristics } from "../../services/technicalOfficialFormats";
-import { isGeneratedTechnicalAttachment } from "../../services/technicalDocumentFiles";
 import type { GpsFor009OfferCharacteristic } from "../../services/technicalOfficialFormats";
-import { today } from "./forms/formModel";
 
 export function Gps009OfferEditor({ data, actor, busy, onCommand }: {
   data: TechnicalWorkspace;

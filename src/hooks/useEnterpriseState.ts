@@ -85,7 +85,6 @@ export function useEnterpriseState(identity: AuthenticatedIdentity) {
     facilitatorAgenda,
     setFacilitatorAgenda,
     trainingDiffs,
-    setTrainingDiffs,
     refreshEnterpriseState,
   };
 }

@@ -200,8 +200,6 @@ export function layoutDayEvents(events: LudicaCalendarEvent[], day: string) {
   finishGroup();
   return rows;
 }
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const ALL_CALENDAR_CATEGORIES = [
   "ludica_arl",
@@ -535,7 +533,7 @@ export async function saveLudicaCalendarEvent(
 }
 export async function deleteLudicaCalendarEvent(
   id: string,
-  actor: string,
+  _actor: string,
   expectedVersion?: string | null,
 ): Promise<"local" | "cloud"> {
   const assertAccount = captureAccountGuard();

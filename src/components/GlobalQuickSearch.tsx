@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { canAccessModule, canUseLine, type AppRole } from "../../supabase/functions/_shared/accessControl.ts";
 import type { ActiveModule } from "../lib/moduleNavigation";
 import type {
@@ -7,9 +7,9 @@ import type {
   OrdenLogisticaRecord,
 } from "../types/enterprise";
 import { bogotaDate, type LudicaCalendarEvent } from "../services/ludicaCalendarService";
+import { useTechnicalDialog } from "./technical/useTechnicalDialog";
 
 interface GlobalQuickSearchProps {
-  open: boolean;
   onClose: () => void;
   role: AppRole;
   quotes: CotizacionGuardadaRecord[];
@@ -36,8 +36,9 @@ const MODULE_SHORTCUTS: Array<{ id: ActiveModule; label: string; group: string; 
   { id: "USUARIOS_ACCESOS", label: "Usuarios y Accesos", group: "Administración", keywords: "usuarios roles permisos fichas cuentas" },
 ];
 
+const searchableText = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 export const GlobalQuickSearch: React.FC<GlobalQuickSearchProps> = ({
-  open,
   onClose,
   role,
   quotes,
@@ -51,42 +52,19 @@ export const GlobalQuickSearch: React.FC<GlobalQuickSearchProps> = ({
   onOpenLogistics,
 }) => {
   const [query, setQuery] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useTechnicalDialog(onClose);
 
-  useEffect(() => {
-    if (!open) return;
-    setQuery("");
-    const timer = window.setTimeout(() => inputRef.current?.focus(), 30);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open, onClose]);
-
-  const q = query.trim().toLowerCase();
+  const q = searchableText(query.trim());
 
   const results = useMemo(() => {
+    const matches = (...values: Array<string | null | undefined>) => !q || values.some(value => value && searchableText(value).includes(q));
     const modules = MODULE_SHORTCUTS.filter(
-      (m) =>
-        canAccessModule(role, m.id) &&
-        (!q ||
-          m.label.toLowerCase().includes(q) ||
-          m.group.toLowerCase().includes(q) ||
-          m.keywords.includes(q)),
+      (m) => canAccessModule(role, m.id) && matches(m.label, m.group, m.keywords),
     ).slice(0, q ? 5 : 6);
 
     const people = facilitators
       .filter(
-        (f) =>
-          !q ||
-          (f.nombre_completo || "").toLowerCase().includes(q) ||
-          (f.documento_identidad || "").toLowerCase().includes(q) ||
-          (f.especialidad || "").toLowerCase().includes(q) ||
-          (f.email || "").toLowerCase().includes(q),
+        (f) => matches(f.nombre_completo, f.documento_identidad, f.especialidad, f.email),
       )
       .slice(0, q ? 6 : 4);
 
@@ -95,11 +73,7 @@ export const GlobalQuickSearch: React.FC<GlobalQuickSearchProps> = ({
           .filter(
             (c) =>
               canUseLine(role, c.linea_operativa) &&
-              (!q ||
-                (c.codigo_consecutivo || "").toLowerCase().includes(q) ||
-                (c.empresa_nombre || "").toLowerCase().includes(q) ||
-                (c.tematica || "").toLowerCase().includes(q) ||
-                (c.municipio_destino || "").toLowerCase().includes(q)),
+              matches(c.codigo_consecutivo, c.empresa_nombre, c.tematica, c.municipio_destino),
           )
           .slice(0, q ? 6 : 4)
       : [];
@@ -109,11 +83,7 @@ export const GlobalQuickSearch: React.FC<GlobalQuickSearchProps> = ({
           .filter(
             (ev) =>
               ev.status !== "cancelled" &&
-              (!q ||
-                (ev.title || "").toLowerCase().includes(q) ||
-                (ev.company_name_snapshot || "").toLowerCase().includes(q) ||
-                (ev.assigned_worker_name || "").toLowerCase().includes(q) ||
-                (ev.consecutivo_siggy || "").toLowerCase().includes(q)),
+              matches(ev.title, ev.company_name_snapshot, ev.assigned_worker_name, ev.consecutivo_siggy),
           )
           .slice(0, q ? 6 : 3)
       : [];
@@ -121,20 +91,13 @@ export const GlobalQuickSearch: React.FC<GlobalQuickSearchProps> = ({
     const matchedOrders = canAccessModule(role, "LOGISTICA_TRANSPORTE")
       ? orders
           .filter(
-            (o) =>
-              !q ||
-              (o.codigo_orden || "").toLowerCase().includes(q) ||
-              (o.cotizacion_codigo || "").toLowerCase().includes(q) ||
-              (o.empresa_destino || "").toLowerCase().includes(q) ||
-              (o.municipio_destino || "").toLowerCase().includes(q),
+            (o) => matches(o.codigo_orden, o.cotizacion_codigo, o.empresa_destino, o.municipio_destino),
           )
           .slice(0, q ? 5 : 0)
       : [];
 
     return { modules, people, matchedQuotes, matchedEvents, matchedOrders };
   }, [role, facilitators, quotes, events, orders, q]);
-
-  if (!open) return null;
 
   const hasAny =
     results.modules.length +
@@ -153,22 +116,21 @@ export const GlobalQuickSearch: React.FC<GlobalQuickSearchProps> = ({
       onClick={onClose}
     >
       <div
-        className="modal-surface-clean"
-        style={{ maxWidth: 680, width: "94vw", maxHeight: "82vh", display: "flex", flexDirection: "column", overflow: "hidden" }}
+        ref={dialogRef}
+        className="modal-surface-clean quick-search-dialog"
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border-hairline, #e2e8f0)", display: "flex", alignItems: "center", gap: 10 }}>
+        <div className="quick-search-fields">
           <input
-            ref={inputRef}
             type="search"
             className="input-clean"
-            style={{ flex: 1, fontSize: 14.5, padding: "10px 12px" }}
+            aria-label="Buscar en SIGGY"
             placeholder="Buscar empresa, consecutivo, persona, actividad o módulo…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <button type="button" className="action-btn-outline" onClick={onClose}>
-            Esc
+          <button type="button" className="action-btn-outline" aria-label="Cerrar búsqueda" onClick={onClose}>
+            Cerrar
           </button>
         </div>
 

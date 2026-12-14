@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { proposalFingerprint } from "./services/proposalDocumentService";
 import { hasCoordinates, MapLocation, normalizeMapLocation } from "../supabase/functions/_shared/location.ts";
-import type { FacilitatorAgendaItem } from "./types/enterprise";
 import { AuthenticatedIdentity } from "./services/authService";
 import { canAccessModule, canUseLine, canSeeEconomics, hasPermission, normalizeRole, ROLE_LABELS, Permission } from "../supabase/functions/_shared/accessControl.ts";
-import { appStorage as localStorage, getAccountScope, captureAccountGuard } from "./lib/accountStorage";
+import { getAccountScope, captureAccountGuard } from "./lib/accountStorage";
 import { assertQuoteFields } from "../supabase/functions/_shared/inputConstraints.ts";
 import { quotationDurationHours } from "../supabase/functions/_shared/quotationBudgetGate.ts";
 import type { WorkspaceDraft } from "./types/workspace";
@@ -16,44 +15,30 @@ import { errorMessage } from "./lib/errors";
 import { budgetGenerationKey, composeLudicaDraft, composeManualTechnicalQuote, composeQuotationSnapshot } from "./services/quotationSnapshotService";
 import { prepareCatalogDocumentImage } from "./services/documentImageService";
 import { exportQuotationDocument } from "./services/documentExportService";
-import { BANCO_RAG_SEED } from "./data/catalogSeed";
 import {
-  AiTrainingDiffRecord,
   CanalCliente,
   DinamicaRagItem,
-  FACILITADORES_PILA_SEED,
   FacilitadorConPila,
-  INSUMOS_CATALOGO_SEED,
-  InsumoHomologado,
-  RolSistema,
   scanPayloadForMonetaryLeakage,
   TipoActividad,
   TipoEspacio,
   TipoLineaMisional,
   TipoTecnologia,
-  ZONAS_TRANSPORTE_SEED,
   ZonaTransporte,
 } from "./types/enterprise";
 import { InventarioTechService } from "./services/inventarioTechService";
-import { LogisticaInsumosAiService } from "./services/logisticaInsumosAiService";
 import {
   getRuntimeConfig,
-  getSupabaseClient,
-  isLiveGeminiConfigured,
-  isLiveSupabaseConfigured,
   saveRuntimeConfig,
 } from "./lib/supabase";
 import {
   AgentExecutionStepLog,
-  computeLevenshteinDistanceAndTokenDiff,
   runMultiAgentCognitivePipeline,
   sanitizeMonetaryLeakageFromText,
 } from "./services/geminiMultiAgentEngine";
 import {
-  BandejaCorreoOperacionesRecord,
   CotizacionGuardadaRecord,
   OrdenLogisticaRecord,
-  PaqueteAuditoriaSuraRecord,
   SupabaseEnterpriseRepository,
 } from "./services/supabaseRepository";
 
@@ -67,7 +52,6 @@ import { DocumentImage, ProposalGenerationFeedback, ProposalGenerationOptions, S
 import { normalizeProposalTimeline, totalProposalMinutes } from "./services/proposalStructure";
 import { AuthGateModal } from "./components/AuthGateModal";
 import { ModuleQuickGuideBanner } from "./components/ModuleQuickGuideBanner";
-import type { BatchRowItem } from "./components/ModuloBatchSura";
 import type { ServicioTecnicoHigiene } from "./types/enterprise";
 const AppTutorial = React.lazy(() => import("./components/AppTutorial").then(module => ({ default: module.AppTutorial })));
 const TechnicalLineModule=React.lazy(()=>import("./components/technical/TechnicalLineModule").then(module=>({default:module.TechnicalLineModule})));
@@ -77,7 +61,7 @@ const GlobalQuickSearch = React.lazy(() => import("./components/GlobalQuickSearc
 const PersonWorkloadModal = React.lazy(() => import("./components/PersonWorkloadModal").then(module => ({ default: module.PersonWorkloadModal })));
 const OperationalAlertsPopover = React.lazy(() => import("./components/OperationalAlertsPopover").then(module => ({ default: module.OperationalAlertsPopover })));
 const OperationalHealthSummary = React.lazy(() => import("./components/OperationalHealthSummary").then(module => ({ default: module.OperationalHealthSummary })));
-import { bogotaDate, bogotaTime, getActualLocalEvents, loadLudicaCalendar, LudicaCalendarEvent } from "./services/ludicaCalendarService";
+import { bogotaDate } from "./services/ludicaCalendarService";
 import { budgetCosts, budgetFromRequestedRows, budgetHistory, formatPersonnelDuration, invalidateMovedTransport, readQuoteBudget, readRequestedQuoteRows, repriceBudgetStaff, type QuoteBudget, type RequestedQuoteRow } from "./services/quoteBudget";
 import { GeminiRequestError } from "./services/geminiClient";
 import { generateMethodologicalDraft, IncompleteProposalError } from "./services/geminiProposalService";
@@ -112,7 +96,7 @@ const TEMATICAS_SST_CHIPS = [
   "Trabajo en Equipo y Prevención de Accidentes",
   "Riesgo Psicosocial y Clima Laboral Seguro",
   "Ergonomía, Higiene Postural y Seguridad Vial",
-  "Consultoría Técnica SG-SST, Higiene y Batería Psicosocial",
+  "Consultoría Técnica SG-SST, Órdenes de Servicio y Proyectos Específicos",
 ];
 
 const ESPACIOS_CHIPS: TipoEspacio[] = [
@@ -218,7 +202,6 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     setPaquetesRadicadosSura,
     facilitatorAgenda,
     trainingDiffs,
-    setTrainingDiffs,
     refreshEnterpriseState,
   } = useEnterpriseState(identity);
 
@@ -266,7 +249,6 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const [isRunningPipeline, setIsRunningPipeline] = useState<boolean>(false);
   const [generationFeedback, setGenerationFeedback] = useState<ProposalGenerationFeedback | null>(null);
   const [isReindexingRag, setIsReindexingRag] = useState<boolean>(false);
-  const [cosineSimilarityScore, setCosineSimilarityScore] = useState<number>(0);
   const [sha256FirewallHash, setSha256FirewallHash] = useState<string>(
     "",
   );
@@ -316,7 +298,6 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const { scheduledActivities } = useCalendarSync(identity.id, (message) =>
     setOperationBanner({ tone: "warning", text: message }),
   );
-  const [isEditingTimelinePhases, setIsEditingTimelinePhases] = useState<boolean>(false);
   const workspaceSnapshot: WorkspaceDraft = { version: 1, savedAt: "", parameters: {
     canal, nombreArl, empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, tipoActividad, tematicaSst, aforoPersonas, espacio,
     municipioZona, activityLocation, costoTransporteCustom, duracionHoras, requiereInsumos, selectedFacilitadorId, consecutivoActual, generationOptions, quoteBudget, requestedQuoteRows,
@@ -880,21 +861,6 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     });
   };
 
-  const handleUpdateTimelinePhase = (
-    phaseIndex: number,
-    field: "fase" | "descripcion_vivencial",
-    value: string,
-  ) => {
-    const basePhases = scaledTimeline.map((f) => ({ ...f }));
-    if (basePhases[phaseIndex]) {
-      basePhases[phaseIndex] = {
-        ...basePhases[phaseIndex],
-        [field]: value,
-      };
-      setAiSynthesizedTimeline(basePhases);
-    }
-  };
-
   interface GenerateQuoteOverrides {
     topic?: string;
     line?: TipoActividad;
@@ -1247,7 +1213,6 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       const resolvedReqs = synthesis.aiSuggestedRequirements || overrides?.requirements || null;
 
       setConsecutivoActual(synthesis.consecutivo);
-      setCosineSimilarityScore(synthesis.cosineSimilarityScore);
       setSha256FirewallHash(synthesis.firewallAudit.sha256Signature);
       setAiSynthesizedDinamicaId(synthesis.matchedDinamica.id);
       if (resolvedTopic !== tematicaSst) setTematicaSst(resolvedTopic);
@@ -1707,7 +1672,6 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         tipoActividad,
         tituloActividad: proposalDraft.title, descripcion: proposalDraft.methodology,
         facilitadorId: selectedFacilitador.id, facilitadorNombre: selectedFacilitador.nombre_completo,
-        actor: authenticatedEmail || currentRole,
         insumosResumen: [
           ...resolvedInsumos.map(item => `${item.cantidad}x ${item.nombre_insumo}`),
           ...(requiereEquiposTech ? [`${cantidadEquiposTech}x ${tipoEquipoTech === "REALIDAD_VIRTUAL" ? "Meta Quest 3 VR" : tipoEquipoTech === "TABLET_EVALUACION" ? "Samsung Galaxy Tab S9" : "Equipos Tech"} (En custodia)`] : [])
@@ -1959,7 +1923,6 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         facilitadoresBloqueadosCount={facilitadoresBloqueadosCount}
         ordenesLogisticaCount={ordenesLogistica.length}
         trainingDiffsCount={trainingDiffs.length}
-        themeMode={themeMode}
         onToggleTheme={handleToggleTheme}
         onOpenAuthModal={() => setShowAuthModal(true)}
         onOpenCloudModal={() => setShowCloudModal(!showCloudModal)}
@@ -1967,12 +1930,18 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <button
               type="button"
-              className="action-btn-outline"
-              style={{ fontSize: 12, padding: "5px 10px", whiteSpace: "nowrap" }}
-              title="Búsqueda rápida en toda la plataforma (Ctrl + K)"
+              className="action-btn-outline quick-search-trigger"
+              aria-label="Buscar en SIGGY"
+              aria-haspopup="dialog"
+              aria-keyshortcuts="Control+K Meta+K"
+              title="Buscar en SIGGY (Ctrl o ⌘ + K)"
               onClick={() => setShowQuickSearch(true)}
             >
-              Buscar · Ctrl+K
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <circle cx="10.5" cy="10.5" r="6.5" />
+                <path d="m16 16 4 4" strokeLinecap="round" />
+              </svg>
+              <span>Buscar</span>
             </button>
             {currentRole !== "facilitador_externo" && (
               <React.Suspense fallback={null}>
@@ -2302,7 +2271,6 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           costoTransportePersonalizado={costoTransporteCustom}
           setCostoTransportePersonalizado={setCostoTransporteCustom}
           matchedDinamica={matchedDinamica}
-          onUpdateObjective={setAiSynthesizedObjective}
           buildDocumentInput={buildDocumentInput}
           proposalDraft={proposalDraft}
           onUpdateProposal={handleUpdateProposal}
@@ -2353,13 +2321,6 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           }}
           generationOptions={generationOptions}
           onChangeGenerationOptions={setGenerationOptions}
-          cosineSimilarityScore={cosineSimilarityScore}
-          timelinePhases={scaledTimeline}
-          isEditingTimelinePhases={isEditingTimelinePhases}
-          setIsEditingTimelinePhases={setIsEditingTimelinePhases}
-          handleUpdateTimelinePhase={handleUpdateTimelinePhase}
-          customMethodologicalNotes={customMethodologicalNotes}
-          setCustomMethodologicalNotes={setCustomMethodologicalNotes}
           isRunningPipeline={isRunningPipeline}
           handleGenerateQuote={handleGenerateQuote}
           generationFeedback={generationFeedback}
@@ -2695,7 +2656,6 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       {showQuickSearch && (
         <React.Suspense fallback={null}>
           <GlobalQuickSearch
-            open={showQuickSearch}
             onClose={() => setShowQuickSearch(false)}
             role={currentRole}
             quotes={cotizacionesGuardadas}

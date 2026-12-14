@@ -180,6 +180,25 @@
 .module-workspace .quote-toolbar .cotizador-mode-bar { padding: 12px 20px; border-radius: 10px 10px 0 0; gap: 12px 20px; }
 .module-workspace .quote-toolbar-context { display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--ink-muted); }
 .module-workspace .quote-toolbar-context strong { color: var(--area-ink); font-size: 12px; overflow-wrap: anywhere; }
+.quote-section-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--area-edge, var(--border-hairline));
+  background: var(--bg-surface-subtle);
+}
+.quote-section-links .action-btn-outline { color: var(--area-ink); }
+#datos-cotizacion, #ubicacion-cotizacion, #presupuesto-cotizacion {
+  scroll-margin-top: calc(var(--app-header-height) + 14px);
+}
+@media (max-width: 900px) {
+  #datos-cotizacion { scroll-margin-top: calc(var(--app-header-height) + 60px); }
+}
+@media (max-width: 768px) {
+  .quote-section-links { padding-inline: 14px; }
+  .quote-section-links .action-btn-outline { min-height: 44px; }
+}
 .module-workspace .quote-toolbar .quote-history-bar { padding: 10px 20px; border-bottom: 0; border-radius: 0 0 10px 10px; overflow: visible; gap: 16px; }
 .module-workspace .quote-history-label { flex-shrink: 0; color: var(--ink-muted); font-size: 12px; font-weight: 600; }
 .module-workspace .quote-history-pills { min-width: 0; flex: 1; padding: 2px; gap: 8px; }
@@ -521,6 +540,43 @@
   max-height: 90dvh;
   overflow-y: auto;
   box-shadow: 0 24px 60px rgb(15 23 42 / 0.24);
+}
+
+.top-command-bar .quick-search-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.quick-search-trigger svg { flex: none; }
+.modal-surface-clean.quick-search-dialog {
+  display: flex;
+  flex-direction: column;
+  max-width: 680px;
+  max-height: 82dvh;
+  padding: 0;
+  overflow: hidden;
+}
+.quick-search-fields {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+.quick-search-fields .input-clean { flex: 1; min-width: 0; }
+
+@media (max-width: 768px) {
+  .top-command-bar .role-switcher-bar .quick-search-trigger {
+    display: inline-flex !important;
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    background: #293c53;
+    color: #e5edf7;
+    border-color: #4a5e77;
+  }
+  .quick-search-trigger span { display: none; }
 }
 
 @media (max-width: 980px) {

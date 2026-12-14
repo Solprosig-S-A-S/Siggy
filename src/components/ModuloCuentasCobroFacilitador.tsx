@@ -1,6 +1,5 @@
 import { BillingScanSummary } from "./BillingScanSummary";
 import { BillingAcknowledgment } from "./BillingAcknowledgment";
-import { appStorage as localStorage } from "../lib/accountStorage";
 // ========================================================================================
 // MÓDULO DE GESTIÓN Y LIQUIDACIÓN DE CUENTAS DE COBRO DE FACILITADORES (SIGGY CLOUD)
 // ========================================================================================
@@ -23,7 +22,6 @@ import {
 } from "../types/enterprise";
 import {
   CuentasCobroService,
-  TARIFA_HORA_FACILITADOR_DEFECTO,
 } from "../services/cuentasCobroService";
 import {
   bogotaDate,

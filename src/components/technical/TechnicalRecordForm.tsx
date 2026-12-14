@@ -9,8 +9,6 @@ import React, { useEffect, useRef, useState } from "react";
 import { CoordinateLocationPicker } from "../CoordinateLocationPicker";
 import { formatCOPCurrency } from "../../lib/supabase";
 import { storeAndUploadFile } from "../../services/fileUploadService";
-import { technicalAllocationHours } from "../../services/technicalWorkflowService";
-import type { CotizacionGuardadaRecord } from "../../types/enterprise";
 import type {
   TechnicalActor,
   TechnicalCommand,
@@ -26,7 +24,7 @@ import type { TechnicalAssignment } from "../../services/technicalWorkflowServic
 import { useTechnicalFormDraft } from "./forms/useTechnicalFormDraft";
 
 import { fieldsFor, isSupportingField } from "./forms/formFields";
-import { today, localDateTime, TECHNICAL_LABELS } from "./forms/formModel";
+import { today, localDateTime } from "./forms/formModel";
 import type { TechnicalFormKind } from "./forms/formModel";
 import {
   defaultTemplateForDocumentType,
@@ -612,6 +610,7 @@ export function TechnicalRecordForm({
                         quote.duracion_horas,
                         quote.activity_location,
                         quote.subtotal_operativo,
+                        quote.matriz_operativa,
                       );
                       setItem((previous) => ({
                         ...previous,
