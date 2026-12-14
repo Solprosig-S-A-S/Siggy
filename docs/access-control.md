@@ -12,9 +12,11 @@ No hay contraseñas compartidas de la aplicación, selección manual de roles, a
 | Operaciones | Propuestas de ambas líneas, agenda, despacho, PILA, logística y auditoría. No administra cuentas. |
 | Línea A · Lúdica | Catálogo lúdico, propuestas de su línea y programación de experiencias lúdicas y pausas activas. |
 | Línea B · Técnica | Propuestas técnicas y operación de proyectos, recurso operativo, PDT, equipo y seguimiento. Revisión y cierre cuando dirige el proyecto. Sin detalle comercial ni facturas al cliente. |
-| Facilitador | Su agenda asignada, sus soportes PILA y las evidencias de sus actividades. Sin acceso a las cotizaciones completas ni los documentos económicos. |
+| Facilitador | Su agenda asignada, sus soportes PILA, evidencias y cobros. Puede consultar los materiales de sus actividades y pedir adicionales para revisión. |
 
 El servidor comprueba el usuario real de Supabase y `app_user_access.active` en cada solicitud protegida. Las políticas RLS consultan el mismo registro. El navegador vuelve a comprobar permisos al recuperar el foco y cada minuto; al cambiar de perfil se remonta el espacio de trabajo. Las tareas pendientes se detienen si cambia la identidad o el perfil.
+
+En el portal del facilitador, **Materiales de mis actividades** muestra el material previsto, entregado y devuelto y el estado de sus propias solicitudes. Se pueden pedir insumos de catálogo o por nombre para una visita asignada. Dirección y Operaciones gestionan pedidos, despachos, devoluciones de Bodega, custodia y aprobación. Los perfiles autorizados para cada línea crean y eliminan actividades de la agenda. Aplica `20261214000001` y `20261214000002` en orden para habilitar el flujo compartido con Flutter y aplicar sus permisos en base de datos.
 
 El directorio compartido de facilitadores ofrece los campos operativos. El RPC `get_facilitator_payment_profiles` entrega los datos de pago a Dirección, Operaciones y al facilitador de su propia ficha activa. Dirección y Operaciones registran las evaluaciones, con autor y período asignados por PostgreSQL. `get_facilitator_scores` calcula la puntuación en el servidor. El desglose financiero se devuelve a Dirección y Operaciones. Aplica las migraciones `20261209000001` y `20261209000002` antes de publicar los clientes que usan esos RPC.
 
