@@ -2109,33 +2109,31 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             else setActiveModule(module);
           }} />
       )}
-      {activeModule === "MAPA_PROCESOS" && currentRole !== "facilitador_externo" && (
+      {(activeModule === "MAPA_PROCESOS" || (activeModule === "FACILITADOR_PORTAL" && currentRole === "facilitador_externo")) && (
         <OperationalHealthSummary
-          role={currentRole}
+          identityId={identity.id}
+          facilitatorId={identity.facilitatorId}
           facilitators={facilitadores}
-          events={scheduledActivities}
-          orders={ordenesLogistica}
-          quotes={cotizacionesGuardadas}
-          onOpenPerson={(person) => setSelectedWorkloadPerson(person)}
-          onOpenEvent={(eventId) => {
-            setAgendaFocusId(eventId);
+          events={scheduledActivities.filter(event => (
+            currentRole === "facilitador_externo" || canAccessModule(currentRole, "LUDICA_ESTUDIO_PEDAGOGICO") ||
+            Boolean(event.technical_workspace_id && event.technical_assignment_id && canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST"))
+          ))}
+          onOpenEvent={(event) => {
+            if (event.technical_workspace_id && event.technical_assignment_id &&
+                (currentRole === "facilitador_externo" || canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST"))) {
+              openTechnicalAssignment(event.technical_workspace_id, event.technical_assignment_id);
+              return;
+            }
+            if (currentRole === "facilitador_externo") {
+              setHomeSection({ section: "PILA_OCR", eventId: event.id });
+              return;
+            }
+            setAgendaFocusId(event.id);
             setAgendaRequestCode(null);
             setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
           }}
-          onOpenQuote={(quote) => {
-            handleLoadSavedQuoteIntoTriPanel(quote);
-            setActiveModule("COTIZADOR_TRI_PANEL");
-          }}
-          onOpenBilling={() => {
-            setHomeSection({ section: "CUENTAS_COBRO" });
-            setActiveModule("OPERACIONES_PILA_AUDITORIA");
-          }}
-          onOpenPila={() => {
-            setHomeSection({ section: "PILA_OCR" });
-            setActiveModule("OPERACIONES_PILA_AUDITORIA");
-          }}
-          onOpenLogistics={() => setActiveModule("LOGISTICA_TRANSPORTE")}
-          onOpenUsers={canAccessModule(currentRole, "USUARIOS_ACCESOS") ? () => setActiveModule("USUARIOS_ACCESOS") : undefined}
+          onOpenBilling={currentRole === "facilitador_externo" ? () => setHomeSection({ section: "CUENTAS_COBRO" }) : undefined}
+          onOpenPila={currentRole === "facilitador_externo" ? () => setHomeSection({ section: "PILA_OCR" }) : undefined}
         />
       )}
       {activeModule === "MAPA_PROCESOS" && currentRole !== "facilitador_externo" && (

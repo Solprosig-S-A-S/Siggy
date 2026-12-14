@@ -5,7 +5,7 @@ import type { ActiveModule } from "../lib/moduleNavigation";
 import type { FacilitadorConPila, OrdenLogisticaRecord } from "../types/enterprise";
 
 type HomeSection = "PILA_OCR" | "CUENTAS_COBRO" | "TECHNICAL_PROJECTS";
-export type HomeSectionRequest = { section: HomeSection };
+export type HomeSectionRequest = { section: HomeSection; eventId?: string };
 interface Props {
   role: AppRole;
   identityId: string;

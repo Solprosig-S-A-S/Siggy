@@ -104,6 +104,13 @@ export const PortalFacilitadorExterno: React.FC<
     facilitadores[0] ??
     EMPTY_FACILITADOR;
   const actividadesAsignadas = agendaProgramada.filter(row => (row.facilitador_id === facilitadorActual.id || (facilitadorActual.user_id && (row.assigned_worker_id === facilitadorActual.user_id || (row.co_workers || []).includes(facilitadorActual.user_id)))) && row.status !== "cancelled");
+  const focusedEventId = actividadesAsignadas.find(row => row.id === homeSection?.eventId)?.id;
+  useEffect(() => {
+    if (!focusedEventId || portalSubTab !== "PILA_EVIDENCIAS") return;
+    const activity = document.getElementById("facilitator-activity-" + focusedEventId);
+    activity?.scrollIntoView({ block: "center" });
+    activity?.focus({ preventScroll: true });
+  }, [focusedEventId, portalSubTab, homeSection]);
 
   const agendaDelFacilitador = agendaServicios.filter(
     (s) => s.facilitador_id === facilitadorActual.id,
@@ -497,7 +504,7 @@ export const PortalFacilitadorExterno: React.FC<
             <div className="facilitator-scheduled-activities">
               <h4>Actividades en mi agenda</h4>
               {actividadesAsignadas.length === 0 ? <p>No hay actividades agendadas para este facilitador.</p> : actividadesAsignadas.map(activity => (
-                <article key={activity.id} className="surface-card">
+                <article key={activity.id} id={"facilitator-activity-" + activity.id} tabIndex={-1} className="surface-card">
                   <strong>{activity.title}</strong>
                   <p>{activity.company_name_snapshot}</p>
                   <p>{new Date(activity.start_time).toLocaleDateString("es-CO", { timeZone: "America/Bogota" })} · {bogotaTime(activity.start_time)}–{bogotaTime(activity.end_time)}</p>
