@@ -1,5 +1,5 @@
-import { captureAccountGuard } from "../lib/accountStorage";
-import { appStorage as localStorage } from "../lib/accountStorage";
+import { appStorage as localStorage, captureAccountGuard } from "../lib/accountStorage";
+import { getLocalBacklogOrders, removeLocalBacklogOrder } from "./calendarBridgeService";
 import {
   deleteLocalRecord,
   isLocalFileUrl,
@@ -74,7 +74,6 @@ async function synchronizeAccountChanges(): Promise<string> {
       );
     }
   }
-  const { getLocalBacklogOrders, removeLocalBacklogOrder } = await import("./calendarBridgeService");
   assertAccount();
   for (const card of getLocalBacklogOrders()) {
     try {

@@ -3,6 +3,7 @@
 // ========================================================================================
 
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import { technicalSimulation } from "./technicalSimulationMode";
 
 export interface RuntimeCloudConfig {
   supabaseUrl: string;
@@ -12,6 +13,7 @@ export interface RuntimeCloudConfig {
 const CONFIG_STORAGE_KEY = "siggy_v45_cloud_credentials";
 
 export function getRuntimeConfig(): RuntimeCloudConfig {
+  if (technicalSimulation) return { supabaseUrl: "", supabaseAnonKey: "" };
   const env = import.meta.env;
   if (env.MODE === "qa") {
     return env.VITE_SUPABASE_URL === "https://localhost:5188"
@@ -30,6 +32,7 @@ export function getRuntimeConfig(): RuntimeCloudConfig {
 }
 
 export function saveRuntimeConfig(config: RuntimeCloudConfig): void {
+  if (technicalSimulation) throw new Error("El simulador utiliza los datos de este navegador.");
   if (import.meta.env.MODE === "qa") throw new Error("La conexión del entorno de pruebas es local y fija.");
   const trimmedUrl = config.supabaseUrl.trim();
   const trimmedKey = config.supabaseAnonKey.trim();
@@ -76,6 +79,7 @@ export function isLiveSupabaseConfigured(): boolean {
 }
 
 export function isLiveGeminiConfigured(): boolean {
+  if (technicalSimulation) return false;
   // Route configured, not a claim that Google is reachable. Requests report actual status.
   return Boolean(import.meta.env.DEV || import.meta.env.MODE === "review" || isLiveSupabaseConfigured());
 }

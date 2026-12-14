@@ -1,12 +1,7 @@
 import type { Field } from "./formModel";
 import { enumChoices, choices } from "./formModel";
 import type { FieldContext } from "./fieldContext";
-export function followupFields({
-  data,
-  people,
-  activities,
-  assignments,
-}: FieldContext): Record<"issue" | "report", Field[]> {
+export function followupFields({ activities }: FieldContext): Record<"issue" | "report", Field[]> {
   return {
     issue: [
       { key: "title", label: "Asunto", required: true },

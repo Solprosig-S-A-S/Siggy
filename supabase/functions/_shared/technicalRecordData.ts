@@ -123,7 +123,3 @@ export function technicalRecordSections(kind: TechnicalRecordKind, values: Techn
   } });
   return sections;
 }
-
-export function technicalRecordText(sections: TechnicalRecordSection[]): string {
-  return sections.map((section) => `${section.heading}\n${(section.paragraphs || []).join("\n")}${(section.table?.rows || []).map((row) => row.map((value, i) => `${section.table!.headers[i]}: ${value}`).join(" · ")).join("\n")}`).join("\n\n");
-}

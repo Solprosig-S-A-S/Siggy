@@ -116,7 +116,7 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
   };
 
   return (
-    <section className="quote-budget" aria-label="Matriz de presupuesto">
+    <section id="presupuesto-cotizacion" tabIndex={-1} className="quote-budget" aria-label="Matriz de presupuesto">
       <header className="quote-budget-header">
         <div>
           <h2>Matriz de presupuesto</h2>

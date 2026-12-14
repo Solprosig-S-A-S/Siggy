@@ -6,7 +6,7 @@ import { emailError } from "../../supabase/functions/_shared/inputConstraints.ts
 const ROLE_DESCRIPTIONS: Record<Exclude<AppRole, "gerencia_general">, string> = {
   admin_operaciones: "Coordinación general, despacho, PILA y auditorías.",
   ludica_vivencial: "Catálogo pedagógico y propuestas de Línea A · Lúdica.",
-  tecnica_higiene: "Propuestas técnicas de Línea B e higiene industrial.",
+  tecnica_higiene: "Línea B · Consultoría Técnica: órdenes de servicio, proyectos y seguimiento técnico.",
   facilitador_externo: "Agenda asignada, soporte PILA y actas de campo.",
 };
 

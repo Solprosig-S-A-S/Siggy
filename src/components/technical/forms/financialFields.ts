@@ -1,10 +1,8 @@
 import type { Field } from "./formModel";
-import { enumChoices, choices } from "./formModel";
+import { enumChoices } from "./formModel";
 import type { FieldContext } from "./fieldContext";
 export function financialFields({
   data,
-  people,
-  activities,
   assignments,
 }: FieldContext): Record<"order" | "period" | "finance", Field[]> {
   return {

@@ -5,7 +5,6 @@ export function planningFields({
   data,
   people,
   activities,
-  assignments,
 }: FieldContext): Record<"activity" | "assignment", Field[]> {
   return {
     activity: [

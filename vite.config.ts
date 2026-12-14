@@ -8,6 +8,7 @@ export default defineConfig(({ mode }) => {
   return {
   // Only public connection settings may enter the browser bundle.
   envPrefix: ["VITE_SUPABASE_", "VITE_EMPRESA_", "VITE_PHOTON_", "VITE_MAP_"],
+  define: { __SIGGY_TECHNICAL_SIMULATION__: "false" },
   plugins: [react(), {
     name: "siggy-private-gemini",
     configureServer(server) {

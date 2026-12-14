@@ -3,6 +3,7 @@ import { TechnicalPagination } from "./TechnicalPagination";
 import React, { useEffect, useMemo, useState } from "react";
 import type { AuthenticatedIdentity } from "../../services/authService";
 import { captureAccountGuard } from "../../lib/accountStorage";
+import { technicalSimulation } from "../../lib/technicalSimulationMode";
 import {
   loadStandaloneObservations,
   saveStandaloneObservation,
@@ -37,7 +38,7 @@ export function TechnicalObservations({
     () => captureAccountGuard(),
     [identity.id, identity.role],
   );
-  const [localOnly, setLocalOnly] = useState(false),
+  const [localOnly, setLocalOnly] = useState(Boolean(technicalSimulation)),
     [query, setQuery] = useState(""),
     [status, setStatus] = useState(""),
     [kind, setKind] = useState("");
@@ -130,6 +131,7 @@ export function TechnicalObservations({
           <input
             type="checkbox"
             checked={localOnly}
+            disabled={technicalSimulation}
             onChange={(event) => setLocalOnly(event.target.checked)}
           />
           Trabajar en este navegador

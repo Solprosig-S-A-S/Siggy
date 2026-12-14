@@ -44,12 +44,12 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
   const [showModalAgregar, setShowModalAgregar] = useState<boolean>(false);
   const [tipoAgregar, setTipoAgregar] = useState<"COMPRAR" | "LLEVAR">("COMPRAR");
   const [nuevoNombre, setNuevoNombre] = useState<string>("");
+  const nuevoCategoria = "PAPELERIA";
   const [nuevoCantidad, setNuevoCantidad] = useState<number>(1);
   const [nuevoUnidad, setNuevoUnidad] = useState<string>("unidades");
   const [nuevoCostoUnitario, setNuevoCostoUnitario] = useState<number>(0);
   const [nuevoProveedor, setNuevoProveedor] = useState<string>("");
   const [nuevoJustificacion, setNuevoJustificacion] = useState<string>("");
-  const [nuevoCategoria, setNuevoCategoria] = useState<string>("PAPELERIA");
 
   // Requerimientos personalizados para regeneración IA
   const [showModalPrompt, setShowModalPrompt] = useState<boolean>(false);
@@ -199,7 +199,7 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
     if (tipoAgregar === "COMPRAR") {
       const nuevo: Partial<ItemInsumoComprar> = {
         nombre: nuevoNombre.trim(),
-        categoria: nuevoCategoria as any,
+        categoria: nuevoCategoria,
         cantidad: nuevoCantidad,
         unidad: nuevoUnidad.trim(),
         costoUnitarioEstimado: nuevoCostoUnitario,

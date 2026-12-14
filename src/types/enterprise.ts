@@ -17,7 +17,6 @@ export const ARL_OPTIONS_COLOMBIA = [
   "ARL Aurora",
 ] as const;
 
-export type ArlColombiaPredeterminada = (typeof ARL_OPTIONS_COLOMBIA)[number];
 export type TipoActividad = "LUDICA" | "NO_LUDICA" | "MIXTA";
 export type TipoLineaMisional =
   | "LUDICA_VIVENCIAL"

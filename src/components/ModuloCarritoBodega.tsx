@@ -349,7 +349,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
     ["TECNOLOGIA", "Tecnología"],
     ["MATERIAL_LUDICO", "Material Lúdico"],
     ["AUDIOVISUAL", "Audiovisual"],
-    ["MEDICION_HIGIENE", "Medición Higiene"],
+    ["MEDICION_HIGIENE", "Equipos de Medición Técnica"],
     ["BRIGADA_EMERGENCIA", "Brigada Emergencia"],
     ["SEGURIDAD_VIAL", "Seguridad Vial"],
     ["DOTACION_EPP", "Dotación EPP"],

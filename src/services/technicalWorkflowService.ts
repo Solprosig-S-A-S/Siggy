@@ -1,4 +1,6 @@
 import { captureAccountGuard } from "../lib/accountStorage";
+import { technicalSimulation } from "../lib/technicalSimulationMode";
+import type { QuotationOperatingItem } from "../../supabase/functions/_shared/technicalQuotationSource.ts";
 import {
   getRuntimeConfig,
   getSupabaseClient,
@@ -68,6 +70,10 @@ export {
   technicalAllocationHours,
 } from "../../supabase/functions/_shared/technicalWorkflow.ts";
 const PREFIX = "technical-workspace:";
+export async function loadLocalTechnicalQuoteIds(): Promise<Set<string>> {
+  const records = await readLocalRecords<TechnicalEnvelope>(PREFIX);
+  return new Set(records.flatMap(row => row.data?.core?.quoteId ? [row.data.core.quoteId] : []));
+}
 const hasPending = (value: { pending: unknown }) =>
   Array.isArray(value.pending)
     ? value.pending.length > 0
@@ -273,9 +279,9 @@ export async function technicalDirectory(): Promise<
   TechnicalDirectoryPerson[]
 > {
   const guard = captureAccountGuard();
-  const result = await request<{ people: TechnicalDirectoryPerson[] }>({
-    action: "directory",
-  });
+  const result = technicalSimulation
+    ? { people: await (await import("../simulations/technical/directory")).loadSimulationDirectory() }
+    : await request<{ people: TechnicalDirectoryPerson[] }>({ action: "directory" });
   guard();
   return result.people;
 }
@@ -341,7 +347,7 @@ export type TechnicalQuotationEntry = { aceptacion_confirmada?: boolean } & Pick
   | "activity_location"
   | "propuesta_tecnica_payload"
   | "requires_financial_review"
-> & { subtotal_operativo?: number | null };
+> & { creado_en?: string; subtotal_operativo?: number | null; matriz_operativa?: { rows: QuotationOperatingItem[] } };
 export async function loadTechnicalEntries(
   input: TechnicalListQuery = {},
 ): Promise<TechnicalPage<TechnicalQuotationEntry>> {
@@ -352,34 +358,10 @@ export async function loadTechnicalEntries(
       nextCursor: TechnicalPage<TechnicalQuotationEntry>["nextCursor"];
     }>({ action: "commercial_entries", query });
   guard();
+  if (!Array.isArray(result?.records)) {
+    throw new Error("La bandeja técnica recibió una respuesta incompleta. Actualiza para reintentar.");
+  }
   return { ...result, warning: "", source: "cloud" };
-}
-export async function technicalCommercialEntries() {
-  return (await loadTechnicalEntries()).records;
-}
-export async function recoverCloudTechnicalWorkspace(
-  original: TechnicalEnvelope,
-): Promise<TechnicalEnvelope> {
-  const guard = captureAccountGuard();
-  const { record } = await request<{ record: TechnicalEnvelope }>({
-    action: "get",
-    workspaceId: original.data.core.id,
-    quoteId: original.data.core.quoteId,
-  });
-  guard();
-  await writeLocalRecord(
-    `technical-conflict-backup:${record.data.core.id}:${new Date().toISOString()}:${crypto.randomUUID()}`,
-    original,
-  );
-  guard();
-  await replaceLocalRecordIfRevision(
-    PREFIX + original.data.core.id,
-    PREFIX + record.data.core.id,
-    record,
-    original.revision,
-  );
-  guard();
-  return record;
 }
 export const loadTechnicalBackups = (id: string) =>
   readLocalRecords<TechnicalEnvelope>(`technical-conflict-backup:${id}:`);
@@ -451,6 +433,11 @@ export async function saveTechnicalConsultant(
   paymentProfile?: TechnicalConsultantPaymentProfile,
 ) {
   const guard = captureAccountGuard();
+  if (technicalSimulation) {
+    const { saveSimulationConsultant } = await import("../simulations/technical/directory");
+    guard();
+    return saveSimulationConsultant(id, { active, level, hourlyRate, paymentProfile }, reason);
+  }
   await request({
     action: "consultant",
     id,
@@ -676,6 +663,13 @@ export async function commitTechnicalCommand(
   actor: TechnicalActor,
   localOnly = false,
 ): Promise<TechnicalEnvelope> {
+  const simulatedQuoteId = technicalSimulation && command.type === "create" && command.core.origin === "quotation"
+    ? command.core.quoteId : null;
+  if (simulatedQuoteId && command.type === "create") {
+    // The quotation ID gives all browser tabs the same key for this one simulated project.
+    command = { ...command, core: { ...command.core, id: simulatedQuoteId } };
+  }
+  const alreadyReceived = "Esta cotización ya se recibió en Línea Técnica.";
   const guard = captureAccountGuard(),
     id =
       original?.data.core.id ||
@@ -686,6 +680,10 @@ export async function commitTechnicalCommand(
     .then(async () => {
       guard();
       const stored = await readLocalRecord<TechnicalEnvelope>(PREFIX + id);
+      if (simulatedQuoteId && (stored || (await loadLocalTechnicalQuoteIds()).has(simulatedQuoteId))) {
+        guard();
+        throw new Error(alreadyReceived);
+      }
       guard();
       if (original && stored && stored.revision !== original.revision)
         throw new Error(
@@ -731,11 +729,16 @@ export async function commitTechnicalCommand(
           pending: commands,
           source: "local",
         };
-      await writeLocalRecordIfRevision(
-        PREFIX + id,
-        record,
-        original?.revision || 0,
-      );
+      try {
+        await writeLocalRecordIfRevision(PREFIX + id, record, original?.revision || 0);
+      } catch (error) {
+        guard();
+        if (simulatedQuoteId && await readLocalRecord<TechnicalEnvelope>(PREFIX + id)) {
+          guard();
+          throw new Error(alreadyReceived);
+        }
+        throw error;
+      }
       guard();
       return record;
     });

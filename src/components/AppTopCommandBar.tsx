@@ -15,7 +15,6 @@ interface AppTopCommandBarProps {
   facilitadoresBloqueadosCount: number;
   ordenesLogisticaCount: number;
   trainingDiffsCount: number;
-  themeMode: "light" | "dark";
   onToggleTheme: () => void;
   onOpenAuthModal: () => void;
   onOpenCloudModal: () => void;
@@ -39,7 +38,6 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
   facilitadoresBloqueadosCount,
   ordenesLogisticaCount,
   trainingDiffsCount,
-  themeMode,
   onToggleTheme,
   onOpenAuthModal,
   onOpenCloudModal,

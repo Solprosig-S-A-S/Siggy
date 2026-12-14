@@ -1,6 +1,5 @@
 import { readRequestText } from "../_shared/requestBody.ts";
 import { requireAccess, AccessError } from "../_shared/authorization.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
 import { executeGemini, GeminiGatewayError } from "../_shared/geminiGateway.ts";
 

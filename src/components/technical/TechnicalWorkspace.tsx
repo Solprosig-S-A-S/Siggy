@@ -21,11 +21,11 @@ import React, {
 } from "react";
 import type { AuthenticatedIdentity } from "../../services/authService";
 import type {
-  CotizacionGuardadaRecord,
   FacilitadorConPila,
 } from "../../types/enterprise";
 import { appStorage, captureAccountGuard } from "../../lib/accountStorage";
 import { isLiveSupabaseConfigured } from "../../lib/supabase";
+import { technicalSimulation } from "../../lib/technicalSimulationMode";
 import {
   canManageTechnical,
   canManageTechnicalFinance,
@@ -37,6 +37,7 @@ import {
   technicalDirectory,
   technicalSummary,
   loadTechnicalEntries,
+  loadLocalTechnicalQuoteIds,
   loadTechnicalBackups,
   getTechnicalWorkspace,
   getTechnicalWorkspaceForQuote,
@@ -89,6 +90,7 @@ export interface TechnicalWorkspaceFocus {
   request: string;
   tab?: "operation" | "observations";
   quoteId?: string;
+  newProject?: { title: string; company: string; arl: string; endDate: string; scope: string; onOpened?: () => void };
   observationId?: string;
   assignmentId?: string;
   reviewSection?: "execution" | "documents";
@@ -97,7 +99,7 @@ export interface TechnicalWorkspaceFocus {
 
 interface Props {
   identity: AuthenticatedIdentity;
-  quotes?: CotizacionGuardadaRecord[];
+  quotes?: TechnicalQuotationEntry[];
   facilitators?: FacilitadorConPila[];
   onOpenCalendar?: (id: string) => void;
   onRequestBodega?: (target: {
@@ -108,7 +110,7 @@ interface Props {
   }) => void;
   focusWorkspace?: TechnicalWorkspaceFocus | null;
 }
-const EMPTY_QUOTES: CotizacionGuardadaRecord[] = [],
+const EMPTY_QUOTES: TechnicalQuotationEntry[] = [],
   EMPTY_FACILITATORS: FacilitadorConPila[] = [];
 const lastProjectKey = "siggy_technical_last_project";
 
@@ -174,7 +176,7 @@ export function TechnicalWorkspace({
   }, [focusWorkspace?.request]);
   const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
-  const [localOnly, setLocalOnly] = useState(false),
+  const [localOnly, setLocalOnly] = useState(Boolean(technicalSimulation)),
     [query, setQuery] = useState(""),
     [statusFilter, setStatusFilter] = useState(""),
     [kindFilter, setKindFilter] = useState("");
@@ -197,6 +199,9 @@ export function TechnicalWorkspace({
   } = projects;
   const [incomingOpen, setIncomingOpen] = useState(false),
     [incomingQuery, setIncomingQuery] = useState("");
+  useEffect(() => {
+    if (technicalSimulation && focusWorkspace?.quoteId) setIncomingQuery("");
+  }, [focusWorkspace?.request]);
   const entriesLoader = useCallback(
     async (
       local: boolean,
@@ -204,18 +209,20 @@ export function TechnicalWorkspace({
     ): Promise<TechnicalPage<TechnicalQuotationEntry>> => {
       if (!internal)
         return { records: [], nextCursor: null, warning: "", source: "local" };
-      if (local || !isLiveSupabaseConfigured())
+      if (local || !isLiveSupabaseConfigured()) {
+        const received = technicalSimulation ? await loadLocalTechnicalQuoteIds() : null;
         return {
           ...technicalLocalPage(
             "entries",
-            quotes.filter(canReceiveTechnicalQuote),
+            quotes.filter(quote => canReceiveTechnicalQuote(quote) && !received?.has(quote.id)),
             input,
-            () => "1970-01-01T00:00:00Z",
+            row => technicalSimulation && row.creado_en ? row.creado_en : "1970-01-01T00:00:00Z",
             (row) => row.id,
           ),
           warning: "Bandeja disponible en este navegador.",
           source: "local",
         };
+      }
       return loadTechnicalEntries(input);
     },
     [quotes, internal],
@@ -279,6 +286,16 @@ export function TechnicalWorkspace({
     [reviewError, setReviewError] = useState("");
   const [backups, setBackups] = useState<TechnicalEnvelope[]>([]);
   const [comparing, setComparing] = useState(false);
+  useEffect(() => {
+    if (!internal || !focusWorkspace?.newProject) return;
+    const { onOpened, ...project } = focusWorkspace.newProject;
+    setForm({ kind: "create", initial: {
+      ...emptyTechnicalItem("create", null, actor),
+      ...project,
+      directorId: actor.id,
+    } });
+    onOpened?.();
+  }, [focusWorkspace?.request]);
   const handledQuoteFocus = useRef("");
   const mounted = useRef(true);
   useEffect(() => {
@@ -397,7 +414,7 @@ export function TechnicalWorkspace({
   );
   useEffect(() => {
     setPeople(fallback);
-    if (!internal || !isLiveSupabaseConfigured()) return;
+    if (!internal || (!technicalSimulation && !isLiveSupabaseConfigured())) return;
     let cancelled = false;
     void technicalDirectory()
       .then((rows) => {
@@ -420,7 +437,7 @@ export function TechnicalWorkspace({
     setNotice("");
     try {
       const saved = await commitTechnicalCommand(
-        latestRecordRef.current,
+        value.type === "create" ? null : latestRecordRef.current,
         value,
         actor,
         localOnly,
@@ -428,6 +445,9 @@ export function TechnicalWorkspace({
       guard();
       latestRecordRef.current = saved;
       if (mounted.current) {
+        if (technicalSimulation && value.type === "create" && saved.data.core.quoteId) {
+          setEntries(previous => previous.filter(row => row.id !== saved.data.core.quoteId));
+        }
         setRecords((previous) => [
           saved,
           ...previous.filter((row) => row.data.core.id !== saved.data.core.id),
@@ -436,7 +456,8 @@ export function TechnicalWorkspace({
         setNotice(
           saved.source === "cloud"
             ? "Proyecto guardado y agenda sincronizada."
-            : "Guardado en este equipo; pendiente de sincronizar con otros dispositivos.",
+            : technicalSimulation ? "Proyecto de prueba guardado en este navegador."
+              : "Guardado en este equipo; pendiente de sincronizar con otros dispositivos.",
         );
         window.dispatchEvent(new Event("siggy_technical_updated"));
       }
@@ -520,6 +541,7 @@ export function TechnicalWorkspace({
       quote.duracion_horas,
       quote.activity_location,
       quote.subtotal_operativo,
+      quote.matriz_operativa,
     );
     setForm({
       kind: "create",
@@ -792,12 +814,12 @@ export function TechnicalWorkspace({
           <input
             type="checkbox"
             checked={localOnly}
-            disabled={busy || Boolean(form)}
+            disabled={technicalSimulation || busy || Boolean(form)}
             onChange={(event) => setLocalOnly(event.target.checked)}
           />
           Trabajar en este navegador
         </label>
-        {record && record.pending.length > 0 && (
+        {!technicalSimulation && record && record.pending.length > 0 && (
           <button
             type="button"
             disabled={busy || localOnly}
@@ -806,7 +828,7 @@ export function TechnicalWorkspace({
             Sincronizar cambios
           </button>
         )}
-        {record && record.pending.length > 0 && (
+        {!technicalSimulation && record && record.pending.length > 0 && (
           <button
             type="button"
             disabled={busy || localOnly}
@@ -948,7 +970,7 @@ export function TechnicalWorkspace({
               <input
                 type="search"
                 maxLength={160}
-                placeholder="Buscar en registros reales"
+                placeholder={technicalSimulation ? "Buscar en casos de prueba" : "Buscar en registros reales"}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
               />
@@ -1220,7 +1242,7 @@ export function TechnicalWorkspace({
                 onCommand={command}
                 onReview={openReview}
                 onSection={(section, recordId) => openSection({ section, recordId })}
-                onOpenCalendar={record?.source === "cloud" && !record.pending.length ? onOpenCalendar : undefined}
+                onOpenCalendar={technicalSimulation || (record?.source === "cloud" && !record.pending.length) ? onOpenCalendar : undefined}
                 onRequestBodega={onRequestBodega}
               />
               {section === "documents" &&

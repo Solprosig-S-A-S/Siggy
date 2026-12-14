@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { FaseCronograma } from "../types/enterprise";
 
 const text = z.string().trim().min(1);
 

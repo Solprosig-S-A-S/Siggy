@@ -3,7 +3,7 @@ import type { DocumentLayout, DocumentTextStyle, DocumentVariant } from "../type
 import { captureAccountGuard, getAccountStorageScope } from "../lib/accountStorage";
 import { readLocalRecord, readLocalRecords, writeLocalRecord, deleteLocalRecord } from "./localPersistence";
 import { normalizeDocumentLayout } from "../../supabase/functions/_shared/documentLayout.ts";
-import { parseProposalDocument, proposalFingerprint } from "./proposalDocumentService";
+import { parseProposalDocument } from "./proposalDocumentService";
 
 interface StoredImage extends Omit<DocumentImage,"src"> { assetKey:string; }
 interface StoredVersion { version:1;id:string;reference:string;createdAt:string;label:string;kind:"manual"|"automatic";fingerprint:string;draft:Omit<StructuredProposalDraft,"images">;images:StoredImage[]; }

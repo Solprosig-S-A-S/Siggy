@@ -9,12 +9,10 @@ import { CoordinateLocationPicker } from "../CoordinateLocationPicker";
 import { hasCoordinates } from "../../../supabase/functions/_shared/location";
 import { TechnicalExportMenu } from "./TechnicalExportMenu";
 import { Gps009OfferEditor } from "./Gps009OfferEditor";
-import { isGeneratedTechnicalAttachment } from "../../services/technicalDocumentFiles";
 import { formatCOPCurrency } from "../../lib/supabase";
 import {
   canManageTechnical,
   canManageTechnicalFinance,
-  canReviewTechnical,
   technicalAllocationHours,
   technicalSummary,
 } from "../../services/technicalWorkflowService";
@@ -41,12 +39,11 @@ import {
 } from "../../services/technicalOfficialFormats";
 import {
   exportTechnicalActivityManagementGps011,
-  exportTechnicalDocumentOfficial,
   exportTechnicalFinancialControlGps009,
   exportTechnicalPdtCronogramaGps003,
 } from "../../services/technicalExportService";
 import { today, TECHNICAL_LABELS } from "./forms/formModel";
-import type { TechnicalFormKind, TechnicalSection } from "./forms/formModel";
+import type { TechnicalFormKind } from "./forms/formModel";
 
 const money = (value: number | null | undefined) =>
   value === null || value === undefined || !Number.isFinite(value)
@@ -1653,14 +1650,12 @@ export function GpsPdtActivityInlineCard({
 
 export function Gps003And011PdtHeaderWorkbench({
   data,
-  actor,
   people,
   manage,
   busy,
   onCommand,
 }: {
   data: TechnicalWorkspace;
-  actor: TechnicalActor;
   people: TechnicalDirectoryPerson[];
   manage: boolean;
   busy: boolean;
@@ -2859,7 +2854,6 @@ export function GpsAssignmentInlineActions({
   const openPrefilledDoc = (type: TechnicalDocument["type"]) => {
     const tpl = buildOfficialDocumentTemplateContent(type);
     const act = data.activities.find((a) => a.id === assignment.activityId);
-    const code = tpl.templateName.split("·")[0].trim();
     onOpenModal("document", {
       id: crypto.randomUUID(),
       assignmentId: assignment.id,
@@ -3066,7 +3060,6 @@ export function GpsExecutionQuickApproveRow({
 
   const openDocFromExecution = (type: TechnicalDocument["type"]) => {
     const tpl = buildOfficialDocumentTemplateContent(type);
-    const code = tpl.templateName.split("·")[0].trim();
     onOpenModal("document", {
       id: crypto.randomUUID(),
       assignmentId: execution.assignmentId,

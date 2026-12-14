@@ -385,18 +385,6 @@ export function calculateGpsFor009FinancialControl(
 }
 
 /**
- * Reference consultant hourly rate bands from `GPS-FOR-009` sheet `TARIFA CONSULTOR`.
- */
-export const GPS_FOR_009_RATE_REFERENCE = [
-  { label: "Acompañamiento SST Base ($20.000/h)", rate: 20000, level: "JUNIOR / BASE SST" },
-  { label: "Acompañamiento Semanal / Capacitaciones ($25.000/h)", rate: 25000, level: "INTERMEDIO" },
-  { label: "Consultoría Especializada SST ($27.000/h)", rate: 27000, level: "INTERMEDIO" },
-  { label: "Consultoría HSEQ / Seguimiento ($29.000–$29.500/h)", rate: 29000, level: "INTERMEDIO AVANZADO" },
-  { label: "Consultoría Senior / Calidad y SST ($30.000–$31.100/h)", rate: 30500, level: "SENIOR" },
-  { label: "Dirección Técnica / Revisión de Informes ($35.000/h)", rate: 35000, level: "ESPECIALISTA / LÍDER" },
-] as const;
-
-/**
  * Official PDT templates from `GPS-FOR-003 CRONOGRAMA DE PROYECTO V003.xls`
  * and `GPS-FOR-011 GESTIÓN DE ACTIVIDADES.xlsx`.
  */
@@ -585,16 +573,6 @@ export const GPS_FOR_009_OFFICIAL_PROFILE_TARIFFS: GpsFor009ProfileTariffRow[] =
   calculateGpsFor009ProfileTariff("AVANZADO", 66000, 11.8, 20, 25),     // Recurso Intervención: $32.017
   calculateGpsFor009ProfileTariff("ESPECIALISTA / LÍDER", 79184, 11.8, 20, 25), // Recurso Intervención: $38.412
 ];
-
-/**
- * Travel & Viáticos structure from `GPS-FOR-009` (Rows 25-28).
- */
-export const GPS_FOR_009_VIATICOS_ITEMS = [
-  { code: "TRANSPORTE", label: "Transporte Intermunicipal / Aéreo / Terrestre", defaultQty: 0, defaultUnitCost: 90000 },
-  { code: "ALIMENTACION", label: "Alimentación (Días de comisión)", defaultQty: 0, defaultUnitCost: 55000 },
-  { code: "HORAS_TRASLADO", label: "Horas de Traslado Reconocidas", defaultQty: 0, defaultUnitCost: 28000 },
-  { code: "HOSPEDAJE", label: "Hotel / Hospedaje (Noches)", defaultQty: 0, defaultUnitCost: 90000 },
-] as const;
 
 /**
  * `CARACTERÍSTICA DE LA OFERTA` structure from `GPS-FOR-009` (Rows 10-15).
