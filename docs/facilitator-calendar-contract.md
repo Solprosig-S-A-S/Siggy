@@ -43,7 +43,11 @@ Los soportes se suben realmente a buckets privados y se guardan como referencias
 
 La migración corrige el bucket que una versión anterior volvía público y permite al facilitador subir sus propios soportes. Los documentos de otras personas no quedan expuestos por compartir el bucket; el acceso técnico exige además pertenecer al proyecto o gestionarlo.
 
-El inventario nativo dejó de crear equipos de demostración y de presentar movimientos locales como préstamos confirmados. La entrega selecciona una visita y un facilitador de la agenda. La base normaliza persona, empresa y consecutivo; bloquea préstamos simultáneos del mismo equipo y autorizaciones ficticias. La devolución modifica el préstamo existente y el trigger actualiza el activo en la misma transacción. El facilitador solo puede devolver su préstamo y actualizar la batería de su equipo; Operaciones administra el inventario.
+El inventario nativo dejó de crear equipos de demostración y de presentar movimientos locales como préstamos confirmados. La entrega selecciona una visita y un facilitador de la agenda. La base normaliza persona, empresa y consecutivo y bloquea préstamos simultáneos del mismo equipo. Dirección y Operaciones registran las entregas y devoluciones de custodia. La devolución modifica el préstamo existente y el trigger actualiza el activo en la misma transacción.
+
+Flutter y el portal web consultan los materiales de las actividades asignadas y radican solicitudes adicionales en `solicitudes_insumos_facilitador`. PostgreSQL valida una asignación activa, identifica al solicitante desde su cuenta y guarda el estado inicial pendiente. Dirección y Operaciones revisan en **Solicitudes de Campo**. El RPC actualiza la solicitud, el inventario y el pedido en la misma transacción al aprobar.
+
+La migración `20261214000003_warehouse_movements.sql` añade el catálogo de consulta para facilitadores y centraliza los movimientos de bodega en `record_warehouse_movement`. Las solicitudes se cierran al completar o cancelar la visita. Una aprobación posterior a un despacho crea o amplía un pedido pendiente. Las devoluciones registran el total acumulado de cada línea y dejan abierta una novedad cuando faltan retornables. El servidor verifica la versión del pedido antes de descontar o reintegrar existencias. Publica los clientes web y Flutter junto con la migración para que ambos usen ese contrato.
 
 ## Activación y límites
 

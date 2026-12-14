@@ -4,6 +4,7 @@ import { isLocalFileUrl } from "../services/localPersistence";
 import { EMPTY_FACILITADOR } from "../lib/emptyEnterpriseData";
 import { bogotaDate, bogotaTime, LudicaCalendarEvent } from "../services/ludicaCalendarService";
 import { ModuloCarritoBodega } from "./ModuloCarritoBodega";
+import { MaterialesFacilitador } from "./MaterialesFacilitador";
 // ========================================================================================
 // PORTAL DEL FACILITADOR EXTERNO (`facilitador_externo` - CIERRE DE BRECHAS #3 y #5)
 // ========================================================================================
@@ -17,7 +18,6 @@ import { ModuloCarritoBodega } from "./ModuloCarritoBodega";
 import React, { useEffect, useState } from "react";
 import { FacilitadorConPila, FacilitatorAgendaItem } from "../types/enterprise";
 import {
-  CotizacionGuardadaRecord,
   SupabaseEnterpriseRepository,
 } from "../services/supabaseRepository";
 
@@ -249,7 +249,7 @@ export const PortalFacilitadorExterno: React.FC<
           className={`module-subnav-btn ${portalSubTab === "CARRITO_BODEGA" ? "active" : ""}`}
           onClick={() => setPortalSubTab("CARRITO_BODEGA")}
         >
-          <span>03 · Bodega, Códigos SKU y Carrito de Dotación</span>
+          <span>{lockedFacilitatorId !== undefined ? "03 · Materiales de mis actividades" : "03 · Bodega y pedidos"}</span>
         </button>
       </nav>
       {portalSubTab === "TECHNICAL_PROJECTS" && technicalProjects}
@@ -494,7 +494,25 @@ export const PortalFacilitadorExterno: React.FC<
                 : "Radicar Acta Firmada y Evidencia para Auditoría ARL"}
             </button>
 
-            <div className="facilitator-scheduled-activities"><h4>Actividades en mi agenda</h4>{actividadesAsignadas.length === 0 ? <p>No hay actividades agendadas para este facilitador.</p> : actividadesAsignadas.map(activity => <article key={activity.id} className="surface-card"><strong>{activity.title}</strong><p>{activity.company_name_snapshot}</p><p>{new Date(activity.start_time).toLocaleDateString("es-CO", { timeZone: "America/Bogota" })} · {bogotaTime(activity.start_time)}–{bogotaTime(activity.end_time)}</p><p>{activity.location_address}</p><div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>{hasCoordinates(activity) && <a className="action-btn-outline" href={googleMapsDirectionsUrl(activity)} target="_blank" rel="noopener noreferrer">Cómo llegar (Google Maps) ↗</a>}{activity.consecutivo_siggy && <button type="button" className="action-btn-outline" onClick={() => setConsecutivoCampo(activity.consecutivo_siggy!)}>Seleccionar para las evidencias</button>}<button type="button" className="action-btn-outline" onClick={() => { setPortalBodegaPreset({ eventId: activity.id, consecutivoSiggy: activity.consecutivo_siggy || undefined, empresaNombre: activity.company_name_snapshot || undefined, actividadTitulo: activity.title || undefined }); setPortalSubTab("CARRITO_BODEGA"); }}>Pedir kit en Bodega ↗</button></div></article>)}</div>
+            <div className="facilitator-scheduled-activities">
+              <h4>Actividades en mi agenda</h4>
+              {actividadesAsignadas.length === 0 ? <p>No hay actividades agendadas para este facilitador.</p> : actividadesAsignadas.map(activity => (
+                <article key={activity.id} className="surface-card">
+                  <strong>{activity.title}</strong>
+                  <p>{activity.company_name_snapshot}</p>
+                  <p>{new Date(activity.start_time).toLocaleDateString("es-CO", { timeZone: "America/Bogota" })} · {bogotaTime(activity.start_time)}–{bogotaTime(activity.end_time)}</p>
+                  <p>{activity.location_address}</p>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                    {hasCoordinates(activity) && <a className="action-btn-outline" href={googleMapsDirectionsUrl(activity)} target="_blank" rel="noopener noreferrer">Cómo llegar (Google Maps) ↗</a>}
+                    {activity.consecutivo_siggy && <button type="button" className="action-btn-outline" onClick={() => setConsecutivoCampo(activity.consecutivo_siggy!)}>Seleccionar para las evidencias</button>}
+                    <button type="button" className="action-btn-outline" onClick={() => {
+                      setPortalBodegaPreset({ eventId: activity.id, consecutivoSiggy: activity.consecutivo_siggy || undefined, empresaNombre: activity.company_name_snapshot || undefined, actividadTitulo: activity.title || undefined });
+                      setPortalSubTab("CARRITO_BODEGA");
+                    }}>{lockedFacilitatorId !== undefined ? "Ver materiales y pedir adicionales" : "Pedir kit en Bodega ↗"}</button>
+                  </div>
+                </article>
+              ))}
+            </div>
             {serviciosVisibles.length > 0 && (
               <div style={{ marginTop: 8 }}>
                 <h4 style={{ fontSize: 12.5, marginBottom: 6 }}>
@@ -552,7 +570,14 @@ export const PortalFacilitadorExterno: React.FC<
       )}
 
       {/* SECCIÓN 03: BODEGA Y CARRITO DE PEDIDOS SKU DEL FACILITADOR */}
-      {portalSubTab === "CARRITO_BODEGA" && (
+      {portalSubTab === "CARRITO_BODEGA" && (lockedFacilitatorId !== undefined ? (
+        <MaterialesFacilitador
+          key={facilitadorActual.id}
+          actividades={actividadesAsignadas}
+          actividadInicialId={portalBodegaPreset?.eventId}
+          nombre={facilitadorActual.nombre_completo}
+        />
+      ) : (
         <ModuloCarritoBodega
           eventId={portalBodegaPreset?.eventId}
           consecutivoSiggy={portalBodegaPreset?.consecutivoSiggy}
@@ -560,7 +585,7 @@ export const PortalFacilitadorExterno: React.FC<
           actividadTitulo={portalBodegaPreset?.actividadTitulo}
           facilitadorNombre={facilitadorActual.nombre_completo}
         />
-      )}
+      ))}
     </div>
   );
 };

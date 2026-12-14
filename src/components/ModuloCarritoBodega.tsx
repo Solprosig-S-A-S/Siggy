@@ -5,7 +5,7 @@
 // despachar a facilitadores y recibir devoluciones con inventario en tiempo real.
 // ========================================================================================
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   InsumoBodegaItem,
   ItemCarritoPedido,
@@ -43,6 +43,8 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [categoriaFiltro, setCategoriaFiltro] = useState("TODAS");
   const [activeTab, setActiveTab] = useState<"CATALOGO" | "PEDIDOS_ACTIVOS" | "SOLICITUDES_FACILITADOR">("CATALOGO");
+  const cargaActual = useRef(0);
+  const [errorBodega, setErrorBodega] = useState("");
   const [solicitudFeedback, setSolicitudFeedback] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [pedidoExitoso, setPedidoExitoso] = useState<PedidoBodegaRecord | null>(null);
@@ -116,7 +118,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
   // Modal de Devolución
   const [pedidoDevolucion, setPedidoDevolucion] = useState<PedidoBodegaRecord | null>(null);
   const [devolucionInputs, setDevolucionInputs] = useState<
-    Record<string, { cantidad: number; condicion: string; notas: string }>
+    Record<number, { cantidad: number; condicion: string; notas: string }>
   >({});
 
   // Modal de Registro de Nuevo Elemento SKU en Bodega
@@ -156,6 +158,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
   };
 
   const cargarDatos = async () => {
+    const carga = ++cargaActual.current;
     setIsLoading(true);
     try {
       const [cats, peds, sols] = await Promise.all([
@@ -163,11 +166,15 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
         PedidosBodegaService.getPedidosBodega(eventId),
         PedidosBodegaService.getSolicitudesAdicionales(eventId),
       ]);
+      if (carga !== cargaActual.current) return;
+      setErrorBodega("");
       setCatalogo(cats);
       setPedidos(peds);
       setSolicitudesExtra(sols);
+    } catch (error) {
+      if (carga === cargaActual.current) setErrorBodega(error instanceof Error ? error.message : "No se pudo consultar Bodega.");
     } finally {
-      setIsLoading(false);
+      if (carga === cargaActual.current) setIsLoading(false);
     }
   };
 
@@ -177,7 +184,12 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
     window.addEventListener("siggy_catalogo_insumos_updated", handleActualizacion);
     window.addEventListener("siggy_pedidos_bodega_updated", handleActualizacion);
     window.addEventListener("siggy_solicitudes_insumos_updated", handleActualizacion);
+    const refresh = window.setInterval(() => { if (document.visibilityState === "visible") void cargarDatos(); }, 20000);
+    window.addEventListener("focus", handleActualizacion);
     return () => {
+      ++cargaActual.current;
+      window.clearInterval(refresh);
+      window.removeEventListener("focus", handleActualizacion);
       window.removeEventListener("siggy_catalogo_insumos_updated", handleActualizacion);
       window.removeEventListener("siggy_pedidos_bodega_updated", handleActualizacion);
       window.removeEventListener("siggy_solicitudes_insumos_updated", handleActualizacion);
@@ -267,7 +279,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
         facilitador_nombre: destinoFacilitador,
         empresa_cliente: destinoEmpresa,
         actividad_titulo: destinoActividad,
-        fecha_actividad: new Date().toISOString(),
+        fecha_actividad: null,
         estado_pedido: "SOLICITADO",
         items_pedido: carrito,
         responsable_bodega: "Coordinación de Bodega",
@@ -278,43 +290,47 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
       setCarrito([]);
       setObservacionesPedido("");
       if (onPedidoCreado) onPedidoCreado(creado);
-      cargarDatos();
+      await cargarDatos();
+    } catch (error) {
+      setErrorBodega(error instanceof Error ? error.message : "No se pudo registrar el pedido.");
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleDespachar = async (pedidoId: string) => {
-    if (!confirm("¿Confirmar salida y despacho de los elementos desde bodega hacia el facilitador?")) return;
-    await PedidosBodegaService.despacharPedido(pedidoId);
-    cargarDatos();
+  const handleDespachar = async (pedido: PedidoBodegaRecord) => {
+    if (!confirm("¿Confirmar la salida de los materiales de este pedido?")) return;
+    try {
+      await PedidosBodegaService.registrarMovimiento(pedido, "dispatch");
+      await cargarDatos();
+    } catch (error) {
+      setErrorBodega(error instanceof Error ? error.message : "No se pudo registrar el despacho.");
+    }
   };
 
   const abrirModalDevolucion = (pedido: PedidoBodegaRecord) => {
-    const inputs: Record<string, { cantidad: number; condicion: string; notas: string }> = {};
-    pedido.items_pedido.forEach((it) => {
-      inputs[it.sku] = {
-        cantidad: it.cantidad_solicitada,
-        condicion: "perfect",
-        notas: "",
-      };
-    });
-    setDevolucionInputs(inputs);
+    setDevolucionInputs(Object.fromEntries(pedido.items_pedido.map((item, index) => [index, {
+      cantidad: item.cantidad_devuelta ?? 0,
+      condicion: item.condicion ?? "perfect",
+      notas: "",
+    }])));
     setPedidoDevolucion(pedido);
   };
 
   const handleConfirmarDevolucion = async () => {
     if (!pedidoDevolucion) return;
-    const lista = Object.entries(devolucionInputs).map(([sku, val]) => ({
-      sku,
-      cantidadDevuelta: val.cantidad,
-      condicion: val.condicion,
-      notas: val.notas,
-    }));
-
-    await PedidosBodegaService.recibirDevolucion(pedidoDevolucion.id, lista);
-    setPedidoDevolucion(null);
-    cargarDatos();
+    try {
+      const items = pedidoDevolucion.items_pedido.map((_, index) => ({
+        cantidadDevuelta: devolucionInputs[index].cantidad,
+        condicion: devolucionInputs[index].condicion,
+        notas: devolucionInputs[index].notas,
+      }));
+      await PedidosBodegaService.registrarMovimiento(pedidoDevolucion, "return", items);
+      setPedidoDevolucion(null);
+      await cargarDatos();
+    } catch (error) {
+      setErrorBodega(error instanceof Error ? error.message : "No se pudo registrar la devolución.");
+    }
   };
 
   const itemsFiltrados = catalogo.filter((it) => {
@@ -347,6 +363,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
 
   return (
     <section className="work-panel">
+      {errorBodega && <p role="alert" className="technical-error">{errorBodega}</p>}
       {/* Cabecera Estandarizada del Panel */}
       <div className="panel-header">
         <div>
@@ -637,7 +654,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                         setDestinoConsecutivo(match.consecutivo || "");
                         setDestinoEmpresa(match.empresa);
                         setDestinoActividad(match.actividad);
-                        if (match.facilitador) setDestinoFacilitador(match.facilitador);
+                        setDestinoFacilitador(match.facilitador || "Facilitador asignado");
                       }}
                     >
                       <option value="">Elegir actividad o cotización…</option>
@@ -996,13 +1013,13 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                               <button
                                 type="button"
                                 className="action-btn-primary"
-                                onClick={() => handleDespachar(p.id)}
+                                onClick={() => handleDespachar(p)}
                                 style={{ fontSize: 11.5, padding: "5px 12px" }}
                               >
                                 Despachar en Bodega ↗
                               </button>
                             )}
-                            {p.estado_pedido === "DESPACHADO_BODEGA" && (
+                            {["DESPACHADO_BODEGA", "EN_CAMPO", "NOVEDAD_PENDIENTE"].includes(p.estado_pedido) && (
                               <button
                                 type="button"
                                 className="action-btn-outline"
@@ -1186,15 +1203,16 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
             </p>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 18 }}>
-              {(pedidoDevolucion.items_pedido || []).map((it) => {
-                const actual = devolucionInputs[it.sku] || {
+              {(pedidoDevolucion.items_pedido || []).map((it, index) => {
+                if (!it.es_retornable) return null;
+                const actual = devolucionInputs[index] || {
                   cantidad: it.cantidad_solicitada,
                   condicion: "perfect",
                   notas: "",
                 };
                 return (
                   <div
-                    key={it.sku}
+                    key={index}
                     style={{
                       background: "var(--bg-surface-elevated)",
                       border: "1px solid var(--border-hairline)",
@@ -1214,7 +1232,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                         {it.nombre_insumo}
                       </strong>
                       <small style={{ color: "var(--ink-muted)", fontSize: 11 }}>
-                        Despachados: {it.cantidad_solicitada} uds
+                        Despachados: {it.cantidad_despachada ?? it.cantidad_solicitada} uds
                       </small>
                     </div>
 
@@ -1226,12 +1244,12 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                         type="number"
                         className="input-clean"
                         min={0}
-                        max={it.cantidad_solicitada}
+                        max={it.cantidad_despachada ?? it.cantidad_solicitada}
                         value={actual.cantidad}
                         onChange={(e) =>
                           setDevolucionInputs((prev) => ({
                             ...prev,
-                            [it.sku]: { ...actual, cantidad: Number(e.target.value) || 0 },
+                            [index]: { ...actual, cantidad: Number(e.target.value) || 0 },
                           }))
                         }
                         style={{ padding: "5px 8px", fontSize: 12, height: 34 }}
@@ -1248,7 +1266,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                         onChange={(e) =>
                           setDevolucionInputs((prev) => ({
                             ...prev,
-                            [it.sku]: { ...actual, condicion: e.target.value },
+                            [index]: { ...actual, condicion: e.target.value },
                           }))
                         }
                         style={{ padding: "5px 8px", fontSize: 11.5, height: 34 }}
