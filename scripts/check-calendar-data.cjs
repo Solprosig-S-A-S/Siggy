@@ -86,6 +86,31 @@ function load(relative) {
   assert.equal(localStorage.getItem("siggy_v45_bandeja_correos_operaciones"), null);
   assert.equal(localStorage.getItem("siggy_v45_paquetes_auditoria_sura"), null);
   assert.equal(service.bogotaDate(new Date("2026-10-30T02:00:00Z")), "2026-10-29");
+  const { personalOperationalTasks } = load("src/lib/personalOperationalTasks.ts");
+  const past = { end_time: "2026-12-10T17:00:00Z", status: "scheduled" };
+  const tasks = personalOperationalTasks(
+    { id: "cuenta-A", facilitatorId: "ficha-A" },
+    [
+      { ...past, id: "propia", assigned_worker_id: "cuenta-A" },
+      { ...past, id: "por-ficha", facilitador_id: "ficha-A" },
+      { ...past, id: "ajena", assigned_worker_id: "cuenta-B", assigned_worker_name: "Mismo nombre" },
+      { ...past, id: "sin-asignar" },
+      { ...past, id: "cerrada", assigned_worker_id: "cuenta-A", status: "completed" },
+      { ...past, id: "cancelada", assigned_worker_id: "cuenta-A", status: "cancelled" },
+      { ...past, id: "futura", assigned_worker_id: "cuenta-A", end_time: "2026-12-15T17:00:00Z" },
+    ],
+    [{ id: "ficha-B" }, { id: "ficha-A", soporte_pago_url: "storage://soporte" }],
+    [
+      { id: "mía", facilitador_id: "ficha-A", estado: "DEVUELTA" },
+      { id: "histórica", facilitador_id: "cuenta-A", estado: "REQUIERE_DETALLES" },
+      { id: "ajena", facilitador_id: "ficha-B", estado: "DEVUELTA" },
+      { id: "radicada", facilitador_id: "ficha-A", estado: "RADICADA" },
+    ],
+    Date.parse("2026-12-14T17:00:00Z"),
+  );
+  assert.deepEqual(tasks.overdue.map(event => event.id), ["propia", "por-ficha"]);
+  assert.deepEqual(tasks.billsToCorrect.map(bill => bill.id), ["mía", "histórica"]);
+  assert.equal(tasks.missingPila, false);
   assert.equal(service.bogotaTime("2026-10-29T13:00:00Z"), "08:00");
   const assigned = { ...actual, assigned_worker_id: "registered-person" };
   assert.throws(() => service.validateCalendarEvent({ ...assigned, id: "second" }, [assigned]), /horario/);

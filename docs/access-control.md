@@ -16,6 +16,8 @@ No hay contraseñas compartidas de la aplicación, selección manual de roles, a
 
 El servidor comprueba el usuario real de Supabase y `app_user_access.active` en cada solicitud protegida. Las políticas RLS consultan el mismo registro. El navegador vuelve a comprobar permisos al recuperar el foco y cada minuto; al cambiar de perfil se remonta el espacio de trabajo. Las tareas pendientes se detienen si cambia la identidad o el perfil.
 
+El panel **Mis tareas por atender** vincula actividades atrasadas a la cuenta o ficha de la persona responsable. En el portal del facilitador también muestra sus soportes PILA por cargar y sus cuentas de cobro por corregir.
+
 En el portal del facilitador, **Materiales de mis actividades** muestra el material previsto, entregado y devuelto y el estado de sus propias solicitudes. Se pueden pedir insumos de catálogo o por nombre para una visita asignada. Dirección y Operaciones gestionan pedidos, despachos, devoluciones de Bodega, custodia y aprobación. Los perfiles autorizados para cada línea crean y eliminan actividades de la agenda. Aplica `20261214000001` y `20261214000002` en orden para habilitar el flujo compartido con Flutter y aplicar sus permisos en base de datos.
 
 El directorio compartido de facilitadores ofrece los campos operativos. El RPC `get_facilitator_payment_profiles` entrega los datos de pago a Dirección, Operaciones y al facilitador de su propia ficha activa. Dirección y Operaciones registran las evaluaciones, con autor y período asignados por PostgreSQL. `get_facilitator_scores` calcula la puntuación en el servidor. El desglose financiero se devuelve a Dirección y Operaciones. Aplica las migraciones `20261209000001` y `20261209000002` antes de publicar los clientes que usan esos RPC.
