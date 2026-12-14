@@ -75,7 +75,6 @@ const TechnicalConsultantArea=React.lazy(()=>import("./components/technical/Tech
 const TechnicalInbox=React.lazy(()=>import("./components/technical/TechnicalInbox").then(module=>({default:module.TechnicalInbox})));
 const GlobalQuickSearch = React.lazy(() => import("./components/GlobalQuickSearch").then(module => ({ default: module.GlobalQuickSearch })));
 const PersonWorkloadModal = React.lazy(() => import("./components/PersonWorkloadModal").then(module => ({ default: module.PersonWorkloadModal })));
-const LineProgressStrip = React.lazy(() => import("./components/LineProgressStrip").then(module => ({ default: module.LineProgressStrip })));
 const OperationalAlertsPopover = React.lazy(() => import("./components/OperationalAlertsPopover").then(module => ({ default: module.OperationalAlertsPopover })));
 const OperationalHealthSummary = React.lazy(() => import("./components/OperationalHealthSummary").then(module => ({ default: module.OperationalHealthSummary })));
 import { bogotaDate, bogotaTime, getActualLocalEvents, loadLudicaCalendar, LudicaCalendarEvent } from "./services/ludicaCalendarService";
@@ -2168,17 +2167,6 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           }}
           onOpenLogistics={() => setActiveModule("LOGISTICA_TRANSPORTE")}
           onOpenUsers={canAccessModule(currentRole, "USUARIOS_ACCESOS") ? () => setActiveModule("USUARIOS_ACCESOS") : undefined}
-        />
-      )}
-      {activeModule === "MAPA_PROCESOS" && currentRole !== "facilitador_externo" && (
-        <LineProgressStrip
-          role={currentRole}
-          quotes={cotizacionesGuardadas}
-          events={scheduledActivities}
-          facilitators={facilitadores}
-          orders={ordenesLogistica}
-          onNavigateModule={(mod) => setActiveModule(mod)}
-          onOpenPerson={(person) => setSelectedWorkloadPerson(person)}
         />
       )}
       {activeModule === "MAPA_PROCESOS" && currentRole !== "facilitador_externo" && (
