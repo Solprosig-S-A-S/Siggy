@@ -437,6 +437,14 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
       </div>
       <div className="quote-budget-actions">
         {mode === "route" && routeCost !== null && <p>{cop.format(routeCost)} por vehículo al día</p>}
+        {mode === "route" && totals && routeDayCount && count && outboundPrice !== null && <div className="surface-card panel-body">
+          <strong>Cómo se calcula esta partida</strong>
+          <ul>
+            <li>Ida · {decimal.format(Number(outbound.km))} km · {cop.format(outboundPrice)} · {fareOriginLabel(outbound)}</li>
+            {roundTrip && inboundPrice !== null && <li>Regreso · {decimal.format(Number(inbound.km))} km · {cop.format(inboundPrice)} · {fareOriginLabel(inbound)}</li>}
+            <li>{cop.format(routeCost ?? 0)} al día por vehículo × {routeDayCount} día(s) × {count} vehículo(s)</li>
+          </ul>
+        </div>}
         {totals && <p><strong>{cop.format(totals.total)} total estimado</strong> · {cop.format(totals.unitCost)} por vehículo</p>}
         <button type="button" className="action-btn-primary" disabled={!totals || !validRow} onClick={() => {
           if (count === null || !totals || !validRow) return;
@@ -462,6 +470,13 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
       </div>
     </fieldset>
   </section>;
+}
+
+function fareOriginLabel(leg: LegInput) {
+  if (leg.officialRoute) return "Tarifario oficial de taxi";
+  if (leg.historicalFare) return `Promedio registrado · ${leg.source}`;
+  if (leg.source === "urbano") return "Estimación de SIGGY";
+  return `Precio consultado · ${leg.source}`;
 }
 
 function transportPointLabel(point: MapLocation) {

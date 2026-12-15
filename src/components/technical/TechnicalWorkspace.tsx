@@ -90,7 +90,7 @@ export interface TechnicalWorkspaceFocus {
   request: string;
   tab?: "operation" | "observations";
   quoteId?: string;
-  newProject?: { title: string; company: string; arl: string; endDate: string; scope: string; onOpened?: () => void };
+  newProject?: { title: string; company: string; companyNit?: string; arl: string; endDate: string; scope: string; onOpened?: () => void };
   observationId?: string;
   assignmentId?: string;
   reviewSection?: "execution" | "documents";
@@ -548,6 +548,7 @@ export function TechnicalWorkspace({
       initial: {
         ...emptyTechnicalItem("create", null, actor),
         origin: "quotation",
+        ...(technicalSimulation && quote.propuesta_tecnica_payload.modalidad_simulada === "single" ? { kind: "single" } : {}),
         quoteId: quote.id,
         quoteReference: quote.codigo_consecutivo,
         company: quote.empresa_nombre,

@@ -1,5 +1,5 @@
 import { captureAccountGuard } from "../lib/accountStorage";
-import { technicalSimulation } from "../lib/technicalSimulationMode";
+import { practiceServices, technicalSimulation } from "../lib/technicalSimulationMode";
 import type { QuotationOperatingItem } from "../../supabase/functions/_shared/technicalQuotationSource.ts";
 import {
   getRuntimeConfig,
@@ -316,6 +316,14 @@ export async function readTechnicalNotification(id: string | null) {
 export async function getTechnicalWorkspace(
   id: string,
 ): Promise<TechnicalEnvelope> {
+  if (technicalSimulation) {
+    const guard = captureAccountGuard();
+    const saved = await readLocalRecord<TechnicalEnvelope>(PREFIX + id);
+    guard();
+    if (!saved) throw new Error("El proyecto de prueba ya no está disponible en este navegador.");
+    validateTechnicalWorkspace(saved.data);
+    return saved;
+  }
   const guard = captureAccountGuard(),
     { record } = await request<{ record: TechnicalEnvelope }>({
       action: "get",
@@ -351,6 +359,16 @@ export type TechnicalQuotationEntry = { aceptacion_confirmada?: boolean } & Pick
 export async function loadTechnicalEntries(
   input: TechnicalListQuery = {},
 ): Promise<TechnicalPage<TechnicalQuotationEntry>> {
+  if (technicalSimulation) {
+    const guard = captureAccountGuard();
+    const [entries, received] = await Promise.all([practiceServices().simulationEntries(), loadLocalTechnicalQuoteIds()]);
+    guard();
+    return {
+      ...technicalLocalPage("entries", entries.filter((entry) => !received.has(entry.id)), input,
+        (entry) => entry.creado_en || "1970-01-01T00:00:00Z", (entry) => entry.id),
+      warning: "", source: "local",
+    };
+  }
   const guard = captureAccountGuard(),
     query = technicalListQuery("entries", input),
     result = await request<{
@@ -703,6 +721,10 @@ export async function commitTechnicalCommand(
           command = { type: "document", item: materialized };
           data = applyTechnicalCommand(original?.data || null, command, actor);
         }
+      }
+      if (technicalSimulation) {
+        await practiceServices().validateSimulatedService(data);
+        guard();
       }
       const commands = [...(original?.pending || []), command];
       let record: TechnicalEnvelope;

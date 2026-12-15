@@ -10,7 +10,7 @@ interface Props {
   facilitators: FacilitadorConPila[];
   events: LudicaCalendarEvent[];
   onOpenEvent: (event: LudicaCalendarEvent) => void;
-  onOpenBilling?: () => void;
+  onOpenBilling?: (billId: string) => void;
   onOpenPila?: () => void;
 }
 
@@ -49,7 +49,7 @@ export function OperationalHealthSummary({
     items.push({
       id: "cobros-personales", category: "Cobros", title: "Corrige tus cuentas de cobro",
       detail: "Cuentas devueltas o con detalles por completar · " + tasks.billsToCorrect.length,
-      actionLabel: "Abrir mis cuentas", onAction: onOpenBilling,
+      actionLabel: "Abrir cuenta por corregir", onAction: () => onOpenBilling(tasks.billsToCorrect[0].id),
     });
   }
   if (items.length === 0) return null;

@@ -339,6 +339,19 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
           })}
         </ul>}
         {message && <p role="status">{message}</p>}
+        {(personnelRows.length > 0 || transportRows.length > 0) && <details className="surface-card panel-body" open={!current.reviewed}>
+          <summary>Confirmar cantidades y costos de personal y transporte</summary>
+          <ul>{[...personnelRows, ...transportRows].map(row => (
+            <li key={row.id}>
+              <strong>{row.description || kindLabels[row.kind]}</strong> · {
+                budgetRowHasPendingPrice(row) ? "Pendiente de completar o confirmar"
+                  : row.kind === "personal" && row.staff?.minutes && row.staff.hourlyRate !== null
+                    ? `${row.quantity} persona(s) × ${formatPersonnelDuration(row.staff.minutes)} × ${cop.format(row.staff.hourlyRate)}/h = ${cop.format((row.quantity ?? 0) * (row.unitCost ?? 0))}`
+                    : `${row.quantity} unidad(es) × ${cop.format(row.unitCost ?? 0)} = ${cop.format((row.quantity ?? 0) * (row.unitCost ?? 0))}`
+              }
+            </li>
+          ))}</ul>
+        </details>}
         <footer className="quote-budget-summary">
           <dl>
             {current.rows.some(row => row.kind === "personal") && <div><dt>Personal</dt><dd>{current.rows.some(row => row.kind === "personal" && row.quantity !== null && row.unitCost !== null) ? cop.format(financial.subtotalHonorarios) : "Por estimar"}</dd></div>}

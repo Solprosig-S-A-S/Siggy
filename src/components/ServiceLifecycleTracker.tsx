@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { canAccessModule, canUseLine, type AppRole } from "../../supabase/functions/_shared/accessControl.ts";
 import type { ActiveModule } from "../lib/moduleNavigation";
 import type {
@@ -8,6 +8,11 @@ import type {
 } from "../types/enterprise";
 import type { BandejaCorreoOperacionesRecord } from "../services/supabaseRepository";
 import type { LudicaCalendarEvent } from "../services/ludicaCalendarService";
+import { bogotaDate, bogotaTime } from "../services/ludicaCalendarService";
+import { linkedServiceVisits, serviceVisitProgress } from "../lib/serviceProgress";
+import { loadSchedulingRequests } from "../services/schedulingRequestService";
+import { ServiceWarehouseAndBilling } from "./ServiceWarehouseAndBilling";
+import { QuotationAcceptances } from "./QuotationAcceptances";
 
 interface Props {
   role: AppRole;
@@ -23,7 +28,7 @@ interface Props {
   onOpenLogistics?: (quoteId: string) => void;
 }
 
-type StageKey = "COTIZADA" | "DESPACHADA" | "AGENDADA" | "EJECUTADA" | "AUDITADA";
+type StageKey = "COTIZADA" | "DESPACHADA" | "ACEPTADA" | "AGENDADA" | "EJECUTADA" | "AUDITADA";
 
 interface StageInfo {
   key: StageKey;
@@ -44,14 +49,17 @@ interface TrackedService {
   linkedEventId: string | null;
   linkedTechnicalWorkspaceId: string | null;
   linkedTechnicalAssignmentId: string | null;
+  visits: LudicaCalendarEvent[];
+  pendingReason: string;
+  nextOwner: string;
 }
 
 const STAGE_FILTER_OPTIONS: Array<{ id: "ALL" | StageKey; label: string }> = [
   { id: "ALL", label: "Todos" },
-  { id: "COTIZADA", label: "En cotización" },
-  { id: "DESPACHADA", label: "Enviados" },
-  { id: "AGENDADA", label: "Agendados" },
-  { id: "EJECUTADA", label: "Ejecutados" },
+  { id: "DESPACHADA", label: "Por enviar" },
+  { id: "ACEPTADA", label: "Por aceptar" },
+  { id: "AGENDADA", label: "Por agendar" },
+  { id: "EJECUTADA", label: "Por ejecutar" },
   { id: "AUDITADA", label: "Auditados" },
 ];
 
@@ -71,27 +79,26 @@ export function ServiceLifecycleTracker({
   const [query, setQuery] = useState("");
   const [stageFilter, setStageFilter] = useState<"ALL" | StageKey>("ALL");
   const [expanded, setExpanded] = useState(false);
+  const [openServiceId, setOpenServiceId] = useState<string | null>(null);
+  const [acceptedCodes, setAcceptedCodes] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    let active = true;
+    const refresh = () => {
+      void loadSchedulingRequests().then(result => {
+        if (active && !result.error) {
+          setAcceptedCodes(new Set(result.orders.filter(row => row.technicalPlanning).map(row => row.consecutivo_siggy)));
+        }
+      }).catch(() => {});
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => { active = false; window.removeEventListener("focus", refresh); };
+  }, []);
 
   const trackedServices = useMemo<TrackedService[]>(() => {
     const dispatchByCode = new Map<string, BandejaCorreoOperacionesRecord>();
     for (const item of dispatches) {
       if (item.consecutivo_cotizacion) dispatchByCode.set(item.consecutivo_cotizacion, item);
-    }
-
-    const eventsByCode = new Map<string, LudicaCalendarEvent[]>();
-    const eventsByQuoteId = new Map<string, LudicaCalendarEvent[]>();
-    for (const ev of events) {
-      if (ev.status === "cancelled") continue;
-      if (ev.consecutivo_siggy) {
-        const list = eventsByCode.get(ev.consecutivo_siggy) || [];
-        list.push(ev);
-        eventsByCode.set(ev.consecutivo_siggy, list);
-      }
-      if (ev.cotizacion_id) {
-        const list = eventsByQuoteId.get(ev.cotizacion_id) || [];
-        list.push(ev);
-        eventsByQuoteId.set(ev.cotizacion_id, list);
-      }
     }
 
     const orderByCode = new Map<string, OrdenLogisticaRecord>();
@@ -109,36 +116,31 @@ export function ServiceLifecycleTracker({
       .map((quote) => {
         const code = quote.codigo_consecutivo;
         const dispatch = dispatchByCode.get(code);
-        const linkedEvents = [
-          ...(eventsByCode.get(code) || []),
-          ...(eventsByQuoteId.get(quote.id) || []),
-        ];
+        const linkedEvents = linkedServiceVisits(events, quote.id, code);
         const logistics = orderByCode.get(code);
         const audit = auditByCode.get(code);
 
         const isAuditada = Boolean(audit) || quote.estado === "EJECUTADO_AUDITADO";
-        const isEjecutada =
-          isAuditada ||
-          linkedEvents.some((ev) => ev.status === "completed") ||
-          Boolean(quote.acta_asistencia_url) ||
-          Boolean(quote.fotos_campo_urls && quote.fotos_campo_urls.length > 0);
+        const progress = serviceVisitProgress(linkedEvents, isAuditada);
+        const isEjecutada = progress.executed;
         const isAgendada = isEjecutada || linkedEvents.length > 0;
-        const isAccepted = dispatch?.estado_aprobacion_cliente === "APROBADO_POR_CLIENTE";
+        const isAccepted = acceptedCodes.has(code) ||
+          (quote.canal === "PARTICULAR" && dispatch?.estado_aprobacion_cliente === "APROBADO_POR_CLIENTE");
         const isDespachada =
           isAgendada ||
-          Boolean(dispatch) ||
-          quote.estado === "DESPACHADO" ||
-          quote.estado === "APROBADO_LIDER";
+          Boolean(dispatch) || isAccepted ||
+          quote.estado === "DESPACHADO";
 
         const rawStages: Array<{ key: StageKey; label: string; done: boolean }> = [
           { key: "COTIZADA", label: "Cotizada", done: true },
-          { key: "DESPACHADA", label: isAccepted ? "Aceptada" : "Enviada", done: isDespachada },
+          { key: "DESPACHADA", label: "Enviada", done: isDespachada },
+          { key: "ACEPTADA", label: isAccepted ? "Aceptada" : isAgendada ? "Por verificar" : "Aceptación", done: isAccepted },
           { key: "AGENDADA", label: "Agendada", done: isAgendada },
           { key: "EJECUTADA", label: "Ejecutada", done: isEjecutada },
           { key: "AUDITADA", label: "Auditada", done: isAuditada },
         ];
 
-        const firstPendingIndex = rawStages.findIndex((s) => !s.done);
+        const firstPendingIndex = rawStages.findIndex((s) => !s.done && !(s.key === "ACEPTADA" && isAgendada));
         const currentIndex = firstPendingIndex === -1 ? rawStages.length - 1 : firstPendingIndex;
 
         const stages: StageInfo[] = rawStages.map((s, idx) => ({
@@ -151,21 +153,36 @@ export function ServiceLifecycleTracker({
 
         let nextActionLabel = "Abrir cotización";
         let nextModule: ActiveModule = "COTIZADOR_TRI_PANEL";
+        let nextOwner = "Coordinación de la línea";
+        let pendingReason = "Revisa el presupuesto y la versión que se va a enviar.";
 
         if (!isDespachada) {
           nextActionLabel = "Revisar y enviar";
           nextModule = "COTIZADOR_TRI_PANEL";
+        } else if (!isAccepted && !isAgendada) {
+          nextActionLabel = "Revisar aceptación";
+          nextOwner = quote.canal === "ARL_SURA" ? "Cliente y ARL" : "Cliente";
+          pendingReason = "La aceptación completa todavía no está confirmada en el expediente.";
         } else if (!isAgendada) {
           nextActionLabel = isTechnical ? "Abrir Línea B" : "Programar en agenda";
+          pendingReason = "Falta confirmar la asignación, el horario y la ubicación de la visita.";
           nextModule = isTechnical && canAccessModule(role, "TECNICA_CONSULTORIA_SST")
             ? "TECNICA_CONSULTORIA_SST"
             : "LUDICA_ESTUDIO_PEDAGOGICO";
         } else if (!isEjecutada) {
-          nextActionLabel = "Ver en agenda";
-          nextModule = "LUDICA_ESTUDIO_PEDAGOGICO";
-        } else if (!isAuditada && canAccessModule(role, "OPERACIONES_PILA_AUDITORIA")) {
+          nextActionLabel = "Abrir visita pendiente";
+          nextModule = progress.next?.technical_workspace_id && canAccessModule(role, "TECNICA_CONSULTORIA_SST")
+            ? "TECNICA_CONSULTORIA_SST" : "LUDICA_ESTUDIO_PEDAGOGICO";
+          nextOwner = progress.next?.assigned_worker_name || "Coordinación de la línea";
+          pendingReason = `${progress.completed} de ${linkedEvents.length} visitas completadas.`;
+        } else if (!isAuditada) {
           nextActionLabel = "Auditar cierre";
           nextModule = "OPERACIONES_PILA_AUDITORIA";
+          nextOwner = "Operaciones";
+          pendingReason = "Las visitas están completas. Falta la revisión del cierre.";
+        } else {
+          nextOwner = "Operaciones";
+          pendingReason = "El cierre figura auditado. Consulta la trazabilidad de cobros del expediente.";
         }
 
         const logisticsDone = logistics?.estado_logistica === "ENTREGADO_EN_PLANTA";
@@ -175,8 +192,8 @@ export function ServiceLifecycleTracker({
             : "Logística en curso"
           : null;
 
-        const primaryEvent = linkedEvents[0] ?? null;
-        const techEvent = linkedEvents.find((ev) => ev.technical_workspace_id) ?? null;
+        const primaryEvent = progress.next;
+        const techEvent = primaryEvent?.technical_workspace_id ? primaryEvent : linkedEvents.find(ev => ev.technical_workspace_id);
 
         return {
           quote,
@@ -187,12 +204,15 @@ export function ServiceLifecycleTracker({
           logisticsLabel,
           logisticsDone,
           isAccepted,
+          visits: linkedEvents,
+          nextOwner,
+          pendingReason,
           linkedEventId: primaryEvent?.id ?? null,
           linkedTechnicalWorkspaceId: techEvent?.technical_workspace_id ?? null,
           linkedTechnicalAssignmentId: techEvent?.technical_assignment_id ?? null,
         };
       });
-  }, [role, quotes, dispatches, events, orders, auditPackages]);
+  }, [role, quotes, dispatches, events, orders, auditPackages, acceptedCodes]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -200,7 +220,7 @@ export function ServiceLifecycleTracker({
       if (stageFilter !== "ALL") {
         const activeStage = item.stages.find((s) => s.current)?.key;
         if (stageFilter === "AUDITADA") {
-          if (item.completedCount < 5) return false;
+          if (!item.stages.find(stage => stage.key === "AUDITADA")?.done) return false;
         } else if (activeStage !== stageFilter) {
           return false;
         }
@@ -282,7 +302,7 @@ export function ServiceLifecycleTracker({
               }
             };
             const openStage = (stageKey: StageKey) => {
-              if (stageKey === "COTIZADA" || stageKey === "DESPACHADA") {
+              if (stageKey === "COTIZADA" || stageKey === "DESPACHADA" || stageKey === "ACEPTADA") {
                 onOpenQuote(quote);
               } else if (stageKey === "AGENDADA" || stageKey === "EJECUTADA") {
                 if (linkedEventId && onOpenEvent) {
@@ -366,14 +386,36 @@ export function ServiceLifecycleTracker({
                 </ol>
 
                 <div className="service-lifecycle-actions">
+                  <p><strong>{item.nextOwner}</strong> · {item.pendingReason}</p>
+                  <button type="button" className="action-btn-outline" aria-expanded={openServiceId === quote.id}
+                    onClick={() => setOpenServiceId(openServiceId === quote.id ? null : quote.id)}>
+                    {openServiceId === quote.id ? "Cerrar expediente" : "Ver expediente"}
+                  </button>
                   <button
                     type="button"
                     className="action-btn-outline"
+                    disabled={!canAccessModule(role, nextModule)}
                     onClick={() => openTarget(nextModule)}
                   >
                     {nextActionLabel}
                   </button>
                 </div>
+                {openServiceId === quote.id && <div className="surface-card panel-body" style={{ gridColumn: "1 / -1" }}>
+                  <h3>Expediente de {quote.codigo_consecutivo}</h3>
+                  <p>{item.isAccepted ? "Aceptación confirmada" : "Aceptación por verificar"} · {logisticsLabel || "Sin despacho vinculado"}</p>
+                  <p>Soportes de campo · {quote.acta_asistencia_url ? "Acta registrada" : "Acta pendiente"} · {quote.fotos_campo_urls?.length || 0} foto(s)</p>
+                  {canAccessModule(role, "OPERACIONES_PILA_AUDITORIA") && stages.find(stage => stage.key === "DESPACHADA")?.done &&
+                    <QuotationAcceptances key={quote.id} code={quote.codigo_consecutivo} requiresArl={quote.canal === "ARL_SURA"} />}
+                  {item.visits.length ? <ul>{item.visits.map(visit => <li key={visit.id}>
+                    <strong>{visit.title}</strong> · {bogotaDate(new Date(visit.start_time))} · {bogotaTime(visit.start_time)}–{bogotaTime(visit.end_time)} · {visit.assigned_worker_name || "Responsable pendiente"}
+                    {visit.technical_workspace_id && canAccessModule(role, "TECNICA_CONSULTORIA_SST")
+                      ? <button type="button" className="action-btn-outline" onClick={() => onOpenTechnicalQuote?.(quote.id, visit.technical_workspace_id, visit.technical_assignment_id)}>Abrir en Técnica</button>
+                      : canAccessModule(role, "LUDICA_ESTUDIO_PEDAGOGICO") &&
+                        <button type="button" className="action-btn-outline" onClick={() => onOpenEvent?.(visit.id)}>Abrir en Agenda</button>}
+                  </li>)}</ul> : <p>Sin visitas vinculadas.</p>}
+                  {canAccessModule(role, "OPERACIONES_PILA_AUDITORIA") &&
+                    <ServiceWarehouseAndBilling key={quote.id} code={quote.codigo_consecutivo} visits={item.visits} />}
+                </div>}
               </li>
             );
           })}

@@ -24,6 +24,9 @@ export function QuotationAcceptances({ code, requiresArl }: { code: string; requ
         if (disposed) return;
         assertAccount();
         if (result.error) throw new Error(result.error.message);
+        if (!result.data || !Array.isArray(result.data.responses)) {
+          throw new Error("El servidor no devolvió el historial de aceptación completo.");
+        }
         setHistory(result.data);
       } catch (failure) {
         if (!disposed) setError(failure instanceof Error ? failure.message : "No se pudo consultar la aceptación.");

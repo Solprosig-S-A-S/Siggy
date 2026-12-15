@@ -1,0 +1,325 @@
+.service-sheet {
+  --grid: var(--border-hairline, #ced9e6);
+  --paper: var(--bg-surface, white);
+  --tint: var(--bg-surface-subtle, #f4f7fa);
+  grid-column: 1 / -1;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  background: var(--paper);
+  color: var(--ink-primary);
+  border: 1px solid var(--grid);
+  border-radius: 8px;
+  margin-block: 12px;
+  font-size: 13px;
+}
+.service-sheet * {
+  box-sizing: border-box;
+}
+.service-book,
+.sheet-body {
+  padding: clamp(12px, 1.5vw, 24px);
+}
+.service-sheet fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+.service-sheet.service-book fieldset {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: block;
+}
+.service-book > .sheet-tools:first-child {
+  margin-top: 0;
+}
+.sheet-tools input[type="search"] {
+  width: min(290px, 100%);
+}
+.service-sheet .sheet-tools label {
+  font-size: 12px;
+}
+.service-book .sheet-tools {
+  align-items: end;
+}
+.service-book .sheet-tools h3 {
+  align-self: center;
+}
+.service-book .sheet-summary {
+  border-left: 3px solid #16786d;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+}
+.service-book .sheet-summary span {
+  line-height: 1.5;
+}
+.service-book .sheet-scroll :is(th, td) {
+  font-family: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 95px;
+}
+.service-book .sheet-scroll td:has(input, select) {
+  min-width: 110px;
+  vertical-align: middle;
+}
+.service-book .sheet-scroll :is(th, td):last-child {
+  min-width: 90px;
+}
+.service-book .sheet-scroll td:has(input[aria-label="Actividad puntual"]) {
+  min-width: 165px;
+}
+.service-book .sheet-scroll table {
+  min-width: 830px;
+}
+.service-book .sheet-scroll tr:nth-child(even) {
+  background: var(--tint);
+}
+.service-book .sheet-scroll td:has(input, select) {
+  background: var(--paper);
+}
+.service-book .sheet-scroll th {
+  color: var(--ink-primary);
+}
+.service-book .sheet-scroll th:first-child {
+  left: 0;
+  z-index: 3;
+}
+.service-book .sheet-scroll td:first-child {
+  max-width: 280px;
+}
+.service-book .sheet-scroll td button {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.service-book .sheet-notice {
+  margin-block: 10px;
+  border-left-color: #127266;
+}
+.service-book .sheet-error {
+  position: sticky;
+  top: 76px;
+  z-index: 5;
+  box-shadow: 0 2px 8px #102a4314;
+}
+.service-sheet button,
+.service-sheet input,
+.service-sheet select,
+.service-sheet textarea {
+  padding: 8px 10px;
+  border: 1px solid var(--grid);
+  color: inherit;
+  background: var(--paper);
+  font: inherit;
+  border-radius: 4px;
+  min-height: 36px;
+  min-width: 0;
+  max-width: 100%;
+}
+.service-sheet textarea {
+  min-height: 70px;
+  resize: vertical;
+}
+.service-sheet button {
+  font-weight: 600;
+  cursor: pointer;
+}
+.service-sheet button:hover:not(:disabled),
+.service-sheet summary:hover {
+  background: var(--tint);
+  color: var(--ink-primary);
+}
+.service-sheet :disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+.service-sheet :focus-visible {
+  outline: 2px solid #2771b8;
+  outline-offset: -2px;
+}
+.service-sheet .sheet-toggle {
+  display: flex;
+  width: 100%;
+  border: 0;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  font-size: 15px;
+  gap: 12px;
+  text-align: left;
+}
+.sheet-toggle span {
+  font-size: 13px;
+  font-weight: 500;
+}
+.service-sheet label {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  font-weight: 600;
+  min-width: 0;
+}
+.service-sheet label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+}
+.service-sheet input[type="checkbox"] {
+  min-height: 16px;
+}
+.sheet-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  align-items: end;
+  gap: 12px;
+  margin: 12px 0;
+}
+.sheet-wide {
+  grid-column: 1 / -1;
+}
+.sheet-tools,
+.sheet-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+.sheet-tools h2,
+.sheet-tools h3 {
+  margin: 0 auto 0 0;
+}
+.sheet-summary {
+  background: var(--tint);
+  padding: 12px 16px;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-summary span {
+  overflow-wrap: anywhere;
+}
+.sheet-summary strong,
+.sheet-tabs small,
+.sheet-scroll small {
+  display: block;
+  margin-top: 3px;
+}
+.sheet-summary strong {
+  font-size: 15px;
+}
+.sheet-party,
+.sheet-edit,
+.service-sheet details {
+  padding: 12px;
+  border: 1px solid var(--grid);
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}
+.sheet-party button,
+.sheet-party span {
+  margin: 4px 8px;
+}
+.service-sheet summary {
+  font-weight: 650;
+  cursor: pointer;
+}
+.sheet-tabs,
+.sheet-scroll {
+  overflow: auto;
+  max-width: 100%;
+  scrollbar-width: thin;
+}
+.sheet-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--grid);
+  gap: 4px;
+}
+.sheet-tabs button {
+  flex: 0 0 auto;
+  text-align: left;
+  max-width: 300px;
+  overflow-wrap: anywhere;
+  border-bottom: 3px solid transparent;
+}
+.sheet-tabs button[aria-pressed="true"] {
+  border-bottom-color: #00877a;
+  background: var(--tint);
+}
+.sheet-tabs small {
+  font-weight: 400;
+}
+.sheet-scroll {
+  border: 1px solid var(--grid);
+  max-height: 56vh;
+}
+.sheet-scroll table {
+  width: 100%;
+  border-spacing: 0;
+  border-collapse: separate;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.sheet-scroll th,
+.sheet-scroll td {
+  border-right: 1px solid var(--grid);
+  border-bottom: 1px solid var(--grid);
+  text-align: left;
+  padding: 9px;
+  white-space: nowrap;
+}
+.sheet-scroll th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--tint);
+}
+.sheet-scroll td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--paper);
+}
+.sheet-scroll td:has(input, select) {
+  padding: 0;
+}
+.sheet-scroll td input,
+.sheet-scroll td select {
+  width: 100%;
+  min-width: 145px;
+  max-width: 270px;
+  border: none;
+  border-radius: 0;
+  font-weight: 400;
+}
+.sheet-scroll td input[type="number"],
+.sheet-scroll td input[type="time"] {
+  min-width: 95px;
+  max-width: 135px;
+}
+.sheet-scroll td input[type="number"] {
+  text-align: right;
+}
+.sheet-scroll tr:focus-within td {
+  background: var(--tint);
+}
+.service-sheet .sheet-primary {
+  background: #12685e;
+  color: white;
+  border-color: #12685e;
+}
+.sheet-notice,
+.service-sheet [role="alert"] {
+  padding: 10px;
+  border-left: 3px solid #ba7515;
+  background: var(--tint);
+}
+@media (max-width: 640px) {
+  .sheet-scroll td:first-child {
+    position: static;
+  }
+  .sheet-tools > label {
+    width: 100%;
+  }
+}

@@ -2,6 +2,7 @@ import { requireAccess, AccessError } from "../_shared/authorization.ts";
 import { handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
 import { readRequestText } from "../_shared/requestBody.ts";
 import { sendLogisticsNotice } from "../_shared/logisticsMail.ts";
+import { requestCompanyDetails } from "../_shared/companyRequest.ts";
 
 import { draftTeamsMinutes } from "../_shared/teamsMinutes.ts";
 import { sendAccessPacket } from "../_shared/accessMail.ts";
@@ -13,6 +14,9 @@ Deno.serve(async request => {
   try {
     const { admin, client, user } = await requireAccess(request, ["admin_operaciones", "gerencia_general"]);
     const input = JSON.parse(await readRequestText(request, 7_100_000));
+    if (input?.action === "request_company_details" && typeof input.id === "string" && /^[a-f0-9-]{36}$/i.test(input.id)) {
+      return await requestCompanyDetails(admin, input.id);
+    }
     if (input?.action === "preview_access" || input?.action === "send_access") return await sendAccessPacket(admin, user.id, input);
     if (input?.action === "teams_minutes") {
       if (typeof input.quoteId !== "string" || !/^[a-f0-9-]{36}$/i.test(input.quoteId)) {

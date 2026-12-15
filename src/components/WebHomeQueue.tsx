@@ -5,7 +5,7 @@ import type { ActiveModule } from "../lib/moduleNavigation";
 import type { FacilitadorConPila, OrdenLogisticaRecord } from "../types/enterprise";
 
 type HomeSection = "PILA_OCR" | "CUENTAS_COBRO" | "TECHNICAL_PROJECTS";
-export type HomeSectionRequest = { section: HomeSection; eventId?: string };
+export type HomeSectionRequest = { section: HomeSection; eventId?: string; billId?: string };
 interface Props {
   role: AppRole;
   identityId: string;
@@ -13,9 +13,9 @@ interface Props {
   facilitators: FacilitadorConPila[];
   orders: OrdenLogisticaRecord[];
   enterpriseLoaded: boolean;
-  onOpen: (module: ActiveModule, section?: HomeSection, notification?: TechnicalNotification) => void;
+  onOpen: (module: ActiveModule, section?: HomeSection, notification?: TechnicalNotification, billId?: string) => void;
 }
-type Counts = { scheduling?: number; billing?: number; technical?: number; firstTechnical?: TechnicalNotification };
+type Counts = { scheduling?: number; billing?: number; firstBillId?: string; technical?: number; firstTechnical?: TechnicalNotification };
 
 export function WebHomeQueue({ role, identityId, facilitatorId, facilitators, orders, enterpriseLoaded, onOpen }: Props) {
   const external = role === "facilitador_externo";
@@ -35,7 +35,8 @@ export function WebHomeQueue({ role, identityId, facilitatorId, facilitators, or
     if (operations || external) tasks.push(import("../services/cuentasCobroService").then(async ({ CuentasCobroService }) => {
       const claims = await CuentasCobroService.getCuentasCobro(external ? facilitatorId || identityId : undefined);
       const statuses = external ? ["DEVUELTA", "REQUIERE_DETALLES"] : ["RADICADA", "EN_REVISION"];
-      return { billing: claims.filter(row => statuses.includes(row.estado)).length };
+      const pending = claims.filter(row => statuses.includes(row.estado));
+      return { billing: pending.length, firstBillId: pending[0]?.id };
     }));
     if (technical) tasks.push(import("../services/technicalWorkflowService").then(async ({ loadTechnicalNotifications }) => {
       const { notifications } = await loadTechnicalNotifications();
@@ -50,7 +51,7 @@ export function WebHomeQueue({ role, identityId, facilitatorId, facilitators, or
     return () => { active = false; };
   }, [external, operations, technical, role, identityId, facilitatorId, revision]);
 
-  const cards: Array<{ label: string; count?: number; module: ActiveModule; section?: HomeSection; notification?: TechnicalNotification }> = [];
+  const cards: Array<{ label: string; count?: number; module: ActiveModule; section?: HomeSection; notification?: TechnicalNotification; billId?: string }> = [];
   if (!external) cards.push({ label: "Solicitudes por agendar", count: remote?.counts.scheduling, module: "LUDICA_ESTUDIO_PEDAGOGICO" });
   if (operations || external) {
     const pila = external ? facilitators.filter(person => person.id === facilitatorId || person.user_id === identityId) : facilitators;
@@ -59,7 +60,7 @@ export function WebHomeQueue({ role, identityId, facilitatorId, facilitators, or
         : Boolean(person.soporte_pago_url && !person.verificado_por_operaciones)).length : undefined,
       module: external ? "FACILITADOR_PORTAL" : "OPERACIONES_PILA_AUDITORIA", section: "PILA_OCR" });
     cards.push({ label: external ? "Cuentas por corregir" : "Cuentas por revisar", count: remote?.counts.billing,
-      module: external ? "FACILITADOR_PORTAL" : "OPERACIONES_PILA_AUDITORIA", section: "CUENTAS_COBRO" });
+      module: external ? "FACILITADOR_PORTAL" : "OPERACIONES_PILA_AUDITORIA", section: "CUENTAS_COBRO", billId: remote?.counts.firstBillId });
   }
   if (technical) cards.push({ label: "Avisos de entregables por leer", count: remote?.counts.technical,
     module: external ? "FACILITADOR_PORTAL" : "TECNICA_CONSULTORIA_SST", section: "TECHNICAL_PROJECTS", notification: remote?.counts.firstTechnical });
@@ -72,7 +73,7 @@ export function WebHomeQueue({ role, identityId, facilitatorId, facilitators, or
     <header><h2>Pendientes de tu perfil</h2>
       <button type="button" className="action-btn-outline" disabled={!remote} onClick={() => { setRemote(null); setRevision(value => value + 1); }}>Actualizar</button>
     </header>
-    <div className="home-work-queue-grid">{cards.map(card => <button key={card.label} type="button" onClick={() => onOpen(card.module, card.section, card.notification)}>
+    <div className="home-work-queue-grid">{cards.map(card => <button key={card.label} type="button" onClick={() => onOpen(card.module, card.section, card.notification, card.billId)}>
       <span>{card.label}</span>
       <strong>{card.count ?? (remote ? "Sin datos" : "…")}</strong>
     </button>)}</div>

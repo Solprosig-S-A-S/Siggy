@@ -14,11 +14,20 @@ En PowerShell puede utilizarse `npm.cmd` en lugar de `npm`. `npm run build` gene
 
 ### Simulador de Línea Técnica
 
-Ejecuta `npm.cmd run tecnica:simular` y abre [Línea Técnica de prueba](http://127.0.0.1:5194/). Los botones generan una cotización técnica aprobada, un pase de Línea A desde Agenda o una orden ARL que abre el formulario de alta. Para las dos primeras, pulsa **Recibir y planificar** en **Entradas comerciales por recibir**.
+Ejecuta `npm.cmd run tecnica:simular` y abre [Línea Técnica de prueba](http://127.0.0.1:5194/). Los botones generan una cotización técnica aprobada, un pase de Línea A desde Agenda, una orden ARL o un caso con caja de compensación. Usa solo información y archivos ficticios.
+
+- **Caja de compensación y usuaria** abre la recepción en **Planeación por cliente**. Elige la vigencia y pulsa **Recibir y planificar**. La caja paga y la usuaria recibe. Son cuatro horas de duración con dos personas, ocho horas de equipo y $1.000.000 de recursos. Los porcentajes e importes del ejemplo son ficticios.
+- **Preparar pase de Línea A** permite crear un caso desde cero. Selecciona o registra las empresas, define el alcance y completa base, IVA, retención, duración, horas del equipo y recurso. Al confirmar se simula la aceptación y aparece la entrada para recibirla en Técnica. Si sales antes de recibirla, recupérala desde **Recibir un pase autorizado de Línea A → Consultar entradas**.
+- En la hoja puedes crear órdenes, prever obsequios y gastos, reservar imprevistos, distribuir horas entre consultores y registrar cobros y pagos. **Abrir expediente y cronograma** lleva al mismo proyecto en **Operación técnica**. Cada pase puede recibirse una sola vez entre ambas vistas.
+- Para probar el alta manual, abre **Planeación por cliente → + Proyecto o servicio directo → Abrir directorio**. Crea o selecciona una empresa y, si corresponde, un pagador distinto. Después de crear el servicio, abre su ficha para confirmar base, IVA, retención, horas y recursos. La aprobación de empresa y la solicitud de datos son simuladas. Los documentos se guardan por empresa en este navegador.
 
 La práctica usa los formularios, cálculos, validaciones y exportaciones de Línea Técnica con un perfil ficticio de Dirección. Puedes continuar en el mismo navegador. Agenda y Bodega muestran una vista previa del pase. La sincronización con Supabase y Flutter, las revisiones externas y el correo requieren el entorno conectado de SIGGY.
 
 `npm.cmd run tecnica:empaquetar` genera `tmp/technical-simulation-package/`. Copia esa carpeta completa para usarla por separado. Con Python 3 instalado, ejecuta **Abrir simulador.cmd** y abre la misma dirección local. El paquete funciona por su cuenta y mantiene los casos existentes si usas el mismo navegador y la misma dirección.
+
+La configuración `scripts/technical-simulation.wrangler.jsonc` apunta exclusivamente a los archivos de ese paquete y al Worker de pruebas. El sitio de pruebas y la versión local tienen almacenes de navegador independientes. Cambiar de dispositivo, perfil o dirección no transfiere los datos.
+
+Para verificar la planeación en Chrome, instala la herramienta aislada con `npm install --prefix tmp/siggy-browser-test --no-save --ignore-scripts playwright-core@1.65.2`. Con el simulador en marcha en el puerto 5194, ejecuta `node scripts/check-technical-simulation.mjs`. Se usa un perfil temporal con datos ficticios.
 
 ## Verificación
 

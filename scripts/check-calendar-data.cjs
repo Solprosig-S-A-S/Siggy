@@ -111,6 +111,18 @@ function load(relative) {
   assert.deepEqual(tasks.overdue.map(event => event.id), ["propia", "por-ficha"]);
   assert.deepEqual(tasks.billsToCorrect.map(bill => bill.id), ["mía", "histórica"]);
   assert.equal(tasks.missingPila, false);
+  const { linkedServiceVisits, serviceVisitProgress } = load("src/lib/serviceProgress.ts");
+  const scheduled = { id: "pendiente", start_time: "2026-12-14T15:00:00Z", cotizacion_id: "cot-1", consecutivo_siggy: "COT-1", status: "scheduled" };
+  const completed = { ...scheduled, id: "completada", start_time: "2026-12-10T15:00:00Z", cotizacion_id: null, status: "completed" };
+  const linked = linkedServiceVisits([
+    scheduled, completed, scheduled,
+    { ...scheduled, id: "otra-cotización", cotizacion_id: "cot-2" },
+    { ...scheduled, id: "cancelada-2", status: "cancelled" },
+  ], "cot-1", "COT-1");
+  assert.deepEqual(linked.map(visit => visit.id), ["completada", "pendiente"]);
+  assert.equal(serviceVisitProgress(linked, false).executed, false);
+  assert.equal(serviceVisitProgress(linked, false).next.id, "pendiente");
+  assert.equal(serviceVisitProgress([completed], false).executed, true);
   assert.equal(service.bogotaTime("2026-10-29T13:00:00Z"), "08:00");
   const assigned = { ...actual, assigned_worker_id: "registered-person" };
   assert.throws(() => service.validateCalendarEvent({ ...assigned, id: "second" }, [assigned]), /horario/);

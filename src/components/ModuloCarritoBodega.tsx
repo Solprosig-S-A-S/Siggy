@@ -998,7 +998,9 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                                     color: "var(--ink-primary)",
                                   }}
                                 >
-                                  <strong>{it.sku}</strong> ({it.cantidad_solicitada}x)
+                                  <strong>{it.nombre_insumo}</strong> · {it.sku || "Sin código"}
+                                  <br />{it.cantidad_solicitada} previstas · {it.cantidad_despachada ?? "sin registro por línea"} entregadas
+                                  {it.es_retornable && <> · {it.cantidad_devuelta ?? "sin registro por línea"} devueltas</>}
                                 </span>
                               ))}
                             </div>

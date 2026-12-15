@@ -10,7 +10,7 @@ import { BillingAcknowledgment } from "./BillingAcknowledgment";
 // - Exportación directa de la agenda y solicitudes a Excel (.xlsx / .csv).
 // ========================================================================================
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { formatCOPCurrency, getSupabaseClient, isLiveSupabaseConfigured } from "../lib/supabase";
 import { captureAccountGuard, getAccountScope } from "../lib/accountStorage";
 import { resolveStoredFileUrl } from "../services/fileUploadService";
@@ -31,6 +31,7 @@ import {
 import { SupabaseEnterpriseRepository } from "../services/supabaseRepository";
 
 interface ModuloCuentasCobroFacilitadorProps {
+  focusBill?: { billId?: string };
   mode: "OPERACIONES" | "FACILITADOR";
   currentFacilitadorId?: string;
   facilitadores?: FacilitadorConPila[];
@@ -45,6 +46,7 @@ interface ModuloCuentasCobroFacilitadorProps {
 export const ModuloCuentasCobroFacilitador: React.FC<
   ModuloCuentasCobroFacilitadorProps
 > = ({
+  focusBill,
   mode,
   currentFacilitadorId,
   facilitadores = [],
@@ -90,6 +92,21 @@ export const ModuloCuentasCobroFacilitador: React.FC<
 
   // Estados para creación de cuenta de cobro en modo facilitador
   const [isCreatingDraft, setIsCreatingDraft] = useState<boolean>(false);
+  const appliedBillFocus = useRef<typeof focusBill>();
+  const billDetail = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focusBill?.billId || appliedBillFocus.current === focusBill) return;
+    const target = cuentas.find(row => row.id === focusBill.billId);
+    if (!target) return;
+    appliedBillFocus.current = focusBill;
+    setIsCreatingDraft(false);
+    setSelectedCuenta(target);
+  }, [cuentas, focusBill]);
+  useEffect(() => {
+    if (selectedCuenta?.id && selectedCuenta.id === focusBill?.billId && !isCreatingDraft) {
+      billDetail.current?.focus();
+    }
+  }, [selectedCuenta?.id, focusBill, isCreatingDraft]);
   const [draftBanco, setDraftBanco] = useState<string>("");
   const [draftTipoCuenta, setDraftTipoCuenta] = useState<string>("Ahorros");
   const [draftNumeroCuenta, setDraftNumeroCuenta] = useState<string>("");
@@ -1246,6 +1263,8 @@ export const ModuloCuentasCobroFacilitador: React.FC<
           {/* DETALLE COMPLETO DE LA CUENTA DE COBRO SELECCIONADA */}
           {selectedCuenta && !isCreatingDraft && (
             <div
+              ref={billDetail}
+              tabIndex={-1}
               className="surface-card"
               style={{
                 marginTop: 20,

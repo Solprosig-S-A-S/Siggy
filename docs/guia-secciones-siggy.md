@@ -44,13 +44,20 @@ Funciona como tablero ejecutivo de entrada (`MapaProcesosSolprosig`) bajo enfoqu
 - **Procesos de Apoyo**: `Gestión administrativa` (logística, inventario, presupuestos, despachos) y `Gestión humana` (habilitación PILA, consultores, cuentas de cobro).
 - **Salidas (columna derecha)**: `SATISFACCIÓN`, `RESULTADOS` y `Productos y servicios`.
 - **Acciones y métricas en vivo**: incluye botón superior `+ Crear cotización`, visualización de indicadores reales calculados desde `App.tsx` (cotizaciones por línea/canal, ARL distintas, PDFs emitidos, facilitadores habilitados, agenda activa) y objetivos editables por proceso guardados en el navegador (`siggy_process_objectives_v1`).
-- **Pendientes y Seguimiento de servicios (`WebHomeQueue` + `ServiceLifecycleTracker`)**: justo encima del mapa, muestra los pendientes accionables del perfil activo y una vista consolidada de trazabilidad por servicio (`Cotizada → Enviada/Aceptada → Agendada → Ejecutada → Auditada`), con buscador, filtro por etapa, estado logístico y salto directo al módulo correspondiente.
+- **Pendientes y Seguimiento de servicios (`WebHomeQueue` + `ServiceLifecycleTracker`)**: justo encima del mapa, muestra los pendientes accionables del perfil activo y una vista por servicio con buscador y filtro por etapa. Cada fila señala quién tiene el siguiente paso y qué falta para avanzar. **Ver expediente** reúne las citas vinculadas, los responsables y los soportes disponibles. Los perfiles autorizados consultan allí las aceptaciones, los movimientos de bodega y las cuentas de cobro. Una actividad con varias visitas pasa a ejecutada cuando finalizan todas las visitas activas.
 
 **Acceso por rol:** todos los perfiles internos (`Dirección`, `Operaciones`, `Línea A · Lúdica`, `Línea B · Técnica`).
 
 ---
 
 ## 2. Cotizador de Servicios (`Cotizador`)
+
+### Clientes y alcance del servicio
+
+1. Abre el directorio. Selecciona **Cliente directo** si quien paga también recibe el servicio. Para una caja de compensación, ARL, aseguradora u otro intermediario, selecciona **A través de otra empresa** y elige pagador y usuaria por separado. Puedes crear empresas por NIT y escribir otros tipos.
+2. Al seleccionar la usuaria se completan sus datos de contacto. Revisa el tratamiento tributario de la propuesta por separado. El tipo de empresa no fija la tarifa de IVA.
+3. Guarda la cotización y usa **Guardar clientes y alcance** para registrar la modalidad, el tipo de servicio y la descripción. Dirección u Operaciones puede aprobar la empresa y solicitar sus datos por correo. La solicitud se dirige al correo aprobado. Los documentos privados se gestionan por empresa.
+4. En una versión aprobada y sincronizada, Dirección u Operaciones indica la retención sobre la base antes de IVA, las horas totales del equipo y el recurso operativo. El límite es el menor valor entre el presupuesto operativo y la base menos la retención. El IVA se muestra por separado. El pase confirmado queda asociado a esa versión. La aceptación del cliente sigue su curso habitual.
 
 ![Cotizador de servicios](./screenshots/02_cotizador.png)
 
@@ -127,6 +134,16 @@ Módulo dedicado a la gestión pedagógica de dinámicas experienciales y a la p
 ---
 
 ## 5. Línea B · Técnica (`Operación técnica y proyectos`)
+
+En **Planeación por cliente**, abre un proyecto, crea un servicio directo para una empresa guardada o consulta los pases aceptados de Línea A. Para un servicio directo, registra el pagador y los valores autorizados en **Clientes y alcance**. En la hoja puedes agregar órdenes con vigencia, horas y tope por hora, filtrar por mes y revisar los cobros vinculados a cada orden.
+
+En **Previsión de gastos e imprevistos**, distribuye el recurso mensual, reserva imprevistos y detalla insumos, transporte y obsequios. El botón de importación copia las partidas de origen al mes elegido. Revisa las cantidades antes de guardar. El saldo proyectado considera reserva, costos previstos y honorarios comprometidos. El saldo real usa los recursos aprobados y los movimientos pagados.
+
+Registra una fila por consultor y día. **Guardar plan sin asignar** conserva las actividades antes de elegir al equipo. Con **Guardar y asignar**, una capacitación incluida en la oferta puede tener costo interno. La referencia PNP se guarda con las nuevas actividades. Al indicar hora de inicio, la cuenta vinculada y la ubicación permiten crear la visita en la agenda. Para programar más tarde, guarda la asignación sin hora y abre el expediente. Los borradores del presupuesto y de las filas de trabajo se conservan en la pestaña actual por cuenta, perfil, mes y proyecto.
+
+En **Movimientos**, Dirección y Operaciones pueden registrar gastos, facturas, pagos a consultores y recursos adicionales. Si hay órdenes activas, selecciona primero la orden correspondiente. La columna de facturación recoge las facturas vigentes y el importe por cobrar considera las pendientes del mes seleccionado.
+
+La activación requiere la migración `20261215000001_service_clients_and_resources.sql`, la función `quotation-logistics-mail` actualizada y la configuración de correo del servidor. El almacenamiento privado admite PDF, DOCX, XLSX, JPG y PNG de hasta 25 MB por archivo para Dirección y Operaciones.
 
 Módulo especializado (`TechnicalLineModule`) para la gestión técnica y económica de proyectos y servicios de consultoría SST: recepción de órdenes comerciales, presupuestos operativos, liquidación por consultor, programación en calendario, bitácora, entregables y cierre sin mezclar precios comerciales con costos operativos.
 

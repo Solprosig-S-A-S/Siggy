@@ -5,6 +5,7 @@ export function downloadOrOpenBinaryPdf(
   pdfBytes: Uint8Array,
   fileName: string,
   mode: "DOWNLOAD" | "OPEN_TAB" = "DOWNLOAD",
+  target?: Window,
 ): string {
   const safeArrayBuffer = pdfBytes.buffer.slice(
     pdfBytes.byteOffset,
@@ -20,6 +21,8 @@ export function downloadOrOpenBinaryPdf(
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+  } else if (target) {
+    target.location.replace(blobUrl);
   } else {
     window.open(blobUrl, "_blank", "noopener,noreferrer");
   }

@@ -8,6 +8,7 @@ import { canReceiveTechnicalQuote, technicalQuotationSource } from "../../../sup
 import React, { useEffect, useRef, useState } from "react";
 import { CoordinateLocationPicker } from "../CoordinateLocationPicker";
 import { formatCOPCurrency } from "../../lib/supabase";
+import { technicalSimulation } from "../../lib/technicalSimulationMode";
 import { storeAndUploadFile } from "../../services/fileUploadService";
 import type {
   TechnicalActor,
@@ -615,6 +616,7 @@ export function TechnicalRecordForm({
                       setItem((previous) => ({
                         ...previous,
                         sourceTechnical: source,
+                        ...(technicalSimulation ? { kind: quote.propuesta_tecnica_payload.modalidad_simulada === "single" ? "single" : "project" } : {}),
                         quoteId: quote.id,
                         quoteReference: quote.codigo_consecutivo,
                         company: quote.empresa_nombre,

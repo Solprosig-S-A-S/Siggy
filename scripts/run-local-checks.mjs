@@ -47,6 +47,7 @@ const checks = [
   ["Cola de copias Dropbox", process.execPath, ["scripts/check-dropbox-storage-backup.cjs"]],
   ["Envío de copias Dropbox", process.execPath, ["scripts/check-dropbox-worker.cjs"]],
   ["Contratos SQL técnicos y de facilitadores", process.execPath, ["scripts/check-technical-db.cjs"]],
+  ["Clientes y recursos de servicios", process.execPath, ["scripts/check-service-planning.cjs"]],
   ["Privacidad de facilitadores y evaluación", process.execPath, ["scripts/check-facilitator-profiles-db.cjs"]],
 ];
 

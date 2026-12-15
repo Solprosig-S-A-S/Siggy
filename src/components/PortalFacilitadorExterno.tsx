@@ -567,6 +567,7 @@ export const PortalFacilitadorExterno: React.FC<
           <React.Suspense fallback={<p role="status">Cargando cuentas de cobro…</p>}>
           <ModuloCuentasCobroFacilitador
             mode="FACILITADOR"
+            focusBill={homeSection}
             currentFacilitadorId={facilitadorActual.id}
             facilitadores={facilitadores}
             calendarEvents={agendaProgramada}

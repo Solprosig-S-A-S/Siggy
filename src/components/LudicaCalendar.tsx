@@ -189,6 +189,14 @@ export const LudicaCalendar: React.FC<Props> = ({
     order.estado_logistica !== "ENTREGADO_EN_PLANTA") ?? [];
   const scheduleWarnings: string[] = [];
   if (form && (scheduleChanged || placeChanged)) {
+    if (original && scheduleChanged) {
+      const previousMinutes = Math.round((Date.parse(original.end_time) - Date.parse(original.start_time)) / 60_000);
+      const newMinutes = minutes(form.end) - minutes(form.start);
+      if (Number.isFinite(previousMinutes) && newMinutes > 0 && previousMinutes !== newMinutes) {
+        scheduleWarnings.push(`La duración cambia de ${previousMinutes} a ${newMinutes} min. Verifica las horas y el costo de personal antes de confirmar con el cliente.`);
+      }
+    }
+    if (quoteCode && placeChanged) scheduleWarnings.push("Verifica la ruta, el costo de transporte y el acceso de la visita con Operaciones.");
     if (form.facilitatorId) scheduleWarnings.push(scheduleChanged
       ? "Vuelve a confirmar la disponibilidad del facilitador para el nuevo horario."
       : "Comparte la nueva ubicación con el facilitador asignado.");
