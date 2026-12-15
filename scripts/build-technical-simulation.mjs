@@ -14,6 +14,14 @@ await build({
 });
 
 await rename(new URL("technical-simulation.html", site), new URL("index.html", site));
+await writeFile(new URL("_headers", site), [
+  "/*",
+  "  X-Robots-Tag: noindex, nofollow",
+  "  X-Content-Type-Options: nosniff",
+  "  Referrer-Policy: strict-origin-when-cross-origin",
+  "  X-Frame-Options: DENY",
+  "",
+].join("\n"));
 for (const name of ["solprosig-logo.svg", "local-files-sw.js"]) {
   await copyFile(new URL(`public/${name}`, repo), new URL(name, site));
 }
@@ -33,7 +41,10 @@ await writeFile(new URL("LEEME.txt", packageFolder), [
   "Mantén la ventana del servidor abierta durante la prueba. Ciérrala cuando termines.",
   "Los casos de prueba quedan en el navegador y se conservan al volver a esa dirección.",
   "",
-  "Este paquete incluye Línea Técnica y sus entradas ficticias. Funciona sin el servidor web de SIGGY.",
+  "Usa datos y documentos ficticios. Los archivos de empresa se conservan en este navegador.",
+  "Caja de compensación y usuaria abre un pase con 8 horas de equipo y $1.000.000 para distribuir.",
+  "En Planeación por cliente también puedes crear un proyecto o servicio directo y confirmar sus recursos.",
+  "Este paquete funciona sin el servidor web de SIGGY. Las solicitudes de datos se simulan sin enviar correos.",
   "Agenda y Bodega muestran vistas previas locales. Correo, revisión externa y sincronización con Supabase y Flutter pertenecen al entorno conectado.",
   "",
 ].join("\r\n"));

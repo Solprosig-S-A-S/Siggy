@@ -331,6 +331,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
         <React.Suspense fallback={<p role="status">Cargando cuentas de cobro…</p>}>
           <ModuloCuentasCobroFacilitador
           mode="OPERACIONES"
+          focusBill={homeSection}
           facilitadores={facilitadores}
           calendarEvents={calendarEvents}
           onOpenTechnical={onOpenTechnical}

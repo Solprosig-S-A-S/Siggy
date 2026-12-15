@@ -1,6 +1,7 @@
 import { transportDestinationKey, type MapLocation } from "../../supabase/functions/_shared/location.ts";
 import { canUseLine, hasPermission, normalizeRole } from "../../supabase/functions/_shared/accessControl.ts";
 import { QuoteBudgetPlanner } from "./QuoteBudgetPlanner";
+import { ClientSheet } from "./ServiceClients";
 import { LudicaQuoteQuantities } from "./LudicaQuoteQuantities";
 import { newBudgetRow, type QuoteBudget, type budgetHistory } from "../services/quoteBudget";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
@@ -78,6 +79,7 @@ interface FinancialBreakdownData {
 interface CotizadorTriPanelProps {
   currentRole: RolSistema;
   consecutivoActual: string;
+  clientSession?: number;
   cotizacionesGuardadas: CotizacionGuardadaRecord[];
   catalogoDinamicas?: DinamicaRagItem[];
   onLoadSavedQuote: (cot: CotizacionGuardadaRecord) => void;
@@ -176,6 +178,7 @@ interface CotizadorTriPanelProps {
 export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   currentRole,
   consecutivoActual,
+  clientSession,
   cotizacionesGuardadas,
   catalogoDinamicas = [],
   onLoadSavedQuote,
@@ -886,6 +889,13 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
       </div>
 
       {quoteVersions}
+      <ClientSheet key={clientSession ?? consecutivoActual} code={consecutivoActual} finance={canSeeFinancials}
+        quote={cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual)}
+        nit={empresaNit} onUse={company => {
+          setEmpresaNombre(company.name);
+          setEmpresaNit(company.nit);
+          setContactoEmail(company.email);
+        }} />
       {ludicaQuantities && <LudicaQuoteQuantities {...ludicaQuantities} />}
       {budgetFlow && <section id="ubicacion-cotizacion" tabIndex={-1} className="quote-location-panel" aria-labelledby="quote-location-title">
         <header className="quote-budget-header">
@@ -1126,7 +1136,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               {/* 2. CANAL COMERCIAL */}
               <div className="field-group" style={{ marginTop: 0 }}>
                 <div className="field-label">
-                  <span>Canal comercial</span>
+                  <span>Tratamiento de la propuesta</span>
                   <span className="mono-code">
                     {canal === "ARL_SURA" ? `IVA 0% · ${nombreArl || "ARL"}` : "IVA 19% · UNIFICADO"}
                   </span>
@@ -1149,8 +1159,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     data-canal="PARTICULAR"
                     onClick={() => setCanal("PARTICULAR")}
                   >
-                    <strong>CLIENTE PARTICULAR</strong>
-                    <span>Propuesta Integral Directa (IVA 19%)</span>
+                    <strong>EMPRESAS Y OTROS CLIENTES</strong>
+                    <span>Propuesta comercial (IVA 19%)</span>
                   </button>
                 </div>
 

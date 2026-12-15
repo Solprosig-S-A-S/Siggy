@@ -14,7 +14,6 @@ import { useEnterpriseState } from "./hooks/useEnterpriseState";
 import { errorMessage } from "./lib/errors";
 import { budgetGenerationKey, composeLudicaDraft, composeManualTechnicalQuote, composeQuotationSnapshot } from "./services/quotationSnapshotService";
 import { prepareCatalogDocumentImage } from "./services/documentImageService";
-import { exportQuotationDocument } from "./services/documentExportService";
 import {
   CanalCliente,
   DinamicaRagItem,
@@ -55,6 +54,7 @@ import { ModuleQuickGuideBanner } from "./components/ModuleQuickGuideBanner";
 import type { ServicioTecnicoHigiene } from "./types/enterprise";
 const AppTutorial = React.lazy(() => import("./components/AppTutorial").then(module => ({ default: module.AppTutorial })));
 const TechnicalLineModule=React.lazy(()=>import("./components/technical/TechnicalLineModule").then(module=>({default:module.TechnicalLineModule})));
+const ServiceWorkbook = React.lazy(() => import("./components/ServiceWorkbook"));
 const TechnicalConsultantArea=React.lazy(()=>import("./components/technical/TechnicalConsultantArea").then(module=>({default:module.TechnicalConsultantArea})));
 const TechnicalInbox=React.lazy(()=>import("./components/technical/TechnicalInbox").then(module=>({default:module.TechnicalInbox})));
 const GlobalQuickSearch = React.lazy(() => import("./components/GlobalQuickSearch").then(module => ({ default: module.GlobalQuickSearch })));
@@ -137,6 +137,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const [homeSection, setHomeSection] = useState<HomeSectionRequest>();
   const [agendaRequestCode, setAgendaRequestCode] = useState<string | null>(null);
   const [technicalFocus, setTechnicalFocus] = useState<TechnicalWorkspaceFocus | null>(null);
+  const [planningOpen, setPlanningOpen] = useState(false);
+  useEffect(() => { setPlanningOpen(false); }, [technicalFocus, activeModule]);
   const [agendaFocusId, setAgendaFocusId] = useState<string | null>(null);
   const [bodegaTarget, setBodegaTarget] = useState<{
     eventId?: string;
@@ -283,6 +285,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     "SALIDA_1A_SIN_PRECIOS" | "SALIDA_1B_FINANCIERA" | "PRESUPUESTO_GASTOS" | "TRAZA_MULTI_AGENTE" | "PAYLOAD_JSON"
   >("SALIDA_1A_SIN_PRECIOS");
 
+  const [clientSession, setClientSession] = useState(0);
   const [consecutivoActual, setConsecutivoActual] = useState<string>(
     "",
   );
@@ -743,6 +746,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
   const startNewQuote = () => {
     if (isRunningPipeline) return;
+    setClientSession(value => value + 1);
     quoteImageContext.current = {};
     setConsecutivoActual("");
     setCotizacionEstado("BORRADOR_IA");
@@ -776,6 +780,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   };
 
   const handleLoadSavedQuoteIntoTriPanel = (cot: CotizacionGuardadaRecord) => {
+    setClientSession(value => value + 1);
     setDocumentLayout(normalizeDocumentLayout({ ...(cot.propuesta_tecnica_payload as any)?.document_layout, commercial: (cot.propuesta_economica_payload as any)?.document_layout_commercial || (cot.propuesta_tecnica_payload as any)?.document_layout?.commercial }));
     const requested = cot.propuesta_tecnica_payload.cantidades_ludica;
     setRequestedQuoteRows(readRequestedQuoteRows(requested));
@@ -1499,7 +1504,16 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       if (!quoteArchived && (!storedActiveQuote || buildCurrentQuoteSnapshot(storedActiveQuote).requires_financial_review)) {
         throw new Error("Genera la propuesta con el presupuesto confirmado antes de exportar el PDF.");
       }
-      const exported = exportQuotationDocument(buildDocumentInput(orientation), tipoSalida, mode);
+      const input = buildDocumentInput(orientation);
+      const assertAccount = captureAccountGuard();
+      if (mode !== "DOWNLOAD") {
+        archiveTab = window.open("about:blank", "_blank");
+        if (!archiveTab) throw new Error("El navegador bloqueó la apertura del PDF.");
+        archiveTab.opener = null;
+      }
+      const { exportQuotationDocument } = await import("./services/documentExportService");
+      assertAccount();
+      const exported = exportQuotationDocument(input, tipoSalida, mode, archiveTab ?? undefined);
 
       setOperationBanner({
         tone: "safe",
@@ -2103,8 +2117,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       {(activeModule === "MAPA_PROCESOS" || (activeModule === "FACILITADOR_PORTAL" && currentRole === "facilitador_externo")) && (
         <WebHomeQueue role={currentRole} identityId={identity.id} facilitatorId={identity.facilitatorId}
           facilitators={facilitadores} orders={ordenesLogistica} enterpriseLoaded={enterpriseLoaded}
-          onOpen={(module, section, notification) => {
-            setHomeSection(section ? { section } : undefined);
+          onOpen={(module, section, notification, billId) => {
+            setHomeSection(section ? { section, billId } : undefined);
             if (notification) openTechnicalNotification(notification);
             else setActiveModule(module);
           }} />
@@ -2132,7 +2146,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             setAgendaRequestCode(null);
             setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
           }}
-          onOpenBilling={currentRole === "facilitador_externo" ? () => setHomeSection({ section: "CUENTAS_COBRO" }) : undefined}
+          onOpenBilling={currentRole === "facilitador_externo" ? (billId) => setHomeSection({ section: "CUENTAS_COBRO", billId }) : undefined}
           onOpenPila={currentRole === "facilitador_externo" ? () => setHomeSection({ section: "PILA_OCR" }) : undefined}
         />
       )}
@@ -2206,6 +2220,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
       {activeModule === "COTIZADOR_TRI_PANEL" && canAccessModule(currentRole, "COTIZADOR_TRI_PANEL") && (
         <CotizadorTriPanel
+          clientSession={clientSession}
           currentRole={currentRole}
           consecutivoActual={consecutivoActual}
           cotizacionesGuardadas={cotizacionesGuardadas}
@@ -2456,7 +2471,13 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       {activeModule === "TECNICA_CONSULTORIA_SST" && canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST") && (
         <main className="module-container">
           <React.Suspense fallback={<p role="status">Cargando operación técnica…</p>}>
-            <TechnicalLineModule focusWorkspace={technicalFocus} identity={identity} quotes={cotizacionesGuardadas}
+            <nav className="technical-line-nav" aria-label="Vista de servicios">
+              <button type="button" aria-pressed={!planningOpen} onClick={() => setPlanningOpen(false)}>Operación técnica</button>
+              <button type="button" aria-pressed={planningOpen} onClick={() => setPlanningOpen(true)}>Planeación por cliente</button>
+            </nav>
+            {planningOpen ? <ServiceWorkbook identity={identity} onOpen={id => {
+              setTechnicalFocus({ id, request: crypto.randomUUID(), tab: "operation" });
+            }} /> : <TechnicalLineModule focusWorkspace={technicalFocus} identity={identity} quotes={cotizacionesGuardadas}
               facilitators={facilitadores} onOpenCalendar={id => {
                 setAgendaRequestCode(null);
                 setAgendaFocusId(id);
@@ -2468,7 +2489,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
                   requestKey: `tech-${Date.now()}`,
                 });
                 setActiveModule("LOGISTICA_TRANSPORTE");
-              } : undefined} />
+              } : undefined} />}
           </React.Suspense>
         </main>
       )}
