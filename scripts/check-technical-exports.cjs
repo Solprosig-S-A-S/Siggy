@@ -80,6 +80,47 @@ module.exports = async function checkTechnicalExports({ load, data, apply, actor
       }
     }
     assert.equal(downloads.length, 30);
+    for (const [index, sheet, col] of [[10, 2, "F"], [11, 1, "D"]]) {
+      const zip = readStoredZip(Buffer.from(await downloads[index].blob.arrayBuffer()));
+      const xml = zip.get("xl/worksheets/sheet" + sheet + ".xml");
+      assert.ok(xml.includes("<f>SUMIFS(" + col + "10:"));
+      assert.ok(xml.includes("MAX(0,A8-B8)") && xml.includes("IF(A8&gt;0,ROUND("));
+      assert.ok(xml.includes('<autoFilter ref=') && xml.includes('state="frozen"'));
+      assert.ok(!xml.includes("#REF!") && !xml.includes("#DIV/0!"));
+      assert.ok(![...zip.keys()].some((key) => key.includes("externalLinks")));
+    }
+    const pass = formats.authorizedBudget({ base: 1250000, vat: 62500, withholding_pct: 4, hours: 8, resource: 1000000 });
+    const withExpenses = { ...saved, periods: [{
+      ...saved.periods[0], month: "2027-01", approved: true, authorizedAmount: pass.resource, reserveAmount: 50000,
+      fixedCosts: 150000, expenseLines: [{ label: "0012", quantity: 2, amount: 75000 }],
+    }] };
+    exporter.exportTechnicalFinancialControlGps009(withExpenses, {
+      valorAntesIva: 1, retencionPct: 99, numeroMeses: 3, horasMesOperativa: 20, imprevistoPct: 5,
+    }, "xlsx", pass);
+    const passBytes = Buffer.from(await downloads.at(-1).blob.arrayBuffer());
+    fs.writeFileSync(path.join(output, "pass-009.xlsx"), passBytes);
+    const zip = readStoredZip(passBytes);
+    const xml = zip.get("xl/worksheets/sheet1.xml");
+    for (const [address, expected] of [["B3",1250000], ["B5",62500], ["B7",4], ["B14",1000000], ["B24",8]]) {
+      assert.ok(xml.includes(`r="${address}" s="0"><v>${expected}</v>`));
+    }
+    assert.ok(xml.includes("IF(B19&gt;0,B24/B19,0)"));
+    assert.ok(xml.includes("ROUNDDOWN(B18/B24,0)"));
+    assert.ok(zip.get("xl/worksheets/sheet6.xml").includes("SUM(E$3:E3)"));
+    assert.ok(zip.get("xl/worksheets/sheet5.xml").includes("SUMIF(&apos;Gastos previstos&apos;!"));
+    assert.ok(zip.get("xl/worksheets/sheet6.xml").includes("SUMIFS(&apos;Recurso mensual&apos;!"));
+    assert.ok(zip.get("xl/worksheets/sheet7.xml").includes("0012"));
+    assert.ok(zip.get("xl/worksheets/sheet7.xml").includes("<f>C3*D3</f>"));
+    const empty = { ...saved, assignments: [], activities: [], executions: [] };
+    exporter.exportTechnicalPdtCronogramaGps003(empty, "xlsx");
+    exporter.exportTechnicalActivityManagementGps011(empty, "xlsx");
+    for (const [index, sheet] of [[31, 2], [32, 1]]) {
+      const bytes = Buffer.from(await downloads[index].blob.arrayBuffer());
+      const xml = readStoredZip(bytes).get("xl/worksheets/sheet" + sheet + ".xml");
+      assert.ok(xml.includes("<f>0</f><v>0</v>") && !xml.includes("10:"));
+      fs.writeFileSync(path.join(output, "empty-" + sheet + ".xlsx"), bytes);
+    }
+    assert.equal(downloads.length, 33);
   } finally {
     globalThis.document = originalDocument;
     globalThis.URL = originalURL;
@@ -97,7 +138,7 @@ module.exports = async function checkTechnicalExports({ load, data, apply, actor
     const updated = await service.commitTechnicalCommand(committed, { type: "document", item: { ...document, summary: "Contenido corregido" } }, actor, true);
     assert.notEqual(updated.data.documents.at(-1).attachments[0].url, document.attachments[0].url, "Editing generated content creates a new file rather than overwriting evidence");
   } finally { globalThis.File = originalFile; }
-  console.log("Native exports passed: 30 HTML/XLSX/DOCX downloads, valid ZIP parts, editable financial formulas, saved quantities, previous-information recovery and document drafts. Fixtures in tmp/technical-export-checks.");
+  console.log("Native exports passed: 33 HTML/XLSX/DOCX downloads, valid ZIP parts, editable financial formulas, saved quantities, previous-information recovery and document drafts. Fixtures in tmp/technical-export-checks.");
 };
 
 function readStoredZip(bytes) {

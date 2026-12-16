@@ -254,6 +254,40 @@ export function buildOfficialDocumentTemplateContent(
   };
 }
 
+export interface AuthorizedBudget {
+  base: number;
+  vat: number;
+  withholding_pct: number;
+  resource: number;
+  hours: number;
+}
+
+const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+export function authorizedBudget(brief: Partial<AuthorizedBudget> | null): AuthorizedBudget | null {
+  if (!brief) return null;
+  const { base, vat, withholding_pct, resource, hours } = brief;
+  if (base == null || vat == null || withholding_pct == null || resource == null || hours == null ||
+      ![base, vat, withholding_pct, resource, hours].every(Number.isFinite) ||
+      base <= 0 || vat < 0 || withholding_pct < 0 || withholding_pct > 100 || hours <= 0 ||
+      resource < 0 || resource > cents(base - cents(base * withholding_pct / 100))) {
+    throw new Error("No se pudo validar la ficha financiera del proyecto. Revisa los permisos y el pase comercial.");
+  }
+  return { base, vat, withholding_pct, resource, hours };
+}
+
+export function gps009Months(core: TechnicalWorkspace["core"]) {
+  const months: string[] = [];
+  const [year, start] = core.startDate.split("-").map(Number);
+  const end = core.endDate.slice(0, 7);
+  for (let i = 0; i < 36; i++) {
+    const month = new Date(Date.UTC(year, start - 1 + i)).toISOString().slice(0, 7);
+    if (month > end) break;
+    months.push(month);
+  }
+  return months;
+}
+
 export interface GpsFor009Input {
   valorAntesIva: number;
   aplicaIva19: boolean;
@@ -265,6 +299,73 @@ export interface GpsFor009Input {
   horasMesOperativa: number;
   horasAdministrativasMes?: number;
   suveniresComisiones?: number;
+}
+
+/** Both export paths and the editor resolve the same contract before applying operational choices. */
+export function gps009Inputs(
+  data: TechnicalWorkspace,
+  summary: { authorizedOrderValue: number; authorizedHours: number; plannedHours: number },
+  pass: AuthorizedBudget | null,
+  edits?: Partial<GpsFor009Input>,
+): Required<GpsFor009Input> {
+  const saved = { ...data.projectData?.control, ...edits };
+  const pricing = data.projectData?.quotationPricing;
+  const months = saved.numeroMeses ?? Math.max(1, gps009Months(data.core).length);
+  return {
+    valorAntesIva: pass?.base ?? saved.valorAntesIva ?? pricing?.base ?? summary.authorizedOrderValue,
+    aplicaIva19: pass ? cents(pass.base * 0.19) === pass.vat : saved.aplicaIva19 ??
+      (pricing ? pricing.ivaPct === 19 : !data.core.arl || data.core.arl.toLowerCase().includes("particular")),
+    retencionPct: pass?.withholding_pct ?? saved.retencionPct ?? 11.8,
+    utilidadPct: pass ? 0 : saved.utilidadPct ?? 20,
+    gastoAdminPct: pass ? 0 : saved.gastoAdminPct ?? 20,
+    imprevistoPct: saved.imprevistoPct ?? (pass ? 0 : 10),
+    numeroMeses: months,
+    horasMesOperativa: pass ? pass.hours / months :
+      saved.horasMesOperativa ?? (summary.authorizedHours || summary.plannedHours) / months,
+    horasAdministrativasMes: saved.horasAdministrativasMes ?? 0,
+    suveniresComisiones: saved.suveniresComisiones ?? 0,
+  };
+}
+
+/** Split cumulative cents, keeping the final month equal to the approved remainder. */
+export function gps009Share(total: number, index: number, months: number) {
+  const units = Math.round(total * 100);
+  return (Math.round(units * (index + 1) / months) - Math.round(units * index / months)) / 100;
+}
+
+/** Use one distribution for the preview and the atomic write. Release old allocations before increasing others. */
+export function gps009Distribution(
+  data: TechnicalWorkspace,
+  model: GpsFor009Breakdown,
+  allocationHours: (data: TechnicalWorkspace, assignment: TechnicalWorkspace["assignments"][number]) => number,
+) {
+  const months = gps009Months(data.core).slice(0, model.numeroMeses);
+  const byActivity = new Map(data.activities.map((a) => [a.id, a.month]));
+  const commitments = new Map<string, { amount: number; topRate: number }>();
+  for (const assignment of data.assignments) {
+    const month = byActivity.get(assignment.activityId);
+    if (!month) continue;
+    const row = commitments.get(month) ?? { amount: 0, topRate: 0 };
+    const rate = assignment.hourlyPay ?? 0;
+    row.amount += allocationHours(data, assignment) * rate;
+    if (assignment.status !== "cancelled") row.topRate = Math.max(row.topRate, rate);
+    commitments.set(month, row);
+  }
+  return months.map((month, index) => {
+    const existing = data.periods.find((p) => p.month === month);
+    const operating = gps009Share(model.disponible, index, model.numeroMeses);
+    const reserve = gps009Share(model.valorImprevisto, index, model.numeroMeses);
+    const fixed = existing?.fixedCosts ?? 0;
+    const committed = commitments.get(month)?.amount ?? 0;
+    const amount = cents(operating + reserve);
+    const available = cents(operating - fixed - committed);
+    const ceiling = model.totalHorasOperativas > 0
+      ? Math.max(0, Math.floor(Math.round((operating - fixed) * 100) * model.numeroMeses / (100 * model.totalHorasOperativas))) : 0;
+    const issue = available < 0 ? "El recurso calculado para " + month + " no cubre los gastos y las asignaciones existentes."
+      : (commitments.get(month)?.topRate ?? 0) > ceiling ? "El nuevo tope de " + month + " es inferior a una tarifa ya asignada." : "";
+    const previous = existing?.approved ? existing.authorizedAmount ?? 0 : 0;
+    return { month, existing, amount, previous, delta: cents(amount - previous), reserve, fixed, committed, available, ceiling, issue };
+  });
 }
 
 export interface GpsFor009Breakdown {
@@ -295,52 +396,35 @@ export interface GpsFor009Breakdown {
   valorHoraPromedioConImprevisto: number;
 }
 
-/**
- * Exact mathematical formula from `GPS-FOR-009 CONTROL DE PROYECTOS 002.xlsb`
- * Sheet `CONTROL DE PROYECTO` (rows 5-10) & client sheets (`INTERSHIP`, `ARIGUANI-COL`, `GERCO`).
- */
+/** Legacy contracts use the original 009 model. A signed resource already excludes commercial deductions. */
 export function calculateGpsFor009FinancialControl(
   input: GpsFor009Input,
+  pass: AuthorizedBudget | null = null,
+  quotedVatPct?: number,
 ): GpsFor009Breakdown {
-  const valorAntesIva = Math.max(0, Number(input.valorAntesIva) || 0);
-  const ivaPct = input.aplicaIva19 ? 19 : 0;
-  const valorIva = Math.round(valorAntesIva * (ivaPct / 100));
-  const valorTotalContrato = valorAntesIva + valorIva;
-
-  const retencionPct =
-    input.retencionPct !== undefined ? Math.max(0, input.retencionPct) : 11.8;
-  const valorRetencion = Math.round(valorAntesIva * (retencionPct / 100));
-  const totalIvaRetencion = Math.max(0, valorAntesIva - valorRetencion);
-
-  const utilidadPct =
-    input.utilidadPct !== undefined ? Math.max(0, input.utilidadPct) : 20;
-  const gastoAdminPct =
-    input.gastoAdminPct !== undefined ? Math.max(0, input.gastoAdminPct) : 20;
-  const valorUtilidad = Math.round(totalIvaRetencion * (utilidadPct / 100));
-  const valorGastoAdmin = Math.round(totalIvaRetencion * (gastoAdminPct / 100));
-
-  const recursoIntervencion = Math.max(
-    0,
-    totalIvaRetencion - valorUtilidad - valorGastoAdmin,
-  );
-  const imprevistoPct =
-    input.imprevistoPct !== undefined ? Math.max(0, input.imprevistoPct) : 10;
-  const valorImprevisto = Math.round(recursoIntervencion * (imprevistoPct / 100));
-  const suveniresComisiones = Math.max(
-    0,
-    Math.round(Number(input.suveniresComisiones) || 0),
-  );
-  const disponible = Math.max(
-    0,
-    recursoIntervencion - valorImprevisto - suveniresComisiones,
-  );
+  const valorAntesIva = pass?.base ?? Math.max(0, Number(input.valorAntesIva) || 0);
+  const ivaPct = pass ? Math.round(pass.vat / pass.base * 1e8) / 1e6 : quotedVatPct ?? (input.aplicaIva19 ? 19 : 0);
+  const valorIva = pass?.vat ?? (quotedVatPct != null ? cents : Math.round)(valorAntesIva * ivaPct / 100);
+  const valorTotalContrato = cents(valorAntesIva + valorIva);
+  const retencionPct = pass?.withholding_pct ?? Math.max(0, input.retencionPct ?? 11.8);
+  const valorRetencion = (pass ? cents : Math.round)(valorAntesIva * retencionPct / 100);
+  const totalIvaRetencion = Math.max(0, cents(valorAntesIva - valorRetencion));
+  const utilidadPct = pass ? 0 : Math.max(0, input.utilidadPct ?? 20);
+  const gastoAdminPct = pass ? 0 : Math.max(0, input.gastoAdminPct ?? 20);
+  const valorUtilidad = Math.round(totalIvaRetencion * utilidadPct / 100);
+  const valorGastoAdmin = Math.round(totalIvaRetencion * gastoAdminPct / 100);
+  const recursoIntervencion = pass?.resource ?? Math.max(0, cents(totalIvaRetencion - valorUtilidad - valorGastoAdmin));
+  const imprevistoPct = Math.max(0, input.imprevistoPct ?? (pass ? 0 : 10));
+  const valorImprevisto = (pass ? cents : Math.round)(recursoIntervencion * imprevistoPct / 100);
+  const suveniresComisiones = Math.max(0, (pass ? cents : Math.round)(Number(input.suveniresComisiones) || 0));
+  const disponible = Math.max(0, cents(recursoIntervencion - valorImprevisto - suveniresComisiones));
 
   const numeroMeses = Math.max(1, Math.round(Number(input.numeroMeses) || 1));
   const mesOperativo = Math.round(disponible / numeroMeses);
   const imprevistoMes = Math.round(valorImprevisto / numeroMeses);
   const recursoTotalMesConImprevisto = mesOperativo + imprevistoMes;
 
-  const horasMesOperativa = Math.max(
+  const horasMesOperativa = pass ? pass.hours / numeroMeses : Math.max(
     0,
     Number(input.horasMesOperativa) || 0,
   );
@@ -348,9 +432,9 @@ export function calculateGpsFor009FinancialControl(
     0,
     Number(input.horasAdministrativasMes) || 0,
   );
-  const totalHorasOperativas = Math.round(numeroMeses * horasMesOperativa * 10) / 10;
+  const totalHorasOperativas = pass?.hours ?? Math.round(numeroMeses * horasMesOperativa * 10000) / 10000;
 
-  const valorMaximoHora = horasMesOperativa > 0 ? Math.round(mesOperativo / horasMesOperativa) : 0;
+  const valorMaximoHora = totalHorasOperativas > 0 ? Math.floor(disponible / totalHorasOperativas) : 0;
   const valorHoraPromedioConImprevisto = horasMesOperativa > 0 ? Math.round(
     (mesOperativo + imprevistoMes) / horasMesOperativa,
   ) : 0;
@@ -1007,6 +1091,50 @@ export function projectOfferCharacteristics(data: TechnicalWorkspace) {
   if (data.projectData?.offer) return { doc: null, rows: data.projectData.offer.map((row) => ({ ...row })) };
   const previous = parseGps009OfferFromDocuments(data.documents);
   return previous.doc ? previous : { doc: null, rows: previous.rows.map((r) => ({ ...r, monthlyQuantity: 0, totalQuantity: 0, observation: "" })) };
+}
+
+export type PlanSuggestion = {
+  key: string;
+  task: string;
+  requirement: string;
+  finding: string;
+  recommendations: string;
+  deliverables: string;
+  fromOffer: boolean;
+};
+
+/** Preserve each source row, including two actions with identical wording. */
+export function technicalPlanSuggestions(data: TechnicalWorkspace): PlanSuggestion[] {
+  const p = projectPriorInformation(data).state;
+  const details = data.projectData?.priorInformation;
+  const diagnostics = [
+    { criterion: "Auditoría interna", review: p.audInternaRev, finding: p.audInternaCom, action: p.audInternaAcc, notes: details?.internalNotes },
+    { criterion: "Auditoría externa", review: p.audExternaRev, finding: p.audExternaCom, action: p.audExternaAcc, notes: details?.externalNotes },
+    { criterion: "Accidentalidad", review: p.accidCentros, finding: p.accidEventos, action: p.accidDetalle, notes: details?.accidentNotes },
+    ...(details?.additionalRows ?? []),
+  ];
+  const offer = projectOfferCharacteristics(data);
+  const rows = data.projectData?.offer ?? (offer.doc ? offer.rows : []);
+  return [
+    ...diagnostics.map((row, i) => ({
+      key: "diagnosis:" + i,
+      task: row.action.trim(),
+      requirement: ["Diagnóstico 003", row.criterion, row.review].filter(Boolean).join(" · "),
+      finding: row.finding,
+      recommendations: row.notes || "",
+      deliverables: "",
+      fromOffer: false,
+    })),
+    ...rows.map((row, i) => ({
+      key: "offer:" + i,
+      task: row.description.trim(),
+      requirement: "Oferta 009 · " + row.description,
+      finding: "",
+      recommendations: row.observation,
+      deliverables: row.evidence,
+      fromOffer: true,
+    })),
+  ].filter((row) => row.task);
 }
 
 export const GPS_003_PREVIA_DOC_PREFIX = "GPS-FOR-003 · ÍTEM A:";

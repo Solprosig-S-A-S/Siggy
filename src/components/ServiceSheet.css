@@ -45,22 +45,174 @@
 .service-book .sheet-tools {
   align-items: end;
 }
+.service-book {
+  --service-nav-top: 0px;
+  --service-controls-height: 48px;
+  --service-view-scale: 1;
+  --worksheet-grid: color-mix(in srgb, var(--ink-primary) 27%, var(--paper));
+  --worksheet-heading: color-mix(in srgb, #16786d 14%, var(--paper));
+  font-size: 14px;
+}
+.module-container .service-book {
+  --service-nav-top: var(--app-header-height, 72px);
+}
+.service-book.is-expanded {
+  --service-nav-top: 0px;
+  position: fixed;
+  inset: 0;
+  z-index: 2600;
+  width: auto;
+  max-width: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+body:has(.service-book.is-expanded) {
+  overflow: hidden;
+}
+.service-view-controls {
+  position: sticky;
+  top: var(--service-nav-top);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--service-controls-height);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  background: var(--paper);
+  border-bottom: 1px solid var(--grid);
+}
+.service-view-controls button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.service-view-controls button[aria-pressed="true"] {
+  border-color: #16786d;
+  background: var(--tint);
+}
+.service-view-controls .service-zoom-reset {
+  min-width: 54px;
+  font-variant-numeric: tabular-nums;
+}
+.service-book.can-pan .sheet-scroll :is(th, td) {
+  cursor: grab;
+}
+.service-book.is-panning .sheet-scroll :is(th, td) {
+  cursor: grabbing;
+  user-select: none;
+}
+.service-book .service-book-toolbar,
+.service-book .service-book-project {
+  align-items: center;
+  margin-block: 8px;
+}
+.service-book .service-book-toolbar h2 {
+  font-size: clamp(16px, 2vw, 20px);
+}
+.service-book-project-name {
+  flex: 1 1 240px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.service-book-project-name p {
+  margin: 3px 0 0;
+  color: var(--ink-secondary, inherit);
+}
+.service-section-nav {
+  position: sticky;
+  top: calc(var(--service-nav-top) + var(--service-controls-height));
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 4px 0;
+  background: var(--paper);
+  border-bottom: 1px solid var(--grid);
+}
+.service-section-nav a {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  color: inherit;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.service-section-nav a:hover,
+.service-section-nav a:focus-visible {
+  background: var(--tint);
+  text-decoration: underline;
+}
+.client-sheet-panel {
+  zoom: var(--service-view-scale);
+  scroll-margin-top: calc(
+    (var(--service-nav-top) + var(--service-controls-height) + 66px) / var(--service-view-scale)
+  );
+  margin: 14px 0;
+  padding: 12px;
+  border: 1px solid var(--worksheet-grid);
+  border-radius: 0;
+  min-width: 0;
+}
+.client-sheet-panel > h3 {
+  margin: -12px -12px 10px;
+  padding: 9px 12px;
+  background: var(--worksheet-heading);
+  border-bottom: 1px solid var(--worksheet-grid);
+}
+.client-sheet-panel > .sheet-tools:first-child,
+.client-sheet-panel > fieldset > .sheet-tools:first-child {
+  margin-top: 0;
+}
+.service-book .service-period-bar label {
+  display: flex;
+  align-items: center;
+  width: auto;
+}
+.service-book .service-period-bar select {
+  max-width: min(200px, 44vw);
+}
 .service-book .sheet-tools h3 {
   align-self: center;
 }
 .service-book .sheet-summary {
+  border: 1px solid var(--worksheet-grid);
   border-left: 3px solid #16786d;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(134px, 100%), 1fr));
+  padding: 0;
+  gap: 1px;
+  background: var(--worksheet-grid);
 }
-.service-book .sheet-summary span {
+.service-book .sheet-summary > span,
+.service-book .sheet-summary > strong {
+  margin: 0;
+  padding: 8px 10px;
   line-height: 1.5;
+  background: var(--tint);
+}
+.service-book .sheet-summary > span strong {
+  font-size: 17px;
+}
+.service-book .sheet-scroll {
+  border-color: var(--worksheet-grid);
 }
 .service-book .sheet-scroll :is(th, td) {
   font-family: inherit;
   white-space: normal;
   overflow-wrap: anywhere;
   min-width: 95px;
+  border-color: var(--worksheet-grid);
+  padding: 7px 9px;
 }
 .service-book .sheet-scroll td:has(input, select) {
   min-width: 110px;
@@ -74,15 +226,47 @@
 }
 .service-book .sheet-scroll table {
   min-width: 830px;
+  font-size: 14px;
+}
+.service-book .sheet-cost-grid table {
+  min-width: 440px;
+}
+.service-book .sheet-cost-grid :is(th, td):not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
 }
 .service-book .sheet-scroll tr:nth-child(even) {
   background: var(--tint);
 }
+.service-book .sheet-scroll td textarea {
+  width: 100%;
+  min-width: 130px;
+  min-height: 54px;
+  resize: vertical;
+}
+.technical-prior-editor legend {
+  font-weight: 650;
+  margin-bottom: 8px;
+}
+.technical-prior-editor .technical-subcard label {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+}
 .service-book .sheet-scroll td:has(input, select) {
   background: var(--paper);
 }
+.service-book .sheet-scroll td > :is(input, select, textarea) {
+  border: 0;
+  border-radius: 0;
+}
+.service-book .sheet-scroll td:focus-within {
+  outline: 2px solid #16786d;
+  outline-offset: -2px;
+}
 .service-book .sheet-scroll th {
   color: var(--ink-primary);
+  background: var(--worksheet-heading);
 }
 .service-book .sheet-scroll th:first-child {
   left: 0;
@@ -321,5 +505,534 @@
   }
   .sheet-tools > label {
     width: 100%;
+  }
+}
+
+/* One workbook, with saved rows in view and editors in the browser's top layer. */
+.service-book {
+  padding: 8px;
+  border-radius: 0;
+}
+.service-matrix {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+  scroll-margin-top: calc(var(--service-nav-top) + var(--service-controls-height) + 56px);
+  container-type: inline-size;
+}
+.board-tile > .client-sheet-panel {
+  margin: 0;
+  padding: 8px;
+  background: var(--paper);
+  container-type: inline-size;
+}
+.board-tile > .client-sheet-panel > h3,
+.board-tile > .client-sheet-panel > .service-period-bar,
+.board-tile > .client-sheet-panel > fieldset > .sheet-tools:first-child {
+  margin: -8px -8px 8px;
+  padding: 6px 8px;
+  background: var(--worksheet-heading);
+  border-bottom: 1px solid var(--worksheet-grid);
+  font-size: 15px;
+  align-items: center;
+}
+.service-matrix h3 {
+  font-size: 15px;
+}
+.service-matrix .sheet-tools {
+  gap: 6px;
+  margin-block: 6px;
+}
+.service-matrix :is(button, input, select) {
+  min-height: 32px;
+  padding: 5px 8px;
+  border-radius: 2px;
+}
+.service-matrix .sheet-summary {
+  margin: 6px 0;
+  font-size: 13px;
+}
+.service-matrix .sheet-summary span {
+  padding: 5px 7px;
+}
+.service-matrix .sheet-summary span strong {
+  font-size: 15px;
+}
+.service-matrix .sheet-block {
+  margin: 6px 0;
+  padding: 8px;
+}
+.service-matrix .sheet-scroll:not(dialog *) {
+  max-height: none;
+}
+.is-compact .service-matrix:not(.board-full) .sheet-scroll:not(dialog *) {
+  max-height: 30vh;
+}
+.service-matrix .sheet-scroll :is(th, td) {
+  padding: 5px 7px;
+  font-size: 13px;
+}
+.service-matrix .sheet-scroll tr:hover td {
+  background: var(--worksheet-heading);
+}
+.service-matrix .sheet-compact {
+  margin-top: 8px;
+}
+.service-matrix .sheet-compact table {
+  min-width: 0;
+}
+.service-matrix .sheet-compact :is(th, td) {
+  min-width: 0;
+  position: static;
+}
+.service-matrix .sheet-compact th {
+  position: sticky;
+}
+.sheet-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1px;
+  padding: 1px;
+  margin: 0;
+  background: var(--worksheet-grid);
+  font-size: 13px;
+}
+.sheet-facts > * {
+  margin: 0;
+  padding: 4px 7px;
+  overflow-wrap: anywhere;
+  background: var(--paper);
+}
+.sheet-facts dt {
+  font-weight: 650;
+  background: var(--tint);
+}
+.service-matrix .service-sheet {
+  margin: 6px 0;
+  border-radius: 0;
+}
+.service-matrix .sheet-toggle {
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.service-matrix .sheet-toggle span {
+  color: #12685e;
+}
+.board-frame {
+  container-type: inline-size;
+}
+.board-tile {
+  grid-column: 1 / -1;
+  min-width: 0;
+  min-height: 0;
+}
+.board-tile:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+.board-tile > .client-sheet-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.board-tile > section > textarea {
+  width: 100%;
+  min-height: 130px;
+}
+.board-help,
+.board-handles {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 4px;
+  background: var(--worksheet-heading);
+}
+.board-help {
+  font-size: 13px;
+}
+.board-help > span {
+  flex: 1 1 250px;
+}
+.board-handles {
+  border: 1px solid var(--worksheet-grid);
+  background: var(--tint);
+}
+.service-matrix .board-handles button {
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.board-handles .board-move {
+  flex: 1;
+  cursor: grab;
+}
+.board-handles .board-move:active {
+  cursor: grabbing;
+}
+.board-handles :is(.board-move, .board-resize) {
+  touch-action: none;
+  user-select: none;
+}
+.board-handles .board-resize {
+  cursor: nwse-resize;
+}
+.board-tile:has(.board-handles button:active) {
+  outline: 2px solid #16786d;
+}
+.board-edit {
+  background: repeating-linear-gradient(0deg, var(--tint) 0 23px, var(--grid) 23px 24px);
+}
+.board-edit .client-sheet-panel {
+  scroll-margin-top: calc((var(--service-nav-top) + 152px) / var(--service-view-scale));
+}
+.is-stacked .board-resize {
+  display: none;
+}
+@container (min-width: 940px) {
+  .service-book:not(.is-stacked) .board-tile {
+    grid-column: span var(--span);
+  }
+  .service-book:not(.is-stacked) .service-matrix.board-custom {
+    grid-auto-rows: 16px;
+  }
+  .service-book:not(.is-stacked) .board-custom .board-tile {
+    grid-column: var(--col);
+    grid-row: var(--row);
+  }
+  .service-book:not(.is-stacked) .board-custom .client-sheet-panel {
+    overflow: auto;
+  }
+}
+@container (max-width: 939px) {
+  .board-resize {
+    display: none;
+  }
+}
+body:has(.sheet-dialog[open]) {
+  overflow: hidden;
+}
+.service-sheet .sheet-dialog {
+  width: min(860px, 96vw);
+  max-width: 96vw;
+  max-height: 92dvh;
+  padding: 0 16px 16px;
+  margin: auto;
+  border: 1px solid var(--grid);
+  border-radius: 6px;
+  background: var(--paper);
+  color: inherit;
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 12px 48px #102a4333;
+}
+.client-sheet-panel .sheet-dialog {
+  zoom: calc(1 / var(--service-view-scale));
+}
+.client-sheet-panel .sheet-dialog .sheet-dialog {
+  zoom: 1;
+}
+.service-sheet .sheet-dialog-wide {
+  width: min(1540px, 96vw);
+}
+.sheet-dialog::backdrop {
+  background: #102a4366;
+}
+.service-sheet .sheet-dialog > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  margin: 0 -16px 14px;
+  padding: 10px 16px;
+  background: var(--worksheet-heading, var(--tint));
+  border-bottom: 1px solid var(--grid);
+}
+.sheet-dialog > header h3 {
+  margin: 0;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.sheet-dialog > header button {
+  flex-shrink: 0;
+}
+.service-sheet .sheet-dialog .sheet-scroll {
+  max-height: 52vh;
+}
+.sheet-dialog .sheet-body {
+  padding: 0;
+}
+.sheet-dialog input[type="file"] {
+  width: 100%;
+}
+.sheet-dialog button {
+  overflow-wrap: anywhere;
+}
+.service-book .sheet-summary {
+  align-items: stretch;
+}
+.service-matrix .sheet-summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.service-matrix .sheet-scroll:not(dialog *) table {
+  min-width: 0;
+}
+.service-matrix .sheet-scroll:not(dialog *) :is(th, td) {
+  min-width: 0;
+  font: inherit;
+  font-family: "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  line-height: 1.35;
+  padding: 4px 5px;
+  overflow-wrap: anywhere;
+}
+.service-matrix .sheet-scroll:not(dialog *) th {
+  font-weight: 650;
+}
+.service-matrix .sheet-scroll:not(dialog *) td {
+  max-width: 240px;
+}
+.service-matrix .sheet-cost-grid:not(dialog *) td:first-child {
+  min-width: 86px;
+}
+.service-matrix .sheet-scroll:not(dialog *) :is(td, th):first-child {
+  max-width: 150px;
+}
+.service-matrix .sheet-block > p {
+  margin-block: 5px;
+}
+.service-matrix .sheet-block > button {
+  margin-top: 6px;
+}
+.service-matrix .sheet-block > summary {
+  margin-bottom: 5px;
+}
+@container (min-width: 606px) {
+  .service-matrix:not(.board-full) .sheet-wide-rows.sheet-scroll :is(th, td) {
+    overflow-wrap: break-word;
+    padding-inline: 4px;
+  }
+  .service-matrix:not(.board-full)
+    .sheet-wide-rows.sheet-scroll
+    :is(
+      th,
+      td[data-label="Tarifa"],
+      td[data-label="Subtotal"],
+      td[data-label="Importe"],
+      td[data-label="Estado"]
+    ) {
+    white-space: nowrap;
+  }
+}
+/* Narrow panels keep each record together with its column labels. */
+@container (max-width: 790px) {
+  .sheet-orders {
+    --records: block;
+  }
+}
+@container (max-width: 605px) {
+  .sheet-wide-rows {
+    --records: block;
+  }
+}
+@container (max-width: 420px) {
+  .sheet-insumos {
+    --records: block;
+  }
+}
+:is(.sheet-orders, .sheet-insumos, .sheet-wide-rows) {
+  container-type: inline-size;
+}
+@container style(--records: block) {
+  :is(.sheet-orders, .sheet-insumos, .sheet-wide-rows) :is(table, tbody) {
+    display: block;
+  }
+  :is(.sheet-orders, .sheet-insumos, .sheet-wide-rows) thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  :is(.sheet-orders, .sheet-insumos, .sheet-wide-rows) tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .service-matrix .sheet-scroll:is(.sheet-orders, .sheet-insumos, .sheet-wide-rows) tr td[data-label] {
+    position: static;
+    min-width: 0;
+    max-width: none;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    font-size: 13px;
+    text-align: left;
+    padding: 0 7px 6px;
+  }
+  :is(.sheet-orders, .sheet-insumos, .sheet-wide-rows) td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    background: var(--worksheet-heading);
+    font-weight: 650;
+    font-size: 12px;
+    padding: 4px 7px;
+    margin: 0 -7px 5px;
+  }
+  :is(.sheet-orders, .sheet-insumos, .sheet-wide-rows) td:last-child:nth-child(odd) {
+    grid-column: 1/-1;
+  }
+}
+@container (max-width: 420px) {
+  .service-matrix .sheet-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.service-section-nav > button {
+  flex: none;
+  white-space: nowrap;
+  border-color: #16786d;
+}
+.service-section-nav [aria-current="step"],
+.service-section-nav button[aria-pressed="true"] {
+  background: var(--worksheet-heading);
+}
+.client-sheet-panel:has(> .sheet-tour) {
+  box-shadow: inset 0 0 0 2px #16786d;
+  border-color: #16786d;
+}
+.service-matrix .sheet-tour {
+  padding: 10px;
+  margin-bottom: 10px;
+  background: var(--tint);
+  border-left: 4px solid #16786d;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.sheet-tour p {
+  margin: 5px 0;
+}
+.sheet-tour + fieldset > .sheet-tools:first-child {
+  margin-top: 0;
+}
+.service-matrix.board-full .sheet-scroll:not(dialog *) {
+  max-height: none;
+  overflow: visible;
+}
+.service-matrix.board-full .sheet-scroll:not(dialog *) :is(th, td) {
+  max-width: none;
+  white-space: normal;
+  font-size: 14px;
+  padding: 7px;
+}
+.service-matrix.board-full .sheet-scroll:not(dialog *) th {
+  top: calc((var(--service-nav-top) + var(--service-controls-height) + 46px) / var(--service-view-scale));
+}
+.service-matrix.board-full .sheet-scroll:not(dialog *) td:first-child {
+  position: static;
+}
+.service-matrix.board-full .sheet-scroll:not(dialog *) table {
+  table-layout: fixed;
+}
+.service-matrix.board-full .sheet-scroll:not(dialog *) td button {
+  white-space: normal;
+}
+.service-section-nav a {
+  gap: 5px;
+  font-size: 13px;
+  padding-inline: 6px;
+}
+.service-section-nav a span {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  border: 1px solid var(--worksheet-grid);
+  border-radius: 3px;
+  background: var(--worksheet-heading);
+  font-size: 12px;
+}
+.board-handles select {
+  width: 52px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.board-edit .board-handles {
+  border-color: var(--worksheet-grid);
+}
+.board-edit .board-tile:focus-within .board-handles,
+.board-edit .board-tile:has(.board-handles button:active) .board-handles {
+  background: var(--worksheet-heading);
+  border-color: #16786d;
+}
+.service-book .service-section-nav button {
+  font-size: 13px;
+  padding-inline: 8px;
+}
+
+.service-book .sheet-operation-bar,
+.service-book .sheet-row-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+.service-book .sheet-operation-bar {
+  padding-block: 6px;
+  border-block: 1px solid var(--border-hairline, #cdd9e4);
+}
+.service-book .sheet-row-actions {
+  min-width: 0;
+}
+.service-book :is(.sheet-operation-bar, .sheet-row-actions) button {
+  white-space: normal;
+  min-height: 28px;
+  padding: 4px 7px;
+  font-size: 12px;
+  border-radius: 4px;
+}
+
+.service-book .sheet-schedule .sheet-row-actions button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+@container (min-width: 606px) and (max-width: 1050px) {
+  .service-matrix .sheet-schedule :is(table, thead, tbody) {
+    display: block;
+  }
+  .service-matrix .sheet-schedule tr {
+    display: grid;
+    grid-template-columns: 1.2fr 1.9fr 1.2fr 1.8fr .75fr 1.25fr 1.35fr;
+  }
+  .service-matrix .sheet-schedule.sheet-scroll tr :is(th, td) {
+    min-width: 0;
+    max-width: none;
+    position: static;
+    padding: 5px;
+    font-size: 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .service-matrix .sheet-schedule thead th:nth-last-child(-n+2) {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .sheet-schedule td[colspan] { grid-column-end: -1; }
+  .sheet-schedule td[colspan="9"] { grid-column-start: 1; }
+  .sheet-schedule td[colspan="7"] { grid-column-start: 3; }
+  .sheet-schedule td[data-label="Estado"] {
+    grid-column: 1 / 4;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .sheet-schedule td[data-label="Operación"] { grid-column: 4 / -1; align-content: center; }
+  .sheet-schedule td[data-label="Operación"] .sheet-row-actions { justify-content: end; }
+  .sheet-schedule tr td:nth-child(n+8) {
+    background: var(--tint);
+    border-bottom: 2px solid var(--grid);
   }
 }

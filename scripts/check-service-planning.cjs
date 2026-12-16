@@ -13,7 +13,8 @@ async function check() {
       create function public.current_app_role() returns text language sql as $$ select current_setting('test.role', true) $$;
       create function public.app_can_use_line(text) returns boolean language sql as $$ select current_setting('test.role') <> 'tecnica_higiene' $$;
       create function public.quotation_accepted(uuid) returns boolean language sql as $$ select true $$;
-      create table public.empresas(id uuid primary key default gen_random_uuid(), nit text unique, nombre_razon_social text, contacto_email text, canal text, activo boolean default true);
+      create table public.empresas(id uuid primary key default gen_random_uuid(), nit text unique, nombre_razon_social text, contacto_email text, canal text, activo boolean default true,
+        municipio_predeterminado text, direccion text, contacto_nombre text, contacto_telefono text);
       create table public.technical_workspaces(id uuid primary key,payload jsonb);
       create table public.cotizaciones(id uuid primary key, codigo_consecutivo text, empresa_id uuid, estado text, linea_operativa text, requires_financial_review boolean,
         base_gravable numeric, valor_iva numeric, subtotal_operativo numeric);
@@ -25,6 +26,20 @@ async function check() {
     await db.exec(
       fs.readFileSync("supabase/migrations/20261215000001_service_clients_and_resources.sql", "utf8"),
     );
+    await db.exec(fs.readFileSync("supabase/migrations/20261216000001_technical_company_details.sql", "utf8"));
+    const companyData = { name: "Ficha técnica de prueba", nit: "901001", email: "contacto@example.test", kind: "Empresa",
+      municipality: "Cartagena", address: "Dirección ficticia", contactName: "Contacto ficticio",
+      contactPosition: "Coordinación", contactPhone: "5550100", billingEmail: "facturas@example.test" };
+    const saveCompany = (id, fields) => value("select save_technical_company($1,$2) as result", [id, JSON.stringify(fields)]);
+    const company = await saveCompany(null, companyData);
+    assert.equal(company.details.billingEmail, companyData.billingEmail);
+    assert.equal(company.details.municipality, "Cartagena");
+    await assert.rejects(saveCompany(null, { ...companyData, nit: "901.001" }), /registrado/);
+    const editedCompany = await saveCompany(company.id, { ...companyData, nit: "999999", contactPosition: "Dirección" });
+    assert.equal(editedCompany.nit, companyData.nit);
+    assert.equal(editedCompany.details.contactPosition, "Dirección");
+    await assert.rejects(saveCompany(company.id, { ...companyData, billingEmail: "incompleto" }), /facturación/);
+    assert.equal(await value("select has_function_privilege('anon','public.technical_company_details(uuid)','execute') as result"), false);
     const register = (nit) =>
       value("select register_service_company('Prueba',$1,'prueba@example.test','Empresa') as result", [nit]);
     const payer = await register("900001");

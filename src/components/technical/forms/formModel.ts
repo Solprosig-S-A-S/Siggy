@@ -27,7 +27,7 @@ export type TechnicalFormKind =
   | "issue"
   | "report"
   | "finance";
-export type Choice = { value: string; label: string };
+export type Choice = { value: string; label: string; disabled?: boolean };
 export type Field = {
   key: string;
   label: string;
@@ -166,7 +166,7 @@ export function emptyTechnicalItem(
     data?.core.sourceTechnical?.location ??
     null;
   const periodExecutionResults = (data?.executions || [])
-    .filter((e) => e.result?.trim() && (!from || e.date >= from) && (!to || e.date <= to))
+    .filter((e) => e.result?.trim() && e.outcome !== "cancelled" && e.review !== "returned" && (!from || e.date >= from) && (!to || e.date <= to))
     .map((e) => `${e.date}: ${e.result.trim()}`)
     .join("\n");
   const openIssueSummary = (data?.issues || [])

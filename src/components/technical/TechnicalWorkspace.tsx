@@ -1,3 +1,4 @@
+import ServiceWorkbook from "../ServiceWorkbook";
 import { TechnicalReviewerSettings, loadTechnicalReviewSettings } from "./TechnicalReviewControls";
 import type { TechnicalReviewSettings } from "../../../supabase/functions/_shared/technicalReviewRouting.ts";
 import { useTechnicalDialog } from "./useTechnicalDialog";
@@ -98,6 +99,9 @@ export interface TechnicalWorkspaceFocus {
 }
 
 interface Props {
+  integrated?: boolean;
+  directoryOpen?: boolean;
+  initialEntry?: TechnicalQuotationEntry;
   identity: AuthenticatedIdentity;
   quotes?: TechnicalQuotationEntry[];
   facilitators?: FacilitadorConPila[];
@@ -121,6 +125,9 @@ function readLastProject(): { id: string; section: TechnicalSection } | null {
   } catch { return null; }
 }
 export function TechnicalWorkspace({
+  integrated = false,
+  directoryOpen = false,
+  initialEntry,
   identity,
   quotes = EMPTY_QUOTES,
   facilitators = EMPTY_FACILITATORS,
@@ -157,12 +164,17 @@ export function TechnicalWorkspace({
     setSectionMonth("");
     setSectionReviewFilter("all");
   };
+  const [panel, setPanel] = useState(false);
+  useEffect(() => {
+    if (initialEntry) setPanel(false);
+  }, [initialEntry?.id]);
   const [selected, setSelected] = useState(""),
     [section, setSection] = useState<TechnicalSection>("overview"),
     [people, setPeople] = useState<TechnicalDirectoryPerson[]>([]);
   const [destination, setDestination] = useState<TechnicalProjectDestination & { projectId: string }>();
   useEffect(() => {
     if (focusWorkspace) {
+      setPanel(Boolean(focusWorkspace.quoteId || focusWorkspace.assignmentId || focusWorkspace.reviewSection));
       const targetSection = focusWorkspace.reviewSection || (focusWorkspace.assignmentId ? "assignments" : "overview");
       setSelected(focusWorkspace.id);
       setSection(targetSection);
@@ -182,11 +194,14 @@ export function TechnicalWorkspace({
     [kindFilter, setKindFilter] = useState("");
   const internal = canManageTechnical(actor),
     financial = canManageTechnicalFinance(actor);
+  const sheetEnabled = integrated && internal && (technicalSimulation || (!localOnly && isLiveSupabaseConfigured()));
   const projects = useTechnicalCollection(
     loadTechnicalWorkspaces,
     (row: TechnicalEnvelope) => row.data.core.id,
     localOnly,
-    { search: query, status: statusFilter, kind: kindFilter },
+    // The integrated inbox filters its own view below. Never replace the shared
+    // sheet selection or project list with the results of a temporary filter.
+    sheetEnabled ? {} : { search: query, status: statusFilter, kind: kindFilter },
     guard,
   );
   const {
@@ -197,6 +212,11 @@ export function TechnicalWorkspace({
     setError,
     loading,
   } = projects;
+  useEffect(() => {
+    if (sheetEnabled && projects.nextCursor && !loading && !projects.loadingMore && !error && !busy) {
+      void projects.loadMore();
+    }
+  }, [sheetEnabled, projects.nextCursor, loading, projects.loadingMore, error, busy]);
   const [incomingOpen, setIncomingOpen] = useState(false),
     [incomingQuery, setIncomingQuery] = useState("");
   useEffect(() => {
@@ -316,7 +336,7 @@ export function TechnicalWorkspace({
     } catch { /* Browsing does not require local storage. */ }
   }, [projectId, section, guard]);
   useEffect(() => {
-    if (!destination || destination.projectId !== projectId || destination.section !== section || sectionQuery || sectionMonth || sectionReviewFilter !== "all") return;
+    if (!projectContent.current || !destination || destination.projectId !== projectId || destination.section !== section || sectionQuery || sectionMonth || sectionReviewFilter !== "all") return;
     const targetId = destination.recordId && `technical-record-${section}-${destination.recordId}`;
     const recordTarget = targetId ? document.getElementById(targetId) : null;
     const found = recordTarget && projectContent.current?.contains(recordTarget);
@@ -414,7 +434,9 @@ export function TechnicalWorkspace({
   );
   useEffect(() => {
     setPeople(fallback);
-    if (!internal || (!technicalSimulation && !isLiveSupabaseConfigured())) return;
+  }, [fallback]);
+  useEffect(() => {
+    if (directoryOpen || !internal || (!technicalSimulation && !isLiveSupabaseConfigured())) return;
     let cancelled = false;
     void technicalDirectory()
       .then((rows) => {
@@ -427,7 +449,7 @@ export function TechnicalWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [internal, fallback, guard]);
+  }, [internal, fallback, guard, directoryOpen]);
   const command = async (value: TechnicalCommand) => {
     if (busyRef.current)
       throw new Error("Espera a que termine el guardado actual.");
@@ -445,7 +467,12 @@ export function TechnicalWorkspace({
       guard();
       latestRecordRef.current = saved;
       if (mounted.current) {
-        if (technicalSimulation && value.type === "create" && saved.data.core.quoteId) {
+        if (value.type === "create") {
+          setPanel(false);
+          setSection("overview");
+          setDestination(undefined);
+        }
+        if (value.type === "create" && saved.data.core.quoteId) {
           setEntries(previous => previous.filter(row => row.id !== saved.data.core.quoteId));
         }
         setRecords((previous) => [
@@ -456,10 +483,10 @@ export function TechnicalWorkspace({
         setNotice(
           saved.source === "cloud"
             ? "Proyecto guardado y agenda sincronizada."
-            : technicalSimulation ? "Proyecto de prueba guardado en este navegador."
+            : technicalSimulation ? "Guardado en el simulador de este navegador."
               : "Guardado en este equipo; pendiente de sincronizar con otros dispositivos.",
         );
-        window.dispatchEvent(new Event("siggy_technical_updated"));
+        window.dispatchEvent(new CustomEvent("siggy_technical_updated", { detail: { workspaceId: saved.data.core.id } }));
       }
     } catch (error) {
       if (mounted.current)
@@ -511,7 +538,7 @@ export function TechnicalWorkspace({
         setNotice(
           "Cambios sincronizados. La agenda ya refleja las mismas asignaciones.",
         );
-        window.dispatchEvent(new Event("siggy_technical_updated"));
+        window.dispatchEvent(new CustomEvent("siggy_technical_updated", { detail: { workspaceId: saved.data.core.id } }));
       }
     } catch (error) {
       if (mounted.current)
@@ -617,6 +644,7 @@ export function TechnicalWorkspace({
   );
   const openSection = ({ section: next, recordId }: TechnicalProjectDestination) => {
     if (!projectId || !allowedSections.some(item => item.id === next)) return;
+    setPanel(true);
     resetSectionFilters();
     setSection(next);
     setError("");
@@ -625,11 +653,12 @@ export function TechnicalWorkspace({
   const openProject = (id: string, next: TechnicalSection = "overview") => {
     const section = allowedSections.some(item => item.id === next) ? next : "overview";
     resetSectionFilters();
+    setPanel(section !== "overview");
     setSelected(id);
     setSection(section);
     setNotice("");
     setError("");
-    setDestination({ section, projectId: id });
+    setDestination(sheetEnabled && section === "overview" ? undefined : { section, projectId: id });
   };
   const filtered = records.filter(
     (row) =>
@@ -671,6 +700,7 @@ export function TechnicalWorkspace({
     );
     if (existing) {
       handledQuoteFocus.current = focusWorkspace.request;
+      setPanel(false);
       setSelected(existing.data.core.id);
       return;
     }
@@ -717,6 +747,7 @@ export function TechnicalWorkspace({
                 (row) => row.data.core.id !== record.data.core.id,
               ),
             ]);
+            setPanel(false);
             setSelected(record.data.core.id);
           }
         }
@@ -752,12 +783,80 @@ export function TechnicalWorkspace({
     Boolean(addKind[section]) &&
     (internal || ["execution", "documents", "issues"].includes(section)) &&
     (section !== "finance" || financial);
+  const showProjectTools = !sheetEnabled || !data || section === "overview";
+  const goToCalendar = onOpenCalendar && (technicalSimulation || (record?.source === "cloud" && !record.pending.length))
+    ? (id: string) => {
+        setPanel(false);
+        onOpenCalendar(id);
+      }
+    : undefined;
+  const closePanel = () => {
+    if (!busy) setPanel(false);
+  };
+  const panelRef = useTechnicalDialog(closePanel, Boolean(sheetEnabled && panel && !form && !review && !comparing));
+  const selectSheet = async (id: string) => {
+    if (busy || busyRef.current) return;
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await getTechnicalWorkspace(id);
+      guard();
+      if (!mounted.current) return;
+      setRecords(previous => [updated, ...previous.filter(row => row.data.core.id !== id)]);
+      openProject(id);
+    } catch (cause) {
+      if (mounted.current) setError(cause instanceof Error ? cause.message : "No se pudo abrir el proyecto.");
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
   return (
+    <>
+    {sheetEnabled && (
+      <ServiceWorkbook
+        actor={actor}
+        records={records}
+        team={people}
+        selected={selected}
+        initialEntry={initialEntry}
+        busy={busy || loading}
+        notice={notice}
+        warning={warning}
+        saveError={error}
+        onClearError={() => setError("")}
+        onRefresh={refresh}
+        onSelect={selectSheet}
+        onCommand={command}
+        onMore={error && projects.nextCursor && !projects.loadingMore ? projects.loadMore : undefined}
+        onManage={() => setPanel(true)}
+        operations={{
+          open: (next, recordId) => openSection({ section: next, recordId }),
+          edit: openForm,
+          review: openReview,
+          calendar: goToCalendar,
+        }}
+      />
+    )}
     <section
       className="technical-workspace"
       aria-label="Operación técnica de proyectos"
       data-accent={selectedSection.accent}
     >
+      {(!sheetEnabled || panel) && (
+      <div
+        className={sheetEnabled ? "technical-dock" : "technical-standalone"}
+        role={sheetEnabled && !form && !review ? "dialog" : undefined}
+        aria-modal={sheetEnabled && !form && !review || undefined}
+        aria-label={sheetEnabled ? data ? selectedSection.title : "Gestión de proyectos" : undefined}
+        ref={panelRef}
+      >
+      {sheetEnabled && (
+        <div className="technical-dock-bar">
+          <strong>{data ? data.core.company + " · " + selectedSection.title : "Proyectos y servicios"}</strong>
+          <button type="button" disabled={busy} onClick={closePanel}>Cerrar detalle</button>
+        </div>
+      )}
+      {showProjectTools && <>
       <div className="technical-workspace-heading">
         <div>
           <span className="technical-eyebrow">Línea B · Operación técnica</span>
@@ -855,6 +954,7 @@ export function TechnicalWorkspace({
           </>
         )}
       </div>
+      </>}
       {comparing && record && (
         <TechnicalConflictReview
           record={record}
@@ -1069,7 +1169,7 @@ export function TechnicalWorkspace({
         </>
       ) : (
         <>
-          <div className="technical-project-context">
+          {showProjectTools && <div className="technical-project-context">
             <TechnicalStatus value={data.state} />
             <span>{TECHNICAL_LABELS[data.core.kind]}</span>
             <span>
@@ -1083,9 +1183,9 @@ export function TechnicalWorkspace({
                     : "Pendiente de asignar")}
             </span>
             <span>{data.orders.length} orden(es) vinculadas</span>
-          </div>
-          <div className="technical-project-layout">
-            <nav
+          </div>}
+          <div className={sheetEnabled ? "technical-dock-section" : "technical-project-layout"}>
+            {!sheetEnabled && <nav
               className="technical-project-nav"
               aria-label="Secciones del proyecto"
             >
@@ -1107,7 +1207,7 @@ export function TechnicalWorkspace({
                   </details>
                 );
               })}
-            </nav>
+            </nav>}
             <div className="technical-project-content" key={section} ref={projectContent}>
               <div className="technical-section-heading">
                 <div>
@@ -1162,7 +1262,7 @@ export function TechnicalWorkspace({
                 </details>
               )}
               {section === "overview" && <TechnicalProjectPending data={data} actor={actor} busy={busy} onOpen={openSection} />}
-              <nav
+              {!sheetEnabled && <nav
                 aria-label="Conexiones del flujo del proyecto"
                 style={{
                   display: "flex",
@@ -1188,7 +1288,7 @@ export function TechnicalWorkspace({
                     ["documents", "4. Actas (001/004)", data.documents.length],
                     ["issues", "5. Compromisos", data.issues.length],
                     ["reports", "6. Avance (005)", data.reports.length],
-                    ["closure", "7. Cierre", data.state === "closed" ? 1 : 0],
+                    ["finance", "7. Facturación y cierre", data.state === "closed" ? 1 : 0],
                   ] as Array<[TechnicalSection, string, number]>
                 ).map(([sec, label, count], idx, arr) => (
                   <React.Fragment key={sec}>
@@ -1223,7 +1323,7 @@ export function TechnicalWorkspace({
                     )}
                   </React.Fragment>
                 ))}
-              </nav>
+              </nav>}
               <TechnicalSections
                 focusAssignment={focusWorkspace?.id === data.core.id && focusWorkspace.assignmentId ? { id: focusWorkspace.assignmentId, request: focusWorkspace.request } : undefined}
                 reviewRevision={record?.cloudRevision}
@@ -1243,8 +1343,11 @@ export function TechnicalWorkspace({
                 onCommand={command}
                 onReview={openReview}
                 onSection={(section, recordId) => openSection({ section, recordId })}
-                onOpenCalendar={technicalSimulation || (record?.source === "cloud" && !record.pending.length) ? onOpenCalendar : undefined}
-                onRequestBodega={onRequestBodega}
+                onOpenCalendar={goToCalendar}
+                onRequestBodega={onRequestBodega && ((target) => {
+                  setPanel(false);
+                  onRequestBodega(target);
+                })}
               />
               {section === "documents" &&
                 internal &&
@@ -1276,11 +1379,17 @@ export function TechnicalWorkspace({
           ))}
         </details>
       )}
+      </div>
+      )}
       {form && (
         <TechnicalRecordForm
           key={`${form.kind}:${form.initial.id}`}
           kind={form.kind}
           initial={form.initial}
+          draftScope={!sheetEnabled || panel ? undefined : form.kind === "execution" && !data?.executions.some(row => row.id === form.initial.id)
+            ? form.initial.assignmentId ? "assignment-" + form.initial.assignmentId : undefined
+            : form.kind === "document" && form.initial.executionId && !data?.documents.some(row => row.id === form.initial.id)
+              ? "execution-" + form.initial.executionId + "-" + form.initial.type : undefined}
           data={data}
           actor={actor}
           people={people}
@@ -1288,7 +1397,7 @@ export function TechnicalWorkspace({
           onCancel={() => setForm(null)}
           onSave={async (value) => {
             await command(value);
-            if (value.type === "create" && value.core.origin === "quotation") setSection("plan");
+            if (!sheetEnabled && value.type === "create" && value.core.origin === "quotation") setSection("plan");
             if (value.type === "execution") setSection("execution");
             setForm(null);
           }}
@@ -1321,6 +1430,15 @@ export function TechnicalWorkspace({
             <div className="technical-review-body">
               {reviewDocument && <p className="technical-prose"><strong>{reviewDocument.title}</strong> · versión {reviewDocument.version} · {reviewDocument.period}</p>}
               {reviewExecution && <p className="technical-prose"><strong>{data?.assignments.find(item => item.id === reviewExecution.assignmentId)?.personName || "Ejecución"}</strong> · {reviewExecution.date} · {reviewExecution.actualHours} h reportadas</p>}
+              {reviewExecution && (
+                <div className="technical-prose">
+                  <p>{reviewExecution.result}</p>
+                  {reviewExecution.justification && <p>{reviewExecution.justification}</p>}
+                </div>
+              )}
+              {review.type === "activity" && (
+                <p><strong>{data?.activities.find(item => item.id === review.id)?.title}</strong></p>
+              )}
               {review.type === "activity" && (
                 <label>
                   <span>Avance técnico verificado (%)<TechnicalRequiredMark /></span>
@@ -1410,5 +1528,6 @@ export function TechnicalWorkspace({
         </div>
       )}
     </section>
+    </>
   );
 }

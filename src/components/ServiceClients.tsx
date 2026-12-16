@@ -5,6 +5,7 @@ import { captureAccountGuard } from "../lib/accountStorage";
 import type { CotizacionGuardadaRecord } from "../types/enterprise";
 import type { TechnicalCore } from "../services/technicalWorkflowService";
 import "./ServiceSheet.css";
+import { SheetDialog } from "./SheetDialog";
 
 export type Company = {
   id: string;
@@ -14,7 +15,21 @@ export type Company = {
   kind: string;
   approved: boolean;
   sent: boolean;
+  details?: CompanyDetails;
 };
+export const companyDetailFields = [
+  ["municipality", "Municipio", 100],
+  ["address", "Dirección", 255],
+  ["contactName", "Nombre del contacto", 150],
+  ["contactPosition", "Cargo del contacto", 150],
+  ["contactPhone", "Teléfono del contacto", 50],
+  ["billingEmail", "Correo de facturación", 150],
+] as const;
+export type CompanyDetails = Partial<Record<(typeof companyDetailFields)[number][0], string>>;
+export type CompanyInput = Pick<Company, "name" | "nit" | "email" | "kind"> & CompanyDetails;
+export function normalizeCompanyNit(value: string) {
+  return value.replace(/\D/g, "");
+}
 export type Brief = {
   payer: string;
   beneficiary: string;
@@ -79,6 +94,10 @@ export async function companies() {
 }
 export const getBrief = (code: string, workspace?: string) =>
   rpc<Brief | null>("get_service_brief", { p_code: code, p_workspace: workspace || null });
+export const getCompanyDetails = (id: string) =>
+  rpc<CompanyDetails>("technical_company_details", { p_id: id });
+export const saveCompanyDetails = (id: string | null, fields: CompanyInput) =>
+  rpc<Company>("save_technical_company", { p_id: id, p_fields: fields });
 
 function Documents({ company }: { company: Company }) {
   const [files, setFiles] = useState<string[]>([]);
@@ -112,6 +131,10 @@ function Documents({ company }: { company: Company }) {
     try {
       for (const file of selected) {
         guard();
+        if (!file.size || file.size > 25 * 1024 * 1024 || !/\.(pdf|docx|xlsx|png|jpe?g)$/i.test(file.name)) {
+          failed.push(file.name);
+          continue;
+        }
         const name = crypto.randomUUID() + "-" + file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
         if (technicalSimulation) {
           await practiceServices()
@@ -159,10 +182,16 @@ function Documents({ company }: { company: Company }) {
     }
   }
   return (
-    <details>
-      <summary>
-        Documentos de {company.name} ({files.length})
-      </summary>
+    <SheetDialog
+      title={"Documentos de " + company.name}
+      busy={busy}
+      trigger={`Documentos de ${company.name} (${files.length})`}
+    >
+      <p>
+        {technicalSimulation
+          ? "Solo en este navegador de prueba. Usa archivos ficticios."
+          : "Archivos privados de la empresa."}
+      </p>
       <label>
         PDF, imágenes JPG o PNG, Word y Excel · hasta 25 MB por archivo
         <input
@@ -183,8 +212,19 @@ function Documents({ company }: { company: Company }) {
         </button>
       ))}
       <p role="status">{busy ? "Subiendo documentos…" : status}</p>
-    </details>
+    </SheetDialog>
   );
+}
+
+function InlineDirectory({
+  children,
+}: {
+  children: React.ReactNode;
+  title: string;
+  busy: boolean;
+  onDismiss: () => void;
+}) {
+  return <>{children}</>;
 }
 
 export function ClientSheet({
@@ -224,6 +264,8 @@ export function ClientSheet({
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<"payer" | "user" | Company>();
   const [name, setName] = useState("");
+  const [contact, setContact] = useState<Company>();
+  const [details, setDetails] = useState<CompanyDetails>({});
   const [newNit, setNewNit] = useState("");
   const [email, setEmail] = useState("");
   const [type, setType] = useState("");
@@ -322,6 +364,8 @@ export function ClientSheet({
     if (c && !frozen) onUse?.(c);
   }
   function edit(value: typeof editing) {
+    setMessage("");
+    setDetails({});
     setEditing(value);
     setName("");
     setNewNit("");
@@ -329,22 +373,56 @@ export function ClientSheet({
     if (value === "user" && frozen) setNewNit(nit);
     setType(typeof value === "object" && value.kind !== "Sin clasificar" ? value.kind : "");
   }
+  async function showContact(company: Company) {
+    const savedDetails = await getCompanyDetails(company.id);
+    setDetails(savedDetails);
+    setContact(company);
+  }
   async function register() {
     if (editing === "user" && frozen && nit !== newNit.trim()) {
       throw new Error("El NIT debe coincidir con el de la empresa usuaria del servicio.");
     }
-    const id = await rpc<string>("register_service_company", {
-      p_id: typeof editing === "object" ? editing.id : null,
-      p_name: name.trim(),
-      p_email: email.trim(),
-      p_nit: newNit.trim(),
-      p_kind: type.trim(),
-    });
+    if (!contact && typeof editing !== "object") {
+      const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+      if (!name.trim() || !type.trim() || !/^[0-9][0-9.-]{2,19}$/.test(newNit.trim()) || !validEmail(email))
+        throw new Error("Completa la razón social, el NIT, el tipo de empresa y un correo válido.");
+      if (details.billingEmail?.trim() && !validEmail(details.billingEmail))
+        throw new Error("Revisa el correo de facturación.");
+    }
+    const id = contact
+      ? (
+          await saveCompanyDetails(contact.id, {
+            name: contact.name,
+            nit: contact.nit,
+            email: contact.email,
+            kind: contact.kind,
+            ...details,
+          })
+        ).id
+      : typeof editing === "object"
+        ? await rpc<string>("register_service_company", {
+            p_id: editing.id,
+            p_name: name.trim(),
+            p_email: email.trim(),
+            p_nit: newNit.trim(),
+            p_kind: type.trim(),
+          })
+        : (
+            await saveCompanyDetails(null, {
+              name: name.trim(),
+              email: email.trim(),
+              nit: newNit.trim(),
+              kind: type.trim(),
+              ...details,
+            })
+          ).id;
     const rows = await companies();
     setList(rows);
     onDirectory?.(rows);
     if (editing === "payer") setPayer(id);
     if (editing === "user") choose(rows.find((c) => c.id === id));
+    if (contact) setMessage("Datos de la empresa actualizados.");
+    setContact(undefined);
     setEditing(undefined);
     setSearch("");
   }
@@ -422,6 +500,7 @@ export function ClientSheet({
       p_input: { ...brief, vatPct: Number(taxInput), revision },
     });
     setSaved(result);
+    if (workspace) window.dispatchEvent(new CustomEvent("siggy:brief-approved", { detail: workspace }));
     onSaved?.(result);
     setMessage("Pase comercial registrado. La aceptación del cliente se consulta por separado.");
   }
@@ -450,6 +529,7 @@ export function ClientSheet({
     setList(await companies());
     setMessage("El proveedor de correo confirmó el envío a " + c.email);
   }
+  const Directory = core ? SheetDialog : InlineDirectory;
   return (
     <section className="service-sheet">
       <button
@@ -464,322 +544,372 @@ export function ClientSheet({
         Clientes y alcance del servicio <span>{open ? "Cerrar" : "Abrir directorio"}</span>
       </button>
       {open && (
-        <div className="sheet-body">
-          {ready && (
-            <fieldset disabled={busy}>
-              <div className="sheet-fields">
-                <label>
-                  Buscar empresa
-                  <input
-                    type="search"
-                    placeholder="Razón social, NIT o tipo"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Origen
-                  <select
-                    disabled={Boolean(saved)}
-                    value={indirect ? "other" : "own"}
-                    onChange={(e) => setIndirect(e.target.value === "other")}
-                  >
-                    <option value="own">Cliente directo</option>
-                    <option value="other">A través de otra empresa</option>
-                  </select>
-                </label>
-                {indirect && (
+        <Directory title="Clientes y alcance del servicio" busy={busy} onDismiss={() => setOpen(false)}>
+          <div className="sheet-body">
+            {ready && (
+              <fieldset disabled={busy}>
+                <div className="sheet-fields">
                   <label>
-                    Empresa cliente · paga
+                    Buscar empresa
+                    <input
+                      type="search"
+                      placeholder="Razón social, NIT o tipo"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Origen
                     <select
                       disabled={Boolean(saved)}
-                      value={payer}
-                      onChange={(e) => setPayer(e.target.value)}
+                      value={indirect ? "other" : "own"}
+                      onChange={(e) => setIndirect(e.target.value === "other")}
                     >
-                      <option value="">Elegir pagador</option>
+                      <option value="own">Cliente directo</option>
+                      <option value="other">A través de otra empresa</option>
+                    </select>
+                  </label>
+                  {indirect && (
+                    <label>
+                      Empresa cliente · paga
+                      <select
+                        disabled={Boolean(saved)}
+                        value={payer}
+                        onChange={(e) => setPayer(e.target.value)}
+                      >
+                        <option value="">Elegir pagador</option>
+                        {options.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} · {c.kind} · {c.nit}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <label>
+                    Empresa usuaria · recibe
+                    <select
+                      disabled={frozen}
+                      value={user?.id || ""}
+                      onChange={(e) => choose(list.find((c) => c.id === e.target.value))}
+                    >
+                      <option value="">Seleccionar empresa</option>
                       {options.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.name} · {c.kind} · {c.nit}
+                          {c.name} · {c.nit}
                         </option>
                       ))}
                     </select>
                   </label>
-                )}
-                <label>
-                  Empresa usuaria · recibe
-                  <select
-                    disabled={frozen}
-                    value={user?.id || ""}
-                    onChange={(e) => choose(list.find((c) => c.id === e.target.value))}
-                  >
-                    <option value="">Seleccionar empresa</option>
-                    {options.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} · {c.nit}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              {!saved && (
-                <div className="sheet-tools">
-                  {indirect && (
-                    <button type="button" onClick={() => edit("payer")}>
-                      + Crear pagador
-                    </button>
-                  )}
-                  {(!frozen || !user) && (
-                    <button type="button" onClick={() => edit("user")}>
-                      + Crear empresa usuaria
-                    </button>
-                  )}
                 </div>
-              )}
-              {editing && (
-                <div className="sheet-fields sheet-edit">
-                  {typeof editing === "object" ? (
-                    <strong>{editing.name}</strong>
-                  ) : (
-                    <>
-                      <label>
-                        Razón social
-                        <input value={name} onChange={(e) => setName(e.target.value)} />
-                      </label>
-                      <label>
-                        NIT
-                        <input value={newNit} onChange={(e) => setNewNit(e.target.value)} />
-                      </label>
-                      <label>
-                        Correo de contacto
-                        <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-                      </label>
-                    </>
-                  )}
-                  <label>
-                    Tipo de empresa
-                    <input
-                      list="company-kinds"
-                      placeholder="Elige o escribe otro"
-                      value={type}
-                      onChange={(e) => setType(e.target.value)}
-                    />
-                  </label>
-                  <datalist id="company-kinds">
-                    {Array.from(new Set([...kinds, ...list.map((c) => c.kind)]))
-                      .filter((k) => k !== "Sin clasificar")
-                      .map((k) => (
-                        <option key={k}>{k}</option>
-                      ))}
-                  </datalist>
-                  <button type="button" onClick={() => void run(register)}>
-                    Guardar empresa
-                  </button>
-                  <button type="button" onClick={() => edit(undefined)}>
-                    Cancelar
-                  </button>
-                </div>
-              )}
-              {list
-                .filter((c) => c.id === user?.id || c.id === customer?.id)
-                .map((c) => (
-                  <div className="sheet-party" key={c.id}>
-                    <strong>{c.name}</strong> · {c.kind} · {c.nit} · {c.email}
-                    {(finance || c.kind === "Sin clasificar") && (
-                      <button type="button" onClick={() => edit(c)}>
-                        Editar tipo
+                {!saved && (
+                  <div className="sheet-tools">
+                    {indirect && (
+                      <button type="button" onClick={() => edit("payer")}>
+                        + Crear pagador
                       </button>
                     )}
-                    {finance && (
-                      <>
-                        {c.sent ? (
-                          <span>{technicalSimulation ? "Solicitud simulada" : "Solicitud enviada"}</span>
-                        ) : c.approved ? (
-                          <button type="button" onClick={() => void run(() => send(c))}>
-                            {technicalSimulation
-                              ? "Simular solicitud de datos a"
-                              : "Solicitar datos por correo a"}{" "}
-                            {c.email}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={c.kind === "Sin clasificar"}
-                            onClick={() => void run(() => approve(c))}
-                          >
-                            Aprobar empresa
-                          </button>
-                        )}
-                        <Documents company={c} />
-                      </>
+                    {(!frozen || !user) && (
+                      <button type="button" onClick={() => edit("user")}>
+                        + Crear empresa usuaria
+                      </button>
                     )}
                   </div>
-                ))}
-              {saved ? (
-                <div className="sheet-summary">
-                  <strong>
-                    {saved.kind === "project" ? "Proyecto fijo" : "Servicio puntual"} · {saved.service_type}
-                  </strong>
-                  <span>{saved.description}</span>
-                  <span>
-                    {saved.hours} h · {money(saved.resource)} autorizados
-                  </span>
-                </div>
-              ) : (
-                ((!core && !onPayer) || (direct && finance)) && (
-                  <>
-                    <h3>Alcance y recursos para Técnica</h3>
-                    <div className="sheet-fields">
-                      <label>
-                        Modalidad
-                        <select
-                          value={kind}
-                          disabled={!!core}
-                          onChange={(e) => setKind(e.target.value as Brief["kind"])}
-                        >
-                          <option value="project">Proyecto fijo</option>
-                          <option value="single">Servicio puntual</option>
-                        </select>
-                      </label>
-                      <label>
-                        Tipo de servicio
-                        <input
-                          list="service-types"
-                          value={service}
-                          onChange={(e) => setService(e.target.value)}
-                          placeholder="Selecciona o escribe otro"
-                        />
-                      </label>
-                      <datalist id="service-types">
-                        {types.map((t) => (
-                          <option key={t}>{t}</option>
-                        ))}
-                      </datalist>
-                      <label className="sheet-wide">
-                        Descripción y alcance
-                        <textarea value={description} onChange={(e) => setDescription(e.target.value)} />
-                      </label>
-                      {direct && (
+                )}
+                {(editing || contact) && (
+                  <SheetDialog
+                    title={
+                      contact
+                        ? "Ficha de " + contact.name
+                        : editing === "user"
+                          ? "Crear empresa usuaria"
+                          : editing === "payer"
+                            ? "Crear pagador"
+                            : "Editar tipo de empresa"
+                    }
+                    busy={busy}
+                    onDismiss={() => {
+                      setContact(undefined);
+                      edit(undefined);
+                    }}
+                  >
+                    <div className="sheet-fields sheet-edit">
+                      {contact ? (
+                        <strong className="sheet-wide">
+                          {contact.nit} · {contact.kind} · {contact.email}
+                        </strong>
+                      ) : (
                         <>
+                          {typeof editing === "object" ? (
+                            <strong>{editing.name}</strong>
+                          ) : (
+                            <>
+                              <label>
+                                Razón social
+                                <input value={name} onChange={(e) => setName(e.target.value)} />
+                              </label>
+                              <label>
+                                NIT
+                                <input
+                                  readOnly={editing === "user" && frozen}
+                                  value={newNit}
+                                  onChange={(e) => setNewNit(e.target.value)}
+                                />
+                              </label>
+                              <label>
+                                Correo de contacto
+                                <input
+                                  type="email"
+                                  value={email}
+                                  onChange={(e) => setEmail(e.target.value)}
+                                />
+                              </label>
+                            </>
+                          )}
                           <label>
-                            Base antes de IVA
+                            Tipo de empresa
                             <input
-                              type="number"
-                              min="0"
-                              value={baseInput}
-                              onChange={(e) => setBaseInput(e.target.value)}
+                              list="company-kinds"
+                              placeholder="Elige o escribe otro"
+                              value={type}
+                              onChange={(e) => setType(e.target.value)}
                             />
                           </label>
-                          <label>
-                            IVA (%)
-                            <input
-                              type="number"
-                              min="0"
-                              max="100"
-                              value={taxInput}
-                              onChange={(e) => setTaxInput(e.target.value)}
-                            />
-                          </label>
+                          <datalist id="company-kinds">
+                            {Array.from(new Set([...kinds, ...list.map((c) => c.kind)]))
+                              .filter((k) => k !== "Sin clasificar")
+                              .map((k) => (
+                                <option key={k}>{k}</option>
+                              ))}
+                          </datalist>
                         </>
+                      )}
+                      {typeof editing !== "object" &&
+                        companyDetailFields.map(([key, label, maxLength]) => (
+                          <label key={key}>
+                            {label}
+                            <input
+                              maxLength={maxLength}
+                              type={
+                                key === "billingEmail" ? "email" : key === "contactPhone" ? "tel" : "text"
+                              }
+                              value={details[key] || ""}
+                              onChange={(e) => setDetails({ ...details, [key]: e.target.value })}
+                            />
+                          </label>
+                        ))}
+                      <button type="button" className="sheet-primary" onClick={() => void run(register)}>
+                        {contact ? "Actualizar ficha" : "Guardar empresa"}
+                      </button>
+                    </div>
+                    {message && <p role="alert">{message}</p>}
+                  </SheetDialog>
+                )}
+                {list
+                  .filter((c) => c.id === user?.id || c.id === customer?.id)
+                  .map((c) => (
+                    <div className="sheet-party" key={c.id}>
+                      <strong>{c.name}</strong> · {c.kind} · {c.nit} · {c.email}
+                      <button type="button" onClick={() => void run(() => showContact(c))}>
+                        Ver ficha
+                      </button>
+                      {(finance || c.kind === "Sin clasificar") && (
+                        <button type="button" onClick={() => edit(c)}>
+                          Editar tipo
+                        </button>
                       )}
                       {finance && (
                         <>
-                          <label>
-                            Retención sobre la base (%)
-                            <input
-                              type="number"
-                              min="0"
-                              max="100"
-                              step="0.001"
-                              value={retention}
-                              onChange={(e) => setRetention(e.target.value)}
-                            />
-                          </label>
-                          {preparing && (
-                            <label>
-                              Duración de la actividad (h)
-                              <input
-                                type="number"
-                                min="0.01"
-                                step="0.01"
-                                value={duration}
-                                onChange={(e) => setDuration(e.target.value)}
-                              />
-                            </label>
+                          {c.sent ? (
+                            <span>{technicalSimulation ? "Solicitud simulada" : "Solicitud enviada"}</span>
+                          ) : c.approved ? (
+                            <button type="button" onClick={() => void run(() => send(c))}>
+                              {technicalSimulation
+                                ? "Simular solicitud de datos a"
+                                : "Solicitar datos por correo a"}{" "}
+                              {c.email}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={c.kind === "Sin clasificar"}
+                              onClick={() => void run(() => approve(c))}
+                            >
+                              Aprobar empresa
+                            </button>
                           )}
-                          <label>
-                            Horas del equipo
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              value={hours}
-                              onChange={(e) => setHours(e.target.value)}
-                            />
-                          </label>
-                          <label>
-                            Recurso para Técnica (COP)
-                            <input
-                              type="number"
-                              min="0"
-                              max={limit}
-                              value={amount}
-                              onChange={(e) => setAmount(e.target.value)}
-                            />
-                          </label>
+                          <Documents company={c} />
                         </>
                       )}
                     </div>
-                    {!direct && !quote && <p>Guarda la cotización para vincular el pase a esa versión.</p>}
-                    {!core && quote && (
-                      <button type="button" onClick={() => void run(saveScope)}>
-                        Guardar clientes y alcance
-                      </button>
+                  ))}
+                {saved ? (
+                  <div className="sheet-summary">
+                    <strong>
+                      {saved.kind === "project" ? "Proyecto fijo" : "Servicio puntual"} · {saved.service_type}
+                    </strong>
+                    <span>{saved.description}</span>
+                    <span>
+                      {saved.hours} h · {money(saved.resource)} autorizados
+                    </span>
+                  </div>
+                ) : (
+                  ((!core && !onPayer) || (direct && finance)) && (
+                    <>
+                      <h3>Alcance y recursos para Técnica</h3>
+                      <div className="sheet-fields">
+                        <label>
+                          Modalidad
+                          <select
+                            value={kind}
+                            disabled={!!core}
+                            onChange={(e) => setKind(e.target.value as Brief["kind"])}
+                          >
+                            <option value="project">Proyecto fijo</option>
+                            <option value="single">Servicio puntual</option>
+                          </select>
+                        </label>
+                        <label>
+                          Tipo de servicio
+                          <input
+                            list="service-types"
+                            value={service}
+                            onChange={(e) => setService(e.target.value)}
+                            placeholder="Selecciona o escribe otro"
+                          />
+                        </label>
+                        <datalist id="service-types">
+                          {types.map((t) => (
+                            <option key={t}>{t}</option>
+                          ))}
+                        </datalist>
+                        <label className="sheet-wide">
+                          Descripción y alcance
+                          <textarea value={description} onChange={(e) => setDescription(e.target.value)} />
+                        </label>
+                        {direct && (
+                          <>
+                            <label>
+                              Base antes de IVA
+                              <input
+                                type="number"
+                                min="0"
+                                value={baseInput}
+                                onChange={(e) => setBaseInput(e.target.value)}
+                              />
+                            </label>
+                            <label>
+                              IVA (%)
+                              <input
+                                type="number"
+                                min="0"
+                                max="100"
+                                value={taxInput}
+                                onChange={(e) => setTaxInput(e.target.value)}
+                              />
+                            </label>
+                          </>
+                        )}
+                        {finance && (
+                          <>
+                            <label>
+                              Retención sobre la base (%)
+                              <input
+                                type="number"
+                                min="0"
+                                max="100"
+                                step="0.001"
+                                value={retention}
+                                onChange={(e) => setRetention(e.target.value)}
+                              />
+                            </label>
+                            {preparing && (
+                              <label>
+                                Duración de la actividad (h)
+                                <input
+                                  type="number"
+                                  min="0.01"
+                                  step="0.01"
+                                  value={duration}
+                                  onChange={(e) => setDuration(e.target.value)}
+                                />
+                              </label>
+                            )}
+                            <label>
+                              Horas del equipo
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={hours}
+                                onChange={(e) => setHours(e.target.value)}
+                              />
+                            </label>
+                            <label>
+                              Recurso para Técnica (COP)
+                              <input
+                                type="number"
+                                min="0"
+                                max={limit}
+                                value={amount}
+                                onChange={(e) => setAmount(e.target.value)}
+                              />
+                            </label>
+                          </>
+                        )}
+                      </div>
+                      {!direct && !quote && <p>Guarda la cotización para vincular el pase a esa versión.</p>}
+                      {!core && quote && (
+                        <button type="button" onClick={() => void run(saveScope)}>
+                          Guardar clientes y alcance
+                        </button>
+                      )}
+                    </>
+                  )
+                )}
+                {finance && (saved || direct || quote) && (
+                  <div className="sheet-summary">
+                    <span>Base {money(base)}</span>
+                    <span>IVA {money(vat)}</span>
+                    <span>Retención {retention || saved ? money(withheld) : "pendiente"}</span>
+                    <span>Cobro neto {retention || saved ? money(base + vat - withheld) : "pendiente"}</span>
+                    {!saved && <strong>Máximo operativo {retention ? money(limit) : "pendiente"}</strong>}
+                  </div>
+                )}
+                {finance && !onPayer && !saved && (!core || direct) && (
+                  <>
+                    {quote && (quote.requires_financial_review || quote.estado === "BORRADOR_IA") && (
+                      <p>
+                        Completa la revisión financiera y la aprobación de la cotización antes de confirmar el
+                        pase.
+                      </p>
                     )}
+                    <button
+                      type="button"
+                      className="sheet-primary"
+                      disabled={
+                        !direct &&
+                        (!quote ||
+                          quote.requires_financial_review ||
+                          !["APROBADO_LIDER", "DESPACHADO"].includes(quote.estado))
+                      }
+                      onClick={() => void run(authorize)}
+                    >
+                      Confirmar pase comercial de esta versión
+                    </button>
                   </>
-                )
-              )}
-              {finance && (saved || direct || quote) && (
-                <div className="sheet-summary">
-                  <span>Base {money(base)}</span>
-                  <span>IVA {money(vat)}</span>
-                  <span>Retención {retention || saved ? money(withheld) : "pendiente"}</span>
-                  <span>Cobro neto {retention || saved ? money(base + vat - withheld) : "pendiente"}</span>
-                  {!saved && <strong>Máximo operativo {retention ? money(limit) : "pendiente"}</strong>}
-                </div>
-              )}
-              {finance && !saved && (!core || direct) && (
-                <>
-                  {quote && (quote.requires_financial_review || quote.estado === "BORRADOR_IA") && (
-                    <p>
-                      Completa la revisión financiera y la aprobación de la cotización antes de confirmar el
-                      pase.
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    className="sheet-primary"
-                    disabled={
-                      !direct &&
-                      (!quote ||
-                        quote.requires_financial_review ||
-                        !["APROBADO_LIDER", "DESPACHADO"].includes(quote.estado))
-                    }
-                    onClick={() => void run(authorize)}
-                  >
-                    Confirmar pase comercial de esta versión
-                  </button>
-                </>
-              )}
-            </fieldset>
-          )}
-          {busy && <p role="status">Consultando SIGGY…</p>}
-          {message && <p role="status">{message}</p>}
-          {!busy && !ready && (
-            <button type="button" onClick={() => void run(load)}>
-              Reintentar
-            </button>
-          )}
-        </div>
+                )}
+              </fieldset>
+            )}
+            {busy && <p role="status">Consultando SIGGY…</p>}
+            {!editing && !contact && message && <p role="status">{message}</p>}
+            {!busy && !ready && (
+              <button type="button" onClick={() => void run(load)}>
+                Reintentar
+              </button>
+            )}
+          </div>
+        </Directory>
       )}
     </section>
   );

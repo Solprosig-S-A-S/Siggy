@@ -8,7 +8,6 @@ import {
   exportTechnicalReport,
   exportTechnicalCompliance,
   exportTechnicalDocumentOfficial,
-  exportTechnicalFinancialControlGps009,
 } from "../../services/technicalExportService";
 import React, { useMemo, useState } from "react";
 import { TechnicalExportMenu } from "./TechnicalExportMenu";
@@ -693,7 +692,7 @@ export function TechnicalSections({
               .sort((a, b) => a.month.localeCompare(b.month))
               .map((period) => (
                 <Gps009PeriodInlineRow
-                  key={period.id}
+                  key={JSON.stringify(period)}
                   period={period}
                   data={data}
                   manage={manage}
@@ -1341,7 +1340,7 @@ export function TechnicalSections({
         </p>
         {finance && (
           <div className="technical-actions" style={{ marginBottom: 12 }}>
-            <TechnicalExportMenu label="Exportar Control Financiero (GPS-FOR-009 V002)" onExport={(format) => exportTechnicalFinancialControlGps009(data, undefined, format)} />
+            <Gps009BudgetGeneratorBar exportOnly data={data} actor={actor} busy={busy} onCommand={onCommand} />
             <button
               type="button"
               onClick={() => exportTechnicalCompliance(data)}

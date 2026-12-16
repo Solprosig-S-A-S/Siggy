@@ -20,6 +20,50 @@ module.exports = async function checkProjectData({ load, data, apply, actor }) {
   assert.equal(domain.projectTechnicalWorkspace(saved, coordinator).projectData.control, undefined, "Commercial control inputs are not disclosed to technical coordination");
   assert.throws(() => apply(saved, { type: "project_data", field: "offer", value: [{ ...offer[0], totalQuantity: -1 }] }, actor), /cantidades/);
   assert.throws(() => apply(saved, { type: "project_data", field: "control", value: { ...control, numeroMeses: 0 } }, actor), /meses/);
+  // A previous control and unsaved edits must not override a verified commercial pass.
+  const pass = forms.authorizedBudget({ base: 1250000, vat: 62500, withholding_pct: 4, hours: 8.25, resource: 1000000.01 });
+  assert.throws(() => forms.authorizedBudget({ hours: 8, resource: 100 }), /ficha financiera/);
+  assert.throws(() => forms.authorizedBudget({ ...pass, resource: 1200001 }), /ficha financiera/);
+  const input = forms.gps009Inputs(saved, domain.technicalSummary(saved), pass, {
+    valorAntesIva: 1, retencionPct: 88, horasMesOperativa: 999, numeroMeses: 3, utilidadPct: 60, imprevistoPct: 5,
+  });
+  assert.equal(input.valorAntesIva, pass.base);
+  assert.equal(input.retencionPct, 4);
+  assert.equal(input.horasMesOperativa, 2.75);
+  assert.equal(input.utilidadPct, 0);
+  const model = forms.calculateGpsFor009FinancialControl(input, pass);
+  assert.equal(model.valorIva, 62500);
+  assert.equal(model.ivaPct, 5);
+  assert.equal(model.valorRetencion, 50000);
+  assert.equal(model.totalHorasOperativas, 8.25);
+  assert.equal(model.disponible, 950000.01);
+  assert.equal(model.valorMaximoHora, Math.floor(950000.01 / 8.25));
+  const preview = forms.gps009Distribution({ ...saved, assignments: [], periods: [] }, model, domain.technicalAllocationHours);
+  assert.equal(preview.length, 3);
+  assert.equal(preview.reduce((sum, row) => sum + Math.round(row.amount * 100), 0), 100000001);
+  for (const n of [1, 2, 3, 7, 12, 36]) {
+    const portions = Array.from({ length: n }, (_, i) => forms.gps009Share(pass.resource, i, n));
+    assert.equal(portions.reduce((sum, amount) => sum + Math.round(amount * 100), 0), 100000001);
+  }
+  const sameAction = ["A", "B"].map((finding) => ({
+    criterion: "Criterio", review: "Revisión", finding, action: "Verificar", notes: "Nota " + finding,
+  }));
+  const origins = forms.technicalPlanSuggestions({
+    ...saved, projectData: { ...saved.projectData, priorInformation: { ...values, additionalRows: sameAction } },
+  });
+  assert.equal(origins.length, 6);
+  const duplicates = origins.filter((row) => row.task === "Verificar");
+  assert.deepEqual(duplicates.map((row) => row.finding), ["A", "B"]);
+  assert.notEqual(duplicates[0].key, duplicates[1].key);
+  assert.equal(duplicates[1].recommendations, "Nota B");
+  assert.equal(origins.find((row) => row.fromOffer).deliverables, offer[0].evidence);
+  const period = saved.periods[0];
+  const broken = { ...period, expenseLines: [{ label: "Gasto", quantity: 1, amount: period.fixedCosts + 1 }] };
+  assert.throws(() => apply(saved, { type: "period", item: broken }, actor), /partidas/);
+  const detailed = { ...period, expenseLines: [{ label: "Gasto", quantity: 1, amount: period.fixedCosts }] };
+  const withLines = apply(saved, { type: "period", item: detailed }, actor);
+  const updated = apply(withLines, { type: "period", item: { ...period, notes: "Conservar detalle" } }, actor);
+  assert.deepEqual(updated.periods.find((p) => p.id === period.id).expenseLines, detailed.expenseLines);
   const conflict = load("supabase/functions/_shared/technicalConflicts.ts");
   const command = { type: "project_data", field: "priorInformation", value: { ...values, audInternaCom: "Actualización local" } };
   const local = { data: saved, baseData: saved, pending: [command], revision: 1, cloudRevision: 1, source: "local" };

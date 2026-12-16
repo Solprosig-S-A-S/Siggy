@@ -8,7 +8,7 @@ Los formatos son la base de los campos del proyecto: se diligencian datos, activ
 
 ## Paso 0 (Una sola vez): Preparar el Directorio en «Consultores y tarifas»
 
-Antes de asignar horas en un proyecto, entra a **Línea B · Técnica → pestaña superior `Consultores y tarifas`**:
+Antes de asignar horas en un proyecto, entra a **Línea B · Técnica → `Consultores`**:
 
 1. Verifica que cada profesional técnico esté activo con su rol (`Consultor` o `Director`) y su **Tarifa / hora pactada (COP)**.
 2. Si necesitas consultar el tope que soporta cada nivel según la hoja `TARIFAS` de `GPS-FOR-009`:
@@ -21,17 +21,13 @@ Antes de asignar horas en un proyecto, entra a **Línea B · Técnica → pesta�
 
 ## Paso 1: Cómo Nace el Proyecto en SIGGY (3 caminos reales)
 
-En **Línea B · Técnica → `Operación técnica`**, todo proyecto arranca por uno de estos 3 orígenes:
+En **Línea B · Técnica → Operación y proyectos**, la vista interna compartida abre **Planeación por cliente**. La hoja y los detalles técnicos usan el mismo proyecto. En el área externa los consultores conservan su vista de trabajo asignado.
 
-1. **Viene del Cotizador Comercial (`Propuestas aprobadas para iniciar operación`)**:
-   - Cuando una cotización técnica se aprueba en el **Cotizador**, aparece automáticamente en la bandeja superior **`Propuestas aprobadas para iniciar operación`**.
-   - Haz clic en **`Recibir en operación →`**. SIGGY trae la empresa, el NIT, el alcance, las horas cotizadas y la referencia de la cotización sin volver a digitarlos.
-2. **Viene de una Orden de Servicio de ARL (SURA, Colmena, Bolívar, Positiva, etc.)**:
-   - Haz clic en **`+ Nuevo proyecto o servicio`**, elige origen **`Orden ARL`**, indica la ARL, la empresa usuaria, la vigencia (`Inicio` y `Vencimiento`) y el director del proyecto.
-3. **Arranca como Servicio Provisional (mientras llega la orden formal)**:
-   - Elige origen **`Provisional`** para empezar a planear el PDT sin frenar la operación; cuando llegue la orden definitiva de la ARL o contrato, la registras en el Paso 2.
+1. **Pase de Línea A.** Abre **Recibir un pase autorizado de Línea A**, consulta las entradas y selecciona la cotización. Comprueba la empresa usuaria, los recursos y las horas antes de indicar la vigencia y el director. Pulsa **Recibir y planificar**. Para consultar otras entradas comerciales usa **Bandeja y gestión**.
+2. **Orden ARL.** En **Bandeja y gestión** pulsa **+ Crear proyecto o servicio**. Selecciona el origen de la orden, la empresa usuaria, la ARL, el período y el director.
+3. **Servicio directo.** Pulsa **+ Proyecto o servicio directo** para crear o elegir la empresa y definir el alcance. Si aún falta formalizar una orden, el formulario de gestión admite el origen provisional.
 
-Abre la tarjeta para entrar al proyecto. La navegación principal reúne **Resumen**, **Plan de trabajo**, **Equipo y agenda** y **Ejecución**. Abre **Seguimiento** para actas, riesgos e informes, o **Administración** para órdenes, presupuesto, facturación e historial. En los formularios, **Datos adicionales** permite consultar y editar los demás campos del expediente.
+Elige la empresa y, si tiene varios servicios, usa el selector **Servicio**. La barra del proyecto abre sus detalles sobre la hoja. **Cerrar detalle** regresa a la posición de trabajo. Para volver a la bandeja desde un proyecto abre **Resumen técnico → Todos los proyectos**. Los formularios conservan los campos complementarios en **Datos adicionales**.
 
 En **Resumen → Requiere atención**, los vencimientos y seguimientos prioritarios aparecen primero. Abre un pendiente para ir a su sección o al registro correspondiente. Las ejecuciones y documentos pendientes de revisión se muestran a quienes tienen permiso para revisarlos. Los avisos de revisión también abren el registro si sigue disponible. Cuando el último expediente abierto aparece en la lista, **Retomar** vuelve a la sección que consultaste con esa cuenta en este navegador.
 
@@ -48,21 +44,34 @@ Las tarjetas muestran un resumen. Usa **Ver detalle** o **Abrir para revisar** p
 2. Registra el **Número de orden / contrato**, **Horas autorizadas**, **Valor facturado por hora antes de IVA** y el **Tope máximo de pago por hora al consultor**.
 
 ### B. Administración → Control del proyecto · 009
-Aquí gobierna el formato **`GPS-FOR-009 · Control de Proyectos`**:
-1. En la tarjeta superior **`1. Control Financiero del Proyecto y Distribución Automática`**, verifica o ajusta:
-   - `Valor Antes de IVA`, `Número de meses`, `Retención (11,8%)`, `Utilidad (20% o 30%)`, `Gasto Administrativo (20%)`, `Imprevisto (10%)`, `Horas operativas / mes` y si aplica `IVA 19% (Particular)`.
-2. Revisa en la tira de indicadores el cálculo automático:
-   - **`Recurso Intervención (Máx.)`**, **`Disponible Neto`**, **`Mes Operativo`**, **`Imprevisto Mes`** y **`Valor Máx. Hora`**.
-3. Pulsa **`Guardar datos del control financiero`** para conservar los parámetros del contrato. Después, usa **`Generar / actualizar los N mes(es) del proyecto con este cálculo (GPS-FOR-009)`** para distribuirlos.
-   - SIGGY crea y autoriza automáticamente las tarjetas de cada mes (`AAAA-MM`) con su techo operativo y su reserva del `10%`.
-4. Si el proyecto incluye desplazamientos fuera de la ciudad, abre **`Ver Sábanas GPS-FOR-009 → 3. Característica de la Oferta y Viáticos`**, calcula `Transporte`, `Alimentación`, `Horas de traslado` y `Hotel`, y pulsa **`Aplicar viáticos al mes`**.
-5. En esa misma pestaña, ajusta cantidades mensuales, totales, evidencias y observaciones de **Característica de la Oferta** y pulsa **`Guardar característica de la oferta`**. Al volver al proyecto se recuperan sus valores guardados; la exportación GPS-FOR-009 también los utiliza.
+1. Dirección u Operaciones abre **Control del proyecto · 009**. Si existe una ficha autorizada, comprueba la base, el IVA y la retención de origen. El monto que puedes distribuir es el **recurso autorizado**. Las horas corresponden a todo el equipo. Estos datos se consultan al abrir el control y permanecen bloqueados. Un error de consulta requiere reintentar antes de continuar.
+2. Para un expediente antiguo sin ficha, revisa los parámetros manuales antes de autorizar una distribución. Los valores iniciales del modelo histórico son referencias de planeación. Si existe una tarifa de IVA registrada en la cotización, el 009 la utiliza.
+3. Define los meses, la reserva de imprevistos y los importes que se aparten por suvenires o comisiones. En un pase nuevo la reserva comienza en cero. Registra cada concepto una sola vez. **Guardar datos del control financiero** conserva los parámetros sin generar presupuestos.
+4. En **Vista previa del reparto mensual**, compara lo autorizado con la propuesta. El reparto distribuye los centavos restantes entre los meses. El saldo previsto descuenta reserva, gastos fijos y asignaciones. El tope por hora se redondea hacia abajo sobre las horas del equipo y el recurso disponible después de los gastos fijos. Si hay compromisos que el nuevo reparto no cubre, ajusta la distribución.
+5. Revisa los cambios de importes, reservas y topes ya autorizados y marca la confirmación cuando aparezca. **Generar / actualizar** guarda el control y los meses juntos. Se conservan las notas y partidas del período. Para cambiar los gastos detallados vuelve a **Planeación por cliente → Presupuesto y cobros**.
+6. En **Ver Sábanas GPS-FOR-009**, revisa las tarifas de referencia y la oferta. Para agregar viáticos, selecciona el mes. Actualizar la partida de viáticos mantiene los demás gastos del mes.
+7. En **Exportar GPS-FOR-009** obtienes los valores que ves en el editor. La exportación de Finanzas toma el último control guardado. En Excel, **Gastos previstos** alimenta los costos fijos de **Recurso mensual**. La liquidación cuenta únicamente recursos autorizados y movimientos pagados. Editar la descarga no cambia los registros de SIGGY.
 
 ---
 
+---
+
+### Controles de la hoja y de Facturación
+
+- Al distribuir los meses con el 009, **Editar presupuesto y gastos** muestra los montos guardados. Si ya estabas editando y la base cambió, copia lo que necesites antes de pulsar **Volver al presupuesto guardado**. Después podrás aplicar tus ajustes sobre la versión actual.
+- Dentro del mismo proyecto, usa una referencia distinta por tipo de movimiento y orden. La hoja y **Facturación y cierre** detectan la misma referencia aunque cambien las mayúsculas o haya espacios en los extremos. Para marcar un gasto pendiente como pagado, edita el registro existente. Un movimiento anulado conserva su historial y libera la referencia.
+- Al cancelar o retirar la orden seleccionada, el cronograma y los movimientos vuelven a **Todas las órdenes**. Selecciona una orden activa antes de registrar un nuevo movimiento cuando corresponda. Los registros anteriores siguen disponibles para consulta.
+- Los filtros de **Bandeja y gestión** solo afectan a esa lista. En la hoja, usa **Buscar proyecto** para buscar otra empresa, servicio u orden.
+
 ## Paso 3: Armar el Cronograma PDT (`GPS-FOR-003`) o la Gestión de Actividades (`GPS-FOR-011`)
 
-Entra a **Plan de trabajo · 003 / 011**.
+La hoja del cliente reúne los ocho cuadros del proyecto. En **Plan de trabajo · 003 / 011** pulsa **Editar celdas** para modificar hasta 40 filas en una operación. Pega datos en el orden de las columnas azules. Los campos calculados y el avance verificado se actualizan desde la ejecución y las revisiones. Las fechas y los detalles adicionales se editan pulsando el número de fila. El filtro de texto busca actividades, meses, órdenes y consultores. Los totales abarcan todo el proyecto.
+
+En **Seguimiento · 004 / 005** abre el formato de la semana o del período, diligencia los datos y pulsa **Guardar registro**. Vuelve a abrirlo con **Ver 004** o **Ver 005**. Los borradores se pueden editar. Pulsa **Gestionar 004** o **Gestionar 005** para abrir el registro correspondiente y revisar las acciones disponibles según su estado y tus permisos.
+
+Desde **Planeación por cliente → Actividades y cronograma → + Actividades y consultores**, elige el origen en **Actividad del plan**. Al editar la tarea puntual se conservan la acción original, el criterio, la revisión y el hallazgo. Una partida de oferta conserva las evidencias y observaciones y comienza sin cobro adicional. Si cambia la fila de origen mientras tienes un borrador, vuelve a seleccionarla.
+
+Entra a **Plan de trabajo · 003 / 011** para revisar el plan y exportarlo. Los Excel permiten filtrar por mes, estado o consultor según las columnas del formato. Los totales suman las horas programadas de actividades principales vigentes y las horas ejecutadas válidas, incluidas las de subactividades. Se excluyen las ejecuciones canceladas o devueltas. El avance verificado se conserva independiente del porcentaje de horas ejecutadas.
 
 1. **Si el proyecto tiene diagnóstico o auditorías previas (`Hoja 1 de GPS-FOR-003`)**:
    - Haz clic en **`ÍTEM A: Información Previa (Hoja 1 · GPS-FOR-003)`**.
@@ -70,7 +79,7 @@ Entra a **Plan de trabajo · 003 / 011**.
    - Al regresar se recuperan los datos. No es necesario crear ni cargar otro documento para conservarlos.
 2. **Para diligenciar el plan real del proyecto**:
    - Añade cada actividad con sus requisitos, hallazgos, acción, procesos participantes, horas, entregable y fechas. Las actividades de diagnóstico y gestión usan el mismo plan y se vinculan a sus asignaciones y ejecuciones.
-   - Al recibir una cotización aprobada, se abre el PDT con el título y las horas de la primera actividad precargados. En otros proyectos pulsa **+ Crear actividad o visita**.
+   - Usa **+ Fila del plan** en la hoja o abre **Plan 003 / 011** para consultar las opciones detalladas y los datos de la cotización.
    - Elige el tipo de actividad y el consultor. Marca **Agendar en el calendario del consultor** y selecciona la fecha y la hora de inicio de Cartagena. Siggy sugiere la hora de fin y muestra la ubicación de la cotización, si existe. Puedes ajustar ambos datos. Pulsa **Guardar actividad y agendar visita**. La visita aparece en el calendario cuando se confirma la sincronización. Si aún falta definir la visita, puedes guardar la actividad para asignarla después.
 3. **Edición cómoda en cada tarjeta del PDT**:
    - En cualquier actividad puedes pulsar **`Editar en línea`** para ajustar horas (`PROG`), mes, requisito, entregable o acción sin abrir ventanas emergentes.
@@ -97,7 +106,9 @@ Puedes asignar profesionales desde dos lugares según te resulte más cómodo:
 ## Paso 5: Ejecución del Consultor y Aprobación del Director (`Ejecución`)
 
 1. **Registro de horas ejecutadas (Consultor o Coordinación)**:
-   - Desde la tarjeta del consultor en **`Equipo y agenda`** (o desde **`Área del consultor`** cuando inicia sesión un facilitador externo), haz clic en **`+ Registrar ejecución`**.
+   - En **Actividades y cronograma** ubica la fila del consultor y pulsa **Registrar ejecución**. Verifica la asignación y la fecha. Introduce las horas reales y el resultado. El consultor externo accede desde **Área del consultor**.
+   - La fila identifica cada ejecución por fecha y estado. **Crear acta 001** relaciona la ejecución, la asignación y la actividad. **Revisar ejecución** permite al revisor autorizado aceptar o devolver el resultado. Las horas reconocidas se registran expresamente.
+   - En **Plan de trabajo · 003 / 011** el director puede **Verificar avance**. El porcentaje verificado se mantiene separado de las horas ejecutadas. El borrador 005 muestra horas reales y reconocidas del período. Un corte aprobado conserva sus cifras.
    - Indica la fecha real, las horas ejecutadas (`Completa`, `Parcial` o `Cancelada`), el porcentaje de avance y el resultado obtenido.
 2. **Aprobación en 1 clic por el Director del Proyecto**:
    - En el menú **`Ejecución`** (o en **`Revisiones del director`**), cada ejecución pendiente muestra una fila rápida con **`Horas reconocidas`** y **`Nota de revisión`**.

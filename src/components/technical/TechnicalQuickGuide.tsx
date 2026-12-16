@@ -9,7 +9,7 @@ const steps: Array<{ title: string; text: string; action?: { label: string; area
   },
   {
     title: "Crear o recibir el proyecto",
-    text: "En Operación y proyectos recibe una cotización aprobada o crea el servicio desde una orden ARL. Completa cliente, contacto, alcance, fechas y director. Abre el expediente para continuar.",
+    text: "En Planeación por cliente recibe el pase de Línea A o crea un servicio directo. Para una orden ARL abre Bandeja y gestión. Selecciona la empresa y el servicio para trabajar en la misma hoja.",
     action: { label: "Abrir Operación y proyectos", area: "operation" },
   },
   {
@@ -26,11 +26,11 @@ const steps: Array<{ title: string; text: string; action?: { label: string; area
   },
   {
     title: "Registrar y revisar la ejecución",
-    text: "El consultor registra fecha, horas reales, resultados y diferencias frente al plan. El director revisa los soportes y reconoce las horas. Si se exige un entregable aprobado, complétalo antes de reconocer el trabajo.",
+    text: "En Actividades y cronograma busca la fila del consultor. Registra las horas reales y el resultado. La persona autorizada revisa los soportes y define cuántas horas reconoce. Si el trabajo exige un entregable aprobado, complétalo primero.",
   },
   {
     title: "Completar actas e informes",
-    text: "Diligencia el acta 001 o el semanal 004 desde la visita o el expediente. Adjunta evidencias y presenta a revisión. En Avance del proyecto · 005 reúne los aportes del equipo y solicita la aprobación del director.",
+    text: "Crea el acta 001 desde la ejecución. En Seguimiento abre el semanal 004 y el informe 005. Pulsa Gestionar en la fila del documento para consultar el detalle y las acciones de revisión.",
   },
   {
     title: "Conciliar y cerrar",

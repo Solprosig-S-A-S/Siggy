@@ -83,7 +83,8 @@ export function useTechnicalCollection<T>(
       if (alive.current && request === serial.current) {
         setRows((previous) => {
           const merged = new Map(previous.map((row) => [id(row), row]));
-          for (const row of result.records) merged.set(id(row), row);
+          // A direct link, edit or save can already have supplied a fresher copy.
+          for (const row of result.records) if (!merged.has(id(row))) merged.set(id(row), row);
           return [...merged.values()];
         });
         setCursor(result.nextCursor);

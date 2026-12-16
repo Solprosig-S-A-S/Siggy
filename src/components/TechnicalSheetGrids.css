@@ -1,0 +1,153 @@
+.service-book .grid-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  margin: 8px 0;
+  border: 1px solid var(--worksheet-grid);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  background: var(--tint);
+}
+.grid-strip span {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 6px 9px;
+}
+.grid-strip span + span {
+  border-left: 1px solid var(--worksheet-grid);
+}
+.grid-strip b {
+  font-size: 15px;
+}
+.service-book .project-grid {
+  margin-block: 8px;
+}
+.service-matrix:not(.board-full) .project-grid.sheet-scroll:not(dialog *) {
+  max-height: 460px;
+}
+.service-matrix:not(.board-full) .project-grid.sheet-scroll:not(dialog *) table {
+  width: max-content;
+  min-width: 100%;
+}
+.service-matrix:not(.board-full) .project-grid.sheet-scroll:not(dialog *) :is(td, th) {
+  white-space: pre-line;
+  min-width: 76px;
+  max-width: 235px;
+  padding: 6px 8px;
+  vertical-align: top;
+}
+.service-book .project-grid :is(button, textarea) {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.service-book .project-grid .grid-write {
+  color: #19447b;
+  background: #dfeeff;
+}
+.service-book .project-grid .grid-short {
+  color: #9a241e;
+  background: #ffeae6;
+}
+.service-book .project-grid .grid-balance {
+  color: #075c48;
+  background: #e5f8f0;
+  font-weight: 650;
+}
+.service-book .project-grid .grid-dirty {
+  background: #fff3c8;
+}
+.service-book .project-grid textarea {
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--worksheet-grid);
+  border-radius: 0;
+  font: inherit;
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  min-height: 44px;
+  padding: 5px;
+}
+.service-matrix:not(.board-full) .project-grid.is-writing textarea {
+  min-width: 148px;
+}
+.service-book .project-grid textarea:focus {
+  background: var(--paper);
+  outline: 2px solid #1768a8;
+  outline-offset: -2px;
+}
+.sheet-record-window .grid-form-error {
+  position: fixed;
+  bottom: 0;
+  z-index: 3002;
+  background: #ffeae6;
+  color: #91201a;
+  padding: 8px 18px;
+}
+.service-book .project-grid small {
+  display: block;
+}
+@container (max-width: 660px) {
+  .service-matrix .project-grid.sheet-scroll.sheet-wide-rows table {
+    width: 100%;
+  }
+  .service-matrix .project-grid.sheet-scroll.sheet-wide-rows :is(tr td[data-label], tr td[colspan]) {
+    min-width: 0;
+    max-width: none;
+  }
+  .service-matrix .project-grid.is-writing textarea {
+    min-width: 0;
+  }
+}
+
+@container (min-width: 606px) {
+  .service-matrix:not(.board-full) .project-grid.sheet-scroll:not(.is-writing):not(dialog *) table {
+    width: 100%;
+    table-layout: fixed;
+  }
+  .service-matrix:not(.board-full) .project-grid.sheet-scroll:not(.is-writing):not(dialog *) :is(td, th) {
+    min-width: 0;
+    padding: 5px 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@container (min-width: 960px) {
+  .service-book .service-section-nav {
+    gap: 3px;
+  }
+  .service-book .service-section-nav :is(a, button) {
+    font-size: 12px;
+    padding-inline: 4px;
+  }
+  .service-book .service-section-nav a {
+    gap: 3px;
+  }
+}
+.service-book.is-compact .service-matrix:not(.board-full) .sheet-scroll:not(dialog *) {
+  max-height: 22vh;
+}
+.service-book.is-compact .service-matrix:not(.board-full) .sheet-scroll:not(dialog *) :is(td, th) {
+  padding-block: 3px;
+}
+
+@container (min-width: 1140px) {
+  [data-tile="pdt"] .project-grid:not(.is-writing) th:is(:first-child, :nth-child(6)) {
+    width: 6%;
+  }
+  [data-tile="pdt"] .project-grid:not(.is-writing) th:nth-child(5) {
+    width: 10%;
+  }
+}
+.project-grid small {
+  font-size: 0.91em;
+}
+.service-book .project-grid [data-label="Archivo"] button {
+  width: 100%;
+  padding-inline: 3px;
+}
+.service-book .project-grid [data-label="Archivo"] button + button {
+  margin-top: 4px;
+}

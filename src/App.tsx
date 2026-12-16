@@ -54,7 +54,6 @@ import { ModuleQuickGuideBanner } from "./components/ModuleQuickGuideBanner";
 import type { ServicioTecnicoHigiene } from "./types/enterprise";
 const AppTutorial = React.lazy(() => import("./components/AppTutorial").then(module => ({ default: module.AppTutorial })));
 const TechnicalLineModule=React.lazy(()=>import("./components/technical/TechnicalLineModule").then(module=>({default:module.TechnicalLineModule})));
-const ServiceWorkbook = React.lazy(() => import("./components/ServiceWorkbook"));
 const TechnicalConsultantArea=React.lazy(()=>import("./components/technical/TechnicalConsultantArea").then(module=>({default:module.TechnicalConsultantArea})));
 const TechnicalInbox=React.lazy(()=>import("./components/technical/TechnicalInbox").then(module=>({default:module.TechnicalInbox})));
 const GlobalQuickSearch = React.lazy(() => import("./components/GlobalQuickSearch").then(module => ({ default: module.GlobalQuickSearch })));
@@ -137,8 +136,6 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const [homeSection, setHomeSection] = useState<HomeSectionRequest>();
   const [agendaRequestCode, setAgendaRequestCode] = useState<string | null>(null);
   const [technicalFocus, setTechnicalFocus] = useState<TechnicalWorkspaceFocus | null>(null);
-  const [planningOpen, setPlanningOpen] = useState(false);
-  useEffect(() => { setPlanningOpen(false); }, [technicalFocus, activeModule]);
   const [agendaFocusId, setAgendaFocusId] = useState<string | null>(null);
   const [bodegaTarget, setBodegaTarget] = useState<{
     eventId?: string;
@@ -2469,15 +2466,9 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       )}
 
       {activeModule === "TECNICA_CONSULTORIA_SST" && canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST") && (
-        <main className="module-container">
+        <main className="module-container technical-planning-page">
           <React.Suspense fallback={<p role="status">Cargando operación técnica…</p>}>
-            <nav className="technical-line-nav" aria-label="Vista de servicios">
-              <button type="button" aria-pressed={!planningOpen} onClick={() => setPlanningOpen(false)}>Operación técnica</button>
-              <button type="button" aria-pressed={planningOpen} onClick={() => setPlanningOpen(true)}>Planeación por cliente</button>
-            </nav>
-            {planningOpen ? <ServiceWorkbook identity={identity} onOpen={id => {
-              setTechnicalFocus({ id, request: crypto.randomUUID(), tab: "operation" });
-            }} /> : <TechnicalLineModule focusWorkspace={technicalFocus} identity={identity} quotes={cotizacionesGuardadas}
+            <TechnicalLineModule focusWorkspace={technicalFocus} identity={identity} quotes={cotizacionesGuardadas}
               facilitators={facilitadores} onOpenCalendar={id => {
                 setAgendaRequestCode(null);
                 setAgendaFocusId(id);
@@ -2489,7 +2480,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
                   requestKey: `tech-${Date.now()}`,
                 });
                 setActiveModule("LOGISTICA_TRANSPORTE");
-              } : undefined} />}
+              } : undefined} />
           </React.Suspense>
         </main>
       )}

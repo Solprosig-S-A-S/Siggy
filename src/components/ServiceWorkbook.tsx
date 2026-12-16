@@ -1,14 +1,12 @@
-import React, { useEffect, useState } from "react";
-import type { AuthenticatedIdentity } from "../services/authService";
-import { captureAccountGuard, getAccountStorageScope } from "../lib/accountStorage";
+import React, { useEffect, useRef, useState } from "react";
+import { emptyTechnicalItem, TECHNICAL_LABELS, type TechnicalFormKind, type TechnicalSection } from "./technical/forms/formModel";
+import { canReviewTechnicalItem } from "../../supabase/functions/_shared/technicalReviewRouting";
+import { captureAccountGuard } from "../lib/accountStorage";
 import { technicalSimulation } from "../lib/technicalSimulationMode";
 import {
+  canManageTechnical,
   canManageTechnicalFinance,
-  commitTechnicalCommand,
-  getTechnicalWorkspace,
-  loadTechnicalWorkspaces,
   technicalAllocationHours,
-  technicalDirectory,
   technicalMonthlyBalance,
   technicalOrderControl,
   type TechnicalActor,
@@ -30,164 +28,196 @@ import {
   type Brief,
   type Company,
 } from "./ServiceClients";
-import { bogotaTime } from "../services/ludicaCalendarService";
+import { technicalPlanSuggestions, type PlanSuggestion } from "../services/technicalOfficialFormats";
+import { bogotaDate, bogotaTime } from "../services/ludicaCalendarService";
 import { loadTechnicalEntries, type TechnicalQuotationEntry } from "../services/technicalWorkflowService";
 import { technicalQuotationSource } from "../../supabase/functions/_shared/technicalQuotationSource";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
+import { SheetDialog, SheetError } from "./SheetDialog";
+import { useSheetDraft } from "./useSheetDraft";
+import { PlanGrid, BudgetGrid, TrackingGrid } from "./TechnicalSheetGrids";
+import { useSheetBoard } from "./SheetBoard";
 import { ServiceMovements } from "./ServiceMovements";
+import { Gps009OfferEditor } from "./technical/Gps009OfferEditor";
+import { TechnicalPriorInformationEditor } from "./technical/TechnicalPriorInformationEditor";
 
 const uuid = () => crypto.randomUUID();
 type Save = (command: TechnicalCommand) => Promise<boolean>;
-type Expense = { label: string; quantity: number; amount: number };
-type Period = TechnicalPeriod & { expenseLines?: Expense[] };
+type Expense = NonNullable<TechnicalPeriod["expenseLines"]>[number];
 const describe = (error: unknown) =>
   error instanceof Error ? error.message : "No se pudo guardar. Revisa la conexión.";
-const totalExpenses = (lines: Expense[]) => lines.reduce((sum, line) => sum + line.quantity * line.amount, 0);
+const totalExpenses = (lines: Expense[]) => Math.round(lines.reduce((sum, line) => sum + line.quantity * line.amount, 0) * 100) / 100;
 const validNumber = (value: string) =>
   value.trim() !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
 
-// Separate drafts by tab, account, role, project and period. Clearing a saved
-// draft never discards work being entered for a different client.
-function useSheetDraft<T>(key: string, initial: T) {
-  const storageKey = "siggy-sheet:" + getAccountStorageScope() + ":" + key;
-  const [warning, setWarning] = useState("");
-  const [draft, setDraft] = useState<T>(() => {
-    try {
-      const cached = sessionStorage.getItem(storageKey);
-      return cached ? (JSON.parse(cached) as T) : initial;
-    } catch {
-      return initial;
-    }
-  });
-  const [dirty, setDirty] = useState(() => {
-    try {
-      return !!sessionStorage.getItem(storageKey);
-    } catch {
-      return false;
-    }
-  });
-  function change(next: T, saved = false) {
-    setDraft(next);
-    setDirty(!saved);
-    try {
-      if (saved) sessionStorage.removeItem(storageKey);
-      else sessionStorage.setItem(storageKey, JSON.stringify(next));
-      setWarning("");
-    } catch {
-      setWarning("No se pudo actualizar la copia temporal. Guarda antes de salir.");
-    }
-  }
-  return { draft, change, warning, dirty };
-}
+type Operations = {
+  open: (section: TechnicalSection, recordId?: string) => void;
+  edit: (kind: TechnicalFormKind, initial: Record<string, unknown>) => void;
+  review: (type: "execution" | "document" | "activity", id: string) => void;
+  calendar?: (id: string) => void;
+};
+type WorkbookProps = {
+  actor: TechnicalActor;
+  records: TechnicalEnvelope[];
+  team: TechnicalDirectoryPerson[];
+  selected: string;
+  initialEntry?: TechnicalQuotationEntry;
+  busy: boolean;
+  notice: string;
+  warning: string;
+  saveError: string;
+  onClearError: () => void;
+  onRefresh: () => Promise<void>;
+  onSelect: (id: string) => Promise<void>;
+  onCommand: (command: TechnicalCommand) => Promise<void>;
+  onMore?: () => Promise<void>;
+  onManage: () => void;
+  operations: Operations;
+};
 
 export default function ServiceWorkbook({
-  identity,
-  onOpen,
-  initialEntry,
-}: {
-  identity: AuthenticatedIdentity;
-  onOpen: (id: string) => void;
-  initialEntry?: TechnicalQuotationEntry;
-}) {
-  const [records, setRecords] = useState<TechnicalEnvelope[]>([]);
-  const [people, setPeople] = useState<TechnicalDirectoryPerson[]>([]);
-  const [directors, setDirectors] = useState<TechnicalDirectoryPerson[]>([]);
+  actor, records, team, selected, initialEntry, busy, notice, warning, saveError,
+  onClearError, onRefresh, onSelect, onCommand, onMore, onManage, operations,
+}: WorkbookProps) {
+  const people = team.filter((p) => p.active && p.facilitatorId);
+  const directors = team.filter((p) => p.active && !p.facilitatorId);
   const [directory, setDirectory] = useState<Company[]>([]);
-  const [selected, setSelected] = useState("");
   const [query, setQuery] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [saveError, setSaveError] = useState("");
-  const [brief, setBrief] = useState<Brief | null>(null);
+  const [reload, setReload] = useState(0);
+  const [directoryError, setDirectoryError] = useState("");
+  const [resource, setResource] = useState<{ id: string; brief: Brief | null; error?: string }>();
+  const [stacked, setStacked] = useState(false);
   const [creating, setCreating] = useState(false);
-  const actor: TechnicalActor = {
-    id: identity.id,
-    name: identity.displayName,
-    role: identity.role as TechnicalActor["role"],
-  };
+  const [compact, setCompact] = useState(false);
+  const [zoom, setZoom] = useState(100);
+  const [expanded, setExpanded] = useState(false);
+  const [pan, setPan] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{
+    table: HTMLElement;
+    pointer: number;
+    x: number;
+    y: number;
+    left: number;
+    top: number;
+  } | null>(null);
+  useEffect(() => {
+    if (!expanded) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector('[aria-modal="true"], dialog[open]')) setExpanded(false);
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [expanded]);
+
+  function fitSheet(event: React.MouseEvent<HTMLButtonElement>) {
+    const book = event.currentTarget.closest(".service-book");
+    const matrix = book?.querySelector<HTMLElement>(".service-matrix");
+    const controls = book?.querySelector<HTMLElement>(".service-view-controls");
+    if (!matrix || !controls) return;
+    setStacked(false);
+    setCompact(true);
+    setZoom(100);
+    requestAnimationFrame(() => {
+      if (!matrix.isConnected) return;
+      const offset =
+        (parseFloat(getComputedStyle(controls).top) || 0) +
+        controls.offsetHeight +
+        (book?.querySelector(".service-section-nav")?.clientHeight || 0) +
+        16;
+      const room = window.innerHeight - offset;
+      // Re-measure after zoom, as narrow tables can switch between stacked and tabular layouts.
+      function fit(current: number, attempt: number) {
+        if (!matrix?.isConnected) return;
+        const ratio = room / matrix.getBoundingClientRect().height;
+        const next = Math.max(45, Math.min(100, 5 * Math.floor(current * ratio / 5)));
+        if (next !== current && attempt < 3) {
+          setZoom(next);
+          requestAnimationFrame(() => fit(next, attempt + 1));
+        } else matrix.scrollIntoView({ block: "start" });
+      }
+      fit(100, 0);
+    });
+  }
+
+  function startPan(event: React.PointerEvent<HTMLElement>) {
+    if (!pan || event.button !== 0 || event.pointerType === "touch" || drag.current) return;
+    const target = event.target;
+    if (
+      !(target instanceof Element) ||
+      target.closest("input,select,textarea,button,a,label,summary,[contenteditable=true]")
+    )
+      return;
+    const table = target.closest<HTMLElement>(".sheet-scroll");
+    if (!table || (table.scrollWidth <= table.clientWidth && table.scrollHeight <= table.clientHeight))
+      return;
+    if (target === table) return; // Leave native scrollbars available.
+    event.preventDefault();
+    table.setPointerCapture(event.pointerId);
+    drag.current = {
+      table,
+      pointer: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      left: table.scrollLeft,
+      top: table.scrollTop,
+    };
+    setDragging(true);
+  }
+
+  function movePan(event: React.PointerEvent<HTMLElement>) {
+    const current = drag.current;
+    if (current?.pointer !== event.pointerId) return;
+    const scale = current.table.closest("dialog") ? 1 : zoom / 100;
+    current.table.scrollLeft = current.left + (current.x - event.clientX) / scale;
+    current.table.scrollTop = current.top + (current.y - event.clientY) / scale;
+  }
+
+  function endPan(event: React.PointerEvent<HTMLElement>) {
+    if (drag.current?.pointer !== event.pointerId) return;
+    drag.current = null;
+    setDragging(false);
+  }
   const finance = canManageTechnicalFinance(actor);
   const current = records.find((record) => record.data.core.id === selected);
   const project = current?.data;
-  async function load() {
-    const guard = captureAccountGuard();
-    setBusy(true);
-    setNotice("");
-    setSaveError("");
-    try {
-      const [team, clients] = await Promise.all([technicalDirectory(), companies()]);
-      const rows = new Map<string, TechnicalEnvelope>();
-      let page = await loadTechnicalWorkspaces(technicalSimulation, { pageSize: 50 });
-      while (true) {
-        guard();
-        if (!technicalSimulation && page.source !== "cloud")
-          throw new Error(page.warning || "Conecta SIGGY para cargar los proyectos compartidos.");
-        for (const row of page.records) rows.set(row.data.core.id, row);
-        if (!page.nextCursor) break;
-        page = await loadTechnicalWorkspaces(technicalSimulation, { pageSize: 50, cursor: page.nextCursor });
-      }
-      setPeople(team.filter((p) => p.active && p.facilitatorId));
-      setDirectors(team.filter((p) => p.active && !p.facilitatorId));
-      setDirectory(clients);
-      setRecords([...rows.values()]);
-      setSelected("");
-    } catch (e) {
-      setNotice(describe(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const resolved = resource?.id === selected ? resource : undefined;
+  const brief = resolved?.brief ?? null;
   useEffect(() => {
-    void load();
-  }, []);
-  async function select(id: string) {
     const guard = captureAccountGuard();
-    setBusy(true);
-    setNotice("");
-    setSaveError("");
-    try {
-      const [fresh, sheet] = await Promise.all([getTechnicalWorkspace(id), getBrief("", id)]);
+    let active = true;
+    setDirectoryError("");
+    void companies().then((clients) => {
       guard();
-      setRecords((rows) => rows.map((row) => (row.data.core.id === id ? fresh : row)));
-      setBrief(sheet);
-      setSelected(id);
-      setCreating(false);
-    } catch (e) {
-      setNotice(describe(e));
-    } finally {
-      setBusy(false);
-    }
-  }
+      if (active) setDirectory(clients);
+    }).catch((cause) => {
+      if (active) setDirectoryError(describe(cause));
+    });
+    return () => { active = false; };
+  }, [actor.id, actor.role, reload, initialEntry?.id]);
+  const projectId = project?.core.id;
+  useEffect(() => {
+    setResource(undefined);
+    if (!projectId) return;
+    const guard = captureAccountGuard();
+    let active = true;
+    void getBrief("", projectId).then((sheet) => {
+      guard();
+      if (active) setResource({ id: projectId, brief: sheet });
+    }).catch((cause) => {
+      if (active) setResource({ id: projectId, brief: null, error: describe(cause) });
+    });
+    return () => { active = false; };
+  }, [projectId, reload]);
   async function save(command: TechnicalCommand) {
     if (busy) return false;
-    setBusy(true);
-    setNotice("");
-    setSaveError("");
     try {
-      const guard = captureAccountGuard();
-      const saved = await commitTechnicalCommand(
-        command.type === "create" ? null : current || null,
-        command,
-        actor,
-      );
-      guard();
-      setRecords((old) => [saved, ...old.filter((record) => record.data.core.id !== saved.data.core.id)]);
-      if (command.type === "create") setBrief(null);
+      await onCommand(command);
       setCreating(false);
-      setSelected(saved.data.core.id);
-      setNotice(
-        technicalSimulation
-          ? "Guardado en el simulador de este navegador."
-          : saved.source === "cloud"
-            ? "Cambios guardados en el proyecto."
-            : "Copia local pendiente de sincronización.",
-      );
-      window.dispatchEvent(new Event("siggy_technical_updated"));
       return true;
-    } catch (e) {
-      setSaveError(describe(e));
+    } catch {
+      // The workspace keeps the error visible in the active form and sheet.
       return false;
-    } finally {
-      setBusy(false);
     }
   }
   const matches = records.filter(({ data }) =>
@@ -218,9 +248,80 @@ export default function ServiceWorkbook({
   const blocked =
     !technicalSimulation && current && (current.pending.length > 0 || current.source !== "cloud");
   return (
-    <section className="service-sheet service-book">
-      <div className="sheet-tools">
+    <section
+      className={`service-sheet service-book${compact ? " is-compact" : ""}${stacked ? " is-stacked" : ""}${expanded ? " is-expanded" : ""}${pan ? " can-pan" : ""}${dragging ? " is-panning" : ""}`}
+      style={{ "--service-view-scale": zoom / 100 } as React.CSSProperties}
+      onPointerDown={startPan}
+      onPointerMove={movePan}
+      onPointerUp={endPan}
+      onPointerCancel={endPan}
+      onLostPointerCapture={endPan}
+    >
+      <div className="service-view-controls" role="group" aria-label="Vista de la hoja">
+        <button
+          type="button"
+          aria-label="Alejar hoja"
+          title="Alejar hoja"
+          disabled={zoom <= 45}
+          onClick={() => setZoom((value) => Math.max(45, value - 10))}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          className="service-zoom-reset"
+          title="Restablecer zoom"
+          aria-label={`Restablecer zoom, actual ${zoom}%`}
+          onClick={() => {
+            setZoom(100);
+            setCompact(false);
+          }}
+        >
+          {zoom}%
+        </button>
+        <button
+          type="button"
+          aria-label="Acercar hoja"
+          title="Acercar hoja"
+          disabled={zoom >= 150}
+          onClick={() => setZoom((value) => Math.min(150, value + 10))}
+        >
+          +
+        </button>
+        <button type="button" aria-pressed={expanded} onClick={() => setExpanded((value) => !value)}>
+          {expanded ? "Salir de vista amplia" : "Ampliar vista"}
+        </button>
+        <button
+          type="button"
+          aria-pressed={pan}
+          title="Arrastra las celdas para mover una tabla"
+          onClick={() => setPan((value) => !value)}
+        >
+          Mover tablas
+        </button>
+        {project && (
+          <button
+            type="button"
+            aria-pressed={compact}
+            onClick={(event) => {
+              if (compact) {
+                setCompact(false);
+                setZoom(100);
+              } else fitSheet(event);
+            }}
+          >
+            {compact ? "Mostrar todas las filas" : "Ajustar a pantalla"}
+          </button>
+        )}
+        <button type="button" aria-pressed={stacked} onClick={() => setStacked(!stacked)}>
+          {stacked ? "Ver en cuadrícula" : "Una columna"}
+        </button>
+      </div>
+      <div className="sheet-tools service-book-toolbar">
         <h2>Planeación por cliente</h2>
+        {!project && (
+          <button type="button" disabled={busy} onClick={onManage}>Bandeja y gestión</button>
+        )}
         <input
           type="search"
           aria-label="Buscar proyecto"
@@ -228,17 +329,24 @@ export default function ServiceWorkbook({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <button type="button" disabled={busy} onClick={() => void load()}>
+        <button type="button" disabled={busy} onClick={() => { setReload((n) => n + 1); void onRefresh(); }}>
           Actualizar
         </button>
-        <button type="button" disabled={busy} onClick={() => setCreating(!creating)}>
-          {creating ? "Volver" : "+ Proyecto o servicio directo"}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            onClearError();
+            setCreating(true);
+          }}
+        >
+          + Proyecto o servicio directo
         </button>
       </div>
       <IncomingServices
         busy={busy}
         save={save}
-        onReceived={setBrief}
+        key={initialEntry?.id ?? "incoming"}
         directors={directors}
         initialEntry={initialEntry}
       />
@@ -249,13 +357,16 @@ export default function ServiceWorkbook({
             key={key}
             disabled={busy}
             aria-pressed={!creating && group.some((row) => row.data.core.id === selected)}
-            onClick={() => void select(group[0].data.core.id)}
+            onClick={() => void onSelect(group[0].data.core.id)}
           >
             {group[0].data.core.company}
             <small>{group.length === 1 ? group[0].data.core.title : group.length + " servicios"}</small>
           </button>
         ))}
+        {onMore && <button type="button" disabled={busy} onClick={() => void onMore()}>Más proyectos</button>}
       </nav>
+      {warning && !technicalSimulation && <p role="status">{warning}</p>}
+      {directoryError && <p className="sheet-error" role="alert">{directoryError}</p>}
       {busy && <p role="status">Consultando SIGGY…</p>}
       {saveError && (
         <p className="sheet-error" role="alert">
@@ -270,24 +381,43 @@ export default function ServiceWorkbook({
       {!project && !creating && !busy && (
         <p>
           {matches.length
-            ? "Selecciona un proyecto para ver órdenes, recursos y actividades."
-            : "No hay proyectos para esta búsqueda."}
+            ? "Selecciona una empresa y pulsa Recorrido guiado para conocer los ocho cuadros del proyecto."
+            : "No hay proyectos para esta búsqueda."}{" "}
+          También puedes recibir un pase autorizado de Línea A o crear un proyecto o servicio directo.
         </p>
       )}
-      {creating ? (
-        <NewProject directors={directors} busy={busy} save={save} onDirectory={setDirectory} />
-      ) : (
-        project &&
-        current && (
+      <SheetError.Provider value={saveError}>
+        {creating && (
+          <SheetDialog
+            title="Proyecto o servicio directo"
+            busy={busy}
+            showError
+            onDismiss={() => setCreating(false)}
+          >
+            <NewProject
+              directors={directors}
+              busy={busy}
+              save={save}
+              onDirectory={setDirectory}
+              finance={finance}
+            />
+          </SheetDialog>
+        )}
+        {project && current && (
           <>
-            <div className="sheet-tools">
-              <h3>
-                {project.core.company} · {project.core.title}
-              </h3>
+            <div className="sheet-tools service-book-project">
+              <div className="service-book-project-name">
+                <h3>{project.core.company}</h3>
+                <p>
+                  {project.core.title} ·{" "}
+                  {project.core.kind === "single" ? "Servicio puntual" : "Proyecto fijo"} ·{" "}
+                  {project.core.startDate} a {project.core.endDate}
+                </p>
+              </div>
               {siblings && siblings.length > 1 && (
                 <label>
                   Servicio
-                  <select disabled={busy} value={selected} onChange={(e) => void select(e.target.value)}>
+                  <select disabled={busy} value={selected} onChange={(e) => void onSelect(e.target.value)}>
                     {siblings.map(({ data }) => (
                       <option key={data.core.id} value={data.core.id}>
                         {data.core.title} · {data.core.quoteReference || data.core.startDate}
@@ -296,21 +426,35 @@ export default function ServiceWorkbook({
                   </select>
                 </label>
               )}
-              <span>
-                {project.core.kind === "single" ? "Servicio puntual" : "Proyecto fijo"} ·{" "}
-                {project.core.startDate} a {project.core.endDate}
-              </span>
-              <button type="button" onClick={() => onOpen(project.core.id)}>
-                Abrir expediente y cronograma
-              </button>
+              <strong>{TECHNICAL_LABELS[project.state]}</strong>
             </div>
+            <nav className="sheet-operation-bar" aria-label="Operación del proyecto">
+              {([
+                ["overview", "Resumen técnico"],
+                ["plan", "Plan 003 / 011"],
+                ["orders", "Órdenes de servicio"],
+                ["budget", "Control 009"],
+                ["assignments", "Equipo y agenda"],
+                ["execution", "Ejecución"],
+                ["documents", "Actas y soportes"],
+                ["issues", "Riesgos y compromisos"],
+                ["reports", "Informes 005"],
+                ["finance", "Facturación y cierre"],
+                ["history", "Historial"],
+              ] as const).map(([section, label]) => (
+                <button type="button" key={section} disabled={busy} onClick={() => operations.open(section)}>
+                  {label}
+                </button>
+              ))}
+            </nav>
             {blocked && (
               <p role="alert">
-                Abre el expediente y sincroniza los cambios locales antes de editar esta hoja.
+                Abre el resumen técnico y sincroniza los cambios locales antes de editar esta hoja.
               </p>
             )}
             <div key={project.core.id}>
-              {brief ? (
+              {!resolved ? <p role="status">Consultando recursos del servicio…</p> :
+                resolved.error ? <p role="alert">{resolved.error} Pulsa Actualizar para reintentar.</p> : brief ? (
                 <p>
                   <strong>
                     Cliente pagador ·{" "}
@@ -324,28 +468,31 @@ export default function ServiceWorkbook({
                   {project.core.quoteId ? " en el cotizador" : " en la ficha del servicio"}.
                 </p>
               )}
-              <ClientSheet
-                core={project.core}
-                code={project.core.quoteReference}
+              <Planning
+                operations={operations}
+                data={project}
+                brief={brief}
+                team={people}
+                save={save}
                 finance={finance}
-                nit={project.core.companyNit}
-                onSaved={setBrief}
-                onDirectory={setDirectory}
+                directory={directory}
+                actor={actor}
+                busy={busy || Boolean(blocked) || !resolved || Boolean(resolved.error)}
+                clientSheet={
+                  <ClientSheet
+                    core={project.core}
+                    code={project.core.quoteReference}
+                    finance={finance}
+                    nit={project.core.companyNit}
+                    onSaved={(value) => setResource({ id: selected, brief: value })}
+                    onDirectory={setDirectory}
+                  />
+                }
               />
-              <fieldset disabled={busy || blocked || project.state === "closed"}>
-                <Planning
-                  data={project}
-                  brief={brief}
-                  team={people}
-                  save={save}
-                  finance={finance}
-                  directory={directory}
-                />
-              </fieldset>
             </div>
           </>
-        )
-      )}
+        )}
+      </SheetError.Provider>
     </section>
   );
 }
@@ -369,10 +516,9 @@ function DirectorField({ directors }: Pick<ProjectFormProps, "directors">) {
 function IncomingServices({
   busy,
   save,
-  onReceived,
   directors,
   initialEntry,
-}: ProjectFormProps & { onReceived: (brief: Brief) => void; initialEntry?: TechnicalQuotationEntry }) {
+}: ProjectFormProps & { initialEntry?: TechnicalQuotationEntry }) {
   const [records, setRecords] = useState<TechnicalQuotationEntry[]>(initialEntry ? [initialEntry] : []);
   const [entry, setEntry] = useState<TechnicalQuotationEntry>();
   const [brief, setBrief] = useState<Brief | null>(null);
@@ -486,7 +632,6 @@ function IncomingServices({
               },
             });
             if (ok) {
-              onReceived(brief);
               setRecords((list) => list.filter((row) => row.id !== entry.id));
               setEntry(undefined);
             }
@@ -516,7 +661,8 @@ function NewProject({
   save,
   busy,
   onDirectory,
-}: ProjectFormProps & { onDirectory: (rows: Company[]) => void }) {
+  finance,
+}: ProjectFormProps & { finance: boolean; onDirectory: (rows: Company[]) => void }) {
   const [company, setCompany] = useState<Company>();
   const [payer, setPayer] = useState<Company>();
   return (
@@ -524,7 +670,7 @@ function NewProject({
       <ClientSheet
         code=""
         nit={company?.nit || ""}
-        finance={false}
+        finance={finance}
         onUse={setCompany}
         onDirectory={onDirectory}
         onPayer={setPayer}
@@ -593,7 +739,195 @@ function NewProject({
   );
 }
 
+const serviceSections = [
+  { id: "overview", label: "Ficha y alcance" },
+  { id: "diagnosis", label: "Diagnóstico y oferta" },
+  { id: "orders", label: "Órdenes" },
+  { id: "budget", label: "Presupuesto y cobros" },
+  { id: "activities", label: "Actividades y cronograma" },
+  { id: "pdt", label: "Plan de trabajo · 003 / 011" },
+  { id: "distribution", label: "Control mensual · 009" },
+  { id: "followup", label: "Seguimiento · 004 / 005" },
+] as const;
+
+type SheetSection = (typeof serviceSections)[number]["id"];
+
+function useSheetTour(prefix: string, finance: boolean, closed: boolean) {
+  const [index, setIndex] = useState<number | null>(null);
+  const start = useRef<HTMLButtonElement>(null);
+  const tip = useRef<HTMLElement>(null);
+  const steps: { section: SheetSection; title: string; text: string }[] = [
+    {
+      section: "overview",
+      title: "Identifica quién paga y quién recibe",
+      text:
+        "Abre el directorio y revisa la empresa usuaria, el pagador y sus contactos. En un servicio directo pueden coincidir. Compara el alcance y los insumos con el pase de Línea A." +
+        (finance ? " En Documentos de cada empresa puedes adjuntar sus soportes." : ""),
+    },
+    {
+      section: "diagnosis",
+      title: "Convierte los hallazgos en tareas",
+      text: "En Editar diagnóstico registra qué encontraste y la acción prevista. En Editar oferta indica las actividades incluidas y sus cantidades. Al guardar podrás elegirlas en Actividad del plan.",
+    },
+    {
+      section: "orders",
+      title: "Delimita el trabajo de cada orden",
+      text: "Si el cliente emitió una orden, usa + Orden de servicio. Registra la referencia, el emisor, la vigencia y las horas autorizadas. Si el proyecto se gestiona sin órdenes, pasa al presupuesto.",
+    },
+    {
+      section: "budget",
+      title: "Distribuye los recursos del mes",
+      text:
+        "Elige el mes y, si corresponde, la orden. En Editar presupuesto y gastos separa los imprevistos y los gastos previstos. El saldo proyectado también descuenta los honorarios comprometidos." +
+        (finance
+          ? " Revisa la proyección antes de autorizar el mes."
+          : " La autorización corresponde a Gerencia o Administración de Operaciones."),
+    },
+    {
+      section: "activities",
+      title: "Reparte las horas entre consultores",
+      text: "En + Actividades y consultores elige una tarea o escribe una nueva. Añade una fila por persona y día, con horas y tarifa. Dos personas con cuatro horas cada una consumen ocho horas de equipo. Revisa el total antes de asignar.",
+    },
+    {
+      section: "pdt",
+      title: "Edita el plan en la cuadrícula",
+      text: "Cada actividad ocupa una fila. Pulsa Editar celdas para escribir o pegar varias celdas desde Excel. Revisa las horas y guarda los cambios juntos. La ejecución y el avance verificado vienen del expediente.",
+    },
+    {
+      section: "distribution",
+      title: "Compara los meses del proyecto",
+      text: "Compara reservas, gastos y honorarios con los pagos reales. Pulsa un mes para abrir su presupuesto." +
+        (finance ? " Desde Control financiero puedes preparar y confirmar el reparto del 009." : ""),
+    },
+    {
+      section: "followup",
+      title: "Registra el seguimiento semanal y el avance",
+      text: "Usa el 004 para registrar actividades, horas presenciales y virtuales. El 005 reúne los resultados de cada corte del proyecto. Puedes abrir los borradores y descargar los registros desde aquí.",
+    },
+  ];
+  if (finance)
+    steps.push({
+      section: "budget",
+      title: "Distingue lo previsto de lo pagado",
+      text: "En Movimientos revisa el mes y la orden. Usa + Movimiento para registrar gastos, facturas o pagos con referencia y estado. Compara el saldo proyectado con el saldo real del mes.",
+    });
+  const current = index === null ? undefined : steps[index];
+  useEffect(() => {
+    if (!current) return;
+    tip.current?.focus({ preventScroll: true });
+    document.getElementById(prefix + current.section)?.scrollIntoView({ block: "start" });
+  }, [index, prefix, current?.section]);
+  function finish() {
+    setIndex(null);
+    start.current?.focus();
+  }
+  function hint(section: SheetSection) {
+    if (index === null || !current || current.section !== section) return null;
+    return (
+      <aside
+        className="sheet-tour"
+        ref={tip}
+        tabIndex={-1}
+        aria-label={current.title}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.stopPropagation();
+            finish();
+          }
+        }}
+      >
+        <strong>
+          {index + 1} de {steps.length} · {current.title}
+        </strong>
+        <p>{current.text}</p>
+        <small>
+          {closed ? "Expediente cerrado. Solo consulta." : "Avanzar en la guía no guarda cambios."}
+        </small>
+        <div className="sheet-tools">
+          <button type="button" disabled={!index} onClick={() => setIndex(index - 1)}>
+            Anterior
+          </button>
+          {index + 1 < steps.length && (
+            <button type="button" className="sheet-primary" onClick={() => setIndex(index + 1)}>
+              Siguiente
+            </button>
+          )}
+          <button type="button" onClick={finish}>
+            {index + 1 === steps.length ? "Finalizar recorrido" : "Salir de la guía"}
+          </button>
+        </div>
+      </aside>
+    );
+  }
+  return {
+    hint,
+    active: current?.section,
+    jump(section: SheetSection) {
+      if (current) setIndex(steps.findIndex((step) => step.section === section));
+    },
+    button: (
+      <button
+        type="button"
+        ref={start}
+        aria-pressed={Boolean(current)}
+        onClick={() => (current ? finish() : setIndex(0))}
+      >
+        {current ? "Cerrar recorrido" : "Recorrido guiado"}
+      </button>
+    ),
+  };
+}
+
+function AssignmentProgress({ data, assignment, actor, operations, locked }: {
+  data: TechnicalWorkspace;
+  assignment: TechnicalAssignment;
+  actor: TechnicalActor;
+  operations: Operations;
+  locked: boolean;
+}) {
+  const executions = data.executions.filter((row) => row.assignmentId === assignment.id);
+  const activity = data.activities.find((row) => row.id === assignment.activityId);
+  if (!executions.length || !activity) return null;
+  return <>
+    {executions.map((row) => {
+      const act = data.documents.find((document) => document.executionId === row.id && document.type === "visit_record");
+      return (
+        <div key={row.id} className="sheet-row-actions">
+          <button type="button" onClick={() => operations.open("execution", row.id)}>
+            {row.date} · {row.actualHours} h reales · {row.review === "approved"
+              ? row.recognizedHours + " h reconocidas" : row.review === "returned" ? "Devuelta" : "En revisión"}
+          </button>
+          {row.review === "pending" && canReviewTechnicalItem(actor, data, row) && (
+            <button type="button" disabled={locked} onClick={() => operations.review("execution", row.id)}>
+              Revisar ejecución
+            </button>
+          )}
+          {row.review === "returned" && (
+            <button type="button" disabled={locked} onClick={() => operations.edit("execution", { ...row })}>
+              Corregir ejecución
+            </button>
+          )}
+          {act ? <button type="button" onClick={() => operations.open("documents", act.id)}>Ver acta 001</button> :
+            <button type="button" disabled={locked || assignment.status === "cancelled"} onClick={() => operations.edit("document", {
+              ...emptyTechnicalItem("document", data, actor),
+              assignmentId: assignment.id,
+              activityId: activity.id,
+              executionId: row.id,
+              period: activity.month,
+              summary: activity.action || activity.description || activity.title,
+              results: row.result,
+              dueDate: activity.dueDate,
+            })}>Crear acta 001</button>}
+        </div>
+      );
+    })}
+  </>;
+}
+
 type PlanningProps = {
+  operations: Operations;
+  actor: TechnicalActor;
+  busy: boolean;
   data: TechnicalWorkspace;
   team: TechnicalDirectoryPerson[];
   save: Save;
@@ -601,15 +935,37 @@ type PlanningProps = {
   directory: Company[];
   brief: Brief | null;
 };
-function Planning(props: PlanningProps) {
-  const { data, brief, save, finance, directory } = props;
+function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: React.ReactNode }) {
+  const { data, brief, save, finance, directory, actor, busy } = props;
+  const sectionPrefix = React.useId();
+  const tour = useSheetTour(sectionPrefix, finance, data.state === "closed");
+  const board = useSheetBoard(
+    data.core.id,
+    sectionPrefix,
+    serviceSections,
+    [
+      { id: "team", label: "Carga por consultor" },
+      { id: "pending", label: "Actividades sin asignar" },
+      { id: "expenses", label: "Gastos previstos" },
+    ],
+    Boolean(tour.active),
+  );
+  const locked = busy || data.state === "closed";
   const source = data.core.sourceTechnical;
   const [month, setMonth] = useState(data.core.startDate.slice(0, 7));
-  const [orderId, setOrderId] = useState("");
-  const activeOrders = data.orders.filter((row) => row.status === "active");
-  const order = activeOrders.find((o) => o.id === orderId);
+  const [selectedOrderId, setOrderId] = useState("");
   const [newOrder, setNewOrder] = useState(false);
   const [editing, setEditing] = useState<TechnicalAssignment>();
+  const activeOrders = data.orders.filter((row) => row.status === "active");
+  // Every consumer must use the same selection, even during the render that retires an order.
+  const order = activeOrders.find((o) => o.id === selectedOrderId);
+  const orderId = order?.id ?? "";
+  useEffect(() => {
+    if (selectedOrderId && !orderId) {
+      setOrderId("");
+      setEditing(undefined);
+    }
+  }, [selectedOrderId, orderId]);
   const period = data.periods.find((row) => row.month === month);
   const rows = data.activities.filter((a) => a.month === month && (!orderId || a.orderId === orderId));
   const allocation = data.assignments.map((a) => ({
@@ -619,6 +975,20 @@ function Planning(props: PlanningProps) {
   }));
   const totalHours = allocation.reduce((sum, row) => sum + row.hours, 0);
   const thisMonth = allocation.filter((row) => row.activity.month === month);
+  const workload = new Map<string, { name: string; hours: number }>();
+  for (const { assignment, hours, activity } of thisMonth) {
+    if (!hours || (orderId && activity.orderId !== orderId)) continue;
+    const id = assignment.facilitatorId || assignment.userId || assignment.id;
+    const previous = workload.get(id);
+    workload.set(id, { name: assignment.personName, hours: (previous?.hours || 0) + hours });
+  }
+  const unassigned = rows.filter(
+    (row) =>
+      row.status === "planned" &&
+      !data.activities.some((child) => child.parentId === row.id) &&
+      !thisMonth.some((item) => item.activity.id === row.id && item.assignment.status !== "cancelled"),
+  );
+  const expenses = period?.expenseLines || [];
   const committed = thisMonth.reduce((sum, row) => sum + row.hours * (row.assignment.hourlyPay ?? 0), 0);
   const pendingRate = thisMonth.some((row) => row.hours && row.assignment.hourlyPay === null);
   const movements = technicalMonthlyBalance(data).find((row) => row.month === month);
@@ -644,7 +1014,21 @@ function Planning(props: PlanningProps) {
         ? available
         : Math.min(available, projectAvailable);
   const prior = data.projectData?.priorInformation;
+  const findings = [
+    [prior?.audInternaCom, prior?.audInternaAcc],
+    [prior?.audExternaCom, prior?.audExternaAcc],
+    [prior?.accidEventos, prior?.accidDetalle],
+    ...(prior?.additionalRows || []).map((row) => [row.finding, row.action]),
+  ].filter(([finding, action]) => finding || action);
+  const offer = [...(data.projectData?.offer || [])].sort(
+    (a, b) =>
+      Number(Boolean(b.totalQuantity || b.monthlyQuantity)) -
+      Number(Boolean(a.totalQuantity || a.monthlyQuantity)),
+  );
   const costs = source?.operatingItems || [];
+  async function saveProjectData(command: TechnicalCommand) {
+    if (!(await save(command))) throw new Error("No se guardaron los cambios. Revisa el aviso de la hoja.");
+  }
   return (
     <>
       <div className="sheet-summary">
@@ -667,276 +1051,660 @@ function Planning(props: PlanningProps) {
           </span>
         )}
       </div>
-      <details>
-        <summary>Alcance, diagnóstico e insumos de origen</summary>
-        <p>{data.core.scope || source?.objective || "Alcance pendiente"}</p>
-        {prior && (
-          <ul>
-            {[
-              prior.audInternaAcc,
-              prior.audExternaAcc,
-              prior.accidDetalle,
-              ...(prior.additionalRows || []).map((r) => r.finding + " · " + r.action),
-            ]
-              .filter(Boolean)
-              .map((value, i) => (
-                <li key={i}>{value}</li>
-              ))}
-          </ul>
-        )}
-        {data.projectData?.offer?.map((o, i) => (
-          <p key={i}>
-            {o.description} · {o.totalQuantity} · {o.observation}
-          </p>
-        ))}
-        {costs.map((row, index) => (
-          <p key={index}>
-            {row.description} · {row.quantity} × {money(row.unitCost)} = {money(row.quantity * row.unitCost)}
-          </p>
-        ))}
-      </details>
-      <div className="sheet-tools">
-        <h3>Órdenes y cobros</h3>
-        <button type="button" onClick={() => setNewOrder(!newOrder)}>
-          {newOrder ? "Cancelar" : "+ Orden de servicio"}
-        </button>
-      </div>
-      {newOrder && (
-        <OrderForm
-          data={data}
-          save={async (command) => {
-            const ok = await save(command);
-            if (ok && command.type === "order") {
-              setNewOrder(false);
-              setOrderId(command.item.id);
-              setMonth(command.item.startDate.slice(0, 7));
-            }
-            return ok;
-          }}
-          directory={directory}
-          brief={brief}
-        />
-      )}
-      {data.orders.length > 0 && (
-        <div className="sheet-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Orden</th>
-                <th>Cliente</th>
-                <th>Servicio</th>
-                <th>Vigencia</th>
-                <th>Horas autorizadas</th>
-                <th>Planeadas</th>
-                <th>Asignadas</th>
-                <th>Reconocidas</th>
-                {finance && <th>Facturado</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {data.orders.map((o) => {
-                const stats = technicalOrderControl(data, o);
-                return (
-                  <tr key={o.id}>
-                    <td>
-                      {o.reference} ·{" "}
-                      {o.status === "active"
-                        ? "Activa"
-                        : o.status === "provisional"
-                          ? "Provisional"
-                          : "Inactiva"}
-                    </td>
-                    <td>{o.arl}</td>
-                    <td>{o.serviceType}</td>
-                    <td>
-                      {o.startDate} / {o.endDate}
-                    </td>
-                    <td>{o.authorizedHours ?? "Sin límite registrado"}</td>
-                    <td>{stats.planned}</td>
-                    <td>{stats.assigned}</td>
-                    <td>{stats.recognized}</td>
-                    {finance && (
-                      <td>
-                        {money(
-                          data.finance
-                            .filter(
-                              (f) =>
-                                f.orderId === o.id && f.type === "client_invoice" && f.status !== "cancelled",
-                            )
-                            .reduce((sum, f) => sum + f.amount, 0),
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <div className="sheet-tools">
-        <label>
-          Mes
-          <input
-            type="month"
-            min={data.core.startDate.slice(0, 7)}
-            max={data.core.endDate.slice(0, 7)}
-            value={month}
-            onChange={(e) => {
-              if (e.target.value) {
-                setMonth(e.target.value);
-                setEditing(undefined);
-              }
-            }}
-          />
-        </label>
-        <label>
-          Orden
-          <select
-            value={orderId}
-            onChange={(e) => {
-              setOrderId(e.target.value);
-              setEditing(undefined);
+      <nav className="service-section-nav" aria-label="Ir a una sección del servicio">
+        {board.actions}
+        {tour.button}
+        {board.sections.map(({ id, label }, position) => (
+          <a
+            key={id}
+            aria-current={tour.active === id ? "step" : undefined}
+            href={"#" + sectionPrefix + id}
+            onClick={(event) => {
+              const target = document.getElementById(sectionPrefix + id);
+              if (!target) return;
+              event.preventDefault();
+              const step = serviceSections.find((section) => section.id === id);
+              if (step) tour.jump(step.id);
+              target.focus({ preventScroll: true });
+              target.scrollIntoView({ block: "start" });
             }}
           >
-            <option value="">Todas las órdenes</option>
-            {activeOrders.map((o) => (
-              <option value={o.id} key={o.id}>
-                {o.reference}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-      <div className="sheet-summary">
-        <span>
-          Mes · {period?.approved ? "Autorizado" : "Proyección"}{" "}
-          <strong>
-            {period?.authorizedAmount == null ? "Sin presupuesto" : money(period.authorizedAmount)}
-          </strong>
-        </span>
-        <span>
-          Honorarios{" "}
-          <strong>
-            {money(committed)}
-            {pendingRate && " + tarifas pendientes"}
-          </strong>
-        </span>
-        <span>
-          Reserva y gastos previstos{" "}
-          <strong>{money((period?.reserveAmount || 0) + (period?.fixedCosts || 0))}</strong>
-        </span>
-        <span>
-          Saldo proyectado{" "}
-          <strong>{available == null || pendingRate ? "Pendiente" : money(available)}</strong>
-        </span>
-        <span>
-          Salidas pagadas <strong>{money(movements?.expenses || 0)}</strong>
-        </span>
-        <span>
-          Saldo real del mes{" "}
-          <strong>{period?.approved && movements ? money(movements.balance) : "Sin autorización"}</strong>
-        </span>
-      </div>
-      <Budget
-        key={"budget-" + month}
-        {...props}
-        month={month}
-        period={period}
-        committed={committed}
-        rest={rest}
-      />
-      {finance && (
-        <ServiceMovements
-          key={"movements-" + month + orderId}
-          data={data}
-          month={month}
-          orderId={orderId}
-          save={save}
-        />
-      )}
-      <h3>Actividades y cronograma</h3>
-      <div className="sheet-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Fecha</th>
-              <th>Actividad</th>
-              <th>Orden</th>
-              <th>Consultor</th>
-              <th>Horas</th>
-              <th>Tarifa</th>
-              <th>Subtotal</th>
-              <th>Estado</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((a) => {
-              const items = allocation.filter((r) => r.activity.id === a.id);
-              if (!items.length)
-                return (
-                  <tr key={a.id}>
-                    <td>{a.scheduledDate || a.dueDate}</td>
-                    <td>{a.title}</td>
-                    <td colSpan={7}>
-                      {a.status === "cancelled"
-                        ? "Cancelada"
-                        : a.plannedHours + " h planeadas · sin asignación directa"}
-                    </td>
+            <span aria-hidden="true">{position + 1}</span>
+            {label}
+          </a>
+        ))}
+      </nav>
+      {board.render(
+        <>
+          <section
+            id={sectionPrefix + "overview"}
+            aria-labelledby={sectionPrefix + "overview-title"}
+            tabIndex={-1}
+            className="client-sheet-panel"
+          >
+            <h3 id={sectionPrefix + "overview-title"}>Ficha y alcance</h3>
+            {tour.hint("overview")}
+            <dl className="sheet-facts">
+              <dt>Usuaria</dt>
+              <dd>{data.core.company}</dd>
+              <dt>NIT</dt>
+              <dd>{data.core.companyNit || "Pendiente"}</dd>
+              <dt>Pagador</dt>
+              <dd>
+                {directory.find(
+                  (c) =>
+                    c.id ===
+                    (brief?.payer || ("servicePayerId" in data.core ? data.core.servicePayerId : undefined)),
+                )?.name || "Por confirmar"}
+              </dd>
+              <dt>Servicio</dt>
+              <dd>{brief?.service_type || data.core.title}</dd>
+            </dl>
+            {clientSheet}
+            <details className="sheet-block" open>
+              <summary>Alcance e insumos de origen</summary>
+              <p>{data.core.scope || source?.objective || "Alcance pendiente"}</p>
+              {costs.length > 0 && (
+                <div
+                  className="sheet-scroll sheet-insumos sheet-cost-grid"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Insumos de origen"
+                >
+                  <table>
+                    <thead>
+                      <tr>
+                        <th scope="col">Partida</th>
+                        <th scope="col">Cantidad</th>
+                        <th scope="col">Valor unitario</th>
+                        <th scope="col">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {costs.map((row, index) => (
+                        <tr key={index}>
+                          <td data-label="Partida">{row.description}</td>
+                          <td data-label="Cantidad">{row.quantity}</td>
+                          <td data-label="Valor unitario">{money(row.unitCost)}</td>
+                          <td data-label="Total">{money(row.quantity * row.unitCost)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </details>
+          </section>
+          <section
+            id={sectionPrefix + "diagnosis"}
+            aria-labelledby={sectionPrefix + "diagnosis-title"}
+            tabIndex={-1}
+            className="client-sheet-panel"
+          >
+            <h3 id={sectionPrefix + "diagnosis-title"}>Diagnóstico y oferta</h3>
+            {tour.hint("diagnosis")}
+            <div className="sheet-tools">
+              <SheetDialog
+                trigger="Editar diagnóstico"
+                title="Diagnóstico e información previa"
+                busy={busy}
+                wide
+                showError
+              >
+                <TechnicalPriorInformationEditor
+                  data={data}
+                  busy={busy}
+                  editable={canManageTechnical(actor)}
+                  onCommand={saveProjectData}
+                />
+              </SheetDialog>
+              <SheetDialog trigger="Editar oferta" title="Oferta del proyecto" busy={busy} wide showError>
+                <Gps009OfferEditor data={data} actor={actor} busy={busy} onCommand={saveProjectData} />
+              </SheetDialog>
+            </div>
+            <div
+              className="sheet-scroll sheet-compact"
+              tabIndex={0}
+              role="region"
+              aria-label="Hallazgos y acciones"
+            >
+              <table>
+                <thead>
+                  <tr>
+                    <th>Hallazgo</th>
+                    <th>Acción prevista</th>
                   </tr>
-                );
-              return items.map(({ assignment: as, hours }) => (
-                <tr key={as.id}>
-                  <td>
-                    {as.start
-                      ? new Date(Date.parse(as.start) - 18000000).toISOString().slice(0, 10) +
-                        " " +
-                        bogotaTime(as.start)
-                      : a.scheduledDate || a.dueDate}
-                  </td>
-                  <td>
-                    {a.title}
-                    {as.notes !== a.title && <small>{as.notes}</small>}
-                    {a.processes && <small>{a.processes}</small>}
-                    {!a.billable && <small>Incluida en oferta</small>}
-                  </td>
-                  <td>{data.orders.find((o) => o.id === a.orderId)?.reference || "Proyecto"}</td>
-                  <td>{as.personName}</td>
-                  <td>{hours}</td>
-                  <td>{as.hourlyPay == null ? "Pendiente" : money(as.hourlyPay)}</td>
-                  <td>{as.hourlyPay == null ? "Pendiente" : money(as.hourlyPay * hours)}</td>
-                  <td>{as.status === "cancelled" ? "Cancelada" : as.start ? "Agendada" : "Asignada"}</td>
-                  <td>
-                    {as.status !== "cancelled" && (
-                      <button type="button" onClick={() => setEditing(as)}>
-                        Editar
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ));
-            })}
-          </tbody>
-        </table>
-      </div>
-      {editing && (
-        <EditAssignment
-          key={editing.id}
-          item={editing}
-          save={save}
-          close={() => setEditing(undefined)}
-          data={data}
-        />
+                </thead>
+                <tbody>
+                  {findings.map(([finding, action], index) => (
+                    <tr key={index}>
+                      <td>{finding || "—"}</td>
+                      <td>{action || "—"}</td>
+                    </tr>
+                  ))}
+                  {!findings.length && (
+                    <tr>
+                      <td colSpan={2}>Sin hallazgos registrados</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div
+              className="sheet-scroll sheet-compact"
+              tabIndex={0}
+              role="region"
+              aria-label="Oferta guardada"
+            >
+              <table>
+                <thead>
+                  <tr>
+                    <th>Partida de oferta</th>
+                    <th>Mes</th>
+                    <th>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {offer.map((line, index) => (
+                    <tr key={index}>
+                      <td>{line.description}</td>
+                      <td>{line.monthlyQuantity}</td>
+                      <td>{line.totalQuantity}</td>
+                    </tr>
+                  ))}
+                  {!offer.length && (
+                    <tr>
+                      <td colSpan={3}>Sin partidas guardadas</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <section
+            id={sectionPrefix + "orders"}
+            aria-labelledby={sectionPrefix + "orders-title"}
+            tabIndex={-1}
+            className="client-sheet-panel"
+          >
+            {tour.hint("orders")}
+            <fieldset disabled={locked}>
+              <div className="sheet-tools">
+                <h3 id={sectionPrefix + "orders-title"}>Órdenes</h3>
+                <button type="button" onClick={() => setNewOrder(!newOrder)}>
+                  {newOrder ? "Cancelar" : "+ Orden de servicio"}
+                </button>
+              </div>
+              {newOrder && (
+                <SheetDialog
+                  title="Nueva orden de servicio"
+                  busy={busy}
+                  showError
+                  onDismiss={() => setNewOrder(false)}
+                >
+                  <OrderForm
+                    data={data}
+                    save={async (command) => {
+                      const ok = await save(command);
+                      if (ok && command.type === "order") {
+                        setNewOrder(false);
+                        setOrderId(command.item.id);
+                        setMonth(command.item.startDate.slice(0, 7));
+                      }
+                      return ok;
+                    }}
+                    directory={directory}
+                    brief={brief}
+                  />
+                </SheetDialog>
+              )}
+              {!data.orders.length && <p>Sin órdenes registradas</p>}
+              {data.orders.length > 0 && (
+                <div
+                  className="sheet-scroll sheet-orders"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Tabla de órdenes"
+                >
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Orden</th>
+                        <th>Cliente</th>
+                        <th>Servicio</th>
+                        <th>Vigencia</th>
+                        <th>Horas autorizadas</th>
+                        <th>Planeadas</th>
+                        <th>Asignadas</th>
+                        <th>Reconocidas</th>
+                        {finance && <th>Facturado</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.orders.map((o) => {
+                        const stats = technicalOrderControl(data, o);
+                        return (
+                          <tr key={o.id}>
+                            <td data-label="Orden">
+                              {o.reference} ·{" "}
+                              {o.status === "active"
+                                ? "Activa"
+                                : o.status === "provisional"
+                                  ? "Provisional"
+                                  : "Inactiva"}
+                            </td>
+                            <td data-label="Cliente">{o.arl}</td>
+                            <td data-label="Servicio">{o.serviceType}</td>
+                            <td data-label="Vigencia">
+                              {o.startDate} / {o.endDate}
+                            </td>
+                            <td data-label="Autorizadas">{o.authorizedHours ?? "Sin límite registrado"}</td>
+                            <td data-label="Planeadas">{stats.planned}</td>
+                            <td data-label="Asignadas">{stats.assigned}</td>
+                            <td data-label="Reconocidas">{stats.recognized}</td>
+                            {finance && (
+                              <td data-label="Facturado">
+                                {money(
+                                  data.finance
+                                    .filter(
+                                      (f) =>
+                                        f.orderId === o.id &&
+                                        f.type === "client_invoice" &&
+                                        f.status !== "cancelled",
+                                    )
+                                    .reduce((sum, f) => sum + f.amount, 0),
+                                )}
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </fieldset>
+          </section>
+          <section
+            id={sectionPrefix + "budget"}
+            aria-labelledby={sectionPrefix + "budget-title"}
+            tabIndex={-1}
+            className="client-sheet-panel"
+          >
+            <div className="sheet-tools service-period-bar">
+              <h3 id={sectionPrefix + "budget-title"}>Presupuesto y cobros</h3>
+              <label>
+                Mes
+                <input
+                  type="month"
+                  min={data.core.startDate.slice(0, 7)}
+                  max={data.core.endDate.slice(0, 7)}
+                  value={month}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      setMonth(e.target.value);
+                      setEditing(undefined);
+                    }
+                  }}
+                />
+              </label>
+              <label>
+                Orden
+                <select
+                  value={orderId}
+                  onChange={(e) => {
+                    setOrderId(e.target.value);
+                    setEditing(undefined);
+                  }}
+                >
+                  <option value="">Todas las órdenes</option>
+                  {activeOrders.map((o) => (
+                    <option value={o.id} key={o.id}>
+                      {o.reference}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {tour.hint("budget")}
+            <div className="sheet-summary">
+              <span>
+                Mes · {period?.approved ? "Autorizado" : "Proyección"}{" "}
+                <strong>
+                  {period?.authorizedAmount == null ? "Sin presupuesto" : money(period.authorizedAmount)}
+                </strong>
+              </span>
+              <span>
+                Honorarios{" "}
+                <strong>
+                  {money(committed)}
+                  {pendingRate && " + tarifas pendientes"}
+                </strong>
+              </span>
+              <span>
+                Reserva y gastos previstos{" "}
+                <strong>{money((period?.reserveAmount || 0) + (period?.fixedCosts || 0))}</strong>
+              </span>
+              <span>
+                Saldo proyectado{" "}
+                <strong>{available == null || pendingRate ? "Pendiente" : money(available)}</strong>
+              </span>
+              <span>
+                Salidas pagadas <strong>{money(movements?.expenses || 0)}</strong>
+              </span>
+              <span>
+                Saldo real del mes{" "}
+                <strong>
+                  {period?.approved && movements ? money(movements.balance) : "Sin autorización"}
+                </strong>
+              </span>
+            </div>
+            <fieldset disabled={locked}>
+              <SheetDialog
+                trigger="Editar presupuesto y gastos"
+                title={"Presupuesto · " + month}
+                busy={busy}
+                wide
+                showError
+              >
+                <Budget
+                  key={"budget-" + month}
+                  {...props}
+                  month={month}
+                  period={period}
+                  committed={committed}
+                  rest={rest}
+                />
+              </SheetDialog>
+              {finance && (
+                <ServiceMovements
+                  key={"movements-" + month + orderId}
+                  data={data}
+                  busy={busy}
+                  month={month}
+                  orderId={orderId}
+                  save={save}
+                />
+              )}
+            </fieldset>
+          </section>
+          <section
+            id={sectionPrefix + "activities"}
+            aria-labelledby={sectionPrefix + "activities-title"}
+            tabIndex={-1}
+            className="client-sheet-panel"
+          >
+            <div className="sheet-tools service-period-bar">
+              <h3 id={sectionPrefix + "activities-title"}>Actividades y cronograma</h3>
+              <span>
+                {month}
+                {order ? " · " + order.reference : " · Todas las órdenes"}
+              </span>
+            </div>
+            {tour.hint("activities")}
+            <div
+              className="sheet-scroll sheet-wide-rows sheet-schedule"
+              tabIndex={0}
+              role="region"
+              aria-label="Tabla del cronograma"
+            >
+              <table>
+                <thead>
+                  <tr>
+                    <th>Fecha</th>
+                    <th>Actividad</th>
+                    <th>Orden</th>
+                    <th>Consultor</th>
+                    <th>Horas</th>
+                    <th>Tarifa</th>
+                    <th>Subtotal</th>
+                    <th>Estado</th>
+                    <th>Operación</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {!rows.length && (
+                    <tr>
+                      <td colSpan={9}>Sin actividades para este período y orden</td>
+                    </tr>
+                  )}
+                  {rows.map((a) => {
+                    const items = allocation.filter((r) => r.activity.id === a.id);
+                    const orderState = data.orders.find((item) => item.id === a.orderId)?.status;
+                    const executable = a.status !== "cancelled" && orderState !== "cancelled" && orderState !== "withdrawn";
+                    if (!items.length)
+                      return (
+                        <tr key={a.id}>
+                          <td data-label="Fecha">{a.scheduledDate || a.dueDate}</td>
+                          <td data-label="Actividad">{a.title}</td>
+                          <td colSpan={7}>
+                            {a.status === "cancelled"
+                              ? "Cancelada"
+                              : a.plannedHours + " h planeadas · sin asignación directa"}
+                          </td>
+                        </tr>
+                      );
+                    return items.map(({ assignment: as, hours }) => (
+                      <tr key={as.id}>
+                        <td data-label="Fecha">
+                          {as.start
+                            ? bogotaDate(new Date(as.start)) +
+                              " " +
+                              bogotaTime(as.start)
+                            : a.scheduledDate || a.dueDate}
+                        </td>
+                        <td data-label="Actividad">
+                          {a.title}
+                          {as.notes !== a.title && <small>{as.notes}</small>}
+                          {a.processes && <small>{a.processes}</small>}
+                          {!a.billable && <small>Incluida en oferta</small>}
+                        </td>
+                        <td data-label="Orden">
+                          {data.orders.find((o) => o.id === a.orderId)?.reference || "Proyecto"}
+                        </td>
+                        <td data-label="Consultor">{as.personName}</td>
+                        <td data-label="Horas">{hours}</td>
+                        <td data-label="Tarifa">
+                          {as.hourlyPay == null ? "Pendiente" : money(as.hourlyPay)}
+                        </td>
+                        <td data-label="Subtotal">
+                          {as.hourlyPay == null ? "Pendiente" : money(as.hourlyPay * hours)}
+                        </td>
+                        <td data-label="Estado">
+                          {as.status === "cancelled" ? "Cancelada" : as.start ? "Agendada" : "Asignada"}
+                          <AssignmentProgress data={data} assignment={as} actor={actor}
+                            operations={props.operations} locked={locked} />
+                        </td>
+                        <td data-label="Operación">
+                          <div className="sheet-row-actions">
+                            {as.status !== "cancelled" && (
+                              <button type="button" disabled={locked} onClick={() => setEditing(as)}>
+                                Editar
+                              </button>
+                            )}
+                            <button type="button" disabled={busy} onClick={() => props.operations.open("assignments", as.id)}>
+                              Ver asignación
+                            </button>
+                            {as.start && props.operations.calendar && as.status !== "cancelled" && (
+                              <button type="button" onClick={() => props.operations.calendar?.(as.id)}>Ver en Agenda</button>
+                            )}
+                            {executable && as.status !== "cancelled" && (
+                              <button type="button" disabled={locked} onClick={() => props.operations.edit("execution", {
+                                ...emptyTechnicalItem("execution", data, actor),
+                                assignmentId: as.id,
+                                date: as.start ? bogotaDate(new Date(as.start)) : a.scheduledDate || a.dueDate,
+                                actualHours: "",
+                                reportedProgress: null,
+                                result: "",
+                              })}>Registrar ejecución</button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ));
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <fieldset disabled={locked}>
+              {editing && (
+                <SheetDialog
+                  title="Editar asignación"
+                  busy={busy}
+                  showError
+                  onDismiss={() => setEditing(undefined)}
+                >
+                  <EditAssignment
+                    key={editing.id}
+                    item={editing}
+                    save={save}
+                    close={() => setEditing(undefined)}
+                    data={data}
+                  />
+                </SheetDialog>
+              )}
+              <SheetDialog
+                trigger="+ Actividades y consultores"
+                title={month + " · " + (order?.reference || "Proyecto")}
+                busy={busy}
+                wide
+                showError
+              >
+                <NewActivities
+                  key={"activities-" + month + orderId}
+                  {...props}
+                  month={month}
+                  orderId={orderId}
+                  available={pendingRate ? null : assignmentLimit}
+                  remainingHours={brief ? brief.hours - totalHours : null}
+                />
+              </SheetDialog>
+            </fieldset>
+          </section>
+          <section className="client-sheet-panel" id={sectionPrefix + "pdt"} aria-labelledby={sectionPrefix + "pdt-title"} tabIndex={-1}>
+            <h3 id={sectionPrefix + "pdt-title"}>Plan de trabajo · 003 / 011</h3>
+            {tour.hint("pdt")}
+            <PlanGrid onReview={props.operations.review} data={data} busy={busy} save={save} actor={actor} team={props.team} />
+          </section>
+          <section className="client-sheet-panel" id={sectionPrefix + "distribution"} aria-labelledby={sectionPrefix + "distribution-title"} tabIndex={-1}>
+            <h3 id={sectionPrefix + "distribution-title"}>Control mensual · 009</h3>
+            {tour.hint("distribution")}
+            <BudgetGrid data={data} busy={busy} actor={actor} onCommand={saveProjectData} selectMonth={(target) => {
+              setEditing(undefined);
+              setOrderId("");
+              setMonth(target);
+              const budget = document.getElementById(sectionPrefix + "budget");
+              budget?.focus({ preventScroll: true });
+              budget?.scrollIntoView({ block: "start" });
+            }} />
+          </section>
+          <section className="client-sheet-panel" id={sectionPrefix + "followup"} aria-labelledby={sectionPrefix + "followup-title"} tabIndex={-1}>
+            <h3 id={sectionPrefix + "followup-title"}>Seguimiento · 004 / 005</h3>
+            {tour.hint("followup")}
+            <TrackingGrid onOpen={props.operations.open} data={data} busy={busy} actor={actor} team={props.team} save={save} month={month} />
+          </section>
+          <section
+            className="client-sheet-panel"
+            id={sectionPrefix + "team"}
+            tabIndex={-1}
+            aria-label="Carga por consultor"
+          >
+            <h3>Carga por consultor · {month}</h3>
+            <p>{order?.reference || "Todas las órdenes"}</p>
+            <div className="sheet-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Consultor</th>
+                    <th>Horas comprometidas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Array.from(workload, ([id, person]) => (
+                    <tr key={id}>
+                      <td>{person.name}</td>
+                      <td>{person.hours.toFixed(2)}</td>
+                    </tr>
+                  ))}
+                  {!workload.size && (
+                    <tr>
+                      <td colSpan={2}>Sin horas comprometidas</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <section
+            className="client-sheet-panel"
+            id={sectionPrefix + "pending"}
+            tabIndex={-1}
+            aria-label="Actividades sin asignar"
+          >
+            <h3>Actividades sin asignar · {month}</h3>
+            <p>{order?.reference || "Todas las órdenes"}</p>
+            <div className="sheet-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Actividad</th>
+                    <th>Fecha</th>
+                    <th>Horas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {unassigned.map((row) => (
+                    <tr key={row.id}>
+                      <td>{row.title}</td>
+                      <td>{row.scheduledDate || row.dueDate}</td>
+                      <td>{row.plannedHours}</td>
+                    </tr>
+                  ))}
+                  {!unassigned.length && (
+                    <tr>
+                      <td colSpan={3}>Sin actividades pendientes de asignar</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <section
+            className="client-sheet-panel"
+            id={sectionPrefix + "expenses"}
+            tabIndex={-1}
+            aria-label="Gastos previstos"
+          >
+            <h3>Gastos previstos · {month}</h3>
+            <p>Todo el mes · {period ? money(period.fixedCosts) : "Sin presupuesto"}</p>
+            <div className="sheet-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Concepto</th>
+                    <th>Cantidad</th>
+                    <th>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {expenses.map((line, i) => (
+                    <tr key={i}>
+                      <td>{line.label}</td>
+                      <td>{line.quantity}</td>
+                      <td>{money(line.amount * line.quantity)}</td>
+                    </tr>
+                  ))}
+                  {!expenses.length && (
+                    <tr>
+                      <td colSpan={3}>Sin desglose de gastos</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </>,
       )}
-      <NewActivities
-        key={"activities-" + month + orderId}
-        {...props}
-        month={month}
-        orderId={order?.id || ""}
-        available={pendingRate ? null : assignmentLimit}
-        remainingHours={brief ? brief.hours - totalHours : null}
-      />
     </>
   );
 }
@@ -1049,7 +1817,7 @@ function Budget({
   rest,
 }: PlanningProps & {
   month: string;
-  period?: Period;
+  period?: TechnicalPeriod;
   committed: number;
   rest: number | null;
 }) {
@@ -1057,7 +1825,7 @@ function Budget({
     resource: String(period?.authorizedAmount ?? ""),
     reserve: String(period?.reserveAmount ?? 0),
     lines:
-      Array.isArray(period?.expenseLines) && totalExpenses(period.expenseLines) === period.fixedCosts
+      Array.isArray(period?.expenseLines) && Math.abs(totalExpenses(period.expenseLines) - period.fixedCosts) <= 0.01
         ? period.expenseLines
         : period?.fixedCosts
           ? [{ label: "Costos registrados", quantity: 1, amount: period.fixedCosts }]
@@ -1065,7 +1833,9 @@ function Budget({
     approved: period?.approved || false,
     basis: JSON.stringify(period || null),
   };
-  const { draft, change, dirty, warning } = useSheetDraft("budget:" + data.core.id + ":" + month, initial);
+  const { draft: edits, change, dirty, warning } = useSheetDraft("budget:" + data.core.id + ":" + month, initial);
+  // The dialog stays mounted while the 009 or a sync can change this period.
+  const draft = dirty ? edits : initial;
   const { resource, reserve, lines, approved } = draft;
   const stale = dirty && draft.basis !== initial.basis;
   const setLines = (next: Expense[]) => change({ ...draft, lines: next });
@@ -1076,6 +1846,7 @@ function Budget({
     setLines(lines.map((row, index) => (index === i ? { ...row, ...updates } : row)));
   }
   async function submit() {
+    if (locked || stale) return;
     if (
       !validNumber(resource) ||
       !validNumber(reserve) ||
@@ -1098,7 +1869,7 @@ function Budget({
       setError("El plan supera el saldo del proyecto o del mes.");
       return;
     }
-    const item: Period = {
+    const item: TechnicalPeriod = {
       ...period,
       id: period?.id || uuid(),
       month,
@@ -1115,14 +1886,14 @@ function Budget({
     }
   }
   return (
-    <details className="sheet-block">
+    <details className="sheet-block" open>
       <summary>Previsión de gastos e imprevistos · {month}</summary>
       {warning && <p role="alert">{warning}</p>}
       {dirty && (
         <div className="sheet-tools">
           <span>
             {stale
-              ? "El presupuesto cambió en otra sesión. Revisa la proyección antes de volver a cargar."
+              ? "El presupuesto cambió desde que empezaste el borrador. Copia tus cambios y vuelve al presupuesto guardado para revisarlos."
               : "Borrador de esta pestaña"}
           </span>
           <button type="button" onClick={() => change(initial, true)}>
@@ -1178,7 +1949,7 @@ function Budget({
             <option key={label}>{label}</option>
           ))}
         </datalist>
-        <div className="sheet-scroll">
+        <div className="sheet-scroll" tabIndex={0} role="region" aria-label="Tabla de gastos previstos">
           <table>
             <thead>
               <tr>
@@ -1321,6 +2092,7 @@ function EditAssignment({
 const emptyLine = () => ({
   id: uuid(),
   newActivityId: uuid(),
+  source: null as PlanSuggestion | null,
   task: "",
   person: "",
   day: "",
@@ -1373,6 +2145,21 @@ function NewActivities({
       a.orderId === (orderId || null) &&
       !data.activities.some((child) => child.parentId === a.id),
   );
+  const suggestions = technicalPlanSuggestions(data);
+  const diagnosticActions = suggestions.filter((s) => !s.fromOffer);
+  const offeredActivities = suggestions.filter((s) => s.fromOffer);
+  const sourceMatches = (source: PlanSuggestion) =>
+    suggestions.some((current) => current.key === source.key &&
+      current.task === source.task && current.requirement === source.requirement &&
+      current.finding === source.finding && current.deliverables === source.deliverables &&
+      current.recommendations === source.recommendations);
+  const option = (source: PlanSuggestion) => (
+    <option key={source.key} value={source.key}>
+      {suggestions.filter((s) => s.task === source.task).length > 1
+        ? `${source.task} · ${source.finding || source.deliverables || source.requirement} (${Number(source.key.split(":")[1]) + 1})`
+        : source.task}
+    </option>
+  );
   function update(index: number, patch: Partial<WorkLine>) {
     setLines(lines.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   }
@@ -1411,6 +2198,8 @@ function NewActivities({
         const person = team.find((p) => p.facilitatorId === row.person);
         if (row.activity && !activities.some((a) => a.id === row.activity))
           throw new Error("Revisa la actividad de origen. El plan cambió.");
+        if (row.source && !sourceMatches(row.source))
+          throw new Error("El diagnóstico o la oferta cambió. Selecciona de nuevo la fila de origen para revisar los datos.");
         const activityId = row.activity || row.newActivityId;
         if (!row.activity)
           steps.push({
@@ -1426,10 +2215,11 @@ function NewActivities({
               dueDate: row.day,
               billable: row.billable,
               processes: pnp.trim() ? "PNP · " + pnp.trim() : "",
-              requirement: "",
-              finding: "",
-              action: row.task.trim(),
-              deliverables: "",
+              requirement: row.source?.requirement ?? "",
+              finding: row.source?.finding ?? "",
+              action: row.source?.task ?? row.task.trim(),
+              recommendations: row.source?.recommendations ?? "",
+              deliverables: row.source?.deliverables ?? "",
               plannedHours: Number(row.hours),
               hourType: "operational",
               status: "planned",
@@ -1552,7 +2342,12 @@ function NewActivities({
           onChange={(point) => change({ ...draft, location: point })}
         />
       )}
-      <div className="sheet-scroll">
+      <div
+        className="sheet-scroll"
+        tabIndex={0}
+        role="region"
+        aria-label="Tabla de asignación de actividades"
+      >
         <table>
           <thead>
             <tr>
@@ -1574,10 +2369,17 @@ function NewActivities({
                 <td>
                   <select
                     aria-label="Actividad del plan"
-                    value={l.activity}
+                    value={l.source && !sourceMatches(l.source) ? "stale" : l.source?.key || l.activity}
                     onChange={(e) => {
-                      const a = activities.find((item) => item.id === e.target.value);
+                      const selected = e.target.value;
+                      const source = suggestions.find((s) => s.key === selected);
+                      if (source) {
+                        update(i, { activity: "", source, task: source.task, billable: !source.fromOffer });
+                        return;
+                      }
+                      const a = activities.find((item) => item.id === selected);
                       update(i, {
+                        source: null,
                         activity: e.target.value,
                         day: a?.scheduledDate || l.day,
                         billable: a?.billable ?? true,
@@ -1586,12 +2388,24 @@ function NewActivities({
                     }}
                   >
                     <option value="">Nueva actividad</option>
+                    {l.source && !sourceMatches(l.source) && <option disabled value="stale">Origen modificado · vuelve a elegir</option>}
                     {activities.map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.title} · {a.plannedHours} h
                       </option>
                     ))}
+                    {diagnosticActions.length > 0 && (
+                      <optgroup label="Acciones del diagnóstico">
+                        {diagnosticActions.map(option)}
+                      </optgroup>
+                    )}
+                    {offeredActivities.length > 0 && (
+                      <optgroup label="Partidas incluidas en la oferta">
+                        {offeredActivities.map(option)}
+                      </optgroup>
+                    )}
                   </select>
+                  {l.source && <small>{[l.source.requirement, l.source.finding, l.source.deliverables, l.source.recommendations].filter(Boolean).join(" · ")}</small>}
                 </td>
                 <td>
                   <input

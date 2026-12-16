@@ -22,7 +22,7 @@ export function deliveryFields({
         type: "select",
         options: enumChoices("completed", "partial", "cancelled"),
       },
-      { key: "actualHours", label: "Horas reales de trabajo", type: "number" },
+      { key: "actualHours", label: "Horas reales de trabajo", type: "number", required: true },
       {
         key: "reportedProgress",
         label: "Avance técnico reportado (%)",

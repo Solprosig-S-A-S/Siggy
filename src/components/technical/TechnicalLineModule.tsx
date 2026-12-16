@@ -19,6 +19,7 @@ interface Props {
     actividadTitulo?: string;
     facilitadorNombre?: string;
   }) => void;
+  initialEntry?: TechnicalQuotationEntry;
   focusWorkspace?: TechnicalWorkspaceFocus | null;
 }
 const TECHNICAL_TUTORIAL_SEEN_KEY = "siggy_technical_tutorial_seen";
@@ -30,13 +31,15 @@ export function TechnicalLineModule({
   facilitators,
   onOpenCalendar,
   onRequestBodega,
+  initialEntry,
   focusWorkspace,
 }: Props) {
   const [view, setView] = useState<string>(focusWorkspace?.tab || "operation");
   const [tutorialOpen, setTutorialOpen] = useState(false);
   useEffect(() => {
     if (focusWorkspace) setView(focusWorkspace.tab || "operation");
-  }, [focusWorkspace?.request]);
+    else if (initialEntry) setView("operation");
+  }, [focusWorkspace?.request, initialEntry?.id]);
   useEffect(() => {
     const dismissed =
       localStorage.getItem(TECHNICAL_TUTORIAL_DISMISSED_KEY) === "1";
@@ -86,8 +89,11 @@ export function TechnicalLineModule({
         onClose={() => setTutorialOpen(false)}
         onDismiss={handleDismissForever}
       />}
-      {view === "operation" ? (
+      <div hidden={view !== "operation"}>
         <TechnicalWorkspace
+          integrated
+          directoryOpen={view === "directory"}
+          initialEntry={initialEntry}
           focusWorkspace={focusWorkspace}
           identity={identity}
           quotes={quotes}
@@ -95,10 +101,10 @@ export function TechnicalLineModule({
           onOpenCalendar={onOpenCalendar}
           onRequestBodega={onRequestBodega}
         />
-      ) : view === "directory" ? (
+      </div>
+      {view === "directory" ? (
         <TechnicalDirectory identity={identity} />
-
-      ) : (
+      ) : view === "observations" && (
         <TechnicalObservations
           focusId={focusWorkspace?.observationId}
           identity={identity}
