@@ -14,6 +14,8 @@ import {
 import {
   OFFICIAL_TECHNICAL_FORMATS,
   calculateGpsFor009FinancialControl,
+  gps009Inputs,
+  type AuthorizedBudget,
   GPS_FOR_009_OFFICIAL_PROFILE_TARIFFS,
   projectPriorInformation,
   projectOfferCharacteristics,
@@ -47,7 +49,7 @@ function exportOfficialTables(
   ];
   if (format === "xlsx") {
     const titleRows = [[spec.fullLabel], ...meta, []];
-    const workbookSheets = sheets || sections.map((section, index) => ({
+    const workbookSheets: XlsxSheetInput[] = sheets || sections.map((section, index) => ({
       name: `${index + 1} ${section.heading}`.slice(0, 31),
       rows: [
         ...titleRows,
@@ -55,6 +57,10 @@ function exportOfficialTables(
         ...(section.table ? [section.table.headers.map((value) => ({ value, header: true })), ...section.table.rows] : []),
       ],
     }));
+    if (code === "GPS-FOR-003" || code === "GPS-FOR-011") {
+      const last = sections.length - 1;
+      workbookSheets[last] = activitySheet(data, code, workbookSheets[last].name, titleRows, sections[last]);
+    }
     download(buildXlsxBytes(workbookSheets), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", `${fileName}.xlsx`);
   } else {
     download(buildDocxBytes({ code: spec.code, version: spec.version, validity: spec.validity, title: spec.name, metaRows: meta, sections }), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", `${fileName}.docx`);
@@ -71,9 +77,59 @@ function previaRows(data: TechnicalWorkspace): string[][] {
   ];
 }
 
+/** Totals use the same population as technicalSummary. Verified progress remains a separate review. */
+function activitySheet(
+  data: TechnicalWorkspace,
+  code: "GPS-FOR-003" | "GPS-FOR-011",
+  name: string,
+  titleRows: string[][],
+  section: DocxSection,
+): XlsxSheetInput {
+  const pdt = code === "GPS-FOR-003";
+  const table = section.table!;
+  const planned = pdt ? "F" : "D", actual = pdt ? "L" : "I", state = pdt ? "M" : "K";
+  const level = pdt ? "P" : "M", lastColumn = pdt ? "Q" : "N";
+  const plannedIndex = pdt ? 5 : 3, actualIndex = pdt ? 11 : 8;
+  const summary = technicalSummary(data);
+  const totals = titleRows.length + 2;
+  const header = totals + 1;
+  const first = header + 1, last = header + table.rows.length;
+  const range = (col: string) => `${col}${first}:${col}${last}`;
+  const progress = (hours: number, done: number) => hours > 0 ? Math.round(done / hours * 10000) / 100 : 0;
+  const ratio = (a: string, b: string) => `IF(${a}>0,ROUND(${b}/${a}*100,2),0)`;
+  const heading = (value: string) => ({ value, header: true });
+  const rows: XlsxSheetInput["rows"] = [
+    ...titleRows,
+    ["Programadas (h)", "Ejecutadas (h)", "Pendientes (h)", "Cumplimiento (%)"].map(heading),
+    [
+      { value: summary.plannedHours, bold: true, formula: table.rows.length
+        ? `SUMIFS(${range(planned)},${range(level)},"Principal",${range(state)},"<>Cancelada")` : "0" },
+      { value: summary.actualHours, bold: true, formula: table.rows.length ? `SUM(${range(actual)})` : "0" },
+      { value: Math.max(0, summary.plannedHours - summary.actualHours), bold: true, formula: `MAX(0,A${totals}-B${totals})` },
+      { value: progress(summary.plannedHours, summary.actualHours), bold: true, formula: ratio("A" + totals, "B" + totals) },
+    ],
+    [...table.headers, "Nivel", "Ejecución de horas (%)"].map(heading),
+  ];
+  table.rows.forEach((row, index) => {
+    const activity = data.activities[index];
+    const n = first + index;
+    const result: XlsxSheetInput["rows"][number] = [...row];
+    const hours = Number(row[plannedIndex]), done = Number(row[actualIndex]);
+    result[plannedIndex] = hours;
+    result[actualIndex] = done;
+    if (pdt && activity.verifiedProgress != null) result[13] = activity.verifiedProgress;
+    result.push(activity.parentId ? "Subactividad" : "Principal", {
+      value: progress(hours, done), formula: ratio(planned + n, actual + n),
+    });
+    rows.push(result);
+  });
+  return { name, rows, freezeRows: header, freezeColumns: pdt ? 2 : 1,
+    filterRange: table.rows.length ? `A${header}:${lastColumn}${last}` : undefined };
+}
+
 function activityExecutions(data: TechnicalWorkspace, activityId: string) {
   const ids = new Set(data.assignments.filter((a) => a.activityId === activityId).map((a) => a.id));
-  return data.executions.filter((e) => ids.has(e.assignmentId) && e.outcome !== "cancelled");
+  return data.executions.filter((e) => ids.has(e.assignmentId) && e.outcome !== "cancelled" && e.review !== "returned");
 }
 
 const escape = (value: unknown) =>
@@ -110,7 +166,8 @@ const cop = (value: number | null | undefined) =>
     : new Intl.NumberFormat("es-CO", {
         style: "currency",
         currency: "COP",
-        maximumFractionDigits: 0,
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2,
       }).format(value);
 
 const BASE_OFFICIAL_STYLES = `
@@ -571,7 +628,7 @@ export function exportTechnicalPdtCronogramaGps003(data: TechnicalWorkspace, for
       { heading: "ÍTEM A: Información Previa", paragraphs: priorMeta, table: { headers: ["CRITERIO", "REVISIÓN", "COMENTARIO", "ACCIÓN DE CUIDADO", "OBSERVACIONES"], rows: previaRows(data) } },
       { heading: "Cronograma PDT", paragraphs: [`PROG: ${progHours} h · EJE: ${ejeHours} h · PENDIENTES: ${pendHours} h · Cumplimiento: ${cumplimientoPct}%`, `Consultores: ${consultores || "Por asignar"}`], table: {
         headers: ["MES", "ACTIVIDAD", "REQUISITO", "HALLAZGO", "ACCIÓN", "HORAS PROGRAMADAS", "PROCESO", "FECHA PROGRAMADA", "RESPONSABLES", "ENTREGABLE", "FECHA ENTREGA", "HORAS EJECUTADAS", "ESTADO", "AVANCE VERIFICADO %", "OBSERVACIONES"],
-        rows: data.activities.map((act) => [act.month, act.title, act.requirement, act.finding || act.description, act.action, String(act.plannedHours), act.processes || "", act.scheduledDate || "", responsible(act.id), act.deliverables, act.dueDate, String(activityExecutions(data, act.id).reduce((s, e) => s + (e.actualHours), 0)), act.status, String(act.verifiedProgress ?? "Sin verificar"), act.progressReviewNotes || act.reason || ""]),
+        rows: data.activities.map((act) => [act.month, act.title, act.requirement, act.finding || act.description, act.action, String(act.plannedHours), act.processes || "", act.scheduledDate || "", responsible(act.id), act.deliverables, act.dueDate, String(activityExecutions(data, act.id).reduce((s, e) => s + (e.actualHours), 0)), act.status === "cancelled" ? "Cancelada" : "Planificada", String(act.verifiedProgress ?? "Sin verificar"), [act.recommendations, act.progressReviewNotes, act.reason].filter(Boolean).join("\n")]),
       } },
     ]);
     return;
@@ -661,21 +718,7 @@ export function exportTechnicalPdtCronogramaGps003(data: TechnicalWorkspace, for
         data.activities.length
           ? data.activities
               .map((act) => {
-                const actAssignIds = new Set(
-                  data.assignments
-                    .filter((as) => as.activityId === act.id)
-                    .map((as) => as.id),
-                );
-                const actExecHours = data.executions
-                  .filter(
-                    (ex) =>
-                      actAssignIds.has(ex.assignmentId) &&
-                      ex.outcome !== "cancelled",
-                  )
-                  .reduce(
-                    (s, ex) => s + (ex.actualHours),
-                    0,
-                  );
+                const actExecHours = activityExecutions(data, act.id).reduce((sum, e) => sum + e.actualHours, 0);
                 return `<tr>
                   <td>${escape(act.month)}</td>
                   <td><strong>${escape(act.title)}</strong></td>
@@ -689,7 +732,7 @@ export function exportTechnicalPdtCronogramaGps003(data: TechnicalWorkspace, for
                   <td class="num">${actExecHours}</td>
                   <td>${escape(act.status.toUpperCase())}</td>
                   <td class="num">${act.verifiedProgress == null ? "Sin verificar" : act.verifiedProgress + "%"}</td>
-                  <td>${escape(act.progressReviewNotes || act.reason || "-")}</td>
+                  <td>${escape([act.recommendations, act.progressReviewNotes, act.reason].filter(Boolean).join(" · ") || "-")}</td>
                 </tr>`;
               })
               .join("")
@@ -802,36 +845,23 @@ export function exportTechnicalFinancialControlGps009(
   data: TechnicalWorkspace,
   customParams?: Partial<GpsFor009Input>,
   format: TechnicalExportFormat = "html",
+  pass: AuthorizedBudget | null = null,
 ) {
   const spec = OFFICIAL_TECHNICAL_FORMATS["GPS-FOR-009"];
-  customParams = { ...data.projectData?.control, ...customParams };
   const summary = technicalSummary(data);
-  const numeroMeses = Math.max(1, data.periods.length || 1);
-  const baseContrato =
-    summary.authorizedOrderValue > 0
-      ? summary.authorizedOrderValue
-      : 0;
-  const horasMes = Math.max(
-    0,
-    (summary.authorizedHours || summary.plannedHours) / numeroMeses,
-  );
-  const model = calculateGpsFor009FinancialControl({
-    valorAntesIva: customParams?.valorAntesIva ?? data.projectData?.quotationPricing?.base ?? baseContrato,
-    aplicaIva19:
-      customParams?.aplicaIva19 ??
-      (data.projectData?.quotationPricing ? data.projectData.quotationPricing.ivaPct === 19 : !data.core.arl || data.core.arl.toLowerCase().includes("particular")),
-    retencionPct: customParams?.retencionPct ?? 11.8,
-    utilidadPct: customParams?.utilidadPct ?? 20,
-    gastoAdminPct: customParams?.gastoAdminPct ?? 20,
-    imprevistoPct: customParams?.imprevistoPct ?? 10,
-    numeroMeses: customParams?.numeroMeses ?? numeroMeses,
-    horasMesOperativa: customParams?.horasMesOperativa ?? horasMes,
-    horasAdministrativasMes: customParams?.horasAdministrativasMes,
-    suveniresComisiones: customParams?.suveniresComisiones,
-  });
+  const params = gps009Inputs(data, summary, pass, customParams);
+  const quotedVat = data.projectData?.quotationPricing?.ivaPct;
+  const model = calculateGpsFor009FinancialControl(params, pass, quotedVat);
   const consultantRows = technicalConsultantEconomics(data);
   const offerRows = projectOfferCharacteristics(data).rows;
 
+  const periods = [...data.periods].sort((a, b) => a.month.localeCompare(b.month));
+  const activityMonth = new Map(data.activities.map((a) => [a.id, a.month]));
+  const assigned = new Map<string, number>();
+  for (const a of data.assignments) {
+    const month = activityMonth.get(a.activityId);
+    if (month) assigned.set(month, (assigned.get(month) ?? 0) + technicalAllocationHours(data, a) * (a.hourlyPay ?? 0));
+  }
   const balanceSection: DocxSection = {heading:"Liquidación mensual y saldo acumulado",table:{
     headers:["Mes","Recurso autorizado","Adicionales recibidos","Gastos y pagos","Saldo del mes","Saldo acumulado","Facturas cobradas","Resultado operativo registrado"],
     rows:technicalMonthlyBalance(data).map(r => [r.month,r.resource,r.additional,r.expenses,r.balance,r.cumulative,r.collected,r.operatingResult ?? "Pendiente de bases netas o tarifas"].map(String))
@@ -841,42 +871,99 @@ export function exportTechnicalFinancialControlGps009(
     const controls: Array<[string, number, string?]> = [
       ["Valor antes de IVA", model.valorAntesIva],
       ["IVA %", model.ivaPct],
-      ["Valor IVA", model.valorIva, "ROUND(B3*B4/100,0)"],
+      ["Valor IVA", model.valorIva, pass ? undefined : quotedVat != null ? "ROUND(B3*B4/100,2)" : "ROUND(B3*B4/100,0)"],
       ["Valor total contrato", model.valorTotalContrato, "B3+B5"],
       ["Retención %", model.retencionPct],
-      ["Valor retención", model.valorRetencion, "ROUND(B3*B7/100,0)"],
-      ["Total IVA retención", model.totalIvaRetencion, "MAX(0,B3-B8)"],
+      ["Valor retención", model.valorRetencion, pass ? "ROUND(B3*B7/100,2)" : "ROUND(B3*B7/100,0)"],
+      ["Base menos retención", model.totalIvaRetencion, "MAX(0,ROUND(B3-B8,2))"],
       ["Utilidad %", model.utilidadPct],
       ["Valor utilidad", model.valorUtilidad, "ROUND(B9*B10/100,0)"],
       ["Gasto administrativo %", model.gastoAdminPct],
       ["Valor gasto administrativo", model.valorGastoAdmin, "ROUND(B9*B12/100,0)"],
-      ["Recurso intervención", model.recursoIntervencion, "MAX(0,B9-B11-B13)"],
+      [pass ? "Recurso autorizado por Línea A" : "Recurso intervención", model.recursoIntervencion, pass ? undefined : "MAX(0,ROUND(B9-B11-B13,2))"],
       ["Imprevisto %", model.imprevistoPct],
-      ["Valor imprevisto", model.valorImprevisto, "ROUND(B14*B15/100,0)"],
+      ["Valor imprevisto", model.valorImprevisto, pass ? "ROUND(B14*B15/100,2)" : "ROUND(B14*B15/100,0)"],
       ["Suvenires y comisiones", model.suveniresComisiones],
-      ["Disponible", model.disponible, "MAX(0,B14-B16-B17)"],
+      ["Disponible", model.disponible, "MAX(0,ROUND(B14-B16-B17,2))"],
       ["Número de meses", model.numeroMeses],
-      ["Mes operativo", model.mesOperativo, "ROUND(B18/B19,0)"],
-      ["Imprevisto mes", model.imprevistoMes, "ROUND(B16/B19,0)"],
-      ["Horas operativas por mes", model.horasMesOperativa],
+      ["Mes operativo", model.mesOperativo, "IF(B19>0,ROUND(B18/B19,0),0)"],
+      ["Imprevisto mes", model.imprevistoMes, "IF(B19>0,ROUND(B16/B19,0),0)"],
+      ["Horas operativas por mes", model.horasMesOperativa, pass ? "IF(B19>0,B24/B19,0)" : undefined],
       ["Horas administrativas por mes", model.horasAdministrativasMes],
-      ["Total horas operativas", model.totalHorasOperativas, "ROUND(B19*B22,1)"],
-      ["Valor máximo hora", model.valorMaximoHora, "IF(B22>0,ROUND(B20/B22,0),0)"],
+      [pass ? "Horas de equipo autorizadas" : "Total horas operativas", model.totalHorasOperativas, pass ? undefined : "ROUND(B19*B22,4)"],
+      ["Tope global por hora antes de gastos fijos", model.valorMaximoHora, "IF(AND(B19>0,B24>0),ROUNDDOWN(B18/B24,0),0)"],
     ];
+    // Keep references stable, without presenting absent margins as authorized zeroes.
+    if (pass) {
+      controls.splice(7, 4,
+        ["IVA aprobado", model.valorIva, "B5"],
+        ["Retención aprobada", model.valorRetencion, "B8"],
+        ["Cobro neto", model.valorTotalContrato - model.valorRetencion, "ROUND(B6-B8,2)"],
+        ["Base neta fuera del recurso", model.totalIvaRetencion - pass.resource, "ROUND(B9-B14,2)"]);
+      controls[1] = ["IVA efectivo %", model.ivaPct, "IF(B3>0,ROUND(B5/B3*100,6),0)"];
+    }
     const sections: DocxSection[] = [
       { heading: "Control financiero", table: { headers: ["CONCEPTO", "VALOR"], rows: controls.map(([label, value]) => [label, String(value)]) } },
       { heading: "Consultores", table: { headers: ["CONSULTOR", "HORAS ASIGNADAS", "HORAS REALES", "HORAS RECONOCIDAS", "TOTAL PREVISTO", "DEVENGADO APROBADO", "PAGADO", "PENDIENTE"], rows: consultantRows.map((r) => [r.personName, r.assignedHours, r.actualHours, r.recognizedHours, r.plannedPay, r.recognizedPay, r.paidAmount, r.pendingRecognizedPay].map(String)) } },
       { heading: "Característica de la Oferta", table: { headers: ["DESCRIPCIÓN", "CANTIDAD / MES", "EVIDENCIA", "TOTAL OFERTA", "OBSERVACIÓN"], rows: offerRows.map((r) => [r.description, String(r.monthlyQuantity), r.evidence, String(r.totalQuantity), r.observation]) } },
-      { heading: "Tarifas 2025", table: { headers: ["PERFIL", "VALOR ANTES IVA", "RETENCIÓN", "TOTAL IVA RETENCIÓN", "UTILIDAD", "GASTO ADMINISTRATIVO", "RECURSO INTERVENCIÓN"], rows: GPS_FOR_009_OFFICIAL_PROFILE_TARIFFS.map((r) => [r.perfil, r.valorAntesIva, r.retencion, r.totalIvaRetencion, r.utilidad, r.gastoAdministrativo, r.recursoIntervencion].map(String)) } },
-      { heading: "Recurso mensual", table: { headers: ["MES", "RECURSO AUTORIZADO", "RESERVA", "COSTOS FIJOS"], rows: data.periods.map((p) => [p.month, String(p.authorizedAmount ?? "Por autorizar"), String(p.reserveAmount), String(p.fixedCosts)]) } },
+      { heading: "Tarifas 2025", table: { headers: ["PERFIL", "VALOR ANTES IVA", "RETENCIÓN", "BASE MENOS RETENCIÓN", "UTILIDAD", "GASTO ADMINISTRATIVO", "RECURSO INTERVENCIÓN"], rows: GPS_FOR_009_OFFICIAL_PROFILE_TARIFFS.map((r) => [r.perfil, r.valorAntesIva, r.retencion, r.totalIvaRetencion, r.utilidad, r.gastoAdministrativo, r.recursoIntervencion].map(String)) } },
+      { heading: "Recurso mensual", table: {
+        headers: ["MES", "RECURSO DEL MES", "RESERVA", "COSTOS FIJOS", "ESTADO", "CONSULTORES", "SALDO PLANIFICADO", "TOPE POR HORA"],
+        rows: periods.map((p) => {
+          const cost = assigned.get(p.month) ?? 0;
+          return [p.month, p.authorizedAmount ?? "Por autorizar", p.reserveAmount, p.fixedCosts,
+            p.approved ? "Autorizado" : "Borrador", cost,
+            p.authorizedAmount == null ? "Pendiente" : p.authorizedAmount - p.reserveAmount - p.fixedCosts - cost,
+            p.hourlyCeiling ?? "Sin definir"].map(String);
+        }),
+      } },
+      balanceSection,
+      { heading: "Gastos previstos", table: {
+        headers: ["MES", "CONCEPTO", "CANTIDAD", "VALOR UNITARIO", "TOTAL"],
+        rows: periods.flatMap((p) => {
+          const lines = p.expenseLines?.length ? p.expenseLines : p.fixedCosts
+            ? [{ label: "Costos registrados sin desglose", quantity: 1, amount: p.fixedCosts }] : [];
+          return lines.map((line) => [p.month, line.label, line.quantity, line.amount, line.quantity * line.amount].map(String));
+        }),
+      } },
     ];
-    sections.push(balanceSection);
     const sheets: XlsxSheetInput[] = sections.map((section) => ({ name: section.heading, rows: [[spec.fullLabel, data.core.company, data.core.title], section.table!.headers.map((value) => ({ value, header: true })), ...section.table!.rows] }));
     sheets[0].rows = [[spec.fullLabel, data.core.company, data.core.title], [{ value: "CONCEPTO", header: true }, { value: "VALOR", header: true }], ...controls.map(([label, value, formula]) => [label, { value, formula }])];
-    // Keep financial values numeric so Excel can calculate totals and users can edit inputs.
-    for (const sheet of sheets.slice(1)) {
-      sheet.rows = sheet.rows.map((row, index) => index < 2 ? row : row.map((v) => typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v));
-    }
+    // Keep leading zeros in descriptions, evidence and names.
+    const numericColumns = [[], [1,2,3,4,5,6,7], [1,3], [1,2,3,4,5,6], [1,2,3,5,6,7], [1,2,3,4,5,6,7], [2,3,4]];
+    sheets.forEach((sheet, i) => {
+      sheet.freezeRows = 2;
+      sheet.freezeColumns = 1;
+      sheet.rows.slice(2).forEach((row) => {
+        for (const column of numericColumns[i]) {
+          const value = row[column];
+          if (typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value)) row[column] = Number(value);
+        }
+      });
+    });
+    const [, , , , resources, ledger, expenses] = sheets;
+    const range = (sheet: XlsxSheetInput, col: string) => `'${sheet.name}'!$${col}$3:$${col}$${sheet.rows.length}`;
+    expenses.rows.slice(2).forEach((row, i) => {
+      row[4] = { value: Number(row[4]), formula: `C${i + 3}*D${i + 3}` };
+    });
+    resources.rows.slice(2).forEach((row, i) => {
+      const n = i + 3;
+      if (expenses.rows.length > 2) {
+        row[3] = { value: Number(row[3]), formula: `ROUND(SUMIF(${range(expenses,"A")},A${n},${range(expenses,"E")}),2)` };
+      }
+      if (typeof row[1] === "number") {
+        row[6] = { value: Number(row[6]), formula: `ROUND(B${n}-C${n}-D${n}-F${n},2)`, bold: true };
+      }
+    });
+    ledger.rows.slice(2).forEach((row, index) => {
+      const n = index + 3;
+      if (resources.rows.length > 2) {
+        row[1] = { value: Number(row[1]), formula:
+          `SUMIFS(${range(resources,"B")},${range(resources,"A")},A${n},${range(resources,"E")},"Autorizado")` };
+      }
+      row[4] = { value: Number(row[4]), formula: `ROUND(B${n}+C${n}-D${n},2)` };
+      row[5] = { value: Number(row[5]), formula: `ROUND(SUM(E$3:E${n}),2)`, bold: true };
+    });
     exportOfficialTables(data, "GPS-FOR-009", format, sections, sheets);
     return;
   }
@@ -890,6 +977,7 @@ export function exportTechnicalFinancialControlGps009(
   })}
 
   <h2>1. Control Financiero del Proyecto (Modelo Oficial GPS-FOR-009)</h2>
+  ${pass ? "<p>Se distribuye el recurso autorizado en el pase comercial. Los descuentos comerciales ya están contemplados.</p>" : ""}
   <table class="grid">
     <thead>
       <tr>
@@ -903,7 +991,7 @@ export function exportTechnicalFinancialControlGps009(
         <th class="num">IVA (${model.ivaPct}%)</th>
         <th class="num">VALOR ANTES DE IVA</th>
         <th class="num">RETENCIÓN (${model.retencionPct}%)</th>
-        <th class="num">TOTAL IVA RETENCIÓN</th>
+        <th class="num">BASE MENOS RETENCIÓN</th>
       </tr>
     </thead>
     <tbody>
@@ -926,8 +1014,8 @@ export function exportTechnicalFinancialControlGps009(
   <table class="grid">
     <thead>
       <tr>
-        <th class="num">UTILIDAD (${model.utilidadPct}%)</th>
-        <th class="num">GASTO ADMINISTRATIVO (${model.gastoAdminPct}%)</th>
+        <th class="num">${pass ? "RECURSO AUTORIZADO" : `UTILIDAD (${model.utilidadPct}%)`}</th>
+        <th class="num">${pass ? "HORAS AUTORIZADAS" : `GASTO ADMINISTRATIVO (${model.gastoAdminPct}%)`}</th>
         <th class="num">RECURSO INTERVENCIÓN (VALOR MÁXIMO)</th>
         <th class="num">IMPREVISTO (${model.imprevistoPct}%)</th>
         <th class="num">DISPONIBLE (ASIGNACIÓN)</th>
@@ -940,15 +1028,15 @@ export function exportTechnicalFinancialControlGps009(
     </thead>
     <tbody>
       <tr>
-        <td class="num">${cop(model.valorUtilidad)}</td>
-        <td class="num">${cop(model.valorGastoAdmin)}</td>
+        <td class="num">${cop(pass?.resource ?? model.valorUtilidad)}</td>
+        <td class="num">${pass?.hours ?? cop(model.valorGastoAdmin)}</td>
         <td class="num"><strong>${cop(model.recursoIntervencion)}</strong></td>
         <td class="num">${cop(model.valorImprevisto)}</td>
         <td class="num"><strong>${cop(model.disponible)}</strong></td>
         <td class="num"><strong>${cop(model.mesOperativo)}</strong></td>
         <td class="num">${cop(model.imprevistoMes)}</td>
         <td class="num">${model.totalHorasOperativas}</td>
-        <td class="num">${model.horasMesOperativa}</td>
+        <td class="num">${Number(model.horasMesOperativa.toFixed(4))}</td>
         <td class="num"><strong>${cop(model.valorMaximoHora)}</strong></td>
       </tr>
     </tbody>
@@ -1079,7 +1167,7 @@ export function exportTechnicalFinancialControlGps009(
         <th>PERFIL (HOJA TARIFAS 2025)</th>
         <th class="num">VALOR ANTES DE IVA</th>
         <th class="num">RETENCIÓN (11,8%)</th>
-        <th class="num">TOTAL IVA RETENCIÓN</th>
+        <th class="num">BASE MENOS RETENCIÓN</th>
         <th class="num">UTILIDAD (20%)</th>
         <th class="num">GASTO ADMINISTRATIVO (25%)</th>
         <th class="num">RECURSO INTERVENCIÓN (TOPE HORA)</th>

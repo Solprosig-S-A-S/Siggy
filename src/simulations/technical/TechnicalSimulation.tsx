@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { TechnicalLineModule } from "../../components/technical/TechnicalLineModule";
-import ServiceWorkbook from "../../components/ServiceWorkbook";
+
 import { ClientSheet, type Company } from "../../components/ServiceClients";
 import type { TechnicalWorkspaceFocus } from "../../components/technical/TechnicalWorkspace";
 import { setAccountScope } from "../../lib/accountStorage";
@@ -24,7 +24,6 @@ export function initializeSimulation() {
 
 export function TechnicalSimulation() {
   const [quotes, setQuotes] = useState<TechnicalQuotationEntry[]>([]);
-  const [planning, setPlanning] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [company, setCompany] = useState<Company>();
   const [incoming, setIncoming] = useState<TechnicalQuotationEntry>();
@@ -36,7 +35,12 @@ export function TechnicalSimulation() {
     title: string;
     details: Array<{ label: string; value: string }>;
   }>();
-  const previewRef = useRef<HTMLElement>(null);
+  const previewRef = useRef<HTMLDialogElement>(null);
+
+  function openOperation(next: TechnicalWorkspaceFocus) {
+    setIncoming(undefined);
+    setFocus(next);
+  }
 
   useEffect(() => {
     let active = true;
@@ -57,10 +61,7 @@ export function TechnicalSimulation() {
   }, []);
 
   useEffect(() => {
-    if (preview) {
-      previewRef.current?.focus({ preventScroll: true });
-      previewRef.current?.scrollIntoView({ block: "nearest" });
-    }
+    if (preview && !previewRef.current?.open) previewRef.current?.showModal();
   }, [preview]);
 
   async function receiveExample(scenario: QuoteScenario) {
@@ -74,15 +75,13 @@ export function TechnicalSimulation() {
       setQuotes((previous) => [...previous, quote]);
       if (scenario === "intermediary") {
         setIncoming(quote);
-        setPlanning(true);
         setFocus(undefined);
         setNotice(
           `${quote.codigo_consecutivo} · Paga la caja de compensación y recibe ${quote.empresa_nombre}. El pase incluye 8 horas de equipo y $1.000.000 de prueba.`,
         );
         return;
       }
-      setPlanning(false);
-      setFocus({ id: "", quoteId: quote.id, request: quote.id, tab: "operation" });
+      openOperation({ id: "", quoteId: quote.id, request: quote.id, tab: "operation" });
       setNotice(`Entrada ${quote.codigo_consecutivo} generada en la bandeja.`);
     } catch (cause) {
       setError(errorMessage(cause));
@@ -91,24 +90,13 @@ export function TechnicalSimulation() {
     }
   }
 
-  function switchView(showPlanning: boolean, id?: string) {
-    setPreparing(false);
-    setPlanning(showPlanning);
-    setIncoming(undefined);
-    setNotice("");
-    setError("");
-    setPreview(undefined);
-    setFocus(id ? { id, request: crypto.randomUUID(), tab: "operation" } : undefined);
-  }
-
   function receiveArl() {
     const request = crypto.randomUUID();
     setPreparing(false);
-    setPlanning(false);
     setPreview(undefined);
     setError("");
     setNotice("Orden ARL de prueba cargada en el formulario.");
-    setFocus({
+    openOperation({
       id: "",
       request,
       tab: "operation",
@@ -192,7 +180,8 @@ export function TechnicalSimulation() {
           </p>
         )}
         {preview && (
-          <section className="simulation-preview" tabIndex={-1} ref={previewRef} aria-label={preview.title}>
+          <dialog className="simulation-preview" ref={previewRef} aria-label={preview.title}
+            onCancel={() => setPreview(undefined)}>
             <h3>{preview.title}</h3>
             <dl>
               {preview.details.map(({ label, value }) => (
@@ -205,35 +194,22 @@ export function TechnicalSimulation() {
             <button type="button" onClick={() => setPreview(undefined)}>
               Cerrar vista previa
             </button>
-          </section>
+          </dialog>
         )}
       </section>
-      <nav className="simulation-tabs" aria-label="Áreas del simulador">
+      <div className="simulation-sheet-actions">
         <button
           type="button"
-          aria-pressed={!planning && !preparing}
-          onClick={() => (planning || preparing) && switchView(false)}
-        >
-          Operación técnica
-        </button>
-        <button type="button" aria-pressed={planning} onClick={() => !planning && switchView(true)}>
-          Planeación por cliente
-        </button>
-        <button
-          type="button"
-          aria-pressed={preparing}
+          aria-expanded={preparing}
+          aria-controls="simulation-commercial"
           onClick={() => {
-            if (preparing) return;
-            switchView(false);
-            setCompany(undefined);
-            setPreparing(true);
+            setPreparing((value) => !value);
           }}
         >
           Preparar pase de Línea A
         </button>
-      </nav>
-      {preparing ? (
-        <section aria-label="Preparar pase de Línea A">
+      </div>
+        <section id="simulation-commercial" aria-label="Preparar pase de Línea A" hidden={!preparing}>
           <h2>Pase comercial de prueba</h2>
           <p>
             Elige las empresas y calcula cuánto recibe Técnica. Al confirmar, se simulan la aprobación
@@ -248,23 +224,16 @@ export function TechnicalSimulation() {
               const entry = await services.prepareEntry(brief, user, duration);
               setQuotes((previous) => [...previous, entry]);
               setPreparing(false);
+              setFocus(undefined);
               setIncoming(entry);
-              setPlanning(true);
               setNotice(
                 `${entry.codigo_consecutivo} · Pase simulado para ${user.name}. La aceptación es ficticia.`,
               );
             }}
           />
         </section>
-      ) : planning ? (
-        <ServiceWorkbook
-          key={incoming?.id ?? "workbook"}
-          identity={simulationIdentity}
-          initialEntry={incoming}
-          onOpen={(id) => switchView(false, id)}
-        />
-      ) : (
         <TechnicalLineModule
+          initialEntry={incoming}
           identity={simulationIdentity}
           quotes={quotes}
           focusWorkspace={focus}
@@ -281,7 +250,6 @@ export function TechnicalSimulation() {
             })
           }
         />
-      )}
     </main>
   );
 }

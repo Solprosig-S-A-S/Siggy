@@ -1,4 +1,4 @@
-import type { Brief, Company } from "../../components/ServiceClients";
+import type { Brief, Company, CompanyInput } from "../../components/ServiceClients";
 import type {
   TechnicalEnvelope,
   TechnicalQuotationEntry,
@@ -18,6 +18,7 @@ type SimulationEntry = TechnicalQuotationEntry & { simulatedBrief?: Brief };
 const registryKey = "simulation-service-registry";
 type Registry = { revision: number; companies: Company[]; briefs: Record<string, Brief> };
 type Input = {
+  p_fields?: CompanyInput;
   p_id?: string;
   p_name?: string;
   p_nit?: string;
@@ -144,7 +145,7 @@ function checkLimits(data: TechnicalWorkspace, brief: Brief, nit?: string) {
     cost += allocated * (assignment.hourlyPay ?? 0);
   }
   if (hours > brief.hours + 0.0001) throw new Error("Las asignaciones superan las horas del pase comercial.");
-  if (planned > brief.resource || cost > brief.resource + 0.01)
+  if (planned > brief.resource + 0.000001 || cost > brief.resource + 0.01)
     throw new Error("Se superó el recurso operativo del pase comercial.");
   for (const item of data.finance) {
     if (item.status !== "paid") continue;
@@ -156,9 +157,7 @@ function checkLimits(data: TechnicalWorkspace, brief: Brief, nit?: string) {
 
 export async function validateSimulatedService(data: TechnicalWorkspace) {
   for (const period of data.periods) {
-    const { expenseLines } = period as typeof period & {
-      expenseLines?: { label: string; amount: number; quantity: number }[];
-    };
+    const { expenseLines } = period;
     if (!expenseLines) continue;
     const total = expenseLines.reduce((sum, row) => sum + row.amount * row.quantity, 0);
     if (
@@ -189,6 +188,25 @@ export async function serviceOperation(name: string, args: Input) {
   const rows = directory(registry, quotes);
   const save = () => writeLocalRecordIfRevision(registryKey, registry, registry.revision);
   if (name === "service_companies") return rows;
+  if (name === "technical_company_details") {
+    const company = rows.find((row) => row.id === args.p_id);
+    if (!company) throw new Error("Empresa no disponible.");
+    return company.details || {};
+  }
+  if (name === "save_technical_company" && args.p_fields) {
+    const { name, nit, email, kind, ...details } = args.p_fields;
+    const existing = rows.find((row) => row.id === args.p_id);
+    if (args.p_id && !existing) throw new Error("Empresa no disponible.");
+    if (!existing && rows.some((row) => row.nit.replace(/\D/g, "") === nit.replace(/\D/g, ""))) {
+      throw new Error("El NIT ya está registrado. Selecciona la empresa existente.");
+    }
+    const company: Company = existing
+      ? { ...existing, details }
+      : { id: crypto.randomUUID(), name, nit, email, kind, approved: false, sent: false, details };
+    registry.companies = registry.companies.filter((row) => row.id !== company.id).concat(company);
+    await save();
+    return company;
+  }
   if (name === "service_type_options")
     return [
       ...new Set([

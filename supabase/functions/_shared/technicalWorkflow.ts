@@ -86,6 +86,7 @@ export interface TechnicalOrder {
   reason: string;
 }
 export interface TechnicalPeriod {
+  expenseLines?: { label: string; quantity: number; amount: number }[];
   hourlyCeiling?: number;
   id: string;
   month: string;
@@ -1202,6 +1203,33 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
   );
 }
 
+// Older movements sometimes only stored the assignment. Resolve its order
+// before comparing references so that both financial forms use the same scope.
+function movementOrderId(data: TechnicalWorkspace, item: TechnicalFinance) {
+  if (item.orderId) return item.orderId;
+  if (!item.assignmentId) return null;
+  const assignment = data.assignments.find((row) => row.id === item.assignmentId);
+  return assignment ? technicalAssignmentOrder(data, assignment)?.id ?? null : null;
+}
+
+function checkTechnicalMovement(data: TechnicalWorkspace, item: TechnicalFinance) {
+  // Validate on write, so historical rows stay readable and can be annulled.
+  if (item.status === "cancelled") return;
+  const orderId = movementOrderId(data, item);
+  if (orderId) {
+    const order = data.orders.find((row) => row.id === orderId);
+    requireCondition(order, "La orden del movimiento debe pertenecer al proyecto.");
+    requireCondition(order.status !== "cancelled" && order.status !== "withdrawn",
+      "No se pueden registrar movimientos en una orden cancelada o retirada.");
+  }
+  string(item.reference, "Referencia", 150, true);
+  const reference = item.reference.trim().toLowerCase();
+  requireCondition(!data.finance.some((other) =>
+    other.id !== item.id && other.status !== "cancelled" && other.type === item.type &&
+    other.reference.trim().toLowerCase() === reference && movementOrderId(data, other) === orderId
+  ), "Ya hay un movimiento de ese tipo con la misma referencia. Comprueba el registro existente.");
+}
+
 export function planningSteps(command: TechnicalCommand): TechnicalCommand[] {
   if (command.type !== "planning_batch") return [command];
   requireCondition(Array.isArray(command.steps) && command.steps.length > 0 && command.steps.length <= 40 &&
@@ -1395,7 +1423,22 @@ export function applyTechnicalCommand(
         finance || (!command.item.approved && !old?.approved),
         "Solo Dirección u Operaciones pueden autorizar o cambiar un presupuesto autorizado.",
       );
-      data.periods = upsert(data.periods, command.item);
+      const lines = command.item.expenseLines;
+      if (lines !== undefined) {
+        requireCondition(Array.isArray(lines) && lines.every((line) =>
+          line && typeof line.label === "string" && line.label.trim().length > 0 &&
+          Number.isFinite(line.quantity) && line.quantity > 0 &&
+          Number.isFinite(line.amount) && line.amount >= 0),
+          "Revisa los conceptos, cantidades y valores de los gastos previstos.");
+        const total = lines.reduce((sum, line) => sum + line.amount * line.quantity, 0);
+        requireCondition(Math.abs(total - command.item.fixedCosts) <= 0.01,
+          "Los costos fijos no coinciden con las partidas. Actualiza el detalle en Presupuesto y cobros.");
+      } else if (old?.expenseLines?.length) {
+        requireCondition(command.item.fixedCosts === old.fixedCosts,
+          "Edita los gastos detallados en Presupuesto y cobros para conservar las partidas.");
+      }
+      const period = old?.expenseLines?.length && !lines ? { ...command.item, expenseLines: old.expenseLines } : command.item;
+      data.periods = upsert(data.periods, period);
       if (command.item.approved && data.core.sourceTechnical?.operatingAmount != null) {
         const authorized = data.periods.reduce((sum,p) => sum + (p.approved ? p.authorizedAmount ?? 0 : 0), 0);
         requireCondition(authorized <= data.core.sourceTechnical.operatingAmount + 0.01, "El presupuesto mensual acumulado supera el recurso operativo recibido de la cotización.");
@@ -1946,6 +1989,7 @@ export function applyTechnicalCommand(
         const activity = data.activities.find(a => a.id === assignment?.activityId);
         requireCondition(activity?.orderId === command.item.orderId, "La orden del movimiento debe coincidir con la orden de su asignación.");
       }
+      checkTechnicalMovement(data, command.item);
       data.finance = upsert(data.finance, command.item);
       break;
     case "activate":

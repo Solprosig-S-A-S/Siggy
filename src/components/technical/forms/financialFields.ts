@@ -5,6 +5,16 @@ export function financialFields({
   data,
   assignments,
 }: FieldContext): Record<"order" | "period" | "finance", Field[]> {
+  const inactiveOrders = new Map((data?.orders || []).flatMap((order) =>
+    order.status === "cancelled" || order.status === "withdrawn"
+      ? [[order.id, order.status === "cancelled" ? "Cancelada" : "Retirada"] as const] : [],
+  ));
+  const inactiveActivities = new Set((data?.activities || [])
+    .filter((activity) => activity.orderId && inactiveOrders.has(activity.orderId))
+    .map((activity) => activity.id));
+  const inactiveAssignments = new Set((data?.assignments || [])
+    .filter((assignment) => inactiveActivities.has(assignment.activityId))
+    .map((assignment) => assignment.id));
   return {
     order: [
       { key:"serviceType", label:"Tipo de servicio / programa ARL" },
@@ -65,9 +75,9 @@ export function financialFields({
       },
       {
         key: "reserveAmount",
-        label: "Reserva de imprevistos del mes (COP · 10% GPS-FOR-009)",
+        label: "Reserva de imprevistos del mes (COP)",
         type: "number",
-        hint: "En GPS-FOR-009 corresponde al 10% del Recurso de Intervención dividido por meses.",
+        hint: "Usa la reserva prevista para este mes dentro del recurso autorizado.",
       },
       {
         key: "fixedCosts",
@@ -87,7 +97,17 @@ export function financialFields({
       },
     ],
     finance: [
-      { key: "orderId", label: "Orden de servicio relacionada", type:"select", nullable:true, options:(data?.orders || []).map(o => ({value:o.id,label:o.reference})) },
+      {
+        key: "orderId",
+        label: "Orden de servicio relacionada",
+        type: "select",
+        nullable: true,
+        options: (data?.orders || []).map((order) => ({
+          value: order.id,
+          label: inactiveOrders.has(order.id) ? order.reference + " · " + inactiveOrders.get(order.id) : order.reference,
+          disabled: inactiveOrders.has(order.id),
+        })),
+      },
       { key:"netAmount", label:"Valor sin impuestos para liquidación (COP)", type:"number", nullable:true, hint:"Base neta de la factura o del gasto. Si el movimiento no incluye impuestos, indica el mismo importe total." },
       {
         key: "type",
@@ -124,7 +144,10 @@ export function financialFields({
         label: "Asignación vinculada (si aplica)",
         type: "select",
         nullable: true,
-        options: assignments,
+        options: assignments.map((assignment) => ({
+          ...assignment,
+          disabled: inactiveAssignments.has(assignment.value),
+        })),
       },
       {
         key: "notes",

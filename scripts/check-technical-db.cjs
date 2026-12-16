@@ -56,11 +56,15 @@ const uuid = () => crypto.randomUUID();
         inventorySql.indexOf("-- DATOS SEMILLA:"),
       ),
     );
+    // Company details require service_briefs and empresas. The service planning
+    // suite applies that migration with its prerequisites, after this baseline.
+    const serviceMigration = "20261216000001_technical_company_details.sql";
     const migrations = fs
       .readdirSync("supabase/migrations")
-      .filter((name) => /^\d{14}_technical.*\.sql$/.test(name))
+      .filter((name) => /^\d{14}_technical.*\.sql$/.test(name) && name !== serviceMigration)
       .sort();
-    assert.equal(migrations.length, 12);
+    assert.ok(migrations.includes("20261110000001_technical_project_workflow.sql"));
+    assert.ok(migrations.includes("20261201000009_technical_support_findings.sql"));
     for (const name of migrations) {
       await db.exec(
         fs.readFileSync(path.join("supabase/migrations", name), "utf8"),

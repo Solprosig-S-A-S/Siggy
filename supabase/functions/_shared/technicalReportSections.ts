@@ -7,7 +7,7 @@ export function technicalReportSections(data: TechnicalWorkspace, report: Techni
   if (report.approvedSnapshot?.sections) return report.approvedSnapshot.sections;
   const activities = new Map(data.activities.map(a => [a.id, a]));
   const assignments = new Map(data.assignments.map(a => [a.id, a]));
-  const executions = data.executions.filter(e => e.date >= report.from && e.date <= report.to && e.outcome !== "cancelled");
+  const executions = data.executions.filter(e => e.date >= report.from && e.date <= report.to && e.outcome !== "cancelled" && e.review !== "returned");
   const hours = executions.reduce((sum, e) => sum + e.actualHours, 0);
   const recognized = executions.reduce((sum, e) => sum + (e.review === "approved" ? e.recognizedHours ?? 0 : 0), 0);
   const planned = data.activities.filter(a => !a.parentId && a.status !== "cancelled" && a.month <= report.to.slice(0,7));
@@ -44,7 +44,7 @@ export function technicalActivitySection(data: TechnicalWorkspace): TechnicalRec
     rows: data.activities.map(a => {
       const team = data.assignments.filter(v => v.activityId === a.id);
       const ids = new Set(team.map(v => v.id));
-      const executions = data.executions.filter(e => ids.has(e.assignmentId) && e.outcome !== "cancelled");
+      const executions = data.executions.filter(e => ids.has(e.assignmentId) && e.outcome !== "cancelled" && e.review !== "returned");
       const state = a.status === "cancelled" ? "Cancelada" : a.verifiedProgress === 100 ? "Verificada completa" : executions.length ? "En ejecución" : "Planificada";
       return [a.title, a.description || a.finding, a.action, String(a.plannedHours), a.processes || a.requirement, a.scheduledDate || "",
         Array.from(new Set(team.filter(v => v.status !== "cancelled" || executions.some(e => e.assignmentId === v.id)).map(v => v.personName))).join(", "),

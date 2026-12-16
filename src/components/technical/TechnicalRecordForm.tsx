@@ -1,8 +1,9 @@
 import type { TechnicalReport } from "../../services/technicalWorkflowService";
-import { technicalReportTeam, weeklyVisits } from "../../services/technicalWorkflowService";
+import { canManageTechnical, technicalReportTeam, weeklyVisits } from "../../services/technicalWorkflowService";
 import { useTechnicalDialog } from "./useTechnicalDialog";
 import { TechnicalRequiredMark } from "./TechnicalRequiredMark";
 import { TechnicalOperationalRecordEditor } from "./TechnicalOperationalRecordEditor";
+import { TechnicalCompanyEditor } from "./TechnicalCompanyEditor";
 import type { TechnicalRecordValues, TechnicalRecordRows } from "../../../supabase/functions/_shared/technicalRecordData";
 import { canReceiveTechnicalQuote, technicalQuotationSource } from "../../../supabase/functions/_shared/technicalQuotationSource.ts";
 import React, { useEffect, useRef, useState } from "react";
@@ -71,6 +72,8 @@ export function TechnicalRecordForm({
     [uploading, setUploading] = useState(false);
   const [repeatUntil, setRepeatUntil] = useState(""),
     [weekdays, setWeekdays] = useState<number[]>([]);
+  const [companyOpen, setCompanyOpen] = useState(false);
+  const linkedCompany = item.origin === "quotation" && Boolean(item.quoteId);
   const ref = useTechnicalDialog(() => {
       if (!busy && !uploading) onCancel();
     }),
@@ -371,7 +374,7 @@ export function TechnicalRecordForm({
                   ),
               )
               .map((option) => (
-                <option key={option.value} value={option.value}>
+                <option key={option.value} value={option.value} disabled={option.disabled}>
                   {option.label}
                 </option>
               ))}
@@ -397,6 +400,7 @@ export function TechnicalRecordForm({
           <input
             id={name}
             type={field.type || "text"}
+            readOnly={kind === "create" && linkedCompany && ["company", "companyNit"].includes(field.key)}
             list={
               field.key === "owner"
                 ? "technical-people-datalist"
@@ -622,6 +626,9 @@ export function TechnicalRecordForm({
                         company: quote.empresa_nombre,
                         companyNit: quote.empresa_nit,
                         contactEmail: quote.contacto_email,
+                        contactName: "",
+                        contactPosition: "",
+                        contactPhone: "",
                         title: source.title || quote.tematica,
                         scope: [source.objective, source.methodology]
                           .filter(Boolean)
@@ -646,6 +653,29 @@ export function TechnicalRecordForm({
               </label>
             )}
             {fields.filter(field => !isDetail(field)).map(renderField)}
+            {kind === "create" && canManageTechnical(actor) && (
+              <div className="technical-field-wide">
+                <button type="button" aria-expanded={companyOpen} onClick={() => setCompanyOpen(value => !value)}>
+                  {companyOpen ? "Cerrar ficha de empresa" : linkedCompany ? "Completar datos de la empresa" : "Seleccionar o crear empresa"}
+                </button>
+                {companyOpen && <TechnicalCompanyEditor
+                  key={String(item.quoteId || item.origin || "empresa")}
+                  disabled={busy || uploading}
+                  linked={linkedCompany}
+                  initial={{
+                    name: String(item.company || ""), nit: String(item.companyNit || ""),
+                    email: String(item.contactEmail || ""), kind: "Empresa",
+                    contactName: String(item.contactName || ""), contactPosition: String(item.contactPosition || ""),
+                    contactPhone: String(item.contactPhone || ""),
+                  }}
+                  onUse={company => setItem(previous => ({
+                    ...previous, company: linkedCompany ? previous.company : company.name, companyNit: linkedCompany ? previous.companyNit : company.nit,
+                    contactEmail: company.email, contactName: company.details?.contactName || "",
+                    contactPosition: company.details?.contactPosition || "", contactPhone: company.details?.contactPhone || "",
+                  }))}
+                />}
+              </div>
+            )}
             {fields.some(isDetail) && (
               <details className="technical-field-wide technical-form-details">
                 <summary>Datos adicionales</summary>

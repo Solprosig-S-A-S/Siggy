@@ -136,6 +136,9 @@ export interface XlsxCellInput {
 
 export interface XlsxSheetInput {
   name: string;
+  freezeRows?: number;
+  freezeColumns?: number;
+  filterRange?: string;
   rows: Array<Array<XlsxCellInput | string | number | null | undefined>>;
 }
 
@@ -155,6 +158,9 @@ export function buildXlsxBytes(sheets: XlsxSheetInput[]): Uint8Array {
         .trim()
         .slice(0, 31) || `Hoja${idx + 1}`,
     rows: s.rows,
+    freezeRows: s.freezeRows ?? 0,
+    freezeColumns: s.freezeColumns ?? 0,
+    filterRange: s.filterRange,
   }));
 
   const files: Array<{ name: string; content: string }> = [
@@ -301,6 +307,7 @@ export function buildXlsxBytes(sheets: XlsxSheetInput[]): Uint8Array {
       name: `xl/worksheets/sheet${idx + 1}.xml`,
       content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  ${sheet.freezeRows ? `<sheetViews><sheetView workbookViewId="0"><pane xSplit="${sheet.freezeColumns}" ySplit="${sheet.freezeRows}" topLeftCell="${colLetter(sheet.freezeColumns)}${sheet.freezeRows + 1}" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>` : ""}
   <cols>
     ${colWidths
       .map(
@@ -310,6 +317,7 @@ export function buildXlsxBytes(sheets: XlsxSheetInput[]): Uint8Array {
       .join("")}
   </cols>
   <sheetData>${rowsXml}</sheetData>
+  ${sheet.filterRange ? `<autoFilter ref="${xmlEscape(sheet.filterRange)}"/>` : ""}
 </worksheet>`,
     });
   });

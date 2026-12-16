@@ -10,7 +10,7 @@
     "tecnica:empaquetar": "node scripts/build-technical-simulation.mjs",
     "build": "tsc && vite build",
     "test": "node scripts/run-local-checks.mjs",
-    "test:db": "node scripts/check-technical-db.cjs",
+    "test:db": "node scripts/check-technical-db.cjs && node scripts/check-service-planning.cjs",
     "test:proposal": "node scripts/check-proposal-flow.cjs",
     "test:calendar": "node scripts/check-calendar-data.cjs",
     "test:connection": "node scripts/check-calendar-connection.cjs",

@@ -368,6 +368,30 @@ console.log("Reviewer routing checks passed: training, consulting, linked suppor
     /anteriores/,
   );
   send({ type: "assignment", item: assignment });
+  {
+    const payment = {
+      id: uuid(), orderId: order.id, type: "expense", reference: " Gasto-42 ",
+      date: "2027-01-20", month: "2027-01", status: "pending", amount: 85,
+      assignmentId: null, notes: "Isolated duplicate check",
+    };
+    const record = (project, item) => apply(project, { type: "finance", item }, admin, now);
+    const first = record(data, payment);
+    const copy = { ...payment, id: uuid(), reference: "gasto-42", status: "paid" };
+    assert.throws(() => record(first, copy), /misma referencia/);
+    assert.throws(() => record(first, { ...copy, orderId: null, assignmentId: assignment.id }), /misma referencia/);
+    const updated = record(first, { ...payment, status: "paid" });
+    assert.equal(updated.finance.length, 1);
+    assert.equal(record(first, { ...copy, type: "client_invoice" }).finance.length, 2);
+    assert.equal(record(first, { ...copy, orderId: null }).finance.length, 2);
+    const removed = record(first, { ...payment, status: "cancelled" });
+    assert.equal(record(removed, copy).finance.length, 2);
+    for (const status of ["cancelled", "withdrawn"]) {
+      const retired = apply(first, { type: "order", item: { ...order, status, reason: "Test" } }, admin, now);
+      assert.throws(() => record(retired, copy), /cancelada o retirada/);
+      assert.throws(() => record(retired, { ...copy, orderId: null, assignmentId: assignment.id }), /cancelada o retirada/);
+      assert.equal(record(retired, { ...payment, status: "cancelled" }).finance[0].status, "cancelled");
+    }
+  }
   assert.throws(() => apply(
     data, { type: "order", item: { ...order, startDate: "2027-01-16" } }, admin, now
   ), /vigencia de la orden/);

@@ -1,0 +1,516 @@
+import React, { useRef, useState } from "react";
+import { appStorage, captureAccountGuard } from "../lib/accountStorage";
+import { SheetDialog } from "./SheetDialog";
+
+type Box = { x: number; y: number; w: number; h: number };
+type Layout = {
+  visible: string[];
+  boxes: Record<string, Box>;
+  notes: Record<string, string>;
+  slots?: string[];
+  parked?: Record<string, Box>;
+};
+type Arrangement = Omit<Layout, "notes">;
+type Panel = { id: string; label: string };
+type Gesture = {
+  id: string;
+  resize: boolean;
+  pointer: number;
+  x: number;
+  y: number;
+  original: Layout;
+  base: Layout;
+  result: Layout;
+  unit: number;
+  stacked: boolean;
+};
+
+const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max));
+const intersects = (a: Box, b: Box) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const bottom = (boxes: Box[]) => Math.max(0, ...boxes.map((box) => box.y + box.h));
+const rowSize = 24; // 16px track plus 8px gutter
+function validBox(box: Box | undefined): box is Box {
+  if (!box) return false;
+  const { x, y, w, h } = box;
+  return (
+    [x, y, w, h].every(Number.isSafeInteger) &&
+    x >= 0 &&
+    y >= 0 &&
+    y < 100000 &&
+    w >= 3 &&
+    x + w <= 12 &&
+    h >= 7 &&
+    h <= 64
+  );
+}
+function arrangement({ visible, boxes, slots, parked }: Layout): Arrangement {
+  return { visible, boxes, slots, parked };
+}
+function slotOrder(layout: Layout) {
+  const visible = new Set(layout.visible);
+  let index = 0;
+  return (layout.slots || layout.visible).map((id) => (visible.has(id) ? layout.visible[index++] : id));
+}
+function move(layout: Layout, id: string, resize: boolean, dx: number, dy: number, stacked: boolean) {
+  const visible = [...layout.visible];
+  const boxes = { ...layout.boxes };
+  if (stacked) {
+    const index = visible.indexOf(id);
+    visible.splice(index, 1);
+    visible.splice(clamp(index + dy, 0, visible.length), 0, id);
+    // Keep the desktop slots when reordering in a narrow view.
+    if (boxes[id])
+      visible.forEach((key, i) => {
+        boxes[key] = layout.boxes[layout.visible[i]];
+      });
+    return { ...layout, visible, boxes };
+  }
+  const old = boxes[id];
+  const target = resize
+    ? { ...old, w: clamp(old.w + dx, 3, 12 - old.x), h: clamp(old.h + dy, 7, 64) }
+    : { ...old, x: clamp(old.x + dx, 0, 12 - old.w), y: clamp(old.y + dy, 0, bottom(Object.values(boxes))) };
+  // Dropping on the centre of another tile exchanges slots, even across different row sizes.
+  if (!resize) {
+    const destination = visible.find((key) => {
+      if (key === id) return false;
+      const other = boxes[key];
+      return (
+        Math.abs(other.x + other.w / 2 - (old.x + old.w / 2 + dx)) <= other.w / 3 &&
+        Math.abs(other.y + other.h / 2 - (old.y + old.h / 2 + dy)) <= other.h / 3
+      );
+    });
+    if (destination) {
+      boxes[id] = boxes[destination];
+      boxes[destination] = old;
+      const from = visible.indexOf(id),
+        to = visible.indexOf(destination);
+      [visible[from], visible[to]] = [destination, id];
+      return { ...layout, visible, boxes };
+    }
+  }
+  boxes[id] = target;
+  const placed = [target];
+  // Swap matching slots. For other collisions, move only the intersecting tiles down.
+  for (const key of visible) {
+    if (key === id) continue;
+    let box = boxes[key];
+    if (!resize && intersects(box, target) && box.w === old.w && box.h === old.h && !intersects(target, old))
+      box = old;
+    let hit;
+    while ((hit = placed.find((other) => intersects(box, other)))) box = { ...box, y: hit.y + hit.h };
+    boxes[key] = box;
+    placed.push(box);
+  }
+  visible.sort((a, b) => boxes[a].y - boxes[b].y || boxes[a].x - boxes[b].x);
+  return { ...layout, visible, boxes };
+}
+
+function readLayout(key: string, defaults: Layout, panels: Panel[]): Layout {
+  try {
+    const raw = appStorage.getItem(key);
+    if (!raw) return defaults;
+    const stored: Layout & { version?: number } = JSON.parse(raw);
+    const { visible, boxes, notes, slots, parked } = stored;
+    if (!Array.isArray(visible) || !notes || new Set(visible).size !== visible.length) return defaults;
+    const valid = new Set(panels.map((p) => p.id));
+    for (const [id, text] of Object.entries(notes)) {
+      if (!/^note-[a-f0-9-]+$/.test(id) || typeof text !== "string") return defaults;
+      valid.add(id);
+    }
+    const order = visible.filter((id) => valid.has(id));
+    const result: Layout = { visible: order, boxes: {}, notes };
+    if (
+      Array.isArray(slots) &&
+      slots.every((id) => valid.has(id)) &&
+      new Set(slots).size === slots.length &&
+      order.every((id) => slots.includes(id))
+    ) {
+      result.slots = slots;
+      result.parked = Object.fromEntries(
+        Object.entries(parked || {}).filter(
+          ([id, box]) => slots.includes(id) && !order.includes(id) && validBox(box),
+        ),
+      );
+    }
+    // Existing workbooks keep their exact positions. Append the new project tables once.
+    const additions = stored.version === 2 ? [] : defaults.visible.filter((id) =>
+      ["pdt", "distribution", "followup"].includes(id) && !order.includes(id));
+    result.visible = [...order, ...additions];
+    if (result.slots) result.slots = [...result.slots, ...additions.filter((id) => !result.slots!.includes(id))];
+    // A missing rectangle in an older layout must never hide notes or reset the order.
+    if (!boxes || !Object.keys(boxes).length) return result;
+    const placed: Box[] = [];
+    for (const id of order) {
+      const box = boxes[id];
+      if (!validBox(box) || placed.some((other) => intersects(box, other))) return result;
+      placed.push(box);
+    }
+    result.boxes = Object.fromEntries(order.map((id) => [id, boxes[id]]));
+    for (const id of additions) {
+      const box = { x: 0, y: bottom(placed), w: 12, h: 14 };
+      result.boxes[id] = box;
+      placed.push(box);
+    }
+    return result;
+  } catch {
+    return defaults;
+  }
+}
+
+export function useSheetBoard(
+  project: string,
+  prefix: string,
+  primary: readonly Panel[],
+  extras: Panel[],
+  touring: boolean,
+) {
+  const key = "technical-board:v1:" + project;
+  const defaults: Layout = { visible: primary.map((p) => p.id), boxes: {}, notes: {} };
+  const [guard] = useState(() => captureAccountGuard());
+  const [layout, setLayout] = useState(() => readLayout(key, defaults, [...primary, ...extras]));
+  const persisted = useRef<string | null | undefined>(undefined);
+  if (persisted.current === undefined) {
+    try {
+      persisted.current = appStorage.getItem(key);
+    } catch {
+      persisted.current = null;
+    }
+  }
+  const undo = useRef<Arrangement[]>([]);
+  const redo = useRef<Arrangement[]>([]);
+  const [complete, setComplete] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [warning, setWarning] = useState("");
+  const matrix = useRef<HTMLDivElement>(null);
+  const gesture = useRef<Gesture | null>(null);
+  const panels = [
+    ...primary,
+    ...extras,
+    ...Object.keys(layout.notes).map((id, i) => ({ id, label: "Nota " + (i + 1) })),
+  ];
+  const shown = touring ? defaults.visible : layout.visible;
+  const full = complete && !touring && !editing;
+  const positioned = Object.keys(layout.boxes).length > 0;
+  const custom = !touring && !full && positioned;
+  const isEditing = editing && !touring;
+  const stacked = () =>
+    Boolean(matrix.current?.closest(".is-stacked")) || (matrix.current?.clientWidth || 0) < 940;
+  function save(next: Layout, previous: Layout | null = layout) {
+    if (previous && (previous.visible !== next.visible || previous.boxes !== next.boxes)) {
+      undo.current = [...undo.current.slice(-29), arrangement(previous)];
+      redo.current = [];
+    }
+    setLayout(next);
+    try {
+      guard();
+      if (appStorage.getItem(key) !== persisted.current) {
+        setWarning(
+          "La distribución cambió en otra pestaña. Los cambios de esta vista no se guardaron. Copia tus notas antes de recargar.",
+        );
+        return;
+      }
+      const serialized = JSON.stringify({ ...next, version: 2 });
+      appStorage.setItem(key, serialized);
+      persisted.current = serialized;
+      setWarning("");
+    } catch {
+      setWarning(
+        "No se pudo guardar esta distribución o nota en el navegador. Conserva una copia antes de salir.",
+      );
+    }
+  }
+  function restore(from: Arrangement[], to: Arrangement[]) {
+    const prior = from.pop();
+    if (!prior) return;
+    to.push(arrangement(layout));
+    save({ ...layout, ...prior }, null);
+  }
+  function place(id: string, position: number) {
+    save(move(layout, id, false, 0, position - layout.visible.indexOf(id), true));
+    requestAnimationFrame(() => document.getElementById(prefix + id)?.scrollIntoView({ block: "start" }));
+  }
+  function snapshot() {
+    if (custom || stacked() || !matrix.current) return layout;
+    const parent = matrix.current.getBoundingClientRect();
+    const unit = (parent.width + 8) / 12;
+    const boxes: Layout["boxes"] = {};
+    for (const tile of matrix.current.querySelectorAll<HTMLElement>(".board-tile:not([hidden])")) {
+      const rect = tile.getBoundingClientRect();
+      boxes[tile.dataset.tile!] = {
+        x: Math.round((rect.left - parent.left) / unit),
+        y: Math.round((rect.top - parent.top) / rowSize),
+        w: Math.round((rect.width + 8) / unit),
+        h: clamp(
+          Math.round((rect.bottom - parent.top + 8) / rowSize) -
+            Math.round((rect.top - parent.top) / rowSize),
+          7,
+          64,
+        ),
+      };
+    }
+    return { ...layout, boxes };
+  }
+  function add(id: string) {
+    const notes = { ...layout.notes };
+    if (id === "note") {
+      id = "note-" + crypto.randomUUID();
+      notes[id] = "";
+    }
+    const slots = slotOrder(layout);
+    if (!slots.includes(id)) slots.push(id);
+    const visible = slots.filter((key) => key === id || layout.visible.includes(key));
+    const parked = { ...layout.parked };
+    const previous = parked[id];
+    delete parked[id];
+    const boxes = { ...layout.boxes };
+    if (positioned) {
+      const occupied = Object.values(boxes);
+      if (previous && !occupied.some((box) => intersects(box, previous))) {
+        boxes[id] = previous;
+      } else {
+        boxes[id] = { x: 0, y: bottom(occupied), w: 6, h: 12 };
+      }
+      const positions = Object.values(boxes).sort((a, b) => a.y - b.y || a.x - b.x);
+      visible.forEach((key, i) => {
+        boxes[key] = positions[i];
+      });
+    }
+    save({ visible, boxes, notes, slots, parked });
+    setAdding(false);
+    setComplete(false);
+    setEditing(true);
+    requestAnimationFrame(() => document.getElementById(prefix + id)?.scrollIntoView({ block: "center" }));
+  }
+  function remove(id: string, erase = false) {
+    const boxes = { ...layout.boxes };
+    const notes = { ...layout.notes };
+    const slots = slotOrder(layout).filter((key) => !erase || key !== id);
+    const parked = { ...layout.parked };
+    if (!erase && boxes[id]) parked[id] = boxes[id];
+    if (erase) {
+      if (notes[id] && !window.confirm("¿Eliminar definitivamente esta nota de este navegador?")) return;
+      delete notes[id];
+      undo.current = [];
+      redo.current = [];
+    }
+    delete boxes[id];
+    save(
+      { visible: layout.visible.filter((key) => key !== id), boxes, notes, slots, parked },
+      erase ? null : layout,
+    );
+  }
+  function handle(id: string, resize: boolean) {
+    return {
+      onPointerDown(event: React.PointerEvent<HTMLButtonElement>) {
+        if (event.button !== 0 || gesture.current || !matrix.current) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        gesture.current = {
+          id,
+          resize,
+          pointer: event.pointerId,
+          x: event.clientX,
+          y: event.clientY,
+          original: layout,
+          base: snapshot(),
+          result: layout,
+          unit: (matrix.current.clientWidth + 8) / 12,
+          stacked: stacked(),
+        };
+      },
+      onPointerMove(event: React.PointerEvent<HTMLButtonElement>) {
+        const g = gesture.current;
+        if (!g || g.pointer !== event.pointerId) return;
+        const dx = Math.round((event.clientX - g.x) / g.unit);
+        const dy = Math.round((event.clientY - g.y) / (g.stacked ? 90 : rowSize));
+        g.result = dx || dy ? move(g.base, g.id, g.resize, dx, dy, g.stacked) : g.original;
+        setLayout(g.result);
+      },
+      onPointerUp(event: React.PointerEvent<HTMLButtonElement>) {
+        const g = gesture.current;
+        if (g?.pointer !== event.pointerId) return;
+        gesture.current = null;
+        if (g.result !== g.original) save(g.result, g.original);
+      },
+      onLostPointerCapture() {
+        if (gesture.current) setLayout(gesture.current.original);
+        gesture.current = null;
+      },
+      onKeyDown(event: React.KeyboardEvent<HTMLButtonElement>) {
+        const dx = Number(event.key === "ArrowRight") - Number(event.key === "ArrowLeft");
+        const dy = Number(event.key === "ArrowDown") - Number(event.key === "ArrowUp");
+        if (!dx && !dy) return;
+        event.preventDefault();
+        save(move(snapshot(), id, resize, dx, dy, stacked()));
+      },
+    };
+  }
+  const hidden = panels.filter((p) => !layout.visible.includes(p.id));
+  return {
+    sections: shown.map((id) => panels.find((panel) => panel.id === id)!),
+    actions: !touring && (
+      <>
+        <button
+          type="button"
+          aria-pressed={editing}
+          onClick={() => {
+            setComplete(false);
+            setEditing(!editing);
+          }}
+        >
+          {editing ? "Listo" : "Organizar"}
+        </button>
+        <button type="button" onClick={() => setAdding(true)}>
+          + Cuadro
+        </button>
+        {editing ? (
+          <>
+            <button
+              type="button"
+              disabled={!undo.current.length}
+              onClick={() => restore(undo.current, redo.current)}
+            >
+              Deshacer
+            </button>
+            <button
+              type="button"
+              disabled={!redo.current.length}
+              onClick={() => restore(redo.current, undo.current)}
+            >
+              Rehacer
+            </button>
+          </>
+        ) : (
+          <button type="button" aria-pressed={full} onClick={() => setComplete(!full)}>
+            {full ? "Volver a mi distribución" : "Tablas completas"}
+          </button>
+        )}
+      </>
+    ),
+    render(children: React.ReactElement<{ children: React.ReactNode }>) {
+      const content = React.Children.toArray(children.props.children);
+      return (
+        <>
+          {adding && (
+            <SheetDialog title="Añadir cuadro" onDismiss={() => setAdding(false)}>
+              <p>
+                Elige un cuadro para esta hoja. Los datos del proyecto se actualizan con el mes seleccionado.
+              </p>
+              <div className="sheet-tools">
+                {hidden.map(({ id, label }) => (
+                  <button type="button" key={id} onClick={() => add(id)}>
+                    {label}
+                  </button>
+                ))}
+                <button type="button" onClick={() => add("note")}>
+                  + Nota personal
+                </button>
+              </div>
+              <p>La distribución y las notas son privadas de tu perfil en este navegador.</p>
+            </SheetDialog>
+          )}
+          {warning && <p role="alert">{warning}</p>}
+          {isEditing && (
+            <div className="board-help">
+              <span>
+                Elige el número de posición o arrastra Mover al centro de otro cuadro para intercambiarlos.
+                Usa Tamaño o las flechas del teclado para ajustar el espacio.
+              </span>
+              <button type="button" onClick={() => save({ ...layout, boxes: {}, parked: {} })}>
+                Alinear cuadros
+              </button>
+              <button type="button" onClick={() => save({ ...defaults, notes: layout.notes })}>
+                Restablecer distribución
+              </button>
+            </div>
+          )}
+          {!shown.length && (
+            <p>Usa + Cuadro para recuperar secciones. Los registros del proyecto se conservan.</p>
+          )}
+          <div className="board-frame">
+            <div
+              ref={matrix}
+              className={`service-matrix${custom ? " board-custom" : ""}${isEditing ? " board-edit" : ""}${full ? " board-full" : ""}`}
+            >
+              {panels.map(({ id, label }, i) => {
+                const order = shown.indexOf(id);
+                if (order < 0 && i >= primary.length) return null;
+                const box = custom && layout.boxes[id];
+                const standard = shown.length === primary.length && shown.every((key, n) => key === primary[n].id);
+                const remaining = shown.length - order;
+                const pairs = shown.length % 3 === 1 ? 4 : shown.length % 3;
+                const span = standard ? (id === "pdt" ? 12 : order <= 2 ? 4 : 6) : remaining <= pairs ? 6 : 4;
+                const style = {
+                  order,
+                  "--span": full || shown.length === 1 ? 12 : span,
+                  "--col": box ? box.x + 1 + " / span " + box.w : undefined,
+                  "--row": box ? box.y + 1 + " / span " + box.h : undefined,
+                } as React.CSSProperties;
+                return (
+                  <div key={id} hidden={order < 0} data-tile={id} className="board-tile" style={style}>
+                    {isEditing && (
+                      <div className="board-handles">
+                        <select
+                          aria-label={"Posición de " + label}
+                          value={order}
+                          onChange={(event) => place(id, Number(event.target.value))}
+                        >
+                          {shown.map((key, index) => (
+                            <option key={key} value={index}>
+                              {index + 1}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          aria-label={"Mover " + label}
+                          className="board-move"
+                          {...handle(id, false)}
+                        >
+                          ↕ Mover
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={"Quitar " + label}
+                          title="Quitar de la vista"
+                          onClick={() => remove(id)}
+                        >
+                          Quitar
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={"Redimensionar " + label}
+                          className="board-resize"
+                          {...handle(id, true)}
+                        >
+                          ◢ Tamaño
+                        </button>
+                      </div>
+                    )}
+                    {content[i] ?? (
+                      <section className="client-sheet-panel" id={prefix + id} aria-label={label}>
+                        <h3>{label} · Solo en este navegador</h3>
+                        <textarea
+                          aria-label={label}
+                          value={layout.notes[id]}
+                          maxLength={4000}
+                          onChange={(e) =>
+                            save({ ...layout, notes: { ...layout.notes, [id]: e.target.value } })
+                          }
+                        />
+                        <button type="button" onClick={() => remove(id, true)}>
+                          Eliminar nota
+                        </button>
+                      </section>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </>
+      );
+    },
+  };
+}

@@ -1,4 +1,3 @@
-import type { TechnicalDiagnosticRow } from "../../../supabase/functions/_shared/technicalProjectData";
 import type { TechnicalPlanningStep } from "../../services/technicalWorkflowService";
 import React, { useEffect, useMemo, useState } from "react";
 import { appStorage } from "../../lib/accountStorage";
@@ -8,8 +7,11 @@ import { TechnicalRequiredMark } from "./TechnicalRequiredMark";
 import { CoordinateLocationPicker } from "../CoordinateLocationPicker";
 import { hasCoordinates } from "../../../supabase/functions/_shared/location";
 import { TechnicalExportMenu } from "./TechnicalExportMenu";
+import { TechnicalPriorInformationEditor } from "./TechnicalPriorInformationEditor";
 import { Gps009OfferEditor } from "./Gps009OfferEditor";
-import { formatCOPCurrency } from "../../lib/supabase";
+import { getBrief, money as moneyWithCents } from "../ServiceClients";
+import { technicalSimulation } from "../../lib/technicalSimulationMode";
+import { formatCOPCurrency, isLiveSupabaseConfigured } from "../../lib/supabase";
 import {
   canManageTechnical,
   canManageTechnicalFinance,
@@ -30,12 +32,16 @@ import type {
 import {
   buildOfficialDocumentTemplateContent,
   calculateGpsFor009FinancialControl,
+  authorizedBudget,
+  gps009Months,
+  gps009Inputs,
+  gps009Distribution,
+  type AuthorizedBudget,
   calculateGpsFor009ProfileTariff,
   defaultTemplateForDocumentType,
   GPS_FOR_003_PDT_TEMPLATES,
   GPS_FOR_009_OFFICIAL_PROFILE_TARIFFS,
 
-  projectPriorInformation,
 } from "../../services/technicalOfficialFormats";
 import {
   exportTechnicalActivityManagementGps011,
@@ -49,30 +55,6 @@ const money = (value: number | null | undefined) =>
   value === null || value === undefined || !Number.isFinite(value)
     ? "Por registrar"
     : formatCOPCurrency(value);
-
-function enumerateProjectMonths(startDate: string, endDate: string): string[] {
-  const start = /^\d{4}-\d{2}/.test(startDate)
-    ? startDate.slice(0, 7)
-    : today().slice(0, 7);
-  const end =
-    /^\d{4}-\d{2}/.test(endDate) && endDate.slice(0, 7) >= start
-      ? endDate.slice(0, 7)
-      : start;
-  const [sy, sm] = start.split("-").map(Number);
-  const [ey, em] = end.split("-").map(Number);
-  const months: string[] = [];
-  let y = sy;
-  let m = sm;
-  while ((y < ey || (y === ey && m <= em)) && months.length < 36) {
-    months.push(`${y}-${String(m).padStart(2, "0")}`);
-    m += 1;
-    if (m > 12) {
-      m = 1;
-      y += 1;
-    }
-  }
-  return months.length ? months : [start];
-}
 
 export function Gps009PeriodInlineRow({
   period,
@@ -121,7 +103,7 @@ export function Gps009PeriodInlineRow({
   );
   const executedHoursMonth = assignments.reduce((sum, item) => {
     const execs = data.executions.filter(
-      (ex) => ex.assignmentId === item.id && ex.outcome !== "cancelled",
+      (ex) => ex.assignmentId === item.id && ex.outcome !== "cancelled" && ex.review !== "returned",
     );
     return (
       sum +
@@ -176,7 +158,7 @@ export function Gps009PeriodInlineRow({
 
   const plannedRemaining = numAuth === null ? null : numAuth - totalCommitted;
   const executedRemaining =
-    numAuth === null ? null : numAuth - recognizedPayMonth - numFix;
+    numAuth === null ? null : numAuth - recognizedPayMonth - numFix - numRes;
   const committedPct =
     numAuth && numAuth > 0
       ? Math.min(100, Math.round((totalCommitted / numAuth) * 100))
@@ -246,10 +228,11 @@ export function Gps009PeriodInlineRow({
             <input
               type="number"
               min={0}
-              disabled={busy || !canEditRow}
+              disabled={busy || !canEditRow || !!period.expenseLines}
               value={fixedCosts}
               onChange={(e) => setFixedCosts(e.target.value)}
             />
+            {period.expenseLines && <small>Modifica las partidas en Presupuesto y cobros.</small>}
           </label>
         </div>
         <label className="technical-period-notes-field">
@@ -310,7 +293,7 @@ export function Gps009PeriodInlineRow({
           <strong>
             {executedRemaining === null ? "Pendiente" : money(executedRemaining)}
           </strong>
-          <span className="technical-kpi-sub">Saldo real del período</span>
+          <span className="technical-kpi-sub">Tras reserva, fijos y honorarios aprobados</span>
         </div>
       </div>
 
@@ -353,45 +336,78 @@ export function Gps009PeriodInlineRow({
   );
 }
 
-export function Gps009BudgetGeneratorBar({
-  data,
-  actor,
-  busy,
-  onCommand,
-}: {
+type ControlProps = {
   data: TechnicalWorkspace;
   actor: TechnicalActor;
   busy: boolean;
   onCommand: (command: TechnicalCommand) => Promise<void>;
-}) {
+  exportOnly?: boolean;
+};
+
+export function Gps009BudgetGeneratorBar(props: ControlProps) {
+  const { actor, data } = props;
+  if (!canManageTechnicalFinance(actor)) {
+    return props.exportOnly ? null : (
+      <section className="technical-surface">
+        <h3>Alcance y oferta del proyecto</h3>
+        <Gps009OfferEditor key={data.core.id} {...props} />
+      </section>
+    );
+  }
+  return <BudgetSource key={[actor.id, actor.role, data.core.id].join(":")} {...props} />;
+}
+
+function BudgetSource(props: ControlProps) {
+  const { data } = props;
+  const [pass, setPass] = useState<AuthorizedBudget | null>();
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const connected = technicalSimulation || isLiveSupabaseConfigured();
+  useEffect(() => {
+    let active = true;
+    const reload = () => {
+      setPass(undefined);
+      setError("");
+      setRevision((current) => current + 1);
+    };
+    const changed = (event: Event) => {
+      if ((event as CustomEvent).detail === data.core.id) reload();
+    };
+    window.addEventListener("siggy:brief-approved", changed);
+    if (!connected) setPass(null);
+    else getBrief("", data.core.id).then(authorizedBudget).then((result) => {
+      if (active) setPass(result);
+    }).catch((e) => {
+      if (active) setError(e instanceof Error ? e.message : "No se pudo consultar el pase comercial.");
+    });
+    return () => {
+      active = false;
+      window.removeEventListener("siggy:brief-approved", changed);
+    };
+  }, [connected, data.core.id, revision]);
+
+  if (error) return <div role="alert">{error} <button type="button" onClick={() => {
+    setError("");
+    setRevision((current) => current + 1);
+  }}>Reintentar consulta del 009</button></div>;
+  if (pass === undefined) return <p role="status">Consultando el pase comercial para el 009…</p>;
+  if (props.exportOnly) return (
+    <TechnicalExportMenu label="Exportar Control Financiero (GPS-FOR-009 V002)"
+      onExport={(format) => exportTechnicalFinancialControlGps009(data, undefined, format, pass)} />
+  );
+  return <BudgetEditor {...props} pass={pass} />;
+}
+
+function BudgetEditor({ data, actor, busy, onCommand, pass }: ControlProps & { pass: AuthorizedBudget | null }) {
   const summary = technicalSummary(data);
-  const projectMonths = enumerateProjectMonths(
-    data.core.startDate,
-    data.core.endDate,
-  );
-  const defaultBase = data.projectData?.quotationPricing?.base ?? summary.authorizedOrderValue;
-  const [valorAntesIva, setValorAntesIva] = useState<number>(defaultBase);
-  const [aplicaIva19, setAplicaIva19] = useState<boolean>(
-    data.projectData?.quotationPricing ? data.projectData.quotationPricing.ivaPct === 19 : !data.core.arl || data.core.arl.toLowerCase().includes("particular"),
-  );
-  const [retencionPct, setRetencionPct] = useState<number>(11.8);
-  const [utilidadPct, setUtilidadPct] = useState<number>(20);
-  const [gastoAdminPct, setGastoAdminPct] = useState<number>(20);
-  const [imprevistoPct, setImprevistoPct] = useState<number>(10);
-  const [numeroMeses, setNumeroMeses] = useState<number>(
-    Math.max(1, projectMonths.length),
-  );
-  const [horasMesOperativa, setHorasMesOperativa] = useState<number>(
-    Math.max(
-      0,
-      Math.round(
-        (summary.authorizedHours || summary.plannedHours) /
-          Math.max(1, projectMonths.length),
-      ),
-    ),
-  );
-  const [horasAdminMes, setHorasAdminMes] = useState<number>(0);
-  const [suveniresComisiones, setSuveniresComisiones] = useState<number>(0);
+  const projectMonths = gps009Months(data.core);
+  const initial = gps009Inputs(data, summary, pass);
+  const [draft, setDraft] = useState(initial);
+  const update = (patch: Partial<typeof draft>) => setDraft((current) => ({ ...current, ...patch }));
+  const control = gps009Inputs(data, summary, pass, draft);
+  const { valorAntesIva, aplicaIva19, retencionPct, utilidadPct, gastoAdminPct, imprevistoPct,
+    numeroMeses, horasMesOperativa, horasAdministrativasMes: horasAdminMes, suveniresComisiones } = control;
+  const quotedVat = data.projectData?.quotationPricing?.ivaPct;
   const [showSheetsPanel, setShowSheetsPanel] = useState<boolean>(false);
   const [activeSheetTab, setActiveSheetTab] = useState<
     "matrix" | "tariffs" | "offer_viaticos"
@@ -401,6 +417,7 @@ export function Gps009BudgetGeneratorBar({
   const [viaticoAlimentacionQty, setViaticoAlimentacionQty] = useState<number>(0);
   const [viaticoTrasladoHrs, setViaticoTrasladoHrs] = useState<number>(0);
   const [viaticoHospedajeNights, setViaticoHospedajeNights] = useState<number>(0);
+  const [travelMonth, setTravelMonth] = useState("");
   const [selectedZonaId, setSelectedZonaId] = useState<string>("");
   const zonasTransporte = useMemo<ZonaTransporte[]>(() => {
     try {
@@ -423,36 +440,25 @@ export function Gps009BudgetGeneratorBar({
   const [msg, setMsg] = useState<string>("");
   const [err, setErr] = useState<string>("");
 
+  const savedControl = JSON.stringify(data.projectData?.control);
   useEffect(() => {
-    const saved = data.projectData?.control;
-    if (!saved) return;
-    setValorAntesIva(saved.valorAntesIva);
-    setAplicaIva19(saved.aplicaIva19);
-    setRetencionPct(saved.retencionPct ?? 11.8);
-    setUtilidadPct(saved.utilidadPct ?? 20);
-    setGastoAdminPct(saved.gastoAdminPct ?? 20);
-    setImprevistoPct(saved.imprevistoPct ?? 10);
-    setNumeroMeses(saved.numeroMeses);
-    setHorasMesOperativa(saved.horasMesOperativa);
-    setHorasAdminMes(saved.horasAdministrativasMes ?? 0);
-    setSuveniresComisiones(saved.suveniresComisiones ?? 0);
-  }, [data.core.id, JSON.stringify(data.projectData?.control)]);
+    setDraft(gps009Inputs(data, technicalSummary(data), pass));
+  }, [savedControl, pass]);
 
-  const finance = canManageTechnicalFinance(actor);
   const manage = canManageTechnical(actor) && data.state !== "closed";
-  const model = calculateGpsFor009FinancialControl({
-    valorAntesIva,
-    aplicaIva19,
-    retencionPct,
-    utilidadPct,
-    gastoAdminPct,
-    imprevistoPct,
-    numeroMeses,
-    horasMesOperativa,
-    horasAdministrativasMes: horasAdminMes,
-    suveniresComisiones,
-  });
+  const model = calculateGpsFor009FinancialControl(control, pass, quotedVat);
+  const monthlyHours = Number(horasMesOperativa.toFixed(4));
+  const invalid = !Number.isInteger(numeroMeses) || numeroMeses < 1 || numeroMeses > projectMonths.length
+    ? "Revisa el número de meses dentro de la vigencia del proyecto."
+    : valorAntesIva <= 0 || horasMesOperativa <= 0
+      ? "Completa la base del contrato y las horas operativas."
+      : retencionPct < 0 || retencionPct > 100 || utilidadPct < 0 || gastoAdminPct < 0 ||
+        utilidadPct + gastoAdminPct > 100 || imprevistoPct < 0 || imprevistoPct > 100
+        ? "Revisa los porcentajes. La suma de utilidad y administración no puede superar el 100 %."
+        : model.valorImprevisto + model.suveniresComisiones > model.recursoIntervencion + 0.00001
+          ? "Los imprevistos y las comisiones superan el recurso disponible." : "";
 
+  const travelPeriod = data.periods.find((p) => p.month === travelMonth) ?? data.periods[0];
   const customProfileCalc = calculateGpsFor009ProfileTariff(
     "PERSONALIZADO",
     customTariffBase,
@@ -504,49 +510,39 @@ export function Gps009BudgetGeneratorBar({
   );
   const equivalentUnusedHours = model.valorMaximoHora > 0 ? Math.floor(totalUnusedResourceAllMonths / model.valorMaximoHora) : null;
 
+  const distribution = invalid ? [] : gps009Distribution(data, model, technicalAllocationHours);
+  const previewKey = JSON.stringify(distribution.map((row) => [row.month, row.previous, row.amount,
+    row.existing?.reserveAmount, row.reserve, row.existing?.hourlyCeiling, row.ceiling]));
+  const [confirmed, setConfirmed] = useState("");
+  const replacesBudget = distribution.some((row) => row.existing?.approved &&
+    (row.delta !== 0 || row.reserve !== row.existing.reserveAmount || row.ceiling !== row.existing.hourlyCeiling));
   const generateAllMonths = async () => {
     setErr("");
     setMsg("");
     try {
-      if (valorAntesIva <= 0 || horasMesOperativa <= 0) throw new Error("Diligencia el valor del contrato y las horas operativas del proyecto antes de distribuir su presupuesto.");
-      if (numeroMeses > projectMonths.length) throw new Error("El número de meses supera la vigencia del proyecto. Revisa las fechas o la distribución.");
-      const steps: TechnicalPlanningStep[] = [];
-      if (finance) steps.push({ type: "project_data", field: "control", value: {
-        valorAntesIva, aplicaIva19, retencionPct, utilidadPct, gastoAdminPct, imprevistoPct,
-        numeroMeses, horasMesOperativa, horasAdministrativasMes: horasAdminMes, suveniresComisiones,
-      } });
+      if (invalid) throw new Error(invalid);
+      const steps: TechnicalPlanningStep[] = [{ type: "project_data", field: "control", value: control }];
       const targetMonths = projectMonths.slice(0, numeroMeses);
-      for (const [index, m] of targetMonths.entries()) {
-        const share = (total: number) => Math.round(total * (index + 1) / numeroMeses) - Math.round(total * index / numeroMeses);
-        const operating = share(model.disponible), reserve = share(model.valorImprevisto);
-        const ceiling = Math.floor(operating / horasMesOperativa);
-        const existing = data.periods.find((p) => p.month === m);
-        const existingFixed = existing?.fixedCosts ?? 0;
-        const plannedInMonth = data.assignments
-          .filter((a) =>
-            data.activities.some(
-              (act) => act.id === a.activityId && act.month === m,
-            ),
-          )
-          .reduce(
-            (s, a) => s + technicalAllocationHours(data, a) * (a.hourlyPay ?? 0),
-            0,
-          );
-        const minRequiredCeiling = Math.ceil(
-          plannedInMonth + existingFixed + reserve,
-        );
-        if ((operating + reserve) < minRequiredCeiling) throw new Error(`El recurso calculado para ${m} no cubre sus compromisos. Ajusta y autoriza los datos del proyecto antes de distribuirlo.`);
+      const outside = data.periods.filter((p) => p.approved && !targetMonths.includes(p.month));
+      if (pass && outside.some((p) => (p.authorizedAmount ?? 0) > 0))
+        throw new Error("Hay meses autorizados fuera del reparto. Inclúyelos o ajusta su presupuesto antes de redistribuir.");
+      const issue = distribution.find((row) => row.issue)?.issue;
+      if (issue) throw new Error(issue);
+      if (replacesBudget && confirmed !== previewKey)
+        throw new Error("Confirma los cambios sobre el presupuesto autorizado en la vista previa.");
+      for (const row of [...distribution].sort((a, b) => a.delta - b.delta)) {
         steps.push({
           type: "period",
           item: {
-            id: existing?.id || crypto.randomUUID(),
-            month: m,
-            authorizedAmount: (operating + reserve),
-            hourlyCeiling: ceiling,
-            reserveAmount: reserve,
-            fixedCosts: existingFixed,
-            approved: finance ? true : Boolean(existing?.approved),
-            notes: `GPS-FOR-009: Mes Operativo ${formatCOPCurrency(operating)} + Imprevisto Mes ${formatCOPCurrency(reserve)} (Máx/h: ${formatCOPCurrency(ceiling)}).`,
+            ...row.existing,
+            id: row.existing?.id || crypto.randomUUID(),
+            month: row.month,
+            authorizedAmount: row.amount,
+            hourlyCeiling: row.ceiling,
+            reserveAmount: row.reserve,
+            fixedCosts: row.fixed,
+            approved: true,
+            notes: row.existing?.notes || "Distribución GPS-FOR-009",
           },
         });
       }
@@ -563,7 +559,6 @@ export function Gps009BudgetGeneratorBar({
     }
   };
 
-  if (!finance) return <section className="technical-surface"><h3>Alcance y oferta del proyecto</h3><Gps009OfferEditor key={data.core.id} data={data} actor={actor} busy={busy} onCommand={onCommand} /></section>;
   return (
     <section className="technical-surface" style={{ marginBottom: 14 }}>
       <header>
@@ -575,27 +570,23 @@ export function Gps009BudgetGeneratorBar({
         </div>
         <TechnicalExportMenu
           label="Exportar GPS-FOR-009"
-          onExport={(format) =>
-            exportTechnicalFinancialControlGps009(data, {
-              valorAntesIva,
-              numeroMeses,
-              horasMesOperativa,
-              horasAdministrativasMes: horasAdminMes,
-              suveniresComisiones,
-              aplicaIva19,
-              retencionPct,
-              utilidadPct,
-              gastoAdminPct,
-              imprevistoPct,
-            }, format)
-          }
+          disabled={Boolean(invalid) || busy}
+          onExport={(format) => exportTechnicalFinancialControlGps009(data, control, format, pass)}
         />
       </header>
 
+      {pass ? (
+        <div className="technical-notice" role="status">
+          <strong>Pase autorizado · {moneyWithCents(pass.resource)} para {pass.hours} h de equipo</strong>
+          <p>Base {moneyWithCents(pass.base)} · IVA {moneyWithCents(pass.vat)} · Retención {pass.withholding_pct}%.
+            El reparto parte del recurso autorizado. Los descuentos comerciales ya están contemplados.</p>
+        </div>
+      ) : <p className="technical-notice">Sin ficha de recursos autorizada. Verifica los parámetros del 009 antes de distribuir el presupuesto.</p>}
+      {invalid && <p role="alert">{invalid}</p>}
       {manage && <div className="technical-actions">
-        <button type="button" disabled={busy} onClick={() => {
+        <button type="button" disabled={busy || Boolean(invalid)} onClick={() => {
           setErr(""); setMsg("");
-          void onCommand({ type: "project_data", field: "control", value: { valorAntesIva, aplicaIva19, retencionPct, utilidadPct, gastoAdminPct, imprevistoPct, numeroMeses, horasMesOperativa, horasAdministrativasMes: horasAdminMes, suveniresComisiones } })
+          void onCommand({ type: "project_data", field: "control", value: control })
             .then(() => setMsg("Datos de control financiero guardados en el proyecto."))
             .catch((e) => setErr(e instanceof Error ? e.message : "No se pudo guardar el control."));
         }}>Guardar datos del control financiero</button>
@@ -607,8 +598,9 @@ export function Gps009BudgetGeneratorBar({
           <input
             type="number"
             min={0}
+            readOnly={!!pass}
             value={valorAntesIva}
-            onChange={(e) => setValorAntesIva(Number(e.target.value) || 0)}
+            onChange={(e) => update({ valorAntesIva: Number(e.target.value) || 0 })}
           />
         </label>
         <label>
@@ -616,10 +608,10 @@ export function Gps009BudgetGeneratorBar({
           <input
             type="number"
             min={1}
-            max={36}
+            max={projectMonths.length}
             value={numeroMeses}
             onChange={(e) =>
-              setNumeroMeses(Math.max(1, Number(e.target.value) || 1))
+              update({ numeroMeses: Math.max(1, Number(e.target.value) || 1) })
             }
           />
         </label>
@@ -627,12 +619,14 @@ export function Gps009BudgetGeneratorBar({
           <span>Retención (%)</span>
           <input
             type="number"
-            step="0.1"
+            step="0.001"
             min={0}
+            readOnly={!!pass}
             value={retencionPct}
-            onChange={(e) => setRetencionPct(Number(e.target.value) || 0)}
+            onChange={(e) => update({ retencionPct: Number(e.target.value) || 0 })}
           />
         </label>
+        {!pass && <>
         <label>
           <span>Utilidad (%)</span>
           <input
@@ -640,7 +634,7 @@ export function Gps009BudgetGeneratorBar({
             step="0.1"
             min={0}
             value={utilidadPct}
-            onChange={(e) => setUtilidadPct(Number(e.target.value) || 0)}
+            onChange={(e) => update({ utilidadPct: Number(e.target.value) || 0 })}
           />
         </label>
         <label>
@@ -650,9 +644,10 @@ export function Gps009BudgetGeneratorBar({
             step="0.1"
             min={0}
             value={gastoAdminPct}
-            onChange={(e) => setGastoAdminPct(Number(e.target.value) || 0)}
+            onChange={(e) => update({ gastoAdminPct: Number(e.target.value) || 0 })}
           />
         </label>
+        </>}
         <label>
           <span>Imprevisto (%)</span>
           <input
@@ -660,17 +655,19 @@ export function Gps009BudgetGeneratorBar({
             step="0.1"
             min={0}
             value={imprevistoPct}
-            onChange={(e) => setImprevistoPct(Number(e.target.value) || 0)}
+            onChange={(e) => update({ imprevistoPct: Number(e.target.value) || 0 })}
           />
         </label>
         <label>
           <span>Horas operativas / mes<TechnicalRequiredMark /></span>
           <input
             type="number"
-            min={1}
-            value={horasMesOperativa}
+            min={0}
+            step="any"
+            readOnly={!!pass}
+            value={monthlyHours}
             onChange={(e) =>
-              setHorasMesOperativa(Math.max(1, Number(e.target.value) || 1))
+              update({ horasMesOperativa: Math.max(0, Number(e.target.value) || 0) })
             }
           />
         </label>
@@ -681,7 +678,7 @@ export function Gps009BudgetGeneratorBar({
             min={0}
             value={horasAdminMes}
             onChange={(e) =>
-              setHorasAdminMes(Math.max(0, Number(e.target.value) || 0))
+              update({ horasAdministrativasMes: Math.max(0, Number(e.target.value) || 0) })
             }
           />
         </label>
@@ -692,33 +689,34 @@ export function Gps009BudgetGeneratorBar({
             min={0}
             value={suveniresComisiones}
             onChange={(e) =>
-              setSuveniresComisiones(Math.max(0, Number(e.target.value) || 0))
+              update({ suveniresComisiones: Math.max(0, Number(e.target.value) || 0) })
             }
           />
         </label>
-        <label className="technical-check" style={{ alignSelf: "end" }}>
+        {!pass && quotedVat == null ? <label className="technical-check" style={{ alignSelf: "end" }}>
           <input
             type="checkbox"
             checked={aplicaIva19}
-            onChange={(e) => setAplicaIva19(e.target.checked)}
+            onChange={(e) => update({ aplicaIva19: e.target.checked })}
           />
           IVA 19% (Particular)
-        </label>
+        </label> : <div>IVA de origen ({model.ivaPct}%)<br /><strong>{moneyWithCents(model.valorIva)}</strong></div>}
       </div>
 
       <div className="technical-kpi-strip technical-kpi-strip--4col">
         <div className="technical-kpi-card--highlight">
-          <small>Valor Total Contrato</small>
-          <strong>{money(model.valorTotalContrato)}</strong>
+          <small>Valor total del contrato</small>
+          <strong>{moneyWithCents(model.valorTotalContrato)}</strong>
         </div>
         <div>
           <small>Retención ({model.retencionPct}%)</small>
-          <strong>{money(model.valorRetencion)}</strong>
+          <strong>{moneyWithCents(model.valorRetencion)}</strong>
         </div>
         <div>
           <small>Total IVA Retención</small>
-          <strong>{money(model.totalIvaRetencion)}</strong>
+          <strong>{moneyWithCents(model.totalIvaRetencion)}</strong>
         </div>
+        {!pass && <>
         <div>
           <small>Gasto Admin ({model.gastoAdminPct}%)</small>
           <strong>{money(model.valorGastoAdmin)}</strong>
@@ -728,29 +726,30 @@ export function Gps009BudgetGeneratorBar({
           <small>Utilidad ({model.utilidadPct}%)</small>
           <strong>{money(model.valorUtilidad)}</strong>
         </div>
+        </>}
         <div className="technical-kpi-card--accent">
           <small>Recurso Intervención (Máx.)</small>
-          <strong>{money(model.recursoIntervencion)}</strong>
+          <strong>{moneyWithCents(model.recursoIntervencion)}</strong>
         </div>
         <div>
           <small>Imprevisto ({model.imprevistoPct}%)</small>
-          <strong>{money(model.valorImprevisto)}</strong>
+          <strong>{moneyWithCents(model.valorImprevisto)}</strong>
         </div>
         <div className="technical-kpi-card--accent">
           <small>Disponible Neto ({model.numeroMeses}m)</small>
-          <strong>{money(model.disponible)}</strong>
+          <strong>{moneyWithCents(model.disponible)}</strong>
         </div>
 
         <div>
-          <small>Mes Operativo</small>
+          <small>Promedio operativo mensual</small>
           <strong>{money(model.mesOperativo)}</strong>
         </div>
         <div>
-          <small>Imprevisto Mes</small>
+          <small>Reserva mensual promedio</small>
           <strong>{money(model.imprevistoMes)}</strong>
         </div>
         <div>
-          <small>Total Horas ({model.horasMesOperativa}h/m)</small>
+          <small>Total Horas ({monthlyHours}h/m)</small>
           <strong>{model.totalHorasOperativas} h</strong>
         </div>
         <div>
@@ -762,12 +761,41 @@ export function Gps009BudgetGeneratorBar({
         </div>
       </div>
 
+      {distribution.length > 0 && (
+        <div className="technical-distribution">
+          <h4>Vista previa del reparto mensual</h4>
+          <div className="technical-table-scroll" role="region" aria-label="Distribución mensual propuesta" tabIndex={0}>
+            <table className="technical-matrix-table">
+              <thead><tr>
+                <th>Mes</th><th>Autorizado actual</th><th>Propuesta</th><th>Reserva</th>
+                <th>Gastos fijos</th><th>Consultores</th><th>Saldo previsto</th><th>Tope por hora</th>
+              </tr></thead>
+              <tbody>{distribution.map((row) => (
+                <tr key={row.month}>
+                  <th scope="row">{row.month}</th>
+                  <td>{moneyWithCents(row.previous)}</td><td>{moneyWithCents(row.amount)}</td>
+                  <td>{moneyWithCents(row.reserve)}</td><td>{moneyWithCents(row.fixed)}</td>
+                  <td>{moneyWithCents(row.committed)}</td><td>{moneyWithCents(row.available)}</td>
+                  <td>{moneyWithCents(row.ceiling)}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          {distribution.map((row) => row.issue && <p key={row.month} className="technical-budget-warn">{row.issue}</p>)}
+          {manage && replacesBudget && !distribution.some((row) => row.issue) &&
+            <label className="technical-check">
+              <input type="checkbox" checked={confirmed === previewKey}
+                onChange={(e) => setConfirmed(e.target.checked ? previewKey : "")} />
+              Confirmo los cambios de montos, reservas y topes de los meses ya autorizados.
+            </label>}
+        </div>
+      )}
       <div className="technical-budget-footer">
         {manage && (
           <button
             type="button"
             className="action-btn-primary"
-            disabled={busy}
+            disabled={busy || Boolean(invalid)}
             onClick={() => void generateAllMonths()}
           >
             Generar / actualizar {Math.min(projectMonths.length, numeroMeses)}{" "}
@@ -1048,18 +1076,30 @@ export function Gps009BudgetGeneratorBar({
                   Total Viáticos Calculado:{" "}
                   <strong>{money(totalViaticosSimulado)}</strong>
                 </p>
-                {manage && data.periods[0] && totalViaticosSimulado > 0 && (
+                {manage && travelPeriod && totalViaticosSimulado > 0 && (
                   <div className="technical-actions" style={{ marginTop: 8 }}>
+                    <label>
+                      Mes de los viáticos
+                      <select value={travelPeriod.month} onChange={(e) => setTravelMonth(e.target.value)}>
+                        {data.periods.map((p) => <option key={p.id} value={p.month}>{p.month}</option>)}
+                      </select>
+                    </label>
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => {
-                        const p0 = data.periods[0];
+                        const p0 = travelPeriod;
+                        const previous = p0.expenseLines?.length ? p0.expenseLines : p0.fixedCosts
+                          ? [{ label: "Costos registrados", quantity: 1, amount: p0.fixedCosts }] : [];
+                        const label = "Viáticos GPS-FOR-009";
+                        const expenses = [...previous.filter((line) => line.label !== label),
+                          { label, quantity: 1, amount: totalViaticosSimulado }];
                         void onCommand({
                           type: "period",
                           item: {
                             ...p0,
-                            fixedCosts: totalViaticosSimulado,
+                            expenseLines: expenses,
+                            fixedCosts: Math.round(expenses.reduce((sum, line) => sum + line.quantity * line.amount, 0) * 100) / 100,
                             notes: `${p0.notes ? p0.notes + " | " : ""}Viáticos GPS-FOR-009: Transporte (${viaticoTransporteQty}), Alimentación (${viaticoAlimentacionQty}), Traslado (${viaticoTrasladoHrs}h), Hotel (${viaticoHospedajeNights}) = ${formatCOPCurrency(totalViaticosSimulado)}.`,
                           },
                         }).then(() =>
@@ -1069,7 +1109,7 @@ export function Gps009BudgetGeneratorBar({
                         ).catch(e => setErr(e instanceof Error ? e.message : "Revisa el presupuesto disponible."));
                       }}
                     >
-                      Establecer los viáticos como costo fijo del mes {data.periods[0].month}
+                      Actualizar la partida de viáticos de {travelPeriod.month}
                     </button>
                   </div>
                 )}
@@ -1149,8 +1189,8 @@ export function GpsPdtActivityInlineCard({
       .map((a) => a.id),
   );
   const executedHours = data.executions
-    .filter((e) => assignIds.has(e.assignmentId) && e.outcome !== "cancelled")
-    .reduce((s, e) => s + (e.recognizedHours ?? e.actualHours), 0);
+    .filter((e) => assignIds.has(e.assignmentId) && e.outcome !== "cancelled" && e.review !== "returned")
+    .reduce((s, e) => s + e.actualHours, 0);
 
   const saveActivityInline = async () => {
     setRowErr("");
@@ -1512,14 +1552,7 @@ export function GpsPdtActivityInlineCard({
           style={{ marginTop: 12, display: "grid", gap: 10, padding: "12px 14px" }}
         >
           <strong style={{ fontSize: 13 }}>Asignación rápida de consultor</strong>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "minmax(240px, 2fr) minmax(105px, 0.7fr) minmax(125px, 0.85fr) auto",
-              gap: 10,
-              alignItems: "end",
-            }}
-          >
+          <div className="technical-quick-assignment">
             <label>
               <span>Consultor</span>
               <select
@@ -1563,7 +1596,6 @@ export function GpsPdtActivityInlineCard({
             <button
               type="button"
               className="action-btn-primary"
-              style={{ whiteSpace: "nowrap" }}
               disabled={busy || !selectedConsultantId}
               onClick={() => void quickAssignOrReassign()}
             >
@@ -1704,55 +1736,8 @@ export function Gps003And011PdtHeaderWorkbench({
     : "";
   const endTime = endOverride || suggestedEnd;
   const [showPreviaPanel, setShowPreviaPanel] = useState(false);
-  const savedPrevia = projectPriorInformation(data);
-  const [diagnosticRows, setDiagnosticRows] = useState<TechnicalDiagnosticRow[]>([]);
-  const [priorNotes, setPriorNotes] = useState<Record<string,string>>({});
-  const priorNoteFields = { internalNotes: "Observaciones de la auditoría interna", externalNotes: "Observaciones de la auditoría externa", accidentNotes: "Observaciones de accidentalidad", preparedBy: "Diligenciado por", preparedDate: "Fecha de diligenciamiento", expectedResult: "Resultado esperado" };
-  const [previaAudInternaRev, setPreviaAudInternaRev] = useState(
-    savedPrevia.state.audInternaRev,
-  );
-  const [previaAudInternaCom, setPreviaAudInternaCom] = useState(
-    savedPrevia.state.audInternaCom,
-  );
-  const [previaAudInternaAcc, setPreviaAudInternaAcc] = useState(
-    savedPrevia.state.audInternaAcc,
-  );
-  const [previaAudExternaRev, setPreviaAudExternaRev] = useState(
-    savedPrevia.state.audExternaRev,
-  );
-  const [previaAudExternaCom, setPreviaAudExternaCom] = useState(
-    savedPrevia.state.audExternaCom,
-  );
-  const [previaAudExternaAcc, setPreviaAudExternaAcc] = useState(
-    savedPrevia.state.audExternaAcc,
-  );
-  const [previaAccidCentros, setPreviaAccidCentros] = useState(
-    savedPrevia.state.accidCentros,
-  );
-  const [previaAccidEventos, setPreviaAccidEventos] = useState(
-    savedPrevia.state.accidEventos,
-  );
-  const [previaAccidDetalle, setPreviaAccidDetalle] = useState(
-    savedPrevia.state.accidDetalle,
-  );
   const [notice, setNotice] = useState("");
   const [err, setErr] = useState("");
-
-  useEffect(() => {
-    const state = savedPrevia.state;
-    const stored = data.projectData?.priorInformation;
-    setDiagnosticRows(stored?.additionalRows || []);
-    setPriorNotes(Object.fromEntries(Object.keys(priorNoteFields).map(key => [key, String(stored?.[key as keyof typeof stored] || "")])));
-    setPreviaAudInternaRev(state.audInternaRev);
-    setPreviaAudInternaCom(state.audInternaCom);
-    setPreviaAudInternaAcc(state.audInternaAcc);
-    setPreviaAudExternaRev(state.audExternaRev);
-    setPreviaAudExternaCom(state.audExternaCom);
-    setPreviaAudExternaAcc(state.audExternaAcc);
-    setPreviaAccidCentros(state.accidCentros);
-    setPreviaAccidEventos(state.accidEventos);
-    setPreviaAccidDetalle(state.accidDetalle);
-  }, [data.core.id, savedPrevia.doc?.id, savedPrevia.doc?.version, JSON.stringify(data.projectData?.priorInformation)]);
 
   const summary = technicalSummary(data);
   const progHours = summary.plannedHours;
@@ -1760,30 +1745,6 @@ export function Gps003And011PdtHeaderWorkbench({
   const pendHours = Math.max(0, progHours - ejeHours);
   const pctCumplimiento =
     progHours > 0 ? Math.round((ejeHours / progHours) * 100) : 0;
-
-  const saveInformacionPreviaGps003 = async () => {
-    setErr("");
-    setNotice("");
-    try {
-      const previaValues = {
-        ...priorNotes,
-        additionalRows: diagnosticRows,
-        audInternaRev: previaAudInternaRev, audInternaCom: previaAudInternaCom, audInternaAcc: previaAudInternaAcc,
-        audExternaRev: previaAudExternaRev, audExternaCom: previaAudExternaCom, audExternaAcc: previaAudExternaAcc,
-        accidCentros: previaAccidCentros, accidEventos: previaAccidEventos, accidDetalle: previaAccidDetalle,
-      };
-      await onCommand({ type: "project_data", field: "priorInformation", value: previaValues });
-      setNotice(
-        "Información previa guardada en los datos del proyecto y vinculada a su PDT.",
-      );
-    } catch (e) {
-      setErr(
-        e instanceof Error
-          ? e.message
-          : "No se pudo guardar el documento de Información Previa GPS-FOR-003.",
-      );
-    }
-  };
 
   const createQuickActivityAndAssign = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1968,214 +1929,7 @@ export function Gps003And011PdtHeaderWorkbench({
       </div>
 
       {showPreviaPanel && (
-        <div
-          className="technical-surface"
-          style={{
-            marginTop: 14,
-            padding: 16,
-            display: "grid",
-            gap: 16,
-          }}
-        >
-          <div style={{ borderBottom: "1px solid var(--technical-line)", paddingBottom: 10 }}>
-            <small>
-              HOJA 1 «INFORMACIÓN PREVIA» · GPS-FOR-003 V003 (VIG. 14/02/2026)
-            </small>
-            <h4 style={{ margin: "4px 0 0", fontSize: 15 }}>
-              Datos previos del diagnóstico y auditorías
-            </h4>
-          </div>
-
-          <div className="technical-inline-grid">
-            {Object.entries(priorNoteFields).map(([key, label]) => (
-              <label key={key}>
-                <span>{label}</span>
-                <input
-                  type={key === "preparedDate" ? "date" : "text"}
-                  maxLength={3000}
-                  value={priorNotes[key] || ""}
-                  onChange={(e) => setPriorNotes({ ...priorNotes, [key]: e.target.value })}
-                />
-              </label>
-            ))}
-          </div>
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-              gap: 14,
-            }}
-          >
-            <div className="technical-subcard">
-              <h5>1. Última Auditoría Interna</h5>
-              <label>
-                <span>Revisión / Norma</span>
-                <input
-                  value={previaAudInternaRev}
-                  onChange={(e) => setPreviaAudInternaRev(e.target.value)}
-                />
-              </label>
-              <label>
-                <span>Comentario (Observaciones y No conformidades)</span>
-                <textarea
-                  rows={2}
-                  value={previaAudInternaCom}
-                  onChange={(e) => setPreviaAudInternaCom(e.target.value)}
-                />
-              </label>
-              <label>
-                <span>Acciones de cuidado y observaciones</span>
-                <textarea
-                  rows={3}
-                  value={previaAudInternaAcc}
-                  onChange={(e) => setPreviaAudInternaAcc(e.target.value)}
-                />
-              </label>
-            </div>
-
-            <div className="technical-subcard">
-              <h5>2. Última Auditoría Externa</h5>
-              <label>
-                <span>Revisión / Norma</span>
-                <input
-                  value={previaAudExternaRev}
-                  onChange={(e) => setPreviaAudExternaRev(e.target.value)}
-                />
-              </label>
-              <label>
-                <span>Comentario (No conformidades mayores/menores)</span>
-                <textarea
-                  rows={2}
-                  value={previaAudExternaCom}
-                  onChange={(e) => setPreviaAudExternaCom(e.target.value)}
-                />
-              </label>
-              <label>
-                <span>Acciones de cuidado y observaciones</span>
-                <textarea
-                  rows={3}
-                  value={previaAudExternaAcc}
-                  onChange={(e) => setPreviaAudExternaAcc(e.target.value)}
-                />
-              </label>
-            </div>
-
-            <div className="technical-subcard">
-              <h5>3. Accidentalidad</h5>
-              <label>
-                <span>Centros de trabajo</span>
-                <input
-                  value={previaAccidCentros}
-                  onChange={(e) => setPreviaAccidCentros(e.target.value)}
-                />
-              </label>
-              <label>
-                <span>Eventos / Accidentes registrados</span>
-                <textarea
-                  rows={2}
-                  value={previaAccidEventos}
-                  onChange={(e) => setPreviaAccidEventos(e.target.value)}
-                />
-              </label>
-              <label>
-                <span>Detalle (Días perdidos, causas y medidas de intervención)</span>
-                <textarea
-                  rows={3}
-                  value={previaAccidDetalle}
-                  onChange={(e) => setPreviaAccidDetalle(e.target.value)}
-                />
-              </label>
-            </div>
-          </div>
-
-          <fieldset className="technical-record-table">
-            <legend>Hallazgos adicionales del diagnóstico</legend>
-            {diagnosticRows.length === 0 && (
-              <p style={{ margin: 0, fontSize: 12.5, color: "var(--ink-muted)" }}>
-                Sin hallazgos adicionales registrados.
-              </p>
-            )}
-            {diagnosticRows.map((row, i) => (
-              <div className="technical-subcard" key={i}>
-                <div className="technical-inline-grid" style={{ margin: 0 }}>
-                  {Object.entries({
-                    criterion: "Criterio",
-                    review: "Revisión",
-                    finding: "Comentario o hallazgo",
-                    action: "Acción",
-                    notes: "Observaciones",
-                  }).map(([key, label]) => (
-                    <label key={key}>
-                      <span>{label}</span>
-                      <textarea
-                        rows={2}
-                        maxLength={3000}
-                        value={row[key as keyof TechnicalDiagnosticRow]}
-                        disabled={!manage || busy}
-                        onChange={(e) =>
-                          setDiagnosticRows(
-                            diagnosticRows.map((r, j) =>
-                              i === j ? { ...r, [key]: e.target.value } : r,
-                            ),
-                          )
-                        }
-                      />
-                    </label>
-                  ))}
-                </div>
-                {manage && (
-                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDiagnosticRows(diagnosticRows.filter((_, j) => j !== i))
-                      }
-                    >
-                      Quitar fila
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-            {manage && (
-              <div>
-                <button
-                  type="button"
-                  disabled={busy || diagnosticRows.length >= 100}
-                  onClick={() =>
-                    setDiagnosticRows([
-                      ...diagnosticRows,
-                      { criterion: "", review: "", finding: "", action: "", notes: "" },
-                    ])
-                  }
-                >
-                  + Añadir hallazgo
-                </button>
-              </div>
-            )}
-          </fieldset>
-
-          {manage && (
-            <div
-              className="technical-actions"
-              style={{
-                justifyContent: "flex-end",
-                paddingTop: 10,
-                borderTop: "1px solid var(--technical-line)",
-              }}
-            >
-              <button
-                type="button"
-                className="action-btn-primary"
-                disabled={busy}
-                onClick={() => void saveInformacionPreviaGps003()}
-              >
-                Guardar información previa del proyecto
-              </button>
-            </div>
-          )}
-        </div>
+        <TechnicalPriorInformationEditor data={data} editable={manage} busy={busy} onCommand={onCommand} />
       )}
 
       {manage && quickOpen && (
