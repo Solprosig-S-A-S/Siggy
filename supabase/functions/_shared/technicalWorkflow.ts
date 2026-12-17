@@ -1203,19 +1203,45 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
   );
 }
 
-// Older movements sometimes only stored the assignment. Resolve its order
-// before comparing references so that both financial forms use the same scope.
-function movementOrderId(data: TechnicalWorkspace, item: TechnicalFinance) {
+// An explicit order is historical evidence. Only infer missing links in older records.
+export function technicalMovementOrderId(
+  data: TechnicalWorkspace,
+  item: Pick<TechnicalFinance, "orderId" | "assignmentId"> & Partial<Pick<TechnicalFinance, "status">>,
+): string | null {
   if (item.orderId) return item.orderId;
-  if (!item.assignmentId) return null;
+  if (!item.assignmentId || item.status === "cancelled") return null;
   const assignment = data.assignments.find((row) => row.id === item.assignmentId);
   return assignment ? technicalAssignmentOrder(data, assignment)?.id ?? null : null;
 }
 
-function checkTechnicalMovement(data: TechnicalWorkspace, item: TechnicalFinance) {
-  // Validate on write, so historical rows stay readable and can be annulled.
-  if (item.status === "cancelled") return;
-  const orderId = movementOrderId(data, item);
+export function technicalMovementWarning(data: TechnicalWorkspace, item: TechnicalFinance) {
+  if (item.status === "cancelled") return "";
+  if (item.assignmentId && item.orderId &&
+      item.orderId !== technicalMovementOrderId(data, { assignmentId: item.assignmentId })) {
+    return "La orden registrada difiere de la asignación actual. Revisa el soporte antes de registrar otro movimiento.";
+  }
+  return item.amount < 0.01 ? "Revisa el importe de este movimiento en Facturación y cierre." : "";
+}
+
+function prepareTechnicalMovement(data: TechnicalWorkspace, item: TechnicalFinance): TechnicalFinance {
+  // Validate on write. A historical mismatch or zero must never prevent annulment.
+  if (item.status === "cancelled") {
+    const original = data.finance.find((row) => row.id === item.id);
+    requireCondition(original, "Solo puedes anular un movimiento ya registrado.");
+    return {
+      ...original, orderId: technicalMovementOrderId(data, original),
+      status: "cancelled", notes: item.notes,
+    };
+  }
+  number(item.amount, "Importe");
+  requireCondition(item.amount >= 0.01, "El importe del movimiento debe ser de al menos 0,01 COP.");
+  requireCondition(item.type !== "consultant_payment" || item.assignmentId,
+    "Relaciona el pago con la asignación del consultor para conciliar su cuenta.");
+  const orderId = technicalMovementOrderId(data, item);
+  if (item.orderId && item.assignmentId) {
+    requireCondition(technicalMovementOrderId(data, { assignmentId: item.assignmentId }) === item.orderId,
+      "La orden del movimiento debe coincidir con la orden de su asignación.");
+  }
   if (orderId) {
     const order = data.orders.find((row) => row.id === orderId);
     requireCondition(order, "La orden del movimiento debe pertenecer al proyecto.");
@@ -1226,8 +1252,29 @@ function checkTechnicalMovement(data: TechnicalWorkspace, item: TechnicalFinance
   const reference = item.reference.trim().toLowerCase();
   requireCondition(!data.finance.some((other) =>
     other.id !== item.id && other.status !== "cancelled" && other.type === item.type &&
-    other.reference.trim().toLowerCase() === reference && movementOrderId(data, other) === orderId
+    other.reference.trim().toLowerCase() === reference &&
+    (technicalMovementOrderId(data, other) === orderId ||
+      (item.assignmentId && other.assignmentId === item.assignmentId))
   ), "Ya hay un movimiento de ese tipo con la misma referencia. Comprueba el registro existente.");
+  return { ...item, orderId };
+}
+
+export function technicalActivityDateRange(data: TechnicalWorkspace, month: string, orderId?: string | null) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return { start: "", end: "" };
+  const order = data.orders.find((row) => row.id === orderId);
+  const [year, num] = month.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, num, 0)).toISOString().slice(0, 10);
+  return {
+    start: [month + "-01", data.core.startDate, order?.startDate || ""].sort().at(-1)!,
+    end: [lastDay, data.core.endDate, order?.endDate || lastDay].sort()[0],
+  };
+}
+
+function checkActivitySchedule(data: TechnicalWorkspace, activity: TechnicalActivity) {
+  if (!activity.scheduledDate || activity.status === "cancelled") return;
+  const { start, end } = technicalActivityDateRange(data, activity.month, activity.orderId);
+  requireCondition(activity.scheduledDate >= start && activity.scheduledDate <= end,
+    "La fecha programada de «" + activity.title + "» debe corresponder al mes de planeación y a la vigencia del proyecto y de su orden.");
 }
 
 export function planningSteps(command: TechnicalCommand): TechnicalCommand[] {
@@ -1450,6 +1497,11 @@ export function applyTechnicalCommand(
         (item) => item.id === command.item.id,
       );
       if (previousActivity) {
+        if (previousActivity.orderId !== command.item.orderId) {
+          const linked = new Set(data.assignments.filter(a => a.activityId === previousActivity.id).map(a => a.id));
+          requireCondition(!data.finance.some(f => f.status !== "cancelled" && f.assignmentId && linked.has(f.assignmentId)),
+            "La actividad tiene movimientos vinculados. Conserva la orden original o anula los movimientos en Facturación y cierre antes de cambiarla.");
+        }
         const family = new Set([previousActivity.id, ...data.activities.filter(a => a.parentId === previousActivity.id).map(a => a.id)]);
         const assignments = new Set(data.assignments.filter(a => family.has(a.activityId)).map(a => a.id));
         const hasAcceptedWork = data.executions.some(e => assignments.has(e.assignmentId) && e.review === "approved");
@@ -1526,9 +1578,12 @@ export function applyTechnicalCommand(
     }
     case "assignment": {
       const old = data.assignments.find((item) => item.id === command.item.id);
-      const hasPayments = old && data.finance.some(f => f.type === "consultant_payment" && f.status !== "cancelled" && f.assignmentId === old.id);
+      const movements = old ? data.finance.filter(f => f.status !== "cancelled" && f.assignmentId === old.id) : [];
+      const hasPayments = old && movements.some(f => f.type === "consultant_payment");
       requireCondition(!hasPayments || (old.facilitatorId === command.item.facilitatorId && old.activityId === command.item.activityId),
         "La asignación tiene pagos vinculados. Conserva su consultor y actividad; cancela la asignación y crea otra para reasignar.");
+      requireCondition(!old || old.activityId === command.item.activityId || !movements.length,
+        "La asignación tiene movimientos vinculados. Conserva la actividad original o anula los movimientos antes de trasladarla.");
       requireCondition(!old || old.activityId === command.item.activityId || !data.executions.some(e => e.assignmentId === old.id),
         "La asignación tiene ejecuciones registradas. Conserva su actividad y crea otra asignación para el nuevo trabajo.");
       const documented = old && data.documents.some(document =>
@@ -1982,15 +2037,7 @@ export function applyTechnicalCommand(
         finance,
         "Solo Dirección y Operaciones registran facturas y pagos.",
       );
-      requireCondition(command.item.type !== "consultant_payment" || command.item.status === "cancelled" || command.item.assignmentId,
-        "Relaciona el pago con la asignación del consultor para conciliar su cuenta.");
-      if (command.item.orderId && command.item.assignmentId) {
-        const assignment = data.assignments.find(a => a.id === command.item.assignmentId);
-        const activity = data.activities.find(a => a.id === assignment?.activityId);
-        requireCondition(activity?.orderId === command.item.orderId, "La orden del movimiento debe coincidir con la orden de su asignación.");
-      }
-      checkTechnicalMovement(data, command.item);
-      data.finance = upsert(data.finance, command.item);
+      data.finance = upsert(data.finance, prepareTechnicalMovement(data, command.item));
       break;
     case "activate":
       requireCondition(
@@ -2023,6 +2070,19 @@ export function applyTechnicalCommand(
       throw new Error("Operación técnica no admitida.");
   }
   validateTechnicalWorkspace(data);
+  // Keep historical records readable and repairable, including when cancelling an order.
+  if (command.type === "activity") {
+    checkActivitySchedule(data, command.item);
+  } else if (command.type === "order" || command.type === "details") {
+    const old = command.type === "details" ? current.core : current.orders.find(o => o.id === command.item.id);
+    const next = command.type === "details" ? command.core : command.item;
+    if (old && (old.startDate !== next.startDate || old.endDate !== next.endDate)) {
+      for (const activity of data.activities) {
+        if (command.type === "details" || activity.orderId === command.item.id)
+          checkActivitySchedule(data, activity);
+      }
+    }
+  }
   if (command.type === "assignment" || command.type === "activity" || command.type === "order") {
     const activities = new Map(data.activities.map(row => [row.id, row]));
     const orders = new Map(data.orders.map(row => [row.id, row]));
@@ -2334,6 +2394,13 @@ export function technicalAlerts(
       id: "payments-unallocated",
       section: "finance",
       title: "Hay pagos históricos sin asignación de consultor. Vincúlalos para conciliar los saldos.",
+      tone: "warning",
+    });
+  if (data.finance.some(item => technicalMovementWarning(data, item)))
+    alerts.push({
+      id: "movement-reconciliation",
+      section: "finance",
+      title: "Revisa los movimientos con diferencias de orden o importe en Facturación y cierre.",
       tone: "warning",
     });
   if (summary.assignedHours > 0 && !summary.hasBudget)

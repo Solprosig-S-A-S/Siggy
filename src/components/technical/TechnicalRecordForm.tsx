@@ -11,6 +11,7 @@ import { CoordinateLocationPicker } from "../CoordinateLocationPicker";
 import { formatCOPCurrency } from "../../lib/supabase";
 import { technicalSimulation } from "../../lib/technicalSimulationMode";
 import { storeAndUploadFile } from "../../services/fileUploadService";
+import { technicalActivityDateRange, technicalMovementOrderId } from "../../services/technicalWorkflowService";
 import type {
   TechnicalActor,
   TechnicalCommand,
@@ -55,6 +56,9 @@ export function TechnicalRecordForm({
   draftScope,
 }: Props) {
   const [item, setItem] = useState(() => {
+    if (kind === "finance" && data && initial.assignmentId && !initial.orderId) {
+      return { ...initial, orderId: technicalMovementOrderId(data, { assignmentId: String(initial.assignmentId) }) };
+    }
     if (kind !== "document" || !["visit_record", "weekly_report"].includes(String(initial.type))) return initial;
     const existing = data?.documents.some((d) => d.id === initial.id);
     const execution = data?.executions.find((e) => e.id === initial.executionId);
@@ -120,6 +124,9 @@ export function TechnicalRecordForm({
   const set = (key: string, value: unknown) =>
     setItem(previous => {
       const next = { ...previous, [key]: value };
+      if (kind === "finance" && data && key === "assignmentId" && value) {
+        next.orderId = technicalMovementOrderId(data, { assignmentId: String(value) });
+      }
       if (kind === "create" && key === "company" && typeof value === "string") {
         const normalized = value.trim().toLowerCase();
         const match = normalized
@@ -269,10 +276,18 @@ export function TechnicalRecordForm({
       if (alive.current) setUploading(false);
     }
   };
+  const activityDates = kind === "activity" && data && item.status !== "cancelled"
+    ? technicalActivityDateRange(data, String(item.month || ""), String(item.orderId || ""))
+    : undefined;
+  const cancellingMovement = kind === "finance" && item.status === "cancelled";
+  const linkedOrder = kind === "finance" && item.assignmentId && data
+    ? data.orders.find(order => order.id === item.orderId) : undefined;
   const renderField = (field: (typeof fields)[number]) => {
+    const amount = kind === "finance" && field.key === "amount" && !cancellingMovement;
+    const scheduled = field.key === "scheduledDate" && activityDates;
     const value = item[field.key],
       name = `technical-${field.key}`,
-      required = Boolean(field.required ||
+      required = Boolean(field.required || amount ||
           (kind === "execution" && field.key === "result" && item.outcome !== "cancelled") ||
           (field.key === "justification" && needsExecutionReason) ||
           (field.key === "reason" && !isDetail(field)) ||
@@ -283,7 +298,9 @@ export function TechnicalRecordForm({
         (kind === "order" && field.key === "authorizedHours" && item.status === "active" && data?.orders.some(order => order.id === item.id && order.status === "provisional")) ||
         (kind === "assignment" && field.key === "hours") ||
         (kind === "finance" && field.key === "assignmentId" && item.type === "consultant_payment" && item.status !== "cancelled")),
-      disabled = (kind === "report" && existing && ["from", "to"].includes(field.key) &&
+      disabled = (cancellingMovement && !["status", "notes"].includes(field.key)) ||
+        (kind === "finance" && field.key === "orderId" && Boolean(item.assignmentId)) ||
+        (kind === "report" && existing && ["from", "to"].includes(field.key) &&
         (item.contributors as TechnicalReport["contributors"]).some(person => person.submitted)) ||
         (kind === "document" && field.key === "type" && existing) || (
         kind === "period" &&
@@ -367,6 +384,7 @@ export function TechnicalRecordForm({
             {field.options
               ?.filter(
                 (option) =>
+                  !(kind === "finance" && field.key === "status" && !existing && option.value === "cancelled") &&
                   !(kind === "document" && field.key === "type" && !existing && option.value === "final_report") &&
                   !(
                     field.key === "parentId" &&
@@ -400,6 +418,7 @@ export function TechnicalRecordForm({
           <input
             id={name}
             type={field.type || "text"}
+            disabled={disabled}
             readOnly={kind === "create" && linkedCompany && ["company", "companyNit"].includes(field.key)}
             list={
               field.key === "owner"
@@ -424,7 +443,7 @@ export function TechnicalRecordForm({
                   : 200
             }
             min={
-              field.type === "number"
+              scheduled ? scheduled.start : amount ? 0.01 : field.type === "number"
                 ? 0
                 : kind === "assignment" &&
                     field.type === "datetime-local" &&
@@ -436,7 +455,7 @@ export function TechnicalRecordForm({
                     ? `${today()}T00:00`
                     : undefined
             }
-            max={field.key === "reportedProgress" ? 100 : undefined}
+            max={scheduled ? scheduled.end : field.key === "reportedProgress" ? 100 : undefined}
             step={field.type === "number" ? "any" : undefined}
             value={
               field.type === "datetime-local"
@@ -484,6 +503,12 @@ export function TechnicalRecordForm({
           </datalist>
         )}
         {field.hint && <small>{field.hint}</small>}
+        {field.key === "assignmentId" && kind === "finance" && Boolean(item.assignmentId) && (
+          <small>{linkedOrder ? "Orden del movimiento · " + linkedOrder.reference : "Movimiento del proyecto sin orden"}</small>
+        )}
+        {field.key === "status" && cancellingMovement && (
+          <small>La anulación conserva los datos originales del movimiento. Puedes añadir el motivo en observaciones.</small>
+        )}
       </label>
     );
   };

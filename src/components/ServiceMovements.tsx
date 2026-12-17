@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { technicalMovementOrderId, technicalMovementWarning } from "../services/technicalWorkflowService";
 import type {
   TechnicalCommand,
   TechnicalFinance,
@@ -26,7 +27,10 @@ export function ServiceMovements({ busy, data, month, orderId, save }: Props) {
   const [error, setError] = useState("");
   const [type, setType] = useState<TechnicalFinance["type"]>("expense");
   const order = data.orders.find((o) => o.id === orderId);
-  const movements = data.finance.filter((f) => f.month === month && (!orderId || f.orderId === orderId));
+  const orderNames = new Map(data.orders.map(o => [o.id, o.reference]));
+  const movements = data.finance.filter((f) => f.month === month)
+    .map(f => ({ ...f, orderId: technicalMovementOrderId(data, f), warning: technicalMovementWarning(data, f) }))
+    .filter(f => !orderId || f.orderId === orderId);
   const billed = movements.filter((f) => f.type === "client_invoice" && f.status !== "cancelled");
   const outstanding = billed.filter((f) => f.status === "pending").reduce((sum, f) => sum + f.amount, 0);
   const inactiveOrders = new Set(data.orders.filter((row) =>
@@ -98,7 +102,8 @@ export function ServiceMovements({ busy, data, month, orderId, save }: Props) {
                   <td data-label="Referencia">{f.reference}</td>
                   <td data-label="Fecha">{f.date}</td>
                   <td data-label="Orden">
-                    {data.orders.find((o) => o.id === f.orderId)?.reference || "Proyecto"}
+                    {f.orderId ? orderNames.get(f.orderId) : "Proyecto"}
+                    {f.warning && <small>{f.warning}</small>}
                   </td>
                   <td data-label="Movimiento">{types[f.type]}</td>
                   <td data-label="Importe">{money(f.amount)}</td>
