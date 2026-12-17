@@ -24,6 +24,8 @@ import {
   technicalClosureBlockers,
   technicalConsultantEconomics,
   technicalMonthlyBalance,
+  technicalMovementOrderId,
+  technicalMovementWarning,
   technicalOrderControl,
   technicalAssignmentOrder,
   technicalSummary,
@@ -627,7 +629,7 @@ export function TechnicalSections({
                     }, 0),
                 )}
               </Detail>
-              {finance && data.finance.filter(f => f.type === "client_invoice" && f.orderId === order.id).map(f => <Detail key={f.id} label={"Factura " + f.reference}>{money(f.amount)} · {labels[f.status]}</Detail>)}
+              {finance && data.finance.filter(f => f.type === "client_invoice" && technicalMovementOrderId(data, f) === order.id).map(f => <Detail key={f.id} label={"Factura " + f.reference}>{money(f.amount)} · {labels[f.status]}</Detail>)}
               <Detail label="Contacto">{order.contact}</Detail>
             </dl>
             <p className="technical-prose">{order.notes}</p>
@@ -1287,6 +1289,7 @@ export function TechnicalSections({
     );
   if (section === "finance") {
     const balance = technicalMonthlyBalance(data);
+    const orderNames = new Map(data.orders.map(o => [o.id, o.reference]));
     const hasResult = balance.length > 0 && balance.every(r => r.operatingResult !== null);
     const operatingResult = balance.reduce((sum,r) => sum + (r.operatingResult ?? 0),0);
     return (
@@ -1400,25 +1403,30 @@ export function TechnicalSections({
         )}
         {visibleFinance.length ? (
           <div className="technical-card-list">
-            {visibleFinance.map((item) => (
-              <article key={item.id} className="technical-surface">
-                <header>
-                  <div>
-                    <small>
-                      {labels[item.type]} · {item.month}
-                    </small>
-                    <h3>{item.reference}</h3>
-                  </div>
-                  <TechnicalStatus value={item.status} />
-                </header>
-                <strong className="technical-money">
-                  {money(item.amount)}
-                </strong>
-                <p>{item.date}</p>
-                <p className="technical-prose">{item.notes}</p>
-                {editButton("finance", item, manage && finance)}
-              </article>
-            ))}
+            {visibleFinance.map((item) => {
+              const warning = technicalMovementWarning(data, item);
+              const orderId = technicalMovementOrderId(data, item);
+              return (
+                <article key={item.id} className="technical-surface">
+                  <header>
+                    <div>
+                      <small>
+                        {labels[item.type]} · {item.month}
+                      </small>
+                      <h3>{item.reference}</h3>
+                    </div>
+                    <TechnicalStatus value={item.status} />
+                  </header>
+                  <strong className="technical-money">
+                    {money(item.amount)}
+                  </strong>
+                  <p>{item.date} · {orderId ? orderNames.get(orderId) : "Proyecto"}</p>
+                  {warning && <p role="alert">{warning}</p>}
+                  <p className="technical-prose">{item.notes}</p>
+                  {editButton("finance", item, manage && finance)}
+                </article>
+              );
+            })}
           </div>
         ) : (
           <Empty>

@@ -60,12 +60,16 @@ Las tarjetas muestran un resumen. Usa **Ver detalle** o **Abrir para revisar** p
 
 - Al distribuir los meses con el 009, **Editar presupuesto y gastos** muestra los montos guardados. Si ya estabas editando y la base cambió, copia lo que necesites antes de pulsar **Volver al presupuesto guardado**. Después podrás aplicar tus ajustes sobre la versión actual.
 - Dentro del mismo proyecto, usa una referencia distinta por tipo de movimiento y orden. La hoja y **Facturación y cierre** detectan la misma referencia aunque cambien las mayúsculas o haya espacios en los extremos. Para marcar un gasto pendiente como pagado, edita el registro existente. Un movimiento anulado conserva su historial y libera la referencia.
+- El importe mínimo de un movimiento es **0,01 COP**. Al elegir una asignación en **Facturación y cierre**, SIGGY toma la orden de esa actividad. La hoja también localiza pagos antiguos guardados solo con la asignación. Si la actividad pertenece directamente al proyecto, el pago aparece en **Todas las órdenes**.
+- Con un pago o gasto vinculado, incluso pendiente, la actividad conserva su orden. Si necesitas programar trabajo adicional bajo otra orden, crea una actividad nueva. Para corregir un error, Dirección u Operaciones debe comprobar el soporte en **Facturación y cierre → Abrir / modificar**. Si procede anular, selecciona **Cancelado**, añade el motivo y guarda. La anulación conserva el importe, la referencia y la orden originales, incluso si antes se había trasladado la actividad. Comprueba el saldo y las demás referencias antes de registrar una corrección. El trabajo ya aceptado conserva su mes y su orden.
 - Al cancelar o retirar la orden seleccionada, el cronograma y los movimientos vuelven a **Todas las órdenes**. Selecciona una orden activa antes de registrar un nuevo movimiento cuando corresponda. Los registros anteriores siguen disponibles para consulta.
 - Los filtros de **Bandeja y gestión** solo afectan a esa lista. En la hoja, usa **Buscar proyecto** para buscar otra empresa, servicio u orden.
 
 ## Paso 3: Armar el Cronograma PDT (`GPS-FOR-003`) o la Gestión de Actividades (`GPS-FOR-011`)
 
 La hoja del cliente reúne los ocho cuadros del proyecto. En **Plan de trabajo · 003 / 011** pulsa **Editar celdas** para modificar hasta 40 filas en una operación. Pega datos en el orden de las columnas azules. Los campos calculados y el avance verificado se actualizan desde la ejecución y las revisiones. Las fechas y los detalles adicionales se editan pulsando el número de fila. El filtro de texto busca actividades, meses, órdenes y consultores. Los totales abarcan todo el proyecto.
+
+La **fecha programada de la actividad** debe caer en el mes de planeación y dentro de la vigencia del proyecto y de la orden elegida. Si acortas la vigencia, revisa antes las fechas de las actividades afectadas. Los registros antiguos con fechas fuera de rango se pueden abrir para corregirlos.
 
 En **Seguimiento · 004 / 005** abre el formato de la semana o del período, diligencia los datos y pulsa **Guardar registro**. Vuelve a abrirlo con **Ver 004** o **Ver 005**. Los borradores se pueden editar. Pulsa **Gestionar 004** o **Gestionar 005** para abrir el registro correspondiente y revisar las acciones disponibles según su estado y tus permisos.
 

@@ -144,6 +144,9 @@ console.log("Reviewer routing checks passed: training, consulting, linked suppor
 (async () => {
   const {
     applyTechnicalCommand: apply,
+    technicalMovementOrderId,
+    technicalMonthlyBalance,
+    validateTechnicalWorkspace,
     technicalSummary,
     technicalClosureBlockers,
     technicalAlerts,
@@ -385,12 +388,79 @@ console.log("Reviewer routing checks passed: training, consulting, linked suppor
     assert.equal(record(first, { ...copy, orderId: null }).finance.length, 2);
     const removed = record(first, { ...payment, status: "cancelled" });
     assert.equal(record(removed, copy).finance.length, 2);
+    for (const status of ["pending", "paid"]) {
+      for (const amount of [0, 0.001]) {
+        assert.throws(() => record(data, { ...payment, status, amount }), /importe del movimiento/i);
+      }
+    }
+    assert.throws(() => record(data, { ...payment, status: "cancelled" }), /ya registrado/);
+    assert.equal(record(data, { ...payment, amount: 0.01 }).finance[0].amount, 0.01);
+    const secondOrder = { ...order, id: uuid(), reference: "TEST-SECOND" };
+    const twoOrders = apply(data, { type: "order", item: secondOrder }, admin, now);
+    const transfer = {
+      ...copy, type: "consultant_payment", assignmentId: assignment.id, orderId: null,
+    };
+    const paid = record(twoOrders, transfer);
+    assert.equal(paid.finance[0].orderId, order.id);
+    assert.equal(technicalMonthlyBalance(paid)[0].expenses, transfer.amount);
+    assert.equal(technicalMovementOrderId(paid, transfer), order.id);
+    assert.throws(() => record(paid, { ...transfer, orderId: order.id, id: uuid() }), /misma referencia/);
+    const move = { type: "activity", item: { ...activity, orderId: secondOrder.id } };
+    assert.throws(() => apply(paid, move, admin, now), /movimientos vinculados/);
+    assert.throws(() => apply(paid, { type: "activity", item: { ...activity, orderId: null } }, admin, now), /movimientos vinculados/);
+    const pending = record(twoOrders, { ...payment, assignmentId: assignment.id });
+    assert.throws(() => apply(pending, { type: "planning_batch", steps: [move] }, admin, now), /movimientos vinculados/);
+    assert.throws(() => apply(pending, {
+      type: "assignment", item: { ...assignment, activityId: data.activities[1].id },
+    }, admin, now), /movimientos vinculados/);
+    assert.equal(apply(first, { type: "activity", item: { ...activity, title: "Updated" } }, admin, now).activities[0].title, "Updated");
+    const legacy = { ...twoOrders, finance: [transfer] };
+    assert.throws(() => apply(legacy, move, admin, now), /movimientos vinculados/);
+    const annulled = record(legacy, { ...transfer, status: "cancelled" });
+    const relocated = apply(annulled, move, admin, now);
+    assert.equal(relocated.finance[0].orderId, order.id, "An annulled movement retains the original order");
+    assert.equal(record(relocated, { ...transfer, id: uuid() }).finance[1].orderId, secondOrder.id);
+    // A historical mismatch can be annulled but cannot be paid twice across orders.
+    const mismatch = { ...relocated, finance: paid.finance };
+    validateTechnicalWorkspace(mismatch);
+    const hasWarning = project => technicalAlerts(project).some(a => a.id === "movement-reconciliation");
+    assert.equal(hasWarning(legacy), false);
+    assert.equal(hasWarning(mismatch), true);
+    assert.equal(technicalMovementOrderId(mismatch, mismatch.finance[0]), order.id);
+    assert.throws(() => record(mismatch, { ...transfer, id: uuid(), reference: " GASTO-42 " }), /misma referencia/);
+    const recovered = record(mismatch, { ...transfer, status: "cancelled", amount: 1, orderId: secondOrder.id });
+    assert.deepEqual(recovered.finance[0], { ...paid.finance[0], status: "cancelled" });
+    assert.equal(technicalMonthlyBalance(recovered)[0].expenses, 0);
+    assert.equal(hasWarning(recovered), false);
+    const historicalZero = { ...data, finance: [{ ...payment, amount: 0 }] };
+    validateTechnicalWorkspace(historicalZero);
+    assert.equal(hasWarning(historicalZero), true);
+    assert.equal(record(historicalZero, { ...payment, status: "cancelled" }).finance[0].amount, 0);
     for (const status of ["cancelled", "withdrawn"]) {
       const retired = apply(first, { type: "order", item: { ...order, status, reason: "Test" } }, admin, now);
       assert.throws(() => record(retired, copy), /cancelada o retirada/);
       assert.throws(() => record(retired, { ...copy, orderId: null, assignmentId: assignment.id }), /cancelada o retirada/);
       assert.equal(record(retired, { ...payment, status: "cancelled" }).finance[0].status, "cancelled");
     }
+  }
+  {
+    const plan = (project, scheduledDate) =>
+      apply(project, { type: "activity", item: { ...activity, scheduledDate } }, admin, now);
+    for (const invalid of ["2031-04-30", "2027-02-01", "2026-12-31"])
+      assert.throws(() => plan(data, invalid), /fecha programada/i);
+    const planned = plan(data, "2027-01-06");
+    assert.throws(() => apply(planned, { type: "order", item: { ...order, startDate: "2027-01-07" } }, admin, now), /fecha programada/i);
+    assert.throws(() => apply(planned, { type: "details", core: { ...core, startDate: "2027-01-07" } }, admin, now), /fecha programada/i);
+    const limited = apply(data, { type: "order", item: { ...order, startDate: "2027-01-06", endDate: "2027-01-28" } }, admin, now);
+    for (const invalid of ["2027-01-05", "2027-01-29"])
+      assert.throws(() => plan(limited, invalid), /fecha programada/i);
+    for (const valid of ["", "2027-01-06", "2027-01-28"])
+      assert.equal(plan(limited, valid).activities[0].scheduledDate, valid);
+    const historic = structuredClone(planned);
+    historic.activities[0].scheduledDate = "2031-04-30";
+    validateTechnicalWorkspace(historic);
+    assert.equal(plan(historic, "2027-01-15").activities[0].scheduledDate, "2027-01-15");
+    console.log("Passed: movement recovery, order transfers, payment reconciliation and activity date limits.");
   }
   assert.throws(() => apply(
     data, { type: "order", item: { ...order, startDate: "2027-01-16" } }, admin, now

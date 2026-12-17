@@ -6,8 +6,10 @@ import { technicalSimulation } from "../lib/technicalSimulationMode";
 import {
   canManageTechnical,
   canManageTechnicalFinance,
+  technicalActivityDateRange,
   technicalAllocationHours,
   technicalMonthlyBalance,
+  technicalMovementOrderId,
   technicalOrderControl,
   type TechnicalActor,
   type TechnicalActivity,
@@ -1308,8 +1310,8 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
                                   data.finance
                                     .filter(
                                       (f) =>
-                                        f.orderId === o.id &&
                                         f.type === "client_invoice" &&
+                                        technicalMovementOrderId(data, f) === o.id &&
                                         f.status !== "cancelled",
                                     )
                                     .reduce((sum, f) => sum + f.amount, 0),
@@ -2133,11 +2135,7 @@ function NewActivities({
   const [error, setError] = useState("");
   const [showMap, setShowMap] = useState(false);
   const order = data.orders.find((o) => o.id === orderId);
-  const start = [month + "-01", data.core.startDate, order?.startDate || ""].sort().pop();
-  const lastDay = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0))
-    .toISOString()
-    .slice(0, 10);
-  const end = [lastDay, data.core.endDate, order?.endDate || lastDay].sort()[0];
+  const { start, end } = technicalActivityDateRange(data, month, orderId);
   const activities = data.activities.filter(
     (a) =>
       a.status === "planned" &&
