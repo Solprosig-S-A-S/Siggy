@@ -169,6 +169,7 @@ const assert = require("node:assert/strict"),
     /Supabase/,
     "An offline draft is not a submitted shared account",
   );
+  await assert.rejects(service.purgarSoportesAntiguos(),/Supabase/);
   live = true;
   let workItems = [{ event_id: crypto.randomUUID(), technical_execution_id: crypto.randomUUID(),
     technical_workspace_id: crypto.randomUUID(), technical_assignment_id: crypto.randomUUID(),
@@ -186,8 +187,73 @@ const assert = require("node:assert/strict"),
   assert.equal(technicalClaim.items[0].technical_execution_id, workItems[0].technical_execution_id);
   assert.equal(technicalClaim.items[0].technical_workspace_id, workItems[0].technical_workspace_id);
   assert.equal(technicalClaim.items[0].technical_assignment_id, workItems[0].technical_assignment_id);
+  const prepare = () => service.generarDesdeEventosCalendario(person.id, "Persona de prueba", "", "2026-11", [], 999);
+  workItems.push({ ...workItems[0] });
+  await assert.rejects(prepare(), /repetida/);
+  workItems[1].technical_execution_id = crypto.randomUUID();
+  assert.equal((await prepare()).total_honorarios, 375, "Two distinct partial executions can share a visit");
+  delete workItems[1].technical_execution_id;
+  await assert.rejects(prepare(), /repetida/, "A whole visit cannot be added to one of its own partial executions");
   workItems = [{ ...workItems[0], eligible: false }];
   await assert.rejects(service.generarDesdeEventosCalendario(person.id, "Persona de prueba", "", "2026-11", [], 999), /tarifa pendiente/);
+  const beforePurge = [...cache];
+  client.rpc = async (name,params) => {
+    assert.equal(name,"billing_retention_today");
+    assert.equal(params.p_action,"purge");
+    return {data:null,error:{message:"Operación rechazada"}};
+  };
+  await assert.rejects(service.purgarSoportesAntiguos(),/Operación rechazada/);
+  assert.deepEqual([...cache],beforePurge,"A failed removal must not change local claims");
+  client.rpc = async () => ({data:{status:"success",simulacion:true,cuentas_afectadas:1},error:null});
+  await assert.rejects(service.purgarSoportesAntiguos(), /no confirmó/);
+  assert.deepEqual([...cache], beforePurge);
+  const approve = () => service.actualizarEstadoRevision(claim, "APROBADA");
+  await assert.rejects(approve(), /no está disponible/);
+  for (const change of [{estado:"PAGADA"}, {total_liquidado:70}, {fecha_revision:"2026-11-12"}]) {
+    service.getCuentasCobro = async () => [{...claim,...change}];
+    await assert.rejects(approve(), /cambió/);
+  }
+  service.getCuentasCobro = async () => [claim];
+  const originalFrom = client.from;
+  const filters = {};
+  let conflict = true, notifications = 0;
+  client.from = (table) => {
+    if (table === "notificaciones_facilitador") return {
+      async insert() { notifications++; return {error:{message:"Notification failed"}}; },
+    };
+    assert.equal(table, "cuentas_cobro_facilitadores");
+    return {
+      update() { return this; },
+      eq(field,value) { filters[field] = value; return this; },
+      is(field,value) { filters[field] = value; return this; },
+      select() { return this; },
+      single: async () => conflict ? {error:{code:"PGRST116"}} : {data:{...claim,estado:"APROBADA"}},
+    };
+  };
+  await assert.rejects(approve(), /otra sesión/);
+  assert.equal(notifications,0);
+  assert.deepEqual(filters, {id:claim.id,estado:"RADICADA",fecha_radicacion:claim.fecha_radicacion,
+    facilitador_id:claim.facilitador_id,total_liquidado:50,fecha_revision:null});
+  conflict = false;
+  const reviewed = await approve();
+  assert.equal(reviewed.cuenta.estado, "APROBADA");
+  assert.equal(reviewed.notificada, false);
+  assert.equal(notifications,1);
+  const notificationKey = "siggy_v45_notificaciones_facilitador";
+  const unread = JSON.stringify([{id:"notice",facilitador_id:person.id,leida:false}]);
+  cache.set(notificationKey, unread);
+  let receipt = {data:null,error:{message:"Denied"}};
+  client.from = () => ({
+    select() {return this;}, update(){return this;}, eq(){return this;},
+    order:async()=>({data:[],error:null}),single:async()=>receipt,
+  });
+  assert.deepEqual(await service.getNotificaciones(), [], "An empty inbox cannot resurrect cached notices");
+  await assert.rejects(service.marcarLeida("notice"),/confirmar la lectura/);
+  assert.equal(cache.get(notificationKey),unread);
+  receipt = {data:{id:"notice",leida:true},error:null};
+  await service.marcarLeida("notice");
+  assert.equal(JSON.parse(cache.get(notificationKey))[0].leida,true);
+  client.from = originalFrom;
   let release;
   service.getCuentasCobro = () => new Promise((resolve) => (release = resolve));
   const before = mutations,
@@ -201,7 +267,7 @@ const assert = require("node:assert/strict"),
     "A session change before the write cannot submit the previous account's work",
   );
   console.log(
-    "Billing behavior passed: technical recognized hours and assignment rates, legacy identity resolution, canonical responses, rejected writes, full local storage, offline drafts and session changes. Isolated SDK responses; no remote calls.",
+    "Cobros verificados con respuestas aisladas del SDK. Se comprobaron horas, tarifas, ejecuciones parciales, identidad, revisiones concurrentes, avisos, retención, almacenamiento lleno, borradores locales y cambios de sesión.",
   );
 })().catch((error) => {
   console.error(error);

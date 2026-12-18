@@ -1,3 +1,4 @@
+import { DailyHistory } from "./DailyHistory";
 // ========================================================================================
 // MÓDULO DE INVENTARIO TECNOLÓGICO Y CUSTODIA (DIRECCIÓN GENERAL · SAMUEL HENRÍQUEZ)
 // ========================================================================================
@@ -177,6 +178,18 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
             </p>
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <DailyHistory section="devices" label="Registro de equipos"
+              title={formNombre || formCodigo || "Nuevo equipo"} disabled={savingCustody}
+              snapshot={showModalCrear && (formCodigo || formNombre || formSerial || formQr)
+                ? {formCodigo,formNombre,formTipo,formMarca,formSerial,formQr,formBateria,formUbicacion} : null}
+              recover={copy => {
+                if (dispositivos.some(row => row.codigo_activo === copy.formCodigo.trim().toUpperCase() ||
+                  (copy.formSerial && row.serial === copy.formSerial.trim())))
+                  throw new Error("Ya hay un activo con este código o serial.");
+                setFormCodigo(copy.formCodigo); setFormNombre(copy.formNombre); setFormTipo(copy.formTipo);
+                setFormMarca(copy.formMarca); setFormSerial(copy.formSerial); setFormQr(copy.formQr);
+                setFormBateria(copy.formBateria); setFormUbicacion(copy.formUbicacion); setShowModalCrear(true);
+              }} />
             <button
               type="button"
               className={subTab === "ACTIVOS_TECH" ? "action-btn-primary" : "action-btn-outline"}

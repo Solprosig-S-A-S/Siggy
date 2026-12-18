@@ -1,3 +1,4 @@
+import { protectEditor } from "../../../services/moduleHistory";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { captureAccountGuard } from "../../../lib/accountStorage";
 import {
@@ -134,6 +135,13 @@ export function useTechnicalFormDraft(
     },
     discard: async () => {
       try {
+        guard();
+        if (!candidate) return;
+        await protectEditor(key,"Borrador descartado",{
+          item:candidate.item,weekdays:candidate.weekdays,repeatUntil:candidate.repeatUntil,
+          sourceFingerprint:candidate.sourceFingerprint,
+        });
+        guard();
         await deleteTechnicalFormDraft(candidateKey, guard);
         const remaining = choices.filter((row) => row.key !== candidateKey);
         setChoices(remaining);

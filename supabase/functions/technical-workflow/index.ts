@@ -83,6 +83,19 @@ Deno.serve(async (req) => {
       throw new AccessError(
         "Tu ficha no está activa para nuevas operaciones. Conservas la consulta de tu historial.",
       );
+    if (input.action === "module_history") {
+      if (!canManageTechnical(actor)) throw new AccessError("Historial reservado al equipo técnico.", 403);
+      const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+      const parts = typeof input.entry === "string" ? input.entry.split("/") : [];
+      if (!uuid.test(input.workspaceId) || (input.entry !== undefined &&
+        (parts.length !== 2 || !/^[1-9]\d{0,17}$/.test(parts[0]) || !uuid.test(parts[1]))))
+        throw new AccessError("Referencia de historial inválida.", 400);
+      const { data, error } = await context.admin.rpc("technical_module_history", {
+        p_workspace: input.workspaceId, p_actor: actor.id, p_revision: parts[0] ?? null, p_module: parts[1] ?? null,
+      });
+      if (error) throw new AccessError("No se pudo consultar el historial de módulos del servidor.", 503);
+      return jsonResponse({ entries: data }, 200, cors);
+    }
     if (input.action === "notifications") {
       const { error: overdueError } = await context.admin.rpc("notify_overdue_technical_visits", { p_recipient: actor.id });
       if (overdueError) throw new AccessError("Falta activar los avisos de entregas vencidas.", 503);

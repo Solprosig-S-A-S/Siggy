@@ -1,0 +1,120 @@
+.pm-formula-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.service-sheet .pm-formula-modes button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  font-size: 14px;
+  border-radius: 10px;
+  color: var(--pm-accent);
+  background: var(--worksheet-heading);
+  border: 1px solid transparent;
+}
+.service-sheet .pm-formula-modes button:last-child {
+  background: color-mix(in srgb, #7562cd 11%, var(--paper));
+  color: color-mix(in srgb, #7361cc 75%, var(--ink-primary));
+}
+.service-sheet .pm-formula-modes button:is([aria-pressed="true"],:hover) {
+  border-color: currentColor;
+}
+.pm-formula-modes button span { font: 700 19px Georgia,serif; }
+.project-module .pm-grid .pm-linked {
+  display: flex;
+  justify-content: space-between;
+  gap: 7px;
+  flex: 1;
+  color: var(--pm-accent);
+  background: var(--worksheet-heading);
+}
+.pm-column-code { font-weight: 500; margin-right: 7px; color: var(--pm-accent); }
+.service-sheet .sheet-dialog:has(> .pm-cell-menu.pm-equation) { width: min(640px, 96vw); }
+.pm-cell-menu.pm-equation { gap: 12px; }
+.service-sheet.service-book .pm-equation fieldset {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 10px;
+  min-width: 0;
+}
+.pm-equation .pm-destination {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+}
+.pm-equation .pm-destination strong { color: var(--pm-accent); }
+.service-sheet .pm-equation :is(select, textarea, input) { width: 100%; border-radius: 7px; }
+.service-sheet .pm-equation :is(textarea, input) { margin-top: 5px; }
+.service-sheet .pm-equation input { font: 600 16px/1.5 Consolas, monospace; }
+.pm-equation .pm-ai-box {
+  background: color-mix(in srgb, #7562cd 7%, var(--paper));
+  border-radius: 12px;
+  padding: 10px;
+  display: grid;
+  gap: 6px;
+}
+.service-sheet .pm-equation .pm-ai-box button { justify-self: start; background: #5845a7; color: white; border-radius: 7px; }
+.service-sheet .pm-equation .pm-edit-prompt {
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: color-mix(in srgb, #7562cd 7%, var(--paper));
+}
+.pm-equation-footer {
+  position: sticky;
+  z-index: 4;
+  bottom: 0;
+  display: grid;
+  gap: 8px;
+  background: var(--paper);
+  padding-block: 6px;
+}
+@media (max-height: 560px) {
+  .pm-equation-footer { position: static; }
+}
+.pm-equation .pm-symbols, .pm-equation .pm-pick-title { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.service-sheet .pm-symbols button { min-width: 32px; padding: 4px 8px; border-radius: 6px; }
+.service-sheet .pm-pick-title select { max-width: 240px; margin-left: auto; }
+.pm-equation .pm-picker {
+  max-height: clamp(122px, 22vh, 228px);
+  overflow: auto;
+  border: 1px solid var(--grid);
+  border-radius: 9px;
+}
+.pm-picker table { width: 100%; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.pm-picker :is(td, th) { padding: 0; border: 0; border-right: 1px solid var(--grid); border-bottom: 1px solid var(--grid); }
+.pm-picker th { position: sticky; padding: 6px; background: var(--tint); font-size: 12px; white-space: nowrap; }
+.pm-picker thead th { top: 0; z-index: 2; }
+.pm-picker tr > th:first-child { left: 0; width: 1%; z-index: 1; }
+.pm-picker thead tr > th:first-child { z-index: 3; }
+.service-sheet .pm-picker td button {
+  width: 100%;
+  min-width: 94px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  border-radius: 0;
+  align-items: center;
+}
+.pm-picker button small { font-weight: 500; color: var(--pm-accent); }
+.service-sheet .pm-picker td button[data-input="true"] { background: var(--worksheet-heading); }
+.service-sheet .pm-picker td button:hover:not(:disabled) { box-shadow: inset 0 0 0 2px var(--pm-accent); }
+.pm-equation .pm-formula-total { display: grid; gap: 2px; padding: 10px 14px; background: var(--tint); border-radius: 10px; }
+.pm-equation .pm-formula-total strong { color: var(--pm-accent); font-size: 19px; }
+.pm-equation .pm-cell-footer { flex-wrap: wrap; }
+@media (max-width: 520px) {
+  .pm-equation .pm-destination { grid-template-columns: minmax(0,1fr) auto; }
+  .pm-equation .pm-destination strong { grid-column: 1/-1; }
+  .service-sheet .pm-formula-modes button { font-size: 12px; padding: 5px; gap: 5px; }
+  .service-sheet .pm-equation .pm-cell-footer button { padding-inline: 9px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pm-formula-modes button, .pm-ai-box { animation: pm-lift .24s ease-out backwards; }
+  .pm-formula-modes button:last-child { animation-delay: .07s; }
+}

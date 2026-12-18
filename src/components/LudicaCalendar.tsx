@@ -1,3 +1,5 @@
+import { DailyHistory } from "./DailyHistory";
+import { protectEditor } from "../services/moduleHistory";
 import {
   hasCoordinates,
   MapLocation,
@@ -370,7 +372,9 @@ export const LudicaCalendar: React.FC<Props> = ({
       return;
     }
     setFormError("");
-    newEventId.current = event?.id ?? crypto.randomUUID();
+    // A deleted event must reopen as a new pending activity. Keep one stable ID
+    // per draft so restoring that same copy twice cannot create a second event.
+    newEventId.current = crypto.randomUUID();
     const duration = order?.durationMinutes ?? 60;
     const endMinutes = Math.min(1439, minutes(startTime) + duration);
     const end = `${String(Math.floor(endMinutes / 60)).padStart(2, "0")}:${String(endMinutes % 60).padStart(2, "0")}`;
@@ -428,6 +432,9 @@ export const LudicaCalendar: React.FC<Props> = ({
       backlogId: order?.id,
     });
   };
+  const calendarCopy = form
+    ? {...form,original:undefined,revision:form.original?.updated_at,draftId:newEventId.current}
+    : null;
   const updateForm = (patch: Partial<EventForm>) =>
     setForm((previous) => (previous ? { ...previous, ...patch } : null));
   const submit = async (event: React.FormEvent) => {
@@ -438,6 +445,8 @@ export const LudicaCalendar: React.FC<Props> = ({
     try {
       if (!canEditCategory(form.category))
         throw new Error("Tu perfil no permite agendar esta categoría.");
+      if (!form.id && newEventId.current && [...events,...getActualLocalEvents()].some(row => row.id === newEventId.current))
+        throw new Error("Esta actividad ya se guardó. Ábrela desde la agenda para editarla.");
       const facilitator = facilitadores.find(
         (row) => row.id === form.facilitatorId,
       );
@@ -519,13 +528,14 @@ export const LudicaCalendar: React.FC<Props> = ({
     if (!form?.id || !canManage || saving) return;
     if (
       !window.confirm(
-        `¿Seguro que deseas eliminar definitivamente la actividad "${form.title}" de la base de datos?`,
+        `¿Eliminar la actividad "${form.title}"? Podrás recuperar el formulario desde Historial de hoy.`,
       )
     )
       return;
     setSaving(true);
     setFormError("");
     try {
+      await protectEditor("agenda",form.title,calendarCopy);
       const deletedSource = await deleteLudicaCalendarEvent(
         form.id,
         actorName || currentRole,
@@ -651,6 +661,27 @@ export const LudicaCalendar: React.FC<Props> = ({
           <p>Fechas, responsables y solicitudes en un mismo lugar.</p>
         </div>
         <div className="ludica-calendar-actions">
+          {canManage && <DailyHistory<NonNullable<typeof calendarCopy>> section="agenda" label="Agenda de actividades"
+            title={form ? form.date + " · " + (form.title || form.company || "Actividad") : "Agenda"}
+            snapshot={form && (form.title || form.description || form.company || form.address) ? calendarCopy : null}
+            hint="Abre el formulario para revisar fecha, lugar y responsable. Una actividad eliminada se recupera como pendiente."
+            disabled={saving || loading}
+            recover={copy => {
+              if (!canEditCategory(copy.category)) throw new Error("Tu perfil no puede editar esta categoría.");
+              const original = events.find(row => row.id === copy.id);
+              if (!original && copy.draftId && [...events,...getActualLocalEvents()].some(row => row.id === copy.draftId))
+                throw new Error("Este borrador ya se guardó. Abre la actividad desde la agenda.");
+              if (original && (original.technical_workspace_id || original.updated_at !== copy.revision || !canEditCategory(original.category)))
+                throw new Error("La actividad cambió o pertenece a Técnica. Revisa la agenda actual.");
+              const order = visibleBacklog.find(row => row.id === copy.backlogId);
+              if (copy.backlogId && (!order || order.technicalPlanning || order.consecutivo_siggy !== copy.quote))
+                throw new Error("La solicitud de agenda ya no está pendiente.");
+              newEventId.current = copy.draftId ?? crypto.randomUUID();
+              setShowFullDetails(true);
+              setShowLocationEditor(true);
+              setFormError("");
+              setForm({...copy,original,id:original?.id,status:original?.status ?? "pending",reason:""});
+            }} />}
           <button
             type="button"
             className="action-btn-outline"
@@ -1288,7 +1319,7 @@ export const LudicaCalendar: React.FC<Props> = ({
                       }}
                       onClick={handleDeleteActivity}
                       disabled={saving}
-                      title="Eliminar permanentemente de la agenda"
+                      title="Eliminar y conservar una copia del formulario hasta medianoche"
                     >
                       🗑️ Eliminar
                     </button>

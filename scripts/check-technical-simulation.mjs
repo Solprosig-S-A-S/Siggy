@@ -1,4 +1,5 @@
 import { checkIntegratedTechnicalViews } from "./check-technical-integrated-views.mjs";
+import { checkCustomModules } from "./check-technical-modules.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 const require = createRequire(new URL("../tmp/siggy-browser-test/package.json", import.meta.url));
@@ -432,6 +433,14 @@ try {
   assert.deepEqual(await boardOrder(), savedOrder);
   console.log("OK: recuperación del orden y notas con dimensiones incompletas.");
   await button("Eliminar nota").click();
+  await note.waitFor({state:"hidden"});
+  await button("Historial de hoy").click();
+  const daily = work.getByRole("dialog",{name:"Historial de hoy"});
+  await button("Recuperar nota",daily.getByRole("listitem").filter({hasText:"Nota eliminada"}).first()).click();
+  await note.waitFor();
+  assert.equal(await note.inputValue(),"Nota recuperada");
+  await button("Eliminar nota").click();
+  await note.waitFor({state:"hidden"});
   await button("+ Cuadro").click();
   await button("Órdenes", work.getByRole("dialog")).click();
   await tile("orders")
@@ -791,6 +800,7 @@ try {
     "OK: alta desde el proyecto, ficha recuperada y datos completados en una cotización sin cambiar su NIT.",
   );
   await checkIntegratedTechnicalViews({ page, work, button, field, saved });
+  await checkCustomModules({ page, work, button, field });
   assert.deepEqual(errors, []);
   assert.deepEqual(outside, []);
   console.log(

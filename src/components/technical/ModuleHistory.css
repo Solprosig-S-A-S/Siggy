@@ -1,0 +1,13 @@
+.pm-history { font-size: 14px; line-height: 1.45; }
+.pm-history input { width: 100%; }
+.pm-history [role="alert"] { border-left: 3px solid #bb5e1c; padding: 6px 10px; background: var(--tint); }
+.pm-history ul { margin: 12px 0 0; list-style: none; padding: 0; overflow-y: auto; max-height: 50dvh; }
+.pm-history li { display: grid; align-items: center; gap: 12px; grid-template-columns: 110px minmax(0,1fr) auto; padding: 12px 8px; border-bottom: 1px solid var(--grid); }
+.pm-history li:nth-child(even) { background: var(--tint); }
+.pm-history li > div { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.pm-history li time { font-variant-numeric: tabular-nums; }
+.pm-history small { color: var(--ink-secondary,inherit); }
+@media (max-width:600px) {
+  .pm-history li { grid-template-columns: 1fr; gap: 6px; }
+  .pm-history li > div:first-child, .pm-history li > div:last-child { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+}

@@ -1,3 +1,4 @@
+import { DailyHistory } from "./DailyHistory";
 import { transportDestinationKey, type MapLocation } from "../../supabase/functions/_shared/location.ts";
 import { canUseLine, hasPermission, normalizeRole } from "../../supabase/functions/_shared/accessControl.ts";
 import { QuoteBudgetPlanner } from "./QuoteBudgetPlanner";
@@ -139,6 +140,7 @@ interface CotizadorTriPanelProps {
   quoteBudget: QuoteBudget | null;
   budgetCategories: string[];
   budgetExamples: ReturnType<typeof budgetHistory>;
+  dailyHistory?: React.ReactNode;
   onNewQuote: () => void;
   quoteVersions?: React.ReactNode;
   catalogPhotos?: { count: number; loading: boolean; add: () => void };
@@ -235,6 +237,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   matchedDinamica,
   buildDocumentInput,
   proposalDraft,
+  dailyHistory,
   quoteBudget, budgetCategories, budgetExamples, budgetFlow, budgetConfirmed, quoteArchived, budgetLocked, onChangeBudget, onNewQuote, catalogPhotos, quoteVersions,
   onUpdateProposal, onSaveManualTechnicalQuote, ludicaQuantities,
   generationOptions,
@@ -830,6 +833,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <span>{isCol1Collapsed ? "Mostrar Configuración" : "Ocultar Configuración"}</span>
             </button>
             <button type="button" className="action-btn-outline" disabled={isRunningPipeline} onClick={onNewQuote}>Nueva cotización</button>
+            {dailyHistory}
             {catalogPhotos && <button type="button" className="action-btn-outline" disabled={catalogPhotos.loading || isRunningPipeline}
               onClick={catalogPhotos.add}>{catalogPhotos.loading ? "Cargando fotos…" : "Añadir fotos del catálogo (" + catalogPhotos.count + ")"}</button>}
             <button type="button" className="action-btn-outline" disabled={exportBlocked} onClick={handleViewDocument}>
@@ -2916,6 +2920,11 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     </div>
                   </div>
 
+                  {canSeeFinancials && <DailyHistory<ItemGastoPresupuestado[]>
+                    section={"expenses:" + (consecutivoActual || empresaNombre)} label="Gastos del presupuesto"
+                    title={itemsGastos.length + " partidas · " + (consecutivoActual || empresaNombre)}
+                    snapshot={itemsGastos.length ? itemsGastos : null} disabled={isRunningPipeline}
+                    recover={setItemsGastos} />}
                   {/* Feedback temporal de guardado */}
                   {guardadoPresupuestoFeedback && (
                     <div style={{ padding: "8px 12px", background: "#ecfdf5", border: "1px solid #a7f3d0", borderRadius: 6, color: "#065f46", fontSize: 12, marginBottom: 14, display: "flex", alignItems: "center", gap: 6 }}>

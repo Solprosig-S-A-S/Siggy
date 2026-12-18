@@ -1,0 +1,104 @@
+.project-module {
+  --pm-accent: color-mix(in srgb, #16786d 74%, var(--ink-primary));
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.project-module .pm-meta {
+  display: grid;
+  grid-template-columns: minmax(170px, 1fr) minmax(270px, 2fr) auto;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.project-module .pm-meta textarea { min-height: 58px; }
+.project-module :is(.pm-bar, .pm-references, .pm-proposal, .pm-preview) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.project-module .pm-preview { margin-top: 18px; }
+.project-module :is(.pm-description, .pm-row-tools) { margin: 8px 0; }
+.project-module .pm-description { white-space: pre-wrap; }
+.project-module .pm-fields {
+  border: 1px solid var(--worksheet-grid);
+}
+.pm-fields > .pm-bar, .pm-field, .pm-help { padding: 8px 10px; }
+.pm-field, .pm-help { border-top: 1px solid var(--grid); }
+.pm-fields > .pm-bar { background: var(--worksheet-heading); justify-content: space-between; }
+.pm-field-line {
+  display: grid;
+  grid-template-columns: auto minmax(120px, 2fr) minmax(125px, 1fr) minmax(120px, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+.project-module .pm-field-line :is(input, select) { min-width: 0; width: 100%; }
+.project-module .pm-bar button:not(.sheet-primary) { padding: 4px 8px; }
+.project-module .pm-handle { cursor: grab; white-space: nowrap; color: var(--pm-accent); }
+.project-module .pm-moving { opacity: .6; outline: 2px dashed var(--pm-accent); }
+.pm-field > label, .pm-formula { margin-top: 8px; }
+.pm-formula {
+  padding: 10px;
+  border-left: 3px solid var(--pm-accent);
+  background: var(--tint);
+}
+.project-module .pm-formula input:not([type="checkbox"]) { width: 100%; min-width: 0; }
+.pm-formula > label input, .pm-proposal code, .pm-help code { font-family: Consolas, monospace; }
+.pm-formula .pm-references, .pm-formula details label, .pm-proposal { margin-block: 8px; }
+.project-module details summary { cursor: pointer; color: var(--pm-accent); font-weight: 650; }
+.project-module .pm-grid {
+  max-height: 46vh;
+  overflow: auto;
+  border: 1px solid var(--worksheet-grid);
+  isolation: isolate;
+}
+.board-full .project-module .pm-grid { max-height: none; }
+.pm-grid table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.pm-grid :is(td, th) {
+  padding: 0;
+  background: var(--paper);
+  border: 0;
+  border-right: 1px solid var(--worksheet-grid);
+  border-bottom: 1px solid var(--worksheet-grid);
+}
+.pm-grid :is(th, tfoot td) { padding: 6px 8px; background: var(--worksheet-heading); }
+.pm-grid thead th { position: sticky; top: 0; z-index: 2; text-align: left; }
+.pm-grid tr > th:first-child { position: sticky; left: 0; min-width: 64px; width: 1%; z-index: 1; white-space: nowrap; }
+.pm-grid thead th:first-child, .pm-grid tfoot th:first-child { z-index: 3; }
+.pm-grid tbody th { padding: 0; }
+.pm-grid tfoot :is(th, td) { position: sticky; bottom: 0; z-index: 2; font-weight: 700; text-align: right; }
+.pm-grid tfoot small { font-weight: 500; }
+.project-module .pm-grid :is(button, input, select) { border-radius: 0; border: none; min-height: 32px; }
+.project-module .pm-grid :is(input:not([type="checkbox"]), select) { width: 100%; min-width: 125px; padding: 5px 7px; }
+.pm-grid input[inputmode="decimal"] { text-align: right; }
+.pm-grid td:has(input[type="checkbox"]) { text-align: center; }
+.pm-grid .pm-result { padding: 6px 8px; text-align: right; font-weight: 650; background: var(--tint); min-width: 110px; }
+.pm-grid .pm-bar { flex-wrap: nowrap; gap: 1px; }
+.pm-grid tr > :last-child { width: 1%; border-right: none; }
+.pm-grid tr:focus-within > :is(td, th) { box-shadow: inset 0 -2px var(--pm-accent); }
+.project-module .pm-footer { padding-top: 10px; }
+.pm-editor .pm-footer {
+  position: sticky;
+  bottom: -16px;
+  padding-block: 12px;
+  z-index: 4;
+  background: var(--paper);
+  border-top: 1px solid var(--worksheet-grid);
+  margin-top: 14px;
+}
+.project-module .pm-footer .pm-delete { margin-left: auto; color: var(--danger, #ac312c); }
+.project-module .pm-dirty { font-weight: 650; }
+.project-module [role="alert"] { margin-block: 5px; border-left: 3px solid #ba5115; padding: 6px 9px; }
+@media (max-width: 780px) {
+  .pm-field-line { grid-template-columns: auto minmax(0,1fr); }
+  .pm-field-line select { grid-column: 1 / -1; }
+  .pm-field-line .pm-bar { grid-column: 1 / -1; }
+}
+@media (max-width: 830px) {
+  .project-module .pm-meta { grid-template-columns: minmax(0,1fr); }
+  .pm-editor .pm-footer { position: static; }
+}

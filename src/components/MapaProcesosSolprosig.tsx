@@ -10,6 +10,8 @@
 // Al hacer clic en cualquier proceso o nodo, se abre el panel interactivo de gestión con métricas en tiempo real.
 // ========================================================================================
 
+import { DailyHistory } from "./DailyHistory";
+import { protectEditor } from "../services/moduleHistory";
 import React, { useState, useEffect, useRef, FC } from "react";
 import { appStorage as localStorage } from "../lib/accountStorage";
 import { RolSistema } from "../types/enterprise";
@@ -56,6 +58,16 @@ interface ProcessObjective {
 }
 
 const OBJECTIVES_STORAGE_KEY = "siggy_process_objectives_v1";
+type ObjectiveGroups = Record<string, ProcessObjective[]>;
+function readObjectives(): ObjectiveGroups {
+  const raw = localStorage.getItem(OBJECTIVES_STORAGE_KEY);
+  const groups = raw === null ? {} : JSON.parse(raw);
+  if (!groups || typeof groups !== "object" || Array.isArray(groups) ||
+      !Object.values(groups).every(rows => Array.isArray(rows) && rows.every(row =>
+        typeof row?.id === "string" && typeof row.texto === "string")))
+    throw new Error("Revisa los objetivos guardados antes de hacer cambios.");
+  return groups;
+}
 
 interface MapaProcesosSolprosigProps {
   onNavigateToModule: (moduleKey: string) => void;
@@ -94,16 +106,10 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
     normalizedRole === "gerencia_general" ||
     normalizedRole === "admin_operaciones";
   const [selectedProcess, setSelectedProcess] = useState<ProcesoSolprosigId | null>(null);
-  const [objectivesByProcess, setObjectivesByProcess] = useState<
-    Record<string, ProcessObjective[]>
-  >(() => {
-    try {
-      const raw = localStorage.getItem(OBJECTIVES_STORAGE_KEY);
-      return raw ? JSON.parse(raw) : {};
-    } catch {
-      return {};
-    }
+  const [objectivesByProcess, setObjectivesByProcess] = useState<ObjectiveGroups>(() => {
+    try { return readObjectives(); } catch { return {}; }
   });
+  const [objectiveError, setObjectiveError] = useState("");
   const [newObjectiveText, setNewObjectiveText] = useState("");
   const [newObjectiveMeta, setNewObjectiveMeta] = useState("");
   const drawerRef = useRef<HTMLElement>(null);
@@ -112,51 +118,63 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
   useEffect(() => {
     setNewObjectiveText("");
     setNewObjectiveMeta("");
+    setObjectiveError("");
   }, [selectedProcess]);
 
-  const persistObjectives = (next: Record<string, ProcessObjective[]>) => {
+  function changeObjectives(processId: ProcesoSolprosigId, change: (rows: ProcessObjective[]) => ProcessObjective[]) {
+    let latest: ObjectiveGroups;
+    try { latest = readObjectives(); }
+    catch { throw new Error("No se pudieron leer los objetivos guardados. Se conservan sin cambios."); }
+    const next = { ...latest, [processId]: change(latest[processId] ?? []) };
+    try { localStorage.setItem(OBJECTIVES_STORAGE_KEY, JSON.stringify(next)); }
+    catch { throw new Error("No se pudo guardar el objetivo. Comprueba el espacio y los permisos del navegador."); }
     setObjectivesByProcess(next);
-    try {
-      localStorage.setItem(OBJECTIVES_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // Storage quota errors fall back to current session state
-    }
-  };
+    setObjectiveError("");
+  }
+  function showObjectiveError(cause: unknown) {
+    setObjectiveError(cause instanceof Error ? cause.message : "No se pudo guardar el cambio.");
+  }
 
   const handleAddObjective = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedProcess || !newObjectiveText.trim()) return;
-    const current = objectivesByProcess[selectedProcess] || [];
+    if (!canEditObjectives || !selectedProcess || !newObjectiveText.trim()) return;
     const created: ProcessObjective = {
       id: crypto.randomUUID(),
       texto: newObjectiveText.trim(),
       meta: newObjectiveMeta.trim(),
       cumplido: false,
     };
-    persistObjectives({
-      ...objectivesByProcess,
-      [selectedProcess]: [...current, created],
-    });
-    setNewObjectiveText("");
-    setNewObjectiveMeta("");
+    try {
+      changeObjectives(selectedProcess, rows => [...rows, created]);
+      setNewObjectiveText("");
+      setNewObjectiveMeta("");
+    } catch (cause) { showObjectiveError(cause); }
   };
 
   const handleToggleObjective = (processId: ProcesoSolprosigId, id: string) => {
-    const current = objectivesByProcess[processId] || [];
-    persistObjectives({
-      ...objectivesByProcess,
-      [processId]: current.map((obj) =>
-        obj.id === id ? { ...obj, cumplido: !obj.cumplido } : obj,
-      ),
-    });
+    if (!canEditObjectives) return;
+    try {
+      changeObjectives(processId, rows => {
+        const previous = objectivesByProcess[processId]?.find(row => row.id === id);
+        const latest = rows.find(row => row.id === id);
+        if (!latest || latest.cumplido !== previous?.cumplido)
+          throw new Error("El objetivo cambió en otra ventana. Actualiza la página.");
+        return rows.map(row => row.id === id ? {...row, cumplido: !row.cumplido} : row);
+      });
+    } catch (cause) { showObjectiveError(cause); }
   };
 
-  const handleDeleteObjective = (processId: ProcesoSolprosigId, id: string) => {
-    const current = objectivesByProcess[processId] || [];
-    persistObjectives({
-      ...objectivesByProcess,
-      [processId]: current.filter((obj) => obj.id !== id),
-    });
+  const handleDeleteObjective = async (processId: ProcesoSolprosigId, id: string) => {
+    const objective = objectivesByProcess[processId]?.find(row => row.id === id);
+    if (!objective || !canEditObjectives) return;
+    try {
+      await protectEditor("objectives:" + processId,objective.texto,objective);
+      changeObjectives(processId, rows => {
+        if (JSON.stringify(rows.find(row => row.id === id)) !== JSON.stringify(objective))
+          throw new Error("El objetivo cambió en otra ventana. Actualiza antes de eliminarlo.");
+        return rows.filter(row => row.id !== id);
+      });
+    } catch (cause) { showObjectiveError(cause); }
   };
 
   useEffect(() => {
@@ -926,6 +944,14 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
 
             <div className="drawer-section">
               <h4 className="drawer-section-title">Objetivos del Proceso</h4>
+              {canEditObjectives && <DailyHistory<ProcessObjective> section={"objectives:" + activeProcessData.id}
+                label="Objetivos del proceso" recover={objective => {
+                  changeObjectives(activeProcessData.id, rows => {
+                    if (rows.some(row => row.id === objective.id)) throw new Error("Este objetivo ya existe.");
+                    return [...rows,objective];
+                  });
+                }} />}
+              {objectiveError && <p role="alert">{objectiveError}</p>}
               {(() => {
                 const list = objectivesByProcess[activeProcessData.id] || [];
                 return (

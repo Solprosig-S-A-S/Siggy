@@ -10,6 +10,7 @@ export function SheetDialog({
   trigger,
   wide,
   showError,
+  headerDetail,
 }: {
   title: string;
   children: React.ReactNode;
@@ -18,6 +19,7 @@ export function SheetDialog({
   trigger?: string;
   wide?: boolean;
   showError?: boolean;
+  headerDetail?: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
@@ -42,6 +44,7 @@ export function SheetDialog({
           if (event.key === "Escape") event.stopPropagation();
         }}
         onCancel={(event) => {
+          event.stopPropagation();
           if (busy) event.preventDefault();
           else onDismiss?.();
         }}
@@ -58,6 +61,7 @@ export function SheetDialog({
           >
             Cerrar ventana
           </button>
+          {headerDetail}
         </header>
         {showError && error && <p role="alert">{error}</p>}
         {children}

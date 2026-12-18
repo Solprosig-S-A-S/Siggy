@@ -1,0 +1,155 @@
+.project-module .pm-cell { display: flex; align-items: center; min-height: 32px; }
+.project-module .pm-cell :is(output, input[type="checkbox"]) { margin-inline: auto; }
+.project-module .pm-cell output { flex: 1; padding: 4px 8px; }
+.project-module .pm-grid td.pm-result { padding: 0; }
+.project-module .pm-cell .pm-cell-grip {
+  flex: 0 0 24px;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: grab;
+  background: transparent;
+  color: color-mix(in srgb, var(--pm-accent) 50%, var(--paper));
+  transition: background .14s, color .14s;
+}
+.project-module .pm-cell .pm-cell-grip:is(:hover, :focus-visible, [aria-pressed="true"]),
+.project-module .pm-picking .pm-cell-grip {
+  background: var(--worksheet-heading);
+  color: var(--pm-accent);
+}
+.pm-grid.pm-picking .pm-cell, .pm-grid.pm-picking .pm-cell * { cursor: crosshair; }
+.pm-grid.pm-picking .pm-cell > :not(.pm-cell-grip) { pointer-events: none; }
+.pm-grid.pm-picking .pm-cell:has([aria-pressed="true"]) { outline: 2px dashed var(--pm-accent); outline-offset: -2px; }
+.pm-grid.pm-picking .pm-cell:hover, .pm-grid.pm-picking .pm-drop .pm-cell {
+  outline: 2px solid var(--pm-accent);
+  outline-offset: -2px;
+  background: var(--worksheet-heading);
+}
+.pm-grid.pm-picking .pm-drop .pm-cell > * { background: transparent; }
+
+.service-sheet .sheet-dialog:has(> .pm-cell-menu) {
+  width: min(560px, 95vw);
+  border: 1px solid var(--grid);
+  border-radius: 20px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 22px 80px #09283d40, 0 4px 14px #09283d19;
+}
+.sheet-dialog:has(> .pm-cell-menu)::backdrop {
+  background: #09233961;
+  backdrop-filter: blur(3px);
+}
+.service-sheet .sheet-dialog:has(> .pm-cell-menu) > header {
+  margin: 0;
+  padding: 18px 20px 12px;
+  background: var(--paper);
+  border: 0;
+}
+.service-sheet .sheet-dialog:has(> .pm-cell-menu) > header h3 { font-size: 19px; letter-spacing: -.02em; }
+.service-sheet .sheet-dialog:has(> .pm-cell-menu) > header button {
+  font-size: 0;
+  width: 32px;
+  padding: 0;
+  min-height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--tint);
+}
+.sheet-dialog:has(> .pm-cell-menu) > header button::after { content: "×"; font: 22px/1 sans-serif; }
+.pm-cell-menu {
+  display: grid;
+  gap: 16px;
+  padding: 0 20px 18px;
+  overflow-wrap: anywhere;
+}
+.pm-cell-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.pm-cell-pair > div {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 12px 14px;
+  background: var(--tint);
+  border-radius: 12px;
+}
+.pm-cell-pair > div:last-child { background: var(--worksheet-heading); }
+.pm-cell-pair :is(svg, small) { color: var(--pm-accent); }
+.pm-cell-pair small { text-transform: uppercase; font-size: 10px; font-weight: 750; letter-spacing: .09em; }
+.pm-cell-pair strong { display: block; max-height: 5em; overflow: auto; font-size: 20px; }
+.pm-cell-pair span, .pm-cell-preview small { font-size: 12px; color: var(--ink-secondary, inherit); }
+.pm-cell-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.service-sheet .pm-cell-options button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 9px 2px;
+  font-size: 12px;
+  border-radius: 10px;
+  transition: background .15s, border-color .15s, transform .15s;
+}
+.pm-cell-options button span {
+  font: 600 22px/1.2 "Segoe UI", sans-serif;
+  color: var(--pm-accent);
+}
+.service-sheet .pm-cell-options button[aria-pressed="true"],
+.service-sheet .pm-cell-options button[aria-pressed="true"]:hover {
+  background: var(--worksheet-heading);
+  border-color: var(--pm-accent);
+  box-shadow: inset 0 0 0 1px var(--pm-accent);
+}
+.pm-cell-preview {
+  background: var(--tint);
+  padding: 12px 14px;
+  display: grid;
+  align-content: safe center;
+  gap: 3px;
+  min-height: 96px;
+  border-radius: 12px;
+  max-height: 26vh;
+  overflow: auto;
+}
+.pm-cell-preview div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.service-sheet .pm-cell-preview button {
+  border: 0;
+  background: transparent;
+  color: var(--pm-accent);
+  font-size: 12px;
+  padding: 0;
+  margin-left: auto;
+  min-height: 24px;
+  text-decoration: underline;
+}
+.pm-cell-preview strong { font-size: 18px; color: var(--pm-accent); }
+.pm-cell-footer { display: flex; justify-content: flex-end; gap: 8px; }
+.service-sheet .pm-cell-footer button { border-radius: 9px; padding: 9px 16px; }
+.service-sheet .pm-cell-footer .sheet-primary { background: #116d63; color: white; border-color: transparent; }
+.service-sheet .pm-cell-footer .sheet-primary:hover:not(:disabled) { background: #0c594f; color: white; }
+.service-sheet .pm-cell-footer .sheet-primary:disabled { opacity: .56; }
+@media (max-width: 490px) {
+  .pm-cell-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .service-sheet .pm-cell-options button { display: flex; align-items: center; gap: 8px; padding: 6px 9px; }
+  .pm-cell-menu { padding-inline: 12px; gap: 10px; }
+  .pm-cell-pair { gap: 4px; }
+  .pm-cell-pair > div { padding: 9px; }
+  .pm-cell-pair strong { font-size: 16px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet-dialog[open]:has(> .pm-cell-menu) { animation: pm-open .32s cubic-bezier(.2,.88,.28,1.12); }
+  .sheet-dialog:has(> .pm-cell-menu)::backdrop { animation: pm-fade .18s ease-out; }
+  .pm-cell-pair svg { animation: pm-slide .42s .1s ease-out backwards; }
+  .pm-cell-options button, .pm-cell-preview strong { animation: pm-lift .22s ease-out backwards; }
+  .pm-cell-options button:hover { transform: translateY(-2px); }
+  .pm-cell-options button:active { transform: scale(.96); }
+}
+@keyframes pm-open { from { opacity: 0; transform: translateY(18px) scale(.94); } }
+@keyframes pm-fade { from { opacity: 0; } }
+@keyframes pm-slide { from { opacity: 0; transform: translateX(-10px); } }
+@keyframes pm-lift { from { opacity: 0; transform: translateY(6px); } }

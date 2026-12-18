@@ -121,10 +121,15 @@ body:has(.service-book.is-expanded) {
   margin: 3px 0 0;
   color: var(--ink-secondary, inherit);
 }
-.service-section-nav {
+.service-section-header {
   position: sticky;
   top: calc(var(--service-nav-top) + var(--service-controls-height));
   z-index: 4;
+}
+.service-section-header:has(.pm-active-bar) ~ .board-frame {
+  --cell-bar-height: 36px;
+}
+.service-section-nav {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -155,7 +160,7 @@ body:has(.service-book.is-expanded) {
 .client-sheet-panel {
   zoom: var(--service-view-scale);
   scroll-margin-top: calc(
-    (var(--service-nav-top) + var(--service-controls-height) + 66px) / var(--service-view-scale)
+    (var(--service-nav-top) + var(--service-controls-height) + 66px + var(--cell-bar-height, 0px)) / var(--service-view-scale)
   );
   margin: 14px 0;
   padding: 12px;
@@ -683,7 +688,7 @@ body:has(.service-book.is-expanded) {
   background: repeating-linear-gradient(0deg, var(--tint) 0 23px, var(--grid) 23px 24px);
 }
 .board-edit .client-sheet-panel {
-  scroll-margin-top: calc((var(--service-nav-top) + 152px) / var(--service-view-scale));
+  scroll-margin-top: calc((var(--service-nav-top) + 152px + var(--cell-bar-height, 0px)) / var(--service-view-scale));
 }
 .is-stacked .board-resize {
   display: none;
@@ -927,7 +932,7 @@ body:has(.sheet-dialog[open]) {
   padding: 7px;
 }
 .service-matrix.board-full .sheet-scroll:not(dialog *) th {
-  top: calc((var(--service-nav-top) + var(--service-controls-height) + 46px) / var(--service-view-scale));
+  top: calc((var(--service-nav-top) + var(--service-controls-height) + 46px + var(--cell-bar-height, 0px)) / var(--service-view-scale));
 }
 .service-matrix.board-full .sheet-scroll:not(dialog *) td:first-child {
   position: static;

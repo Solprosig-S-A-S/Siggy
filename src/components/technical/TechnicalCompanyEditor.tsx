@@ -1,3 +1,4 @@
+import { DailyHistory } from "../DailyHistory";
 import React, { useEffect, useState } from "react";
 import {
   companies, companyDetailFields, getCompanyDetails, normalizeCompanyNit, saveCompanyDetails,
@@ -91,6 +92,10 @@ export function TechnicalCompanyEditor({ initial, linked, disabled, onUse }: {
           {rows.map(company => <option key={company.id} value={company.id}>{company.name} · {company.nit}</option>)}
         </select>
       </label>}
+      {ready && <DailyHistory section={"technical-company:" + (id || (linked ? initial.nit : "new"))}
+        label="Ficha de empresa" disabled={busy || disabled} title={draft.name || "Empresa"} snapshot={draft}
+        recover={copy => setDraft({...copy, ...(id || linked ? {name:draft.name,nit:draft.nit} : {}),
+          ...(id ? {kind:draft.kind,email:draft.email} : {})})} />}
       <div className="technical-form-fields">
         {([
           ["name", "Razón social", 255],

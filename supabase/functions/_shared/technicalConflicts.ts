@@ -64,7 +64,9 @@ function target(
 ): unknown {
   if (!data) return null;
   if (command.type === "planning_batch") return command.steps.map(step => target(data, step));
-  if (command.type === "project_data") return data.projectData?.[command.field];
+  if (command.type === "project_data") return command.field === "modules"
+    ? data.projectData?.modules?.find(m => m.id === command.id) ?? null
+    : data.projectData?.[command.field];
   if (command.type === "details" || command.type === "create") return data.core;
   if (command.type === "visits")
     return data.assignments.filter((item) =>

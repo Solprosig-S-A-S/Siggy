@@ -7,6 +7,20 @@ Flujo transversal de la operación:
 
 ---
 
+## Recuperar un cambio accidental el mismo día
+
+Abre **Historial de hoy** en la sección donde estabas trabajando. Para una ficha, un proyecto, una actividad o una cuenta, abre primero el mismo contexto. Localiza la copia por hora y nombre, pulsa **Recuperar** y revisa el contenido antes de guardarlo. Si el editor ya contiene cambios, se conserva una copia previa al reemplazo.
+
+- **Cotizador** abre la propuesta, las cantidades, el diseño y el presupuesto como una copia nueva. Revisa los importes antes de guardarla. Un consecutivo eliminado permanece retirado. Los gastos del panel de costos y el texto de entrada de Lotes tienen su propio historial.
+- **Agenda** reabre el formulario. Si ya se guardó ese borrador, abre la actividad desde la agenda para editarla. Al recuperar una actividad eliminada revisa la programación y guarda la nueva actividad pendiente. Las visitas de proyectos técnicos siguen gestionándose en Técnica.
+- **Clientes y Técnica** permiten recuperar borradores de fichas, alcance, registros, distribución de horas, asignaciones, plan de trabajo y previsión de gastos. Se mantienen las validaciones de versión y permisos. Los módulos personalizados y las notas conservan su historial por proyecto.
+- **Logística** permite recuperar la preparación de una cotización, compromisos, zonas de transporte y el carrito de bodega. También se guardan borradores del registro de equipos y de solicitudes de materiales por actividad. Comprueba el destino y el inventario antes de enviar un pedido.
+- **Mapa de procesos y Gobernanza** permiten recuperar objetivos retirados y ejemplos eliminados de la memoria local, incluido su texto procesado.
+- **Cuentas de cobro** permite recuperar el período, la tarifa declarada, los viáticos y las observaciones. Al recuperar y antes de radicar, SIGGY vuelve a consultar el trabajo disponible. Si las actividades, las horas o las tarifas cambiaron, genera una cuenta nueva. Revisa la información bancaria y vuelve a adjuntar el PDF. En Operaciones, abre la misma cuenta y el mismo tipo de devolución o rechazo para recuperar el motivo.
+
+Las copias de estos editores se guardan en este navegador, separadas por cuenta y perfil. Vencen a medianoche de Colombia. Con el navegador cerrado o suspendido, el borrado físico termina al volver a abrir SIGGY. Evita incluir credenciales o datos bancarios en texto libre. Si el navegador bloquea el almacenamiento o se queda sin espacio, comprueba el aviso antes de cerrar. El historial no revierte radicaciones, envíos, autorizaciones, pagos, versiones oficiales ni auditorías.
+
+
 ## 0. Acceso a la plataforma (`Iniciar sesión en SIGGY`)
 
 ![Pantalla de inicio de sesión](./screenshots/00_login.png)
@@ -213,12 +227,17 @@ Centro de control administrativo, legal y financiero en terreno (`ModuloOperacio
 
 ### 6.1 Sub-pestaña `Cuentas de Cobro y Liquidación Facilitadores`
 
+**Retención y Purga** muestra los soportes que retiraste hoy en cuentas pagadas. Usa **Recuperar soportes** con la misma cuenta activa de Operaciones o Dirección y el mismo perfil. La operación restaura las referencias y los adjuntos de la misma cuenta sin repetir el pago. Si los soportes cambiaron, se bloquea el reemplazo. Los archivos eliminados fuera de SIGGY no se reconstruyen.
+
+La recuperación de soportes requiere la migración `20261218000002_billing_daily_recovery.sql`. La copia queda privada en PostgreSQL y vence a medianoche de Colombia. Con `pg_cron` se limpia a las 05:00 UTC. Sin ese complemento la siguiente operación de retención limpia las copias vencidas. Si falta la migración o falla la conexión, la interfaz informa el error y conserva la caché.
+
+
 ![Operaciones - Cuentas de Cobro](./screenshots/06a_operaciones_cuentas_cobro.png)
 
-**Qué resuelve a profundidad:**
-- **Mesa de Control (`ModuloCuentasCobroFacilitador` en modo `OPERACIONES`)**: agrupa por período mensual todas las cuentas de cobro radicadas por facilitadores y consultores.
-- **Indicadores clave**: muestra `TOTAL RADICADO`, `POR REVISAR`, `DEVUELTAS / AJUSTE` y `APROBADAS`, además de horas de campo consolidadas y porcentaje liquidado frente al presupuesto.
-- **Flujo de revisión y exportación**: permite revisar soportes por cuenta, devolver con observaciones para corrección, aprobar para tesorería/pago, calcular retenciones (`Retención y Purga`) y descargar reporte consolidado (`Exportar a Excel`).
+- **Mesa de Control** muestra la lista y los indicadores del mes elegido. Marca **Ver cuentas de todos los períodos** para incluir otros meses. Los filtros de estado se aplican a la lista. Las cuentas en revisión aparecen con las radicadas y las que requieren detalles con las devueltas.
+- **Total radicado** excluye los borradores. El porcentaje indica qué parte del importe radicado está aprobada o pagada. Las cuentas rechazadas siguen en el total presentado.
+- **Revisión** comprueba el estado, el facilitador, las fechas y el importe antes de aprobar o devolver. Si otra persona ya cambió la cuenta, actualiza la lista antes de revisarla. Si el aviso falla después de confirmar la revisión, comprueba el estado guardado antes de repetir una acción.
+- **Exportar a Excel** descarga la agenda del período elegido en CSV. **Retención y Purga** se aplica a los soportes de las cuentas pagadas que cumplen el plazo, independientemente del mes mostrado.
 
 ### 6.2 Sub-pestaña `Auditoría PILA y Facilitadores`
 
@@ -281,7 +300,8 @@ Portal de campo (`PortalFacilitadorExterno`) diseñado con aislamiento estricto 
 ![Portal del Facilitador - Cuentas de Cobro](./screenshots/08b_portal_facilitador_cobros.png)
 
 **Qué resuelve a profundidad:**
-- **Autoliquidación desde agenda (`+ Generar Cuenta desde mi Agenda`)**: consulta las actividades ejecutadas/programadas en el período (`2026-11`), calcula horas y honorarios según tarifa declarada (respetando en visitas técnicas la tarifa pactada del proyecto), exporta a Excel y radica la cuenta directamente hacia la bandeja de Operaciones.
+- **Generar Cuenta desde mi Agenda** prepara un borrador con las visitas completadas disponibles y las ejecuciones técnicas reconocidas. Los honorarios de una visita ordinaria se estiman con la duración completa, incluidos los minutos, y la tarifa declarada. Las ejecuciones técnicas conservan la tarifa pactada. Comprueba las cifras antes de radicar en Operaciones.
+- **Entendido** marca un aviso de cobro como leído. Los pendientes aparecen primero. Si la conexión falla, vuelve a intentar cuando SIGGY pueda confirmar la lectura.
 
 **Sub-pestañas adicionales visibles en la barra del portal:**
 - **`Mis proyectos técnicos`**: incrusta `TechnicalConsultantArea` para que el consultor reporte horas reales, avances y entregables en sus proyectos de Línea B asignados.

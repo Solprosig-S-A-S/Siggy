@@ -9,6 +9,8 @@ import "../../styles/workflow-finish.css";
 import "../../styles/access-control.css";
 import "./simulation.css";
 
+import { startHistoryCleanup } from "../../services/moduleHistory";
+startHistoryCleanup();
 const root = createRoot(document.getElementById("root")!);
 
 if (technicalSimulation) {
