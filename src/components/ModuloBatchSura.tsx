@@ -1,3 +1,4 @@
+import { DailyHistory } from "./DailyHistory";
 import { appStorage as localStorage } from "../lib/accountStorage";
 import { quoteFieldErrors } from "../../supabase/functions/_shared/inputConstraints.ts";
 // ========================================================================================
@@ -410,6 +411,11 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
               Carga tu lote de solicitudes
             </h2>
           </div>
+          <DailyHistory<string> section="batch" label="Lotes de solicitudes" disabled={isSavingBatch}
+            title={"Lote · " + csvText.trim().split("\n").length + " líneas"}
+            hint="Recupera el texto de entrada. No vuelve a procesar ni enviar el lote."
+            snapshot={csvText && csvText !== DEFAULT_CSV_BATCH ? csvText : null}
+            recover={text => { setCsvText(text); setStatusMessage("Texto recuperado. Los resultados anteriores no se han recalculado."); }} />
           <input
             type="file"
             accept=".csv,.txt,.tsv"

@@ -32,6 +32,8 @@ Para verificar la planeación en Chrome, instala la herramienta aislada con `npm
 
 ## Verificación
 
+Con Chrome y `playwright-core` instalados como se indica arriba, ejecuta `node scripts/check-daily-history.mjs` desde la raíz. El recorrido usa componentes reales con datos ficticios en un navegador temporal, intercepta las solicitudes y funciona sin servidor de desarrollo. Cubre el cambio de ficha, los filtros de cobro, la recuperación de formularios y los límites de almacenamiento y de fecha. Para validar las reglas de cobro en PostgreSQL local usa `npm.cmd run test:db`.
+
 El [plan de pruebas paso a paso](docs/plan-pruebas-siggy.md) incluye preparación, resultados esperados y recorrido por perfiles desde cotización hasta cierre y Flutter.
 
 El [acceso de la agenda de Línea A](docs/demos/agenda-ludica.html) redirige al módulo correspondiente cuando se sirve desde el mismo dominio que SIGGY.

@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 
 module.exports = async function checkProjectData({ load, data, apply, actor }) {
+  await require("./check-technical-modules.cjs")({ load, data, apply, actor });
   const forms = load("src/services/technicalOfficialFormats.ts");
   const domain = load("supabase/functions/_shared/technicalWorkflow.ts");
   const initialDocuments = data.documents.length;

@@ -1,3 +1,4 @@
+import { DailyHistory } from "./DailyHistory";
 import React, { useEffect, useRef, useState } from "react";
 import { emptyTechnicalItem, TECHNICAL_LABELS, type TechnicalFormKind, type TechnicalSection } from "./technical/forms/formModel";
 import { canReviewTechnicalItem } from "../../supabase/functions/_shared/technicalReviewRouting";
@@ -39,6 +40,9 @@ import { SheetDialog, SheetError } from "./SheetDialog";
 import { useSheetDraft } from "./useSheetDraft";
 import { PlanGrid, BudgetGrid, TrackingGrid } from "./TechnicalSheetGrids";
 import { useSheetBoard } from "./SheetBoard";
+import { ProjectModule, type LiveModuleDraft } from "./technical/ProjectModule";
+import { ModuleHistory } from "./technical/ModuleHistory";
+import { CellSelectionBar, ModuleCellScope } from "./technical/ModuleCellMenu";
 import { ServiceMovements } from "./ServiceMovements";
 import { Gps009OfferEditor } from "./technical/Gps009OfferEditor";
 import { TechnicalPriorInformationEditor } from "./technical/TechnicalPriorInformationEditor";
@@ -125,7 +129,7 @@ export default function ServiceWorkbook({
       const offset =
         (parseFloat(getComputedStyle(controls).top) || 0) +
         controls.offsetHeight +
-        (book?.querySelector(".service-section-nav")?.clientHeight || 0) +
+        (book?.querySelector(".service-section-header")?.clientHeight || 0) +
         16;
       const room = window.innerHeight - offset;
       // Re-measure after zoom, as narrow tables can switch between stacked and tabular layouts.
@@ -941,6 +945,12 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
   const { data, brief, save, finance, directory, actor, busy } = props;
   const sectionPrefix = React.useId();
   const tour = useSheetTour(sectionPrefix, finance, data.state === "closed");
+  const locked = busy || data.state === "closed";
+  const [creatingModule, setCreatingModule] = useState(false);
+  const [historyOpen,setHistoryOpen] = useState(false);
+  const modules = data.projectData?.modules || [];
+  const drafts = useRef(new Map<string, LiveModuleDraft>()).current;
+  const moduleProps = { project: data.core.id, prefix: sectionPrefix, locked, finance, save, modules, drafts };
   const board = useSheetBoard(
     data.core.id,
     sectionPrefix,
@@ -951,8 +961,9 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
       { id: "expenses", label: "Gastos previstos" },
     ],
     Boolean(tour.active),
+    modules.map(m => ({ id: "module-" + m.id, label: m.title })),
+    locked ? undefined : () => setCreatingModule(true),
   );
-  const locked = busy || data.state === "closed";
   const source = data.core.sourceTechnical;
   const [month, setMonth] = useState(data.core.startDate.slice(0, 7));
   const [selectedOrderId, setOrderId] = useState("");
@@ -1053,8 +1064,15 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
           </span>
         )}
       </div>
+      <ModuleCellScope>
+      <div className="service-section-header">
       <nav className="service-section-nav" aria-label="Ir a una sección del servicio">
         {board.actions}
+        {!tour.active && data.state !== "closed" && (
+          <button type="button" className="sheet-primary" disabled={locked}
+            onClick={() => setCreatingModule(true)}>+ Módulo</button>
+        )}
+        {!tour.active && <button type="button" aria-haspopup="dialog" onClick={() => setHistoryOpen(true)}>Historial de hoy</button>}
         {tour.button}
         {board.sections.map(({ id, label }, position) => (
           <a
@@ -1076,6 +1094,10 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
           </a>
         ))}
       </nav>
+      {!!modules.length && <CellSelectionBar />}
+      </div>
+      {creatingModule && <ProjectModule {...moduleProps} close={() => setCreatingModule(false)} />}
+      {historyOpen && <ModuleHistory {...moduleProps} restoreNote={board.restoreNote} dismiss={() => setHistoryOpen(false)} />}
       {board.render(
         <>
           <section
@@ -1705,8 +1727,10 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
               </table>
             </div>
           </section>
+          {modules.map(m => <ProjectModule key={m.id} {...moduleProps} source={m} />)}
         </>,
       )}
+      </ModuleCellScope>
     </>
   );
 }
@@ -1890,6 +1914,13 @@ function Budget({
   return (
     <details className="sheet-block" open>
       <summary>Previsión de gastos e imprevistos · {month}</summary>
+      {!locked && <DailyHistory section={"budget:" + data.core.id + ":" + month}
+        label="Previsión de gastos" snapshot={draft} title={month + " · " + lines.length + " gastos"}
+        hint="Recupera los importes y las partidas del borrador. La aprobación se conserva por separado."
+        recover={copy => {
+          if (copy.basis !== initial.basis) throw new Error("La versión del presupuesto cambió.");
+          change({...copy,approved:initial.approved});
+        }} />}
       {warning && <p role="alert">{warning}</p>}
       {dirty && (
         <div className="sheet-tools">
@@ -2050,6 +2081,10 @@ function EditAssignment({
   return (
     <div className="sheet-fields sheet-edit">
       <strong>{item.personName}</strong>
+      <DailyHistory section={"assignment:" + data.core.id + ":" + item.id} label="Asignación"
+        title={item.personName + " · " + draft.hours + " h"}
+        snapshot={{notes:draft.notes,hours:draft.hours,rate:draft.hourlyPay}}
+        recover={copy => setDraft({...draft,notes:copy.notes,...(tracked ? {} : {hours:copy.hours,hourlyPay:copy.rate})})} />
       <label>
         Actividad puntual
         <input value={draft.notes} onChange={(e) => setDraft({ ...draft, notes: e.target.value })} />
@@ -2261,6 +2296,15 @@ function NewActivities({
     <div className="sheet-block">
       <div className="sheet-tools">
         <h3>Distribuir actividades y horas</h3>
+        <DailyHistory section={"work:" + data.core.id + ":" + month + ":" + orderId} label="Distribución de actividades"
+          title={month + " · " + lines.length + " filas"} snapshot={dirty ? draft : null}
+          hint="Revisa las fechas, las personas y las horas antes de guardar."
+          recover={copy => {
+            if (copy.lines.some(row => data.assignments.some(item => item.id === row.id) ||
+              data.activities.some(item => item.id === row.newActivityId)))
+              throw new Error("Esta distribución ya se guardó. Revisa las actividades actuales.");
+            change(copy);
+          }} />
         <label>
           Tipo en agenda
           <select

@@ -1,5 +1,25 @@
 # Datos del proyecto y formatos oficiales
 
+## Módulos personalizados
+
+Cada módulo auxiliar se guarda en `projectData.modules` del expediente, con identidad, versión, acceso, título, descripción, columnas y filas. Se usa el comando `project_data` con campo `modules`, identificador, `expectedVersion` y el módulo actualizado. La creación parte de versión 0 y guarda la 1. La eliminación envía un valor nulo. La comparación de conflictos se hace por identificador de módulo y sigue vigente la revisión del expediente. La función `technical-workflow` debe incorporar las reglas compartidas antes de activar la web. El cambio usa el JSON del proyecto y el gateway de Gemini existente.
+
+Coordinación técnica puede modificar los módulos internos. Los módulos restringidos solo se entregan y admiten cambios de Dirección y Operaciones. La proyección del facilitador excluye ambos. Las expresiones admiten únicamente operaciones numéricas, comparaciones y funciones de la lista permitida en `technicalModules.ts`. Los valores calculados se derivan en cada lectura y se validan en el servidor. Las celdas de entrada se identifican por columna. Los módulos no forman parte de la liquidación ni de los formatos oficiales.
+
+Los límites son 60 módulos por proyecto, 32 columnas y 500 filas por módulo, 500 caracteres por fórmula y 2000 por celda. Rige además el límite total del expediente. Los borradores se separan por cuenta, perfil, proyecto y módulo en la pestaña. El orden y las dimensiones usan la misma distribución local de los cuadros actuales.
+
+Las operaciones persistentes se guardan en `rows[].formulas` por identificador de columna numérica o de moneda. Cada operación almacena una expresión con referencias indexadas y hasta 64 referencias a identificadores de fila y columna. Si se vincula otro módulo se incluye su identificador. La notación de pantalla se genera a partir de las posiciones actuales. La misma celda no puede contener simultáneamente un valor escrito y una fórmula. Las referencias se evalúan con el mismo intérprete restringido de las columnas. El servidor valida todas las operaciones del proyecto en cada cambio y bloquea dependencias circulares, rotas o con distinto nivel de acceso. No se guarda la instrucción de IA en la operación. El simulador usa el intérprete y sugerencias locales.
+
+## Historial diario de módulos
+
+La acción `module_history` de `technical-workflow` usa la migración `20261218000001_technical_module_history.sql`. Para activar el historial conectado se aplica primero esa migración, después la función y finalmente la web. La consulta proyecta las versiones anteriores de `technical_workflow_audit` del día actual en `America/Bogota`. No persiste un segundo historial en el servidor ni altera la auditoría. La RPC se reserva a `service_role`. La función toma la identidad de la sesión y la RPC exige cuenta activa, perfil interno autorizado, proyecto y autor del cambio. Solo se entrega el módulo solicitado después de verificar de nuevo el acceso y la fecha. El listado contiene metadatos.
+
+El navegador usa IndexedDB con separación por entorno, cuenta, perfil y proyecto. Al cambiar de fecha se purgan las copias locales y los metadatos anteriores. Si la pestaña estaba cerrada o suspendida, se limpian al volver a abrir o activar la aplicación. Las consultas vuelven a validar el día al recuperar. El guardado de un módulo existente, el descarte de borradores y la eliminación de una nota con texto requieren confirmar la copia temporal. No se pretende capturar cada tecla. Se documenta el uso en la guía operativa.
+
+La reposición compara identificadores de módulo, columna y fila. Conserva los valores actuales, respeta tipos y acceso, valida dependencias y guarda con el control normal de versiones. Las copias recuperadas reciben identificadores nuevos. Una copia con vínculos rotos debe corregirse antes de guardar.
+
+## Formatos oficiales
+
 Los seis formatos definen los datos y la operación del proyecto. Los archivos exportados se obtienen de esos registros. La implementación anterior trataba una parte como documentos y simuladores independientes; ese enfoque se corrigió.
 
 | Base oficial | Datos y operación dentro del proyecto |

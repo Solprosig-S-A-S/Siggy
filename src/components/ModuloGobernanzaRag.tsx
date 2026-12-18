@@ -1,3 +1,5 @@
+import { DailyHistory } from "./DailyHistory";
+import { protectEditor } from "../services/moduleHistory";
 import { appStorage as localStorage } from "../lib/accountStorage";
 // ========================================================================================
 // MÓDULO 8: GOBERNANZA ESTRATÉGICA DE LA DIRECCIÓN (MOTOR RAG, INVENTARIO TECH & LOGÍSTICA IA)
@@ -72,13 +74,17 @@ export const ModuloGobernanzaRag: React.FC<ModuloGobernanzaRagProps> = ({
     }
   };
 
-  const handleDeleteDoc = (id: string) => {
+  const handleDeleteDoc = async (id: string) => {
     try {
-      const filtered = knowledgeDocs.filter((d) => d.id !== id);
+      const doc = getLocalKnowledgeBase().find(row => row.id === id);
+      if (!doc) throw new Error("Este ejemplo ya no está disponible.");
+      await protectEditor("knowledge",doc.nombreArchivo,doc);
+      const filtered = getLocalKnowledgeBase().filter(row => row.id !== id);
       localStorage.setItem("siggy_sst_knowledge_base", JSON.stringify(filtered));
       setKnowledgeDocs(filtered);
-    } catch {
-      // Ignore
+      setIngestStatus({tone:"safe",text:"Ejemplo retirado. Puedes recuperarlo en Historial de hoy."});
+    } catch (cause) {
+      setIngestStatus({tone:"danger",text:cause instanceof Error ? cause.message : "No se pudo retirar el ejemplo."});
     }
   };
 
@@ -132,6 +138,16 @@ export const ModuloGobernanzaRag: React.FC<ModuloGobernanzaRagProps> = ({
       {/* VISTA 3: RAG MEMORIA & ENTRENAMIENTO */}
       {activeTab === "RAG_MEMORIA" && (
         <div>
+          <DailyHistory<KnowledgeDocument> section="knowledge" label="Memoria IA" disabled={isIngestingFile}
+            hint="Recupera el resumen y el texto extraído del ejemplo."
+            recover={doc => {
+              const current = getLocalKnowledgeBase();
+              if (current.some(row => row.id === doc.id)) throw new Error("El ejemplo ya está en la memoria.");
+              const next = [doc,...current];
+              localStorage.setItem("siggy_sst_knowledge_base",JSON.stringify(next));
+              setKnowledgeDocs(next);
+              setIngestStatus(null);
+            }} />
           {/* TARJETAS DE MÉTRICAS KPI */}
           <div className="grid-two-columns" style={{ marginBottom: 18 }}>
             <div className="kpi-metric-box">

@@ -1,3 +1,5 @@
+import { validateModules, type ModuleChange, type TechnicalModule } from "./technicalModules.ts";
+
 /** Operational project data. Official files are projections of these records. */
 export interface TechnicalProjectControl {
   valorAntesIva: number; aplicaIva19: boolean; retencionPct?: number;
@@ -21,6 +23,7 @@ export interface TechnicalOfferRow {
   totalQuantity: number; observation: string;
 }
 export interface TechnicalProjectData {
+  modules?: TechnicalModule[];
   quotationPricing?: { base: number; ivaPct: number };
   control?: TechnicalProjectControl;
   priorInformation?: TechnicalPriorInformation;
@@ -29,12 +32,14 @@ export interface TechnicalProjectData {
 export type TechnicalProjectDataCommand = {
   type: "project_data";
 } & (
+  | ModuleChange
   | { field: "control"; value: TechnicalProjectControl }
   | { field: "priorInformation"; value: TechnicalPriorInformation }
   | { field: "offer"; value: TechnicalOfferRow[] }
 );
 export function validateTechnicalProjectData(data: TechnicalProjectData | undefined) {
   if (!data) return;
+  if (data.modules !== undefined) validateModules(data.modules);
   const check = (ok: boolean, label: string) => { if (!ok) throw new Error(`Revisa ${label} del proyecto.`); };
   if (data.control) {
     const c = data.control;

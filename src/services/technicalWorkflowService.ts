@@ -171,6 +171,16 @@ async function request<T>(body: Record<string, unknown>): Promise<T> {
   if (data?.message) throw new Error(data.message);
   return data as T;
 }
+export async function readModuleHistory(workspaceId: string, entry?: string) {
+  if (technicalSimulation) return [];
+  const guard = captureAccountGuard();
+  const result = await request<{ entries: import("./moduleHistory").HistoryEntry[] }>({
+    action: "module_history", workspaceId, entry,
+  });
+  guard();
+  return result.entries;
+}
+
 async function loadTechnicalCollection<
   T extends { revision: number; cloudRevision: number; pending: unknown },
 >(

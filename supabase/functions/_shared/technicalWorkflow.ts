@@ -5,6 +5,7 @@ import type { TechnicalRecordSection } from "./technicalRecordData.ts";
 import type { MapLocation } from "./location.ts";
 import { hasCoordinates } from "./location.ts";
 import { validateTechnicalProjectData } from "./technicalProjectData.ts";
+import { updateModules } from "./technicalModules.ts";
 import { validateTechnicalRecordData } from "./technicalRecordData.ts";
 import type { TechnicalRecordRows } from "./technicalRecordData.ts";
 import type { TechnicalProjectData, TechnicalProjectDataCommand } from "./technicalProjectData.ts";
@@ -1377,6 +1378,11 @@ export function applyTechnicalCommand(
   let formalizedOrder: string | undefined;
   switch (command.type) {
     case "project_data":
+      if (command.field === "modules") {
+        const modules = updateModules(data.projectData?.modules ?? [], command, finance);
+        data.projectData = { ...data.projectData, modules };
+        break;
+      }
       requireCondition(command.field !== "control" || finance, "El control financiero corresponde a Dirección u Operaciones.");
       requireCondition(["control", "priorInformation", "offer"].includes(command.field), "Dato de proyecto no admitido.");
       requireCondition(command.value && typeof command.value === "object", "Diligencia los datos del proyecto antes de guardar.");
@@ -2572,6 +2578,11 @@ export function projectTechnicalWorkspace(
   actor: TechnicalActor,
 ): TechnicalWorkspace {
   const copy: TechnicalWorkspace = JSON.parse(JSON.stringify(data));
+  if (copy.projectData?.modules) {
+    if (!canManageTechnical(actor)) delete copy.projectData.modules;
+    else if (!canManageTechnicalFinance(actor))
+      copy.projectData.modules = copy.projectData.modules.filter(m => !m.restricted);
+  }
   if (!canManageTechnicalFinance(actor)) {
     if (copy.projectData) { delete copy.projectData.control; delete copy.projectData.quotationPricing; }
     for (const period of copy.periods) {

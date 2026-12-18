@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import { appStorage, captureAccountGuard } from "../lib/accountStorage";
 import { SheetDialog } from "./SheetDialog";
+import { protectChange,historyWarning } from "../services/moduleHistory";
 
 type Box = { x: number; y: number; w: number; h: number };
 type Layout = {
@@ -106,12 +107,12 @@ function move(layout: Layout, id: string, resize: boolean, dx: number, dy: numbe
   return { ...layout, visible, boxes };
 }
 
-function readLayout(key: string, defaults: Layout, panels: Panel[]): Layout {
+function readLayout(key: string, defaults: Layout, panels: Panel[], current?: Layout): Layout {
   try {
-    const raw = appStorage.getItem(key);
-    if (!raw) return defaults;
-    const stored: Layout & { version?: number } = JSON.parse(raw);
-    const { visible, boxes, notes, slots, parked } = stored;
+    const raw = current ? null : appStorage.getItem(key);
+    if (!current && !raw) return defaults;
+    const stored: Layout & { version?: number } = current ? { ...current, version: 2 } : JSON.parse(raw!);
+    const { visible, boxes, notes, parked } = stored;
     if (!Array.isArray(visible) || !notes || new Set(visible).size !== visible.length) return defaults;
     const valid = new Set(panels.map((p) => p.id));
     for (const [id, text] of Object.entries(notes)) {
@@ -119,10 +120,10 @@ function readLayout(key: string, defaults: Layout, panels: Panel[]): Layout {
       valid.add(id);
     }
     const order = visible.filter((id) => valid.has(id));
+    const slots = Array.isArray(stored.slots) ? stored.slots.filter(id => valid.has(id)) : undefined;
     const result: Layout = { visible: order, boxes: {}, notes };
     if (
       Array.isArray(slots) &&
-      slots.every((id) => valid.has(id)) &&
       new Set(slots).size === slots.length &&
       order.every((id) => slots.includes(id))
     ) {
@@ -134,8 +135,10 @@ function readLayout(key: string, defaults: Layout, panels: Panel[]): Layout {
       );
     }
     // Existing workbooks keep their exact positions. Append the new project tables once.
-    const additions = stored.version === 2 ? [] : defaults.visible.filter((id) =>
-      ["pdt", "distribution", "followup"].includes(id) && !order.includes(id));
+    const additions = defaults.visible.filter(id => !order.includes(id) && (
+      (id.startsWith("module-") && !result.slots?.includes(id)) ||
+      (stored.version !== 2 && ["pdt", "distribution", "followup"].includes(id))
+    ));
     result.visible = [...order, ...additions];
     if (result.slots) result.slots = [...result.slots, ...additions.filter((id) => !result.slots!.includes(id))];
     // A missing rectangle in an older layout must never hide notes or reset the order.
@@ -164,11 +167,19 @@ export function useSheetBoard(
   primary: readonly Panel[],
   extras: Panel[],
   touring: boolean,
+  modules: Panel[],
+  createModule?: () => void,
 ) {
   const key = "technical-board:v1:" + project;
-  const defaults: Layout = { visible: primary.map((p) => p.id), boxes: {}, notes: {} };
+  const defaults: Layout = { visible: [...primary, ...modules].map((p) => p.id), boxes: {}, notes: {} };
+  const available = [...primary, ...extras, ...modules];
+  const ids = modules.map(m => m.id).join(",");
+  const [known, setKnown] = useState(ids);
   const [guard] = useState(() => captureAccountGuard());
-  const [layout, setLayout] = useState(() => readLayout(key, defaults, [...primary, ...extras]));
+  const noteStarted = useRef("");
+  const [deletingNote,setDeletingNote] = useState("");
+  const [stored, setLayout] = useState(() => readLayout(key, defaults, available));
+  const layout = known === ids ? stored : readLayout(key, defaults, available, stored);
   const persisted = useRef<string | null | undefined>(undefined);
   if (persisted.current === undefined) {
     try {
@@ -185,12 +196,19 @@ export function useSheetBoard(
   const [warning, setWarning] = useState("");
   const matrix = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
+  // A project update can add/remove panels independently of the personal layout.
+  if (known !== ids) {
+    setKnown(ids);
+    setLayout(layout);
+    undo.current = [];
+    redo.current = [];
+    gesture.current = null;
+  }
   const panels = [
-    ...primary,
-    ...extras,
+    ...available,
     ...Object.keys(layout.notes).map((id, i) => ({ id, label: "Nota " + (i + 1) })),
   ];
-  const shown = touring ? defaults.visible : layout.visible;
+  const shown = touring ? primary.map(p => p.id) : layout.visible;
   const full = complete && !touring && !editing;
   const positioned = Object.keys(layout.boxes).length > 0;
   const custom = !touring && !full && positioned;
@@ -252,11 +270,11 @@ export function useSheetBoard(
     }
     return { ...layout, boxes };
   }
-  function add(id: string) {
+  function add(id: string, text = "") {
     const notes = { ...layout.notes };
     if (id === "note") {
       id = "note-" + crypto.randomUUID();
-      notes[id] = "";
+      notes[id] = text;
     }
     const slots = slotOrder(layout);
     if (!slots.includes(id)) slots.push(id);
@@ -283,14 +301,27 @@ export function useSheetBoard(
     setEditing(true);
     requestAnimationFrame(() => document.getElementById(prefix + id)?.scrollIntoView({ block: "center" }));
   }
-  function remove(id: string, erase = false) {
+  async function remove(id: string, erase = false) {
     const boxes = { ...layout.boxes };
     const notes = { ...layout.notes };
     const slots = slotOrder(layout).filter((key) => !erase || key !== id);
     const parked = { ...layout.parked };
     if (!erase && boxes[id]) parked[id] = boxes[id];
     if (erase) {
-      if (notes[id] && !window.confirm("¿Eliminar definitivamente esta nota de este navegador?")) return;
+      if (notes[id]) {
+        if (deletingNote || !window.confirm("¿Eliminar esta nota? Podrás recuperarla en Historial de hoy hasta medianoche en Cartagena.")) return;
+        const version = persisted.current;
+        setDeletingNote(id);
+        try {
+          await protectChange(project,"Nota eliminada",notes[id]);
+          guard();
+          if (version !== persisted.current || appStorage.getItem(key) !== version) {
+            setWarning("La hoja cambió. Revisa la nota antes de volver a eliminarla.");
+            return;
+          }
+        } catch { setWarning(historyWarning + " La nota se conserva."); return; }
+        finally { setDeletingNote(""); }
+      }
       delete notes[id];
       undo.current = [];
       redo.current = [];
@@ -348,6 +379,11 @@ export function useSheetBoard(
   }
   const hidden = panels.filter((p) => !layout.visible.includes(p.id));
   return {
+    restoreNote: (text:string) => {
+      guard();
+      if (appStorage.getItem(key) !== persisted.current) throw new Error("Recarga la hoja antes de recuperar la nota.");
+      add("note",text);
+    },
     sections: shown.map((id) => panels.find((panel) => panel.id === id)!),
     actions: !touring && (
       <>
@@ -398,6 +434,12 @@ export function useSheetBoard(
                 Elige un cuadro para esta hoja. Los datos del proyecto se actualizan con el mes seleccionado.
               </p>
               <div className="sheet-tools">
+                {createModule && (
+                  <button type="button" className="sheet-primary" onClick={() => {
+                    setAdding(false);
+                    createModule();
+                  }}>Crear módulo personalizado</button>
+                )}
                 {hidden.map(({ id, label }) => (
                   <button type="button" key={id} onClick={() => add(id)}>
                     {label}
@@ -437,10 +479,11 @@ export function useSheetBoard(
                 const order = shown.indexOf(id);
                 if (order < 0 && i >= primary.length) return null;
                 const box = custom && layout.boxes[id];
-                const standard = shown.length === primary.length && shown.every((key, n) => key === primary[n].id);
+                const standard = primary.every((panel, n) => shown[n] === panel.id) &&
+                  shown.slice(primary.length).every(key => key.startsWith("module-"));
                 const remaining = shown.length - order;
                 const pairs = shown.length % 3 === 1 ? 4 : shown.length % 3;
-                const span = standard ? (id === "pdt" ? 12 : order <= 2 ? 4 : 6) : remaining <= pairs ? 6 : 4;
+                const span = standard ? (id === "pdt" || id.startsWith("module-") ? 12 : order <= 2 ? 4 : 6) : remaining <= pairs ? 6 : 4;
                 const style = {
                   order,
                   "--span": full || shown.length === 1 ? 12 : span,
@@ -472,11 +515,11 @@ export function useSheetBoard(
                         </button>
                         <button
                           type="button"
-                          aria-label={"Quitar " + label}
+                          aria-label={(id.startsWith("module-") ? "Ocultar " : "Quitar ") + label}
                           title="Quitar de la vista"
                           onClick={() => remove(id)}
                         >
-                          Quitar
+                          {id.startsWith("module-") ? "Ocultar" : "Quitar"}
                         </button>
                         <button
                           type="button"
@@ -494,12 +537,19 @@ export function useSheetBoard(
                         <textarea
                           aria-label={label}
                           value={layout.notes[id]}
+                          disabled={deletingNote === id}
+                          onFocus={() => { noteStarted.current = layout.notes[id]; }}
                           maxLength={4000}
-                          onChange={(e) =>
-                            save({ ...layout, notes: { ...layout.notes, [id]: e.target.value } })
-                          }
+                          onChange={(e) => {
+                            const previous = noteStarted.current || (!e.target.value ? layout.notes[id] : "");
+                            if (previous) {
+                              noteStarted.current = "";
+                              void protectChange(project,"Texto de nota anterior",previous).catch(() => setWarning(historyWarning));
+                            }
+                            save({ ...layout, notes: { ...layout.notes, [id]: e.target.value } });
+                          }}
                         />
-                        <button type="button" onClick={() => remove(id, true)}>
+                        <button type="button" disabled={!!deletingNote} onClick={() => remove(id, true)}>
                           Eliminar nota
                         </button>
                       </section>

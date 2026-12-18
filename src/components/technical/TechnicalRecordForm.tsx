@@ -1,3 +1,4 @@
+import { DailyHistory } from "../DailyHistory";
 import type { TechnicalReport } from "../../services/technicalWorkflowService";
 import { canManageTechnical, technicalReportTeam, weeklyVisits } from "../../services/technicalWorkflowService";
 import { useTechnicalDialog } from "./useTechnicalDialog";
@@ -99,15 +100,14 @@ export function TechnicalRecordForm({
         ].some((rows) => rows.some((row) => row.id === initial.id)),
     );
   const draftKey = `technical-form:${actor.id}:${actor.role}:${data?.core.id || "standalone"}:${kind}:${draftScope || (existing ? String(initial.id) : String(initial.quoteId || "new"))}`;
+  const sourceFingerprint = JSON.stringify(existing ? initial : { ...initial, id: undefined });
   const draft = useTechnicalFormDraft(
     draftKey,
     {
       item,
       repeatUntil,
       weekdays,
-      sourceFingerprint: JSON.stringify(
-        existing ? initial : { ...initial, id: undefined },
-      ),
+      sourceFingerprint,
     },
     (value) => {
       setItem(value.item);
@@ -566,6 +566,16 @@ export function TechnicalRecordForm({
         }}>
           <div className="technical-form-draft" role="status">
             <p>{draft.message}</p>
+            <DailyHistory section={draftKey} label="Formulario técnico"
+              title={String(item.title || item.reference || item.company || "Registro técnico")}
+              disabled={!draft.ready || !!draft.candidate || busy || uploading}
+              snapshot={draft.ready && !draft.candidate ? {item,repeatUntil,weekdays,sourceFingerprint} : null}
+              hint="Abre la información como borrador del mismo formulario. Revisa los soportes y los datos antes de guardar."
+              recover={copy => {
+                if (copy.sourceFingerprint !== sourceFingerprint) throw new Error("El registro de origen cambió. Revisa la versión actual.");
+                setItem({...copy.item,id:initial.id});
+                setRepeatUntil(copy.repeatUntil); setWeekdays(copy.weekdays);
+              }} />
             {draft.candidate && (
               <>
                 {draft.choices.length > 1 && (

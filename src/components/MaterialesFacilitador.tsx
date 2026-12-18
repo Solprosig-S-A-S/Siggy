@@ -1,3 +1,4 @@
+import { DailyHistory } from "./DailyHistory";
 import React, { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../lib/errors";
 import { bogotaDate, type LudicaCalendarEvent } from "../services/ludicaCalendarService";
@@ -103,6 +104,16 @@ function MaterialesActividad({ eventId, nombre, canRequest }: { eventId: string;
 
   return <>
     <button type="button" className="action-btn-outline" disabled={loading || busy} onClick={() => { setError(""); setRefresh(value => value + 1); }}>Actualizar materiales</button>
+    {data && canRequest && <DailyHistory section={"supplies:" + eventId} label="Solicitud de materiales"
+      title={items.length + " materiales · " + (reason || manual || "Solicitud")} disabled={busy || loading}
+      hint="Revisa el borrador antes de enviar la solicitud."
+      snapshot={items.length || reason || manual || sku ? {items,reason,sku,manual,quantity} : null}
+      recover={copy => {
+        if (copy.items.some(item => item.sku !== "SOL-EXT" && !data.catalogo.some(row => row.sku === item.sku)))
+          throw new Error("Hay materiales que ya no están en el catálogo.");
+        setItems(copy.items); setReason(copy.reason); setSku(copy.sku); setManual(copy.manual);
+        setQuantity(copy.quantity); setStatus("");
+      }} />}
     {loading && <p role="status">Consultando materiales…</p>}
     {error && <p role="alert" className="technical-error">{error}</p>}
     {status && <p role="status">{status}</p>}

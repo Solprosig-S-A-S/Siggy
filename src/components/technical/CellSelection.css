@@ -1,0 +1,126 @@
+/* The same reference uses the same tone in the editor legend and the picker. */
+.service-book [data-tone="0"] { --ref: #265eb1; }
+.service-book [data-tone="1"] { --ref: #7645a6; }
+.service-book [data-tone="2"] { --ref: #a6540b; }
+.service-book [data-tone="3"] { --ref: #ab3563; }
+.service-book [data-tone="4"] { --ref: #096b85; }
+.service-book [data-tone="result"] { --ref: #116d63; }
+.service-book [data-tone="error"] { --ref: #a63625; }
+.service-book .sheet-dialog > header:has(> :is(.pm-active-bar, .pm-formula-refs)) {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.service-book .sheet-dialog > header:has(> :is(.pm-active-bar, .pm-formula-refs)) h3 {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.pm-active-bar,
+.pm-formula-refs,
+.pm-formula-refs > div {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-basis: 100%;
+}
+.pm-active-bar {
+  height: 36px;
+  padding: 3px 8px;
+  color: var(--ink-primary);
+  background: var(--paper);
+  border-bottom: 1px solid var(--worksheet-grid);
+  overflow: hidden;
+}
+.pm-active-bar > :is(strong, span, small, code),
+.pm-formula-refs [data-tone] span {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.pm-active-bar > strong { flex: 0 0 auto; max-width: 48%; }
+.pm-active-bar .pm-active-module {
+  border-left: 1px solid var(--grid);
+  padding-left: 9px;
+  color: var(--ink-secondary, inherit);
+  font-size: 12px;
+}
+.pm-active-bar .pm-origin-code { color: #265eb1; font-weight: 650; flex-shrink: 0; }
+.pm-active-bar code { margin-left: auto; min-width: 14%; padding-inline: 6px; }
+.pm-active-bar b,
+.pm-formula-refs b {
+  display: inline-flex;
+  justify-content: center;
+  flex: none;
+  padding: 4px 8px;
+  min-width: 45px;
+  border-radius: 5px;
+  color: white;
+  background: var(--ref);
+  font: 700 13px/1.3 Consolas, monospace;
+}
+.project-module .pm-grid th[data-current],
+.project-module .pm-grid th[data-current] :is(.pm-handle,.pm-column-code) {
+  background: #116d63;
+  color: white;
+}
+.project-module .pm-grid th[data-current] button.pm-handle { width: 100%; }
+.project-module .pm-grid td[data-current] {
+  position: relative;
+  background: var(--worksheet-heading);
+}
+.project-module .pm-grid td[data-current]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px #116d63;
+}
+.project-module .pm-grid td[data-current] .pm-cell > :not(.pm-cell-grip) { background: transparent; }
+.project-module .pm-grid .pm-cell > :disabled { pointer-events: none; }
+.pm-grid.pm-picking .pm-cell:has([aria-pressed="true"]) {
+  outline-color: #265eb1;
+  background: color-mix(in srgb, #265eb1 12%, var(--paper));
+}
+.pm-grid.pm-picking td[data-current]:has([aria-pressed="true"])::after { box-shadow: inset 0 0 0 2px #265eb1; }
+.pm-cell-menu .pm-cell-pair > div:first-child { background: color-mix(in srgb, #265eb1 10%, var(--paper)); }
+.pm-cell-menu .pm-cell-pair > div:first-child small { color: color-mix(in srgb, #265eb1 82%, var(--ink-primary)); }
+.pm-cell-menu .pm-cell-pair small { font-size: 12px; }
+.pm-formula-refs > div {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-block: 3px;
+}
+.pm-formula-refs [data-tone] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  max-width: 100%;
+  padding-right: 7px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ref) 11%, var(--paper));
+}
+.pm-formula-refs > [data-tone="result"] { max-width: 36%; }
+.pm-formula-refs [data-selected] { box-shadow: inset 0 0 0 1.5px var(--ref); }
+.service-sheet .pm-picker td button[data-tone] {
+  background: color-mix(in srgb, var(--ref) 12%, var(--paper));
+  box-shadow: inset 0 -3px var(--ref);
+}
+.service-sheet .pm-picker td button[data-tone] small {
+  color: color-mix(in srgb, var(--ref) 78%, var(--ink-primary));
+  font-weight: 750;
+}
+.service-sheet .pm-picker td button[data-tone]:is(:hover,[data-selected]) { box-shadow: inset 0 0 0 2px var(--ref); }
+@media (max-width: 520px) {
+  .pm-active-bar { padding-inline: 4px; gap: 5px; font-size: 12px; }
+  .pm-active-bar > strong { max-width: 46%; }
+  .pm-active-bar .pm-active-module { padding-left: 5px; }
+  .pm-active-bar:has(.pm-origin-code) .pm-active-module { display: none; }
+  .pm-formula-refs { font-size: 12px; }
+  .pm-formula-refs > [data-tone="result"] { padding: 0; }
+  .pm-formula-refs > [data-tone="result"] span { display: none; }
+}

@@ -1,4 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { DailyHistory } from "./components/DailyHistory";
+import { protectEditor } from "./services/moduleHistory";
+import { getSupabaseClient } from "./lib/supabase";
 import { proposalFingerprint } from "./services/proposalDocumentService";
 import { hasCoordinates, MapLocation, normalizeMapLocation } from "../supabase/functions/_shared/location.ts";
 import { AuthenticatedIdentity } from "./services/authService";
@@ -303,14 +306,15 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     municipioZona, activityLocation, costoTransporteCustom, duracionHoras, requiereInsumos, selectedFacilitadorId, consecutivoActual, generationOptions, quoteBudget, requestedQuoteRows,
   }, proposal: { aiSynthesizedDinamicaId, aiSynthesizedTitle, aiSynthesizedObjective, aiSynthesizedTimeline, proposalImages, documentLayout,
     proposalSpecificObjectives, proposalImpact, proposalLegalReference, proposalRequirements, customMethodologicalNotes } };
-  const { ready: workspaceReady, status: draftSaveStatus } = useWorkspaceDraft(workspaceSnapshot, saved => {
+  const applyWorkspace = (saved:WorkspaceDraft) => {
         const p = saved.parameters, d = saved.proposal;
         setCanal(p.canal); setNombreArl(p.nombreArl || (p.canal === "ARL_SURA" ? "ARL SURA" : "")); setEmpresaNombre(p.empresaNombre); setEmpresaNit(p.empresaNit);
         setContactoEmail(p.contactoEmail); setGestorSuraEmail(p.gestorSuraEmail);
         setTipoActividad(p.tipoActividad); setTematicaSst(p.tematicaSst); setAforoPersonas(p.aforoPersonas);
         setEspacio(p.espacio); setMunicipioZona(p.municipioZona); setActivityLocation(normalizeMapLocation(p.activityLocation)); setCostoTransporteCustom(p.costoTransporteCustom);
         setDuracionHoras(p.duracionHoras); setRequiereInsumos(p.requiereInsumos); setSelectedFacilitadorId(p.selectedFacilitadorId);
-        if (canSeeEconomics(currentRole, currentLine)) setQuoteBudget(p.quoteBudget ?? null);
+        const line = p.tipoActividad === "LUDICA" ? "LUDICA_VIVENCIAL" : p.tipoActividad === "NO_LUDICA" ? "TECNICA_HIGIENE" : "MIXTA";
+        setQuoteBudget(canSeeEconomics(currentRole, line) ? p.quoteBudget ?? null : null);
         setRequestedQuoteRows(p.requestedQuoteRows ?? []);
         setConsecutivoActual(p.consecutivoActual); setGenerationOptions(p.generationOptions);
         setAiSynthesizedDinamicaId(d.aiSynthesizedDinamicaId); setAiSynthesizedTitle(d.aiSynthesizedTitle);
@@ -319,7 +323,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         setProposalImages(d.proposalImages || []); setProposalSpecificObjectives(d.proposalSpecificObjectives || []);
         setProposalImpact(d.proposalImpact || ""); setProposalLegalReference(d.proposalLegalReference);
         setProposalRequirements(d.proposalRequirements); setCustomMethodologicalNotes(d.customMethodologicalNotes || "");
-  }, assertAccount);
+  };
+  const { ready: workspaceReady, status: draftSaveStatus } = useWorkspaceDraft(workspaceSnapshot, applyWorkspace, assertAccount);
 
   useEffect(() => {
     const cfg = getRuntimeConfig();
@@ -722,13 +727,28 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   );
 
   // Cargar / Reabrir cualquier cotización histórica o de lote en el Cotizador Tri-Panel
+  type QuoteCopy = { quote:CotizacionGuardadaRecord } | { draft:WorkspaceDraft; materials:typeof aiSynthesizedMateriales;
+    equipment:boolean; type:TipoTecnologia; count:number };
+  const quoteCopy:QuoteCopy = {draft:workspaceSnapshot,materials:aiSynthesizedMateriales,
+    equipment:requiereEquiposTech,type:tipoEquipoTech,count:cantidadEquiposTech};
   const deletingQuote = useRef(false);
   const deleteQuotationDraft = async (code: string): Promise<boolean> => {
     if (isRunningPipeline || deletingQuote.current) return false;
-    if (!window.confirm(`¿Eliminar el borrador ${code}? Esta acción es definitiva.`)) return false;
+    if (!window.confirm(`¿Eliminar el borrador ${code}? Podrás abrir una copia en Historial de hoy.`)) return false;
     deletingQuote.current = true;
     const guard = captureAccountGuard();
     try {
+      let quote = cotizacionesGuardadas.find(row => row.codigo_consecutivo === code);
+      if (!quote) {
+        const result = await getSupabaseClient()?.rpc("open_quotation_version",{p_code:code});
+        guard();
+        if (result && !result.error) quote = result.data;
+      }
+      if (!quote || quote.codigo_consecutivo !== code || quote.estado !== "BORRADOR_IA")
+        throw new Error("No se pudo proteger esta versión. Actualiza el cotizador antes de eliminarla.");
+      requireLine(quote.linea_operativa);
+      await protectEditor<QuoteCopy>("quotation",code + " · " + quote.empresa_nombre,{quote});
+      guard();
       await SupabaseEnterpriseRepository.deleteQuotationDraft(code);
       guard();
       if (consecutivoActual === code) startNewQuote();
@@ -2217,6 +2237,36 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
       {activeModule === "COTIZADOR_TRI_PANEL" && canAccessModule(currentRole, "COTIZADOR_TRI_PANEL") && (
         <CotizadorTriPanel
+          dailyHistory={
+            <DailyHistory<QuoteCopy> section="quotation" label="Cotizaciones y propuestas"
+              title={[consecutivoActual || "Borrador",empresaNombre || tematicaSst].filter(Boolean).join(" · ")}
+              hint="Se abre como borrador nuevo. Revisa el presupuesto y guarda la copia para darle un consecutivo propio."
+              disabled={!workspaceReady || isRunningPipeline}
+              snapshot={workspaceReady && !quoteArchived && (consecutivoActual || empresaNombre || tematicaSst || quoteBudget || requestedQuoteRows.length || aiSynthesizedTitle || customMethodologicalNotes || proposalImages.length) ? quoteCopy : null}
+              recover={copy => {
+                if (deletingQuote.current) throw new Error("Espera a que termine la eliminación.");
+                if ("quote" in copy) {
+                  requireLine(copy.quote.linea_operativa);
+                  if (copy.quote.estado !== "BORRADOR_IA") throw new Error("Solo puedes recuperar borradores.");
+                  startNewQuote();
+                  handleLoadSavedQuoteIntoTriPanel(copy.quote);
+                } else {
+                  const p = copy.draft.parameters;
+                  requireLine(p.tipoActividad === "LUDICA" ? "LUDICA_VIVENCIAL" : p.tipoActividad === "NO_LUDICA" ? "TECNICA_HIGIENE" : "MIXTA");
+                  startNewQuote();
+                  applyWorkspace(copy.draft);
+                  setAiSynthesizedMateriales(copy.materials);
+                  setRequiereEquiposTech(copy.equipment);
+                  setTipoEquipoTech(copy.type);
+                  setCantidadEquiposTech(copy.count);
+                }
+                setConsecutivoActual("");
+                setCotizacionEstado("BORRADOR_IA");
+                setSha256FirewallHash("");
+                setQuoteBudget(previous => previous ? {...previous,reviewed:false} : null);
+                setOperationBanner({tone:"warning",text:"Copia recuperada. Revisa los importes y guarda el borrador como una cotización nueva."});
+              }} />
+          }
           clientSession={clientSession}
           currentRole={currentRole}
           consecutivoActual={consecutivoActual}

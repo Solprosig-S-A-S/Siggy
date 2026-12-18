@@ -148,6 +148,66 @@ const uuid = () => crypto.randomUUID();
       );
     };
     await session(admin, "service_role");
+    await db.exec("ALTER TABLE public.cuentas_cobro_facilitadores ADD COLUMN archivos_purgados boolean NOT NULL DEFAULT false, ADD COLUMN fecha_purga timestamptz");
+    await db.exec(fs.readFileSync("supabase/migrations/20261218000002_billing_daily_recovery.sql","utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261218000003_billing_calendar_overlap.sql","utf8"));
+    await db.exec(`INSERT INTO public.cuentas_cobro_facilitadores(id,numero_consecutivo,facilitador_id,periodo_mes_anio,
+      estado,total_liquidado,creado_en,soporte_cuenta_cobro_url,soporte_pila_url,archivos_adjuntos)
+      VALUES ('daily','daily','demo','2025-01','PAGADA',350,now()-interval '100 days','ref','pila','["file"]'),
+        ('not-paid','not-paid','demo','2025-01','APROBADA',350,now()-interval '100 days','ref','pila','[]')`);
+    const retention = (action,copy=null) => db.query("SELECT public.billing_retention_today($1,90,$2) result",[action,copy]).then(r=>r.rows[0].result);
+    await session(admin,"authenticated");
+    assert.equal((await retention("simulate")).cuentas_afectadas,1);
+    assert.deepEqual(await retention("list"),[]);
+    assert.equal((await retention("purge")).cuentas_afectadas,1);
+    const [copy] = await retention("list");
+    assert.deepEqual(Object.keys(copy).sort(),["at","id","number"]);
+    assert.equal((await retention("purge")).cuentas_afectadas,0);
+    assert.equal((await db.query("SELECT has_table_privilege('authenticated','public.billing_support_recovery','SELECT') allowed")).rows[0].allowed,false);
+    await session(worker,"authenticated");
+    await assert.rejects(retention("restore",copy.id),/cuenta activa/);
+    await db.query("UPDATE public.app_user_access SET role='gerencia_general' WHERE user_id=$1",[worker]);
+    assert.deepEqual(await retention("list"),[]);
+    await assert.rejects(retention("restore",copy.id),/disponible/);
+    await db.query("UPDATE public.app_user_access SET role='facilitador_externo' WHERE user_id=$1",[worker]);
+    await session(admin,"authenticated");
+    await db.exec("UPDATE public.cuentas_cobro_facilitadores SET soporte_pila_url='new' WHERE id='daily'");
+    await assert.rejects(retention("restore",copy.id),/cambiaron/);
+    await db.exec("UPDATE public.cuentas_cobro_facilitadores SET soporte_pila_url=NULL WHERE id='daily'");
+    await retention("restore",copy.id);
+    await assert.rejects(retention("restore",copy.id),/disponible/);
+    assert.deepEqual((await db.query("SELECT estado,total_liquidado::int total,soporte_cuenta_cobro_url,soporte_pila_url,archivos_adjuntos FROM public.cuentas_cobro_facilitadores WHERE id='daily'")).rows[0],
+      {estado:"PAGADA",total:350,soporte_cuenta_cobro_url:"ref",soporte_pila_url:"pila",archivos_adjuntos:["file"]});
+    await retention("purge");
+    const [expired] = await retention("list");
+    await db.exec("UPDATE public.billing_support_recovery SET expires_at=now()-interval '1 second'");
+    await assert.rejects(retention("restore",expired.id),/disponible/);
+    assert.deepEqual(await retention("list"),[]);
+    assert.equal((await db.query("SELECT * FROM public.billing_support_recovery")).rows.length,0);
+    const eventId = uuid(), execution = uuid();
+    const portion = {evento_id:eventId, technical_execution_id:execution};
+    const whole = {event_id:eventId};
+    const submitCalendar = (id, who, items, state="RADICADA", period="2026-01", linked=null) =>
+      db.query(`INSERT INTO public.cuentas_cobro_facilitadores
+        (id,numero_consecutivo,facilitador_id,assigned_worker_id,periodo_mes_anio,estado,detalles_actividades)
+        VALUES ($1,$1,$2,$3,$4,$5,$6::jsonb)`,[id,who,linked,period,state,JSON.stringify(items)]);
+    await assert.rejects(submitCalendar("double",person,[portion,whole]), /ya figura/);
+    await assert.rejects(submitCalendar("wrong",person,[portion],"RADICADA","2026-01",admin), /no coinciden/);
+    await submitCalendar("portion",person,[portion],"RADICADA","2026-01",worker);
+    await submitCalendar("another",person,[{...portion,technical_execution_id:uuid()}]);
+    await submitCalendar("draft",person,[whole],"BORRADOR");
+    await db.query("UPDATE public.app_user_access SET role='admin_operaciones' WHERE user_id=$1",[admin]);
+    await assert.rejects(submitCalendar("legacy",worker,[whole],"RADICADA","2026-02"), /ya figura/);
+    await assert.rejects(submitCalendar("again",person,[portion]), /ya figura/);
+    await assert.rejects(db.exec("UPDATE public.cuentas_cobro_facilitadores SET estado='RADICADA' WHERE id='draft'"), /ya figura/);
+    await db.exec("UPDATE public.cuentas_cobro_facilitadores SET estado='RECHAZADA' WHERE id IN ('portion','another')");
+    await db.exec("UPDATE public.cuentas_cobro_facilitadores SET estado='RADICADA' WHERE id='draft'");
+    await assert.rejects(submitCalendar("again",worker,[portion]), /ya figura/);
+    await db.query("UPDATE public.app_user_access SET role='gerencia_general' WHERE user_id=$1",[admin]);
+    await session(admin,"service_role");
+    await db.exec("DELETE FROM public.cuentas_cobro_facilitadores WHERE id IN ('daily','not-paid','portion','another','draft')");
+    console.log("OK: cobro único por persona, visita y ejecución, también para Dirección y Operaciones.");
+    console.log("OK: retención, aislamiento y recuperación de soportes sin repetir pagos.");
     const location = {
       source: "map",
       latitude: 10.4,
@@ -236,6 +296,35 @@ const uuid = () => crypto.randomUUID();
       ).rows[0];
     await commit(data, 0, [event]);
     assert.equal((await current()).revision, 1);
+    // The recovery view must not expose the surrounding audit payload, previous days or other accounts.
+    await db.exec("BEGIN");
+    const moduleId = uuid();
+    const recovery = (user,rev=null,id=null) => db.query(
+      "SELECT public.technical_module_history($1,$2,$3,$4) AS entries",[project,user,rev,id]).then(r => r.rows[0].entries);
+    const before = JSON.stringify({secret:"excluded",projectData:{modules:[
+      {id:moduleId,title:"Prueba",rows:[],fields:[],restricted:false},
+      {id:uuid(),title:"Restringido",rows:[],fields:[],restricted:true}
+    ]}});
+    for (const [rev,user] of [[110,admin],[111,tech],[112,admin]]) {
+      await db.query(`INSERT INTO public.technical_workflow_audit
+        (workspace_id,revision,actor_id,actions,previous_payload,payload,recorded_at)
+        VALUES ($1,$2,$3,'[]',$4::jsonb,'{}',statement_timestamp() - $5::interval)`,
+        [project,rev,user,before,rev===112 ? "24 hours" : "0 hours"]);
+    }
+    const list = await recovery(admin);
+    assert.equal(list.length,2);
+    assert.ok(list.every(m=>m.source==="cloud" && !m.module && m.reason==="Módulo eliminado"));
+    assert.equal((await recovery(tech)).length,1);
+    assert.equal((await recovery(admin,111,moduleId)).length,0);
+    assert.equal((await recovery(admin,112,moduleId)).length,0);
+    const restored = await recovery(admin,110,moduleId);
+    assert.equal(restored[0].module.id,moduleId);
+    assert.ok(!JSON.stringify(restored).includes("excluded"));
+    assert.equal((await db.query("SELECT has_function_privilege('authenticated','public.technical_module_history(uuid,uuid,bigint,uuid)','EXECUTE') ok")).rows[0].ok,false);
+    await db.exec("SAVEPOINT blocked_history");
+    await assert.rejects(recovery(worker),/Historial no disponible/);
+    await db.exec("ROLLBACK TO blocked_history; ROLLBACK");
+    console.log("OK: historial diario por usuario, día, perfil y módulo sin exponer la auditoría.");
     assert.equal(
       (
         await db.query(

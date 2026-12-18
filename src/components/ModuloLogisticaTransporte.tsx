@@ -1,3 +1,4 @@
+import { DailyHistory } from "./DailyHistory";
 // ========================================================================================
 // MÓDULO 6: CADENA DE SUMINISTRO A DOMICILIO Y TABULADOR DE TRANSPORTE
 // ========================================================================================
@@ -324,6 +325,16 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                   Tarifas de transporte
                 </h2>
               </div>
+              {onCreateZonaTransporte && <DailyHistory section="transport-zones" label="Zonas de transporte"
+                title={nuevaZonaNombre || nuevaZonaCodigo || "Nueva zona"} disabled={savingRate}
+                snapshot={showModalNuevaZona && (nuevaZonaNombre || nuevaZonaCodigo || nuevaZonaMunicipios || nuevaZonaTarifaBase)
+                  ? {nuevaZonaCodigo,nuevaZonaNombre,nuevaZonaMunicipios,nuevaZonaProveedor,nuevaZonaTarifaBase,nuevaZonaPeajes,nuevaZonaViaticos} : null}
+                recover={copy => {
+                  setNuevaZonaCodigo(copy.nuevaZonaCodigo); setNuevaZonaNombre(copy.nuevaZonaNombre);
+                  setNuevaZonaMunicipios(copy.nuevaZonaMunicipios); setNuevaZonaProveedor(copy.nuevaZonaProveedor);
+                  setNuevaZonaTarifaBase(copy.nuevaZonaTarifaBase); setNuevaZonaPeajes(copy.nuevaZonaPeajes);
+                  setNuevaZonaViaticos(copy.nuevaZonaViaticos); setShowModalNuevaZona(true);
+                }} />}
               {onCreateZonaTransporte && (
                 <button
                   type="button"

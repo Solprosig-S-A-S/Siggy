@@ -1,3 +1,4 @@
+import { DailyHistory } from "./DailyHistory";
 import React, { lazy, Suspense, useMemo, useState } from "react";
 import {
   technicalRecordSections,
@@ -274,6 +275,13 @@ export function PlanGrid(props: Editing & { onReview: (type: "activity", id: str
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
+        {editable && <DailyHistory<Changes> section={"pdt:" + data.core.id} label="Plan de trabajo"
+          snapshot={dirty ? draft : null} title={ids.length + " actividades editadas"} disabled={busy}
+          recover={copy => {
+            if (Object.keys(copy).some(id => JSON.stringify(data.activities.find(row => row.id === id)) !== copy[id].basis))
+              throw new Error("El plan guardado cambió. Revisa las actividades antes de editarlas.");
+            change(copy); setEdit(true); setError("");
+          }} />}
         {editable && !editing && (
           <>
             <button

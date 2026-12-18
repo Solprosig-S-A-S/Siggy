@@ -1,3 +1,6 @@
+import { DailyHistory } from "./DailyHistory";
+import { historyDay, historyTime } from "../services/moduleHistory";
+import type { RemovedSupports } from "../services/cuentasCobroService";
 import { BillingScanSummary } from "./BillingScanSummary";
 import { BillingAcknowledgment } from "./BillingAcknowledgment";
 // ========================================================================================
@@ -30,6 +33,10 @@ import {
 } from "../services/ludicaCalendarService";
 import { SupabaseEnterpriseRepository } from "../services/supabaseRepository";
 
+type BillCopy = { period:string; rate:string; travel:number; notes:string; work:string[] };
+const workKeys = (bill:CuentaCobroFacilitador) => bill.items.map(item =>
+  JSON.stringify([item.evento_id,item.technical_execution_id || "",item.horas,item.tarifa_hora])).sort();
+
 interface ModuloCuentasCobroFacilitadorProps {
   focusBill?: { billId?: string };
   mode: "OPERACIONES" | "FACILITADOR";
@@ -43,9 +50,13 @@ interface ModuloCuentasCobroFacilitadorProps {
   ) => Promise<string | null>;
 }
 
-export const ModuloCuentasCobroFacilitador: React.FC<
-  ModuloCuentasCobroFacilitadorProps
-> = ({
+export const ModuloCuentasCobroFacilitador: React.FC<ModuloCuentasCobroFacilitadorProps> = props => {
+  if (props.mode === "FACILITADOR" && !props.facilitadores?.some(person => person.id === props.currentFacilitadorId))
+    return <p role="status">Selecciona una ficha de facilitador para consultar sus cuentas.</p>;
+  return <BillingPanel key={JSON.stringify([props.mode,props.currentFacilitadorId])} {...props} />;
+};
+
+const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
   focusBill,
   mode,
   currentFacilitadorId,
@@ -74,9 +85,13 @@ export const ModuloCuentasCobroFacilitador: React.FC<
   const [notificaciones, setNotificaciones] = useState<
     NotificacionFacilitador[]
   >([]);
-  const [selectedCuenta, setSelectedCuenta] =
-    useState<CuentaCobroFacilitador | null>(null);
+  const [selection, setSelectedCuenta] = useState<CuentaCobroFacilitador | null>(null);
+  const [refreshError,setRefreshError] = useState("");
+  const refreshRevision = useRef(0);
+  const mounted = useRef(false);
+  const protectDraft = useRef<(() => Promise<void>) | null>(null);
   const [filterEstado, setFilterEstado] = useState<string>("TODOS");
+  const [allPeriods, setAllPeriods] = useState(false);
   const [selectedPeriodo, setSelectedPeriodo] = useState<string>(
     bogotaDate().slice(0, 7),
   );
@@ -92,16 +107,28 @@ export const ModuloCuentasCobroFacilitador: React.FC<
 
   // Estados para creación de cuenta de cobro en modo facilitador
   const [isCreatingDraft, setIsCreatingDraft] = useState<boolean>(false);
+  const selectedCuenta = isCreatingDraft ? selection : cuentas.find(c => c.id === selection?.id) ?? null;
   const appliedBillFocus = useRef<typeof focusBill>();
   const billDetail = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!focusBill?.billId || appliedBillFocus.current === focusBill) return;
+    if (isProcessingAction || !focusBill?.billId || appliedBillFocus.current === focusBill) return;
     const target = cuentas.find(row => row.id === focusBill.billId);
     if (!target) return;
     appliedBillFocus.current = focusBill;
     setIsCreatingDraft(false);
+    setFilterEstado("TODOS");
+    setSelectedPeriodo(target.periodo_mes_anio);
+    setAllPeriods(false);
+    setActionPromptType(null);
+    setArchivoDevolucion(null);
+    setMotivoInput("");
     setSelectedCuenta(target);
-  }, [cuentas, focusBill]);
+  }, [cuentas, focusBill, isProcessingAction]);
+  useEffect(() => {
+    setArchivoDevolucion(null);
+    setMotivoInput("");
+    setActionPromptType(null);
+  },[selectedCuenta?.id, selectedCuenta?.estado, selectedCuenta?.fecha_revision, selectedCuenta?.fecha_radicacion]);
   useEffect(() => {
     if (selectedCuenta?.id && selectedCuenta.id === focusBill?.billId && !isCreatingDraft) {
       billDetail.current?.focus();
@@ -119,6 +146,33 @@ export const ModuloCuentasCobroFacilitador: React.FC<
   const [isPurgaModalOpen, setIsPurgaModalOpen] = useState<boolean>(false);
   const [diasRetencion, setDiasRetencion] = useState<number>(90);
   const [isProcessingPurga, setIsProcessingPurga] = useState<boolean>(false);
+  const [removed,setRemoved] = useState<RemovedSupports[]>([]);
+  const [purgeMessage,setPurgeMessage] = useState("");
+  const [reloadHistory,setReloadHistory] = useState(0);
+  useEffect(() => {
+    if (!isPurgaModalOpen || mode !== "OPERACIONES") return;
+    let active = true;
+    setRemoved([]);
+    void CuentasCobroService.soportesRetiradosHoy().then(rows => {
+      if (active) setRemoved(rows);
+    }).catch(error => { if (active) setPurgeMessage(error.message); });
+    const timer = window.setInterval(() => setRemoved(rows =>
+      rows.some(row => historyDay(Date.parse(row.at)) !== historyDay()) ? [] : rows), 1000);
+    return () => { active = false; window.clearInterval(timer); };
+  },[isPurgaModalOpen,mode,reloadHistory]);
+
+  async function restoreSupports(copy:RemovedSupports) {
+    if (isProcessingPurga || !window.confirm("¿Recuperar los soportes de " + copy.number + "? El pago se mantiene intacto.")) return;
+    setIsProcessingPurga(true);
+    setPurgaResult(null);
+    try {
+      await CuentasCobroService.recuperarSoportes(copy.id);
+      setPurgeMessage("Soportes recuperados para " + copy.number + ".");
+      setReloadHistory(value => value+1);
+      await refreshData();
+    } catch (cause) { setPurgeMessage(cause instanceof Error ? cause.message : "No se pudo recuperar."); }
+    finally { setIsProcessingPurga(false); }
+  }
   const [purgaResult, setPurgaResult] = useState<{
     status: string;
     cuentas_afectadas: number;
@@ -185,6 +239,8 @@ export const ModuloCuentasCobroFacilitador: React.FC<
   }, [previewSupport]);
 
   const handleEjecutarPurga = async (simulacion: boolean) => {
+    if (!simulacion && !window.confirm("¿Retirar los soportes de las cuentas pagadas que cumplen la retención? Puedes recuperarlos hasta medianoche en esta ventana.")) return;
+    setPurgeMessage("");
     setIsProcessingPurga(true);
     setPurgaResult(null);
     try {
@@ -194,25 +250,19 @@ export const ModuloCuentasCobroFacilitador: React.FC<
       );
       setPurgaResult(res);
       if (!simulacion) {
-        setFeedbackMsg(
-          `Purga completada: ${res.cuentas_afectadas} cuentas optimizadas (~${res.espacio_liberado_estimado_mb} MB de almacenamiento liberados).`,
-        );
+        setReloadHistory(value => value+1);
+        setFeedbackMsg("Soportes retirados en " + res.cuentas_afectadas + " cuentas.");
         await refreshData();
       }
     } catch (error) {
-      setFeedbackMsg(
-        error instanceof Error
-          ? error.message
-          : "Error al ejecutar la purga de almacenamiento.",
-      );
+      setPurgeMessage(error instanceof Error ? error.message : "No se pudo confirmar la operación.");
     } finally {
       setIsProcessingPurga(false);
     }
   };
 
   const facilitadorActual =
-    facilitadores.find((f) => f.id === currentFacilitadorId) ||
-    facilitadores[0];
+    facilitadores.find((f) => f.id === currentFacilitadorId);
 
   useEffect(() => {
     if (!facilitadorActual) return;
@@ -225,42 +275,39 @@ export const ModuloCuentasCobroFacilitador: React.FC<
     if (facilitadorActual.numero_cuenta_bancaria) {
       setDraftNumeroCuenta((prev) => (prev.trim() ? prev : facilitadorActual.numero_cuenta_bancaria || ""));
     }
-  }, [facilitadorActual?.id, facilitadorActual?.tarifa_hora, facilitadorActual?.banco_nombre, facilitadorActual?.numero_cuenta_bancaria]);
+  }, [mode,facilitadorActual?.id, facilitadorActual?.tarifa_hora, facilitadorActual?.banco_nombre, facilitadorActual?.numero_cuenta_bancaria]);
 
   const refreshData = async () => {
+    if (!mounted.current) return;
+    const revision = ++refreshRevision.current;
+    const facilitator = mode === "FACILITADOR" ? currentFacilitadorId : undefined;
     try {
-      const data = await CuentasCobroService.getCuentasCobro(
-        mode === "FACILITADOR" && currentFacilitadorId
-          ? currentFacilitadorId
-          : undefined,
-      );
+      const data = await CuentasCobroService.getCuentasCobro(facilitator,true);
+      if (revision !== refreshRevision.current) return;
       setCuentas(data);
-
-      const notifs = await CuentasCobroService.getNotificaciones(
-        mode === "FACILITADOR" && currentFacilitadorId
-          ? currentFacilitadorId
-          : undefined,
-      );
-      setNotificaciones(notifs);
-
-      if (selectedCuenta) {
-        const refreshedSelected = data.find((c) => c.id === selectedCuenta.id);
-        if (refreshedSelected) setSelectedCuenta(refreshedSelected);
+      setRefreshError("");
+      if (facilitator) {
+        const notifs = await CuentasCobroService.getNotificaciones(facilitator);
+        if (revision === refreshRevision.current) {
+          setNotificaciones([...notifs].sort((a,b) => Number(a.leida) - Number(b.leida)));
+        }
       }
     } catch {
-      // Ignorar
+      if (revision === refreshRevision.current) {
+        setRefreshError("No se pudo actualizar la lista de cuentas. Comprueba la conexión y vuelve a intentar.");
+      }
     }
   };
 
   useEffect(() => {
-    setSelectedCuenta(null);
-    setIsCreatingDraft(false);
-    setActionPromptType(null);
+    mounted.current = true;
     void refreshData();
     const handleUpdate = () => void refreshData();
     window.addEventListener("siggy_cuentas_cobro_updated", handleUpdate);
     window.addEventListener("siggy_notificaciones_updated", handleUpdate);
     return () => {
+      mounted.current = false;
+      refreshRevision.current++;
       window.removeEventListener("siggy_cuentas_cobro_updated", handleUpdate);
       window.removeEventListener("siggy_notificaciones_updated", handleUpdate);
     };
@@ -270,7 +317,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
   const eventosPeriodo = calendarEvents.filter((ev) => {
     const matchFac = currentFacilitadorId
       ? ev.facilitador_id === currentFacilitadorId ||
-        ev.assigned_worker_id === currentFacilitadorId
+        Boolean(facilitadorActual?.user_id && ev.assigned_worker_id === facilitadorActual.user_id)
       : true;
     const matchPeriod =
       (ev.start_time ? bogotaDate(new Date(ev.start_time)).slice(0, 7) : "") ===
@@ -283,15 +330,16 @@ export const ModuloCuentasCobroFacilitador: React.FC<
   const handleAprobar = async (cuenta: CuentaCobroFacilitador) => {
     setIsProcessingAction(true);
     try {
-      await CuentasCobroService.actualizarEstadoRevision(
-        cuenta.id,
+      const {notificada} = await CuentasCobroService.actualizarEstadoRevision(
+        cuenta,
         "APROBADA",
         undefined,
         undefined,
         "Coordinación de Operaciones",
       );
       setFeedbackMsg(
-        `Cuenta de cobro ${cuenta.numero_consecutivo} APROBADA con éxito. Notificación enviada al facilitador.`,
+        "Cuenta " + cuenta.numero_consecutivo + " aprobada. " +
+          (notificada ? "Notificación registrada." : "No se pudo confirmar la notificación al facilitador."),
       );
       await refreshData();
     } catch (error) {
@@ -306,7 +354,8 @@ export const ModuloCuentasCobroFacilitador: React.FC<
   };
 
   const handleConfirmarDevolucionORechazo = async () => {
-    if (!selectedCuenta || !motivoInput.trim()) return;
+    if (mode !== "OPERACIONES" || !actionPromptType || !selectedCuenta || !motivoInput.trim() || isProcessingAction || refreshError) return;
+    const guard = captureAccountGuard();
     setIsProcessingAction(true);
     try {
       let archivoObservacionUrl: string | undefined = undefined;
@@ -327,11 +376,13 @@ export const ModuloCuentasCobroFacilitador: React.FC<
         archivoObservacionUrl = uploadRes.url;
       }
 
+      guard();
+      if (!mounted.current) return;
       const nuevoEstado: EstadoCuentaCobro =
         actionPromptType === "DEVOLVER" ? "DEVUELTA" : "RECHAZADA";
 
-      await CuentasCobroService.actualizarEstadoRevision(
-        selectedCuenta.id,
+      const {notificada} = await CuentasCobroService.actualizarEstadoRevision(
+        selectedCuenta,
         nuevoEstado,
         motivoInput.trim(),
         archivoObservacionUrl,
@@ -339,9 +390,8 @@ export const ModuloCuentasCobroFacilitador: React.FC<
       );
 
       setFeedbackMsg(
-        actionPromptType === "DEVOLVER"
-          ? `Cuenta ${selectedCuenta.numero_consecutivo} DEVUELTA al facilitador con el archivo y observaciones explicativas.`
-          : `Cuenta ${selectedCuenta.numero_consecutivo} RECHAZADA. Justificación guardada.`,
+        "Cuenta " + selectedCuenta.numero_consecutivo + (actionPromptType === "DEVOLVER" ? " devuelta." : " rechazada.") +
+          (notificada ? " Notificación registrada." : " No se pudo confirmar la notificación al facilitador."),
       );
       setActionPromptType(null);
       setMotivoInput("");
@@ -358,26 +408,59 @@ export const ModuloCuentasCobroFacilitador: React.FC<
     }
   };
 
-  // Generar borrador desde la agenda en modo facilitador
-  const handleIniciarBorradorDesdeAgenda = async () => {
-    if (!facilitadorActual) return;
+  const billCopy:BillCopy|null = isCreatingDraft && selectedCuenta && selectedCuenta.facilitador_id === facilitadorActual?.id
+    ? {period:selectedCuenta.periodo_mes_anio,rate:draftTarifa,travel:draftViaticos,notes:draftObservaciones,work:workKeys(selectedCuenta)}
+    : null;
+  const billTitle = "Cuenta · " + selectedPeriodo + " · Viáticos " + formatCOPCurrency(draftViaticos);
+  const closeBillDraft = () => {
+    setIsCreatingDraft(false);
+    setSelectedCuenta(null);
+    setClaimPdf(null);
+    setDraftObservaciones("");
+    setDraftViaticos(0);
+  };
+  async function cancelBillDraft() {
+    if (!billCopy || !facilitadorActual || isProcessingAction) return;
     setIsProcessingAction(true);
     try {
-      const borrador = await CuentasCobroService.generarDesdeEventosCalendario(
-        facilitadorActual.id,
-        facilitadorActual.nombre_completo,
-        facilitadorActual.documento_identidad,
-        selectedPeriodo,
-        calendarEvents,
-        draftTarifa.trim()
-          ? Number(draftTarifa)
-          : facilitadorActual.tarifa_hora > 0
-            ? facilitadorActual.tarifa_hora
-            : null,
-        draftViaticos,
-      );
+      if (!protectDraft.current) throw new Error("Espera a que termine de cargar el historial.");
+      await protectDraft.current();
+      closeBillDraft();
+      setFeedbackMsg("Borrador cancelado. Puedes recuperarlo en Historial de hoy hasta medianoche.");
+    } catch (cause) {
+      setFeedbackMsg(cause instanceof Error ? cause.message : "No se pudo guardar la copia del borrador.");
+    } finally { setIsProcessingAction(false); }
+  }
+
+  function prepareBill(person:FacilitadorConPila,period:string,rate:string,travel:number) {
+    return CuentasCobroService.generarDesdeEventosCalendario(
+      person.id,person.nombre_completo,person.documento_identidad,period,calendarEvents,
+      rate.trim() ? Number(rate) : person.tarifa_hora > 0 ? person.tarifa_hora : null, travel,
+    );
+  }
+
+  const handleIniciarBorradorDesdeAgenda = async (copy?:BillCopy, assertCurrent?:()=>void) => {
+    if (!facilitadorActual || mode !== "FACILITADOR" || isProcessingAction) return;
+    const rate = copy?.rate ?? draftTarifa;
+    setIsProcessingAction(true);
+    try {
+      const borrador = await prepareBill(facilitadorActual,copy?.period ?? selectedPeriodo,rate,copy?.travel ?? draftViaticos);
+      assertCurrent?.();
+      if (!mounted.current) return;
+      if (copy) {
+        if (JSON.stringify(workKeys(borrador)) !== JSON.stringify(copy.work))
+          throw new Error("Cambiaron las actividades disponibles, las horas o la tarifa. Genera una cuenta nueva desde la agenda.");
+        setSelectedPeriodo(copy.period);
+        setDraftTarifa(copy.rate);
+        setDraftViaticos(copy.travel);
+        setDraftObservaciones(copy.notes);
+        setFeedbackMsg("Borrador recuperado. Verifica los datos bancarios y vuelve a adjuntar el PDF antes de radicar.");
+      } else {
+        setDraftObservaciones("");
+      }
       setSelectedCuenta(borrador);
-      if (facilitadorActual.banco_nombre) setDraftBanco(facilitadorActual.banco_nombre);
+      setDraftBanco(facilitadorActual.banco_nombre || "");
+      setDraftTipoCuenta("Ahorros");
       if (facilitadorActual.tipo_cuenta_bancaria) {
         const typeMap: Record<string, string> = {
           AHORROS: "Ahorros",
@@ -388,15 +471,14 @@ export const ModuloCuentasCobroFacilitador: React.FC<
           typeMap[facilitadorActual.tipo_cuenta_bancaria] || facilitadorActual.tipo_cuenta_bancaria,
         );
       }
-      if (facilitadorActual.numero_cuenta_bancaria) {
-        setDraftNumeroCuenta(facilitadorActual.numero_cuenta_bancaria);
-      }
-      if (!draftTarifa.trim() && facilitadorActual.tarifa_hora > 0) {
+      setDraftNumeroCuenta(facilitadorActual.numero_cuenta_bancaria || "");
+      if (!rate.trim() && facilitadorActual.tarifa_hora > 0) {
         setDraftTarifa(String(facilitadorActual.tarifa_hora));
       }
       setClaimPdf(null);
       setIsCreatingDraft(true);
     } catch (error) {
+      if (copy) throw error;
       setFeedbackMsg(
         error instanceof Error
           ? error.message
@@ -427,20 +509,28 @@ export const ModuloCuentasCobroFacilitador: React.FC<
 
   const handleRadicarCuentaCobro = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedCuenta) return;
+    if (!selectedCuenta || !facilitadorActual || !billCopy || isProcessingAction || mode !== "FACILITADOR") return;
+    const guard = captureAccountGuard();
 
     setIsProcessingAction(true);
     try {
+      if (!isLiveSupabaseConfigured()) throw new Error("Conecta Supabase para confirmar el trabajo disponible antes de radicar.");
+      const fresh = await prepareBill(facilitadorActual,billCopy.period,billCopy.rate,billCopy.travel);
+      guard();
+      if (!mounted.current) return;
+      if (JSON.stringify(workKeys(fresh)) !== JSON.stringify(billCopy.work))
+        throw new Error("Cambió el trabajo disponible. Revisa la agenda y genera la cuenta de nuevo.");
       const support = claimPdf ? await uploadClaimPdf(claimPdf, selectedCuenta.numero_consecutivo) : selectedCuenta.soporte_cuenta_cobro_url;
+      guard();
+      if (!mounted.current) return;
       const cuentaFinal: CuentaCobroFacilitador = {
-        ...selectedCuenta,
+        ...fresh,
+        id:selectedCuenta.id,
+        numero_consecutivo:selectedCuenta.numero_consecutivo,
         soporte_cuenta_cobro_url: support,
         banco_nombre: draftBanco,
         tipo_cuenta: draftTipoCuenta,
         numero_cuenta: draftNumeroCuenta,
-        total_viaticos: draftViaticos,
-        total_liquidado:
-          selectedCuenta.total_honorarios + Number(draftViaticos),
         observaciones_facilitador: draftObservaciones,
         estado: "RADICADA",
         fecha_radicacion: new Date().toISOString(),
@@ -450,8 +540,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
       setFeedbackMsg(
         `Cuenta de cobro ${cuentaFinal.numero_consecutivo} radicada con éxito. Queda disponible para revisión de Operaciones.`,
       );
-      setIsCreatingDraft(false);
-      setSelectedCuenta(null);
+      closeBillDraft();
       await refreshData();
     } catch (error) {
       setFeedbackMsg(
@@ -464,33 +553,26 @@ export const ModuloCuentasCobroFacilitador: React.FC<
     }
   };
 
-  const filteredCuentas = cuentas.filter((c) => {
-    if (filterEstado !== "TODOS" && c.estado !== filterEstado) return false;
-    return true;
+  const periodClaims = cuentas.filter(c => allPeriods || !selectedPeriodo || c.periodo_mes_anio === selectedPeriodo);
+  const inReview = (c: CuentaCobroFacilitador) => c.estado === "RADICADA" || c.estado === "EN_REVISION";
+  const returned = (c: CuentaCobroFacilitador) => c.estado === "DEVUELTA" || c.estado === "REQUIERE_DETALLES";
+  const approved = (c: CuentaCobroFacilitador) => c.estado === "APROBADA" || c.estado === "PAGADA";
+  const filteredCuentas = periodClaims.filter(c => {
+    if (filterEstado === "RADICADA") return inReview(c);
+    if (filterEstado === "DEVUELTA") return returned(c);
+    return filterEstado === "TODOS" || c.estado === filterEstado;
   });
-
-  // Métricas financieras para Dashboard de Liquidación (Mejora #5)
-  const totalMontoRadicado = cuentas.reduce(
-    (acc, c) => acc + (c.total_liquidado || 0),
-    0,
-  );
-  const totalHorasRadicadas = cuentas.reduce(
-    (acc, c) => acc + (c.total_horas || 0),
-    0,
-  );
-  const totalMontoAprobado = cuentas
-    .filter((c) => c.estado === "APROBADA" || c.estado === "PAGADA")
-    .reduce((acc, c) => acc + (c.total_liquidado || 0), 0);
-  const totalMontoEnRevision = cuentas
-    .filter((c) => c.estado === "RADICADA" || c.estado === "EN_REVISION")
-    .reduce((acc, c) => acc + (c.total_liquidado || 0), 0);
-  const totalMontoDevuelto = cuentas
-    .filter((c) => c.estado === "DEVUELTA" || c.estado === "REQUIERE_DETALLES")
-    .reduce((acc, c) => acc + (c.total_liquidado || 0), 0);
-  const porcentajeAprobado =
-    totalMontoRadicado > 0
-      ? Math.round((totalMontoAprobado / totalMontoRadicado) * 100)
-      : 0;
+  // Drafts do not represent submitted work. Rejections remain visible in the total presented.
+  const submitted = periodClaims.filter(c => c.estado !== "BORRADOR");
+  const sumClaims = (rows: CuentaCobroFacilitador[]) => rows.reduce((total, c) => total + c.total_liquidado, 0);
+  const totalMontoRadicado = sumClaims(submitted);
+  const totalHorasRadicadas = submitted.reduce((total, c) => total + c.total_horas, 0);
+  const totalMontoAprobado = sumClaims(submitted.filter(approved));
+  const totalMontoEnRevision = sumClaims(submitted.filter(inReview));
+  const totalMontoDevuelto = sumClaims(submitted.filter(returned));
+  const porcentajeAprobado = totalMontoRadicado > 0
+    ? Math.round((totalMontoAprobado / totalMontoRadicado) * 100)
+    : 0;
 
   // Semáforo de Vencimiento y Conformidad de Seguridad Social PILA (Mejora #3)
   const getPilaStatus = (cuenta: CuentaCobroFacilitador) => {
@@ -604,7 +686,12 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   type="button"
                   className="action-btn-outline"
                   style={{ fontSize: 11, padding: "2px 8px" }}
-                  onClick={() => CuentasCobroService.marcarLeida(notif.id)}
+                  onClick={async () => {
+                    try { await CuentasCobroService.marcarLeida(notif.id); }
+                    catch (cause) {
+                      if (mounted.current) setFeedbackMsg(cause instanceof Error ? cause.message : "No se pudo confirmar la lectura del aviso.");
+                    }
+                  }}
                 >
                   Entendido
                 </button>
@@ -615,8 +702,12 @@ export const ModuloCuentasCobroFacilitador: React.FC<
       )}
 
       {/* FEEDBACK MSG */}
+      {refreshError && <p role="alert">{refreshError}{" "}
+        <button type="button" className="action-btn-outline" onClick={() => void refreshData()}>Actualizar cuentas</button>
+      </p>}
       {feedbackMsg && (
         <div
+          role="status"
           className="surface-card"
           style={{
             padding: 12,
@@ -656,6 +747,12 @@ export const ModuloCuentasCobroFacilitador: React.FC<
               flexWrap: "wrap",
             }}
           >
+            {mode === "FACILITADOR" && facilitadorActual && <DailyHistory<BillCopy>
+              section={"billing:" + facilitadorActual.id} label="Cuentas de cobro"
+              title={billTitle}
+              hint="Revisa el borrador antes de radicar. Las actividades se validan de nuevo. La copia no incluye datos bancarios ni adjuntos."
+              disabled={isProcessingAction} recover={handleIniciarBorradorDesdeAgenda}
+              snapshot={billCopy} protectBeforeClose={protectDraft} />}
             <label
               style={{
                 fontSize: 12,
@@ -670,7 +767,13 @@ export const ModuloCuentasCobroFacilitador: React.FC<
               className="input-clean"
               style={{ width: 140, padding: "4px 8px", fontSize: 12 }}
               value={selectedPeriodo}
-              onChange={(e) => setSelectedPeriodo(e.target.value)}
+              aria-label="Período de la agenda y las cuentas"
+              disabled={isCreatingDraft || isProcessingAction}
+              onChange={(e) => {
+                setSelectedPeriodo(e.target.value);
+                setAllPeriods(!e.target.value);
+                setSelectedCuenta(null);
+              }}
             />
 
             {/* BOTÓN DE EXPORTACIÓN A EXCEL */}
@@ -686,12 +789,12 @@ export const ModuloCuentasCobroFacilitador: React.FC<
               }}
               onClick={() =>
                 CuentasCobroService.exportarAgendaAExcel(
-                  calendarEvents,
+                  mode === "FACILITADOR" ? eventosPeriodo : calendarEvents,
                   facilitadores,
                   selectedPeriodo,
                 )
               }
-              title="Exportar todas las actividades y datos de este periodo a archivo Excel (.csv)"
+              title="Exportar las actividades de esta vista y periodo a Excel (.csv)"
             >
               Exportar a Excel
             </button>
@@ -711,9 +814,10 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 }}
                 onClick={() => {
                   setPurgaResult(null);
+                  setPurgeMessage("");
                   setIsPurgaModalOpen(true);
                 }}
-                title="Configurar política de retención contable y purgar soportes antiguos (> 90 días)"
+                title="Retirar soportes antiguos o recuperar los de hoy"
               >
                 Retención y Purga
               </button>
@@ -726,9 +830,10 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   type="number"
                   min={0}
                   step="any"
+                  disabled={isCreatingDraft || isProcessingAction}
                   value={draftTarifa}
                   placeholder={
-                    facilitadorActual?.tarifa_hora > 0
+                    facilitadorActual && facilitadorActual.tarifa_hora > 0
                       ? String(facilitadorActual.tarifa_hora)
                       : "Definir tarifa"
                   }
@@ -745,7 +850,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 type="button"
                 className="action-btn-primary"
                 style={{ fontSize: 12, padding: "6px 12px" }}
-                disabled={isProcessingAction}
+                disabled={isProcessingAction || isCreatingDraft || !facilitadorActual}
                 onClick={() => void handleIniciarBorradorDesdeAgenda()}
               >
                 + Generar Cuenta desde mi Agenda
@@ -805,10 +910,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                         const end = new Date(ev.end_time);
                         const rawHours =
                           (end.getTime() - start.getTime()) / (1000 * 60 * 60);
-                        const diffHours =
-                          Number.isFinite(rawHours) && rawHours > 0
-                            ? Math.round(rawHours * 10) / 10
-                            : 0.5;
+                        const diffHours = Number.isFinite(rawHours) && rawHours > 0 ? rawHours : null;
                         const effectiveRate = draftTarifa.trim()
                           ? Number(draftTarifa)
                           : facilitadorActual?.tarifa_hora || 0;
@@ -860,7 +962,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                               {technicalLink(ev)}
                             </td>
                             <td>
-                              <strong>{diffHours}h</strong>
+                              <strong>{diffHours === null ? "Revisar horario" : diffHours.toLocaleString("es-CO",{maximumFractionDigits:4}) + " h"}</strong>
                             </td>
                             <td>
                               <span
@@ -873,6 +975,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                                   ? "Según tarifa técnica y horas reconocidas"
                                   : ev.status !== "completed"
                                     ? "Pendiente de ejecutar"
+                                    : diffHours === null ? "Revisar horario"
                                     : effectiveRate > 0
                                       ? formatCOPCurrency(diffHours * effectiveRate)
                                       : "Tarifa por definir"}
@@ -899,7 +1002,15 @@ export const ModuloCuentasCobroFacilitador: React.FC<
             </div>
           )}
 
-          {/* DASHBOARD EJECUTIVO DE LIQUIDACIÓN Y CONTROL DE PRESUPUESTO (Mejora #5) */}
+          <label style={{ display: "inline-flex", gap: 6, alignItems: "center", marginBottom: 12 }}>
+            <input type="checkbox" checked={allPeriods || !selectedPeriodo}
+              disabled={isCreatingDraft || isProcessingAction || !selectedPeriodo}
+              onChange={event => {
+                setAllPeriods(event.target.checked);
+                setSelectedCuenta(null);
+              }} />
+            Ver cuentas de todos los períodos
+          </label>
           {mode === "OPERACIONES" && (
             <div
               style={{
@@ -913,27 +1024,20 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 {/* KPI 1: Presupuesto Total Radicado */}
                 <div className="kpi-metric-box">
                   <span className="kpi-eyebrow">
-                    Total Radicado ({cuentas.length})
+                    Total radicado ({submitted.length})
                   </span>
                   <div className="kpi-value">
                     {formatCOPCurrency(totalMontoRadicado)}
                   </div>
                   <span className="kpi-caption">
-                    {totalHorasRadicadas.toFixed(1)} horas de campo consolidadas
+                    {totalHorasRadicadas.toLocaleString("es-CO", {maximumFractionDigits:4})} horas de campo consolidadas
                   </span>
                 </div>
 
                 {/* KPI 2: Por Revisar en Mesa de Control */}
                 <div className="kpi-metric-box">
                   <span className="kpi-eyebrow">
-                    Por Revisar (
-                    {
-                      cuentas.filter(
-                        (c) =>
-                          c.estado === "RADICADA" || c.estado === "EN_REVISION",
-                      ).length
-                    }
-                    )
+                    Por revisar ({submitted.filter(inReview).length})
                   </span>
                   <div
                     className="kpi-value"
@@ -949,15 +1053,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 {/* KPI 3: Devueltas con Observaciones */}
                 <div className="kpi-metric-box">
                   <span className="kpi-eyebrow">
-                    Devueltas / Ajuste (
-                    {
-                      cuentas.filter(
-                        (c) =>
-                          c.estado === "DEVUELTA" ||
-                          c.estado === "REQUIERE_DETALLES",
-                      ).length
-                    }
-                    )
+                    Devueltas / Ajuste ({submitted.filter(returned).length})
                   </span>
                   <div
                     className="kpi-value"
@@ -973,13 +1069,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 {/* KPI 4: Aprobadas Listas para Desembolso */}
                 <div className="kpi-metric-box">
                   <span className="kpi-eyebrow">
-                    Aprobadas (
-                    {
-                      cuentas.filter(
-                        (c) => c.estado === "APROBADA" || c.estado === "PAGADA",
-                      ).length
-                    }
-                    )
+                    Aprobadas y pagadas ({submitted.filter(approved).length})
                   </span>
                   <div
                     className="kpi-value"
@@ -988,7 +1078,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     {formatCOPCurrency(totalMontoAprobado)}
                   </div>
                   <span className="kpi-caption">
-                    {porcentajeAprobado}% del presupuesto liquidado
+                    {porcentajeAprobado}% del valor radicado
                   </span>
                 </div>
               </div>
@@ -1018,12 +1108,12 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                         color: "var(--ink-primary)",
                       }}
                     >
-                      Distribución del Presupuesto de Honorarios
+                      Distribución del valor radicado
                     </span>
                     <span
                       style={{ fontSize: 11, color: "var(--ink-secondary)" }}
                     >
-                      Avance de liquidación:{" "}
+                      Valor aprobado o pagado{" "}
                       <strong>{porcentajeAprobado}%</strong>
                     </span>
                   </div>
@@ -1080,6 +1170,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
               { id: "RADICADA", label: "Radicadas / En Revisión" },
               { id: "DEVUELTA", label: "Devueltas con Observaciones" },
               { id: "APROBADA", label: "Aprobadas" },
+              { id: "PAGADA", label: "Pagadas" },
               { id: "RECHAZADA", label: "Rechazadas" },
             ].map((f) => (
               <button
@@ -1176,9 +1267,9 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                               cursor: "help",
                               padding: "2px 6px",
                             }}
-                            title="Soportes antiguos depurados (> 90 días) para liberar espacio. La cuenta y sus valores permanecen intactos en el historial."
+                            title="Soportes retirados. La cuenta conserva su pago y sus valores."
                           >
-                            Purgado (&gt;90d)
+                            Soportes retirados
                           </span>
                         ) : c.soporte_cuenta_cobro_url ? (
                           <button
@@ -1245,7 +1336,11 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                           type="button"
                           className="action-btn-outline"
                           style={{ fontSize: 11, padding: "3px 8px" }}
+                          disabled={isProcessingAction}
                           onClick={() => {
+                            setActionPromptType(null);
+                            setMotivoInput("");
+                            setArchivoDevolucion(null);
                             setSelectedCuenta(c);
                             setIsCreatingDraft(false);
                           }}
@@ -1328,6 +1423,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     type="button"
                     className="action-btn-outline"
                     style={{ fontSize: 11, padding: "2px 6px" }}
+                    disabled={isProcessingAction}
                     onClick={() => setSelectedCuenta(null)}
                   >
                     Cerrar
@@ -1441,14 +1537,14 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                       data-tone="warning"
                       style={{ fontSize: 10 }}
                     >
-                      Soportes físicos purgados (&gt; 90 días)
+                      Soportes retirados por retención
                     </span>
                   ) : (
                     <span
                       className="mono-code text-muted"
                       style={{ fontSize: 10.5 }}
                     >
-                      Almacenamiento optimizado (&lt; 5% peso)
+                      Soportes de la cuenta
                     </span>
                   )}
                 </div>
@@ -2389,7 +2485,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
               {["APROBADA", "PAGADA"].includes(selectedCuenta.estado) && <BillingAcknowledgment
                 key={selectedCuenta.id} id={selectedCuenta.id} state={selectedCuenta.estado} />}
               {/* ACCIONES DE OPERACIONES: APROBAR, DEVOLVER CON ARCHIVO, RECHAZAR */}
-              {mode === "OPERACIONES" && selectedCuenta.estado !== "PAGADA" && (
+              {mode === "OPERACIONES" && !refreshError && !["PAGADA","BORRADOR"].includes(selectedCuenta.estado) && (
                 <div
                   style={{
                     marginTop: 16,
@@ -2469,6 +2565,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 border: "2px solid var(--sura-blue-light)",
               }}
             >
+              <fieldset disabled={isProcessingAction} style={{minWidth:0,border:0,padding:0,margin:0}}>
               <div
                 style={{
                   display: "flex",
@@ -2490,7 +2587,8 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                 <button
                   type="button"
                   className="action-btn-outline"
-                  onClick={() => setIsCreatingDraft(false)}
+                  disabled={isProcessingAction}
+                  onClick={() => void cancelBillDraft()}
                   style={{ fontSize: 11 }}
                 >
                   Cancelar
@@ -2534,6 +2632,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   >
                     <option value="Ahorros">Cuenta de Ahorros</option>
                     <option value="Corriente">Cuenta Corriente</option>
+                    <option value="Billetera digital">Billetera digital</option>
                     <option value="Nequi">Nequi</option>
                     <option value="Daviplata">Daviplata</option>
                   </select>
@@ -2571,7 +2670,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
 
               <div className="field-group" style={{ marginBottom: 14 }}>
                 <label className="field-label">PDF de la cuenta para el archivo de Contabilidad
-                  <input type="file" accept=".pdf,application/pdf" className="input-clean"
+                  <input key={selectedCuenta.id} type="file" accept=".pdf,application/pdf" className="input-clean"
                     disabled={isProcessingAction} onChange={event => setClaimPdf(event.target.files?.[0] || null)} />
                 </label>
               </div>
@@ -2628,11 +2727,12 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     : "Radicar Cuenta de Cobro a Operaciones"}
                 </button>
               </div>
+              </fieldset>
             </form>
           )}
 
           {/* MODAL INLINE PARA DEVOLVER CON ARCHIVOS O RECHAZAR (MODO OPERACIONES) */}
-          {actionPromptType && selectedCuenta && (
+          {mode === "OPERACIONES" && actionPromptType && selectedCuenta && !["PAGADA","BORRADOR"].includes(selectedCuenta.estado) && (
             <div
               style={{
                 marginTop: 16,
@@ -2656,6 +2756,12 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   : "Justificación formal de rechazo de la cuenta de cobro"}
               </h4>
 
+                {selectedCuenta && mode === "OPERACIONES" && <DailyHistory<string>
+                  section={"review:" + selectedCuenta.id + ":" + actionPromptType} label="Motivo de revisión"
+                  title={selectedCuenta.numero_consecutivo + " · " + actionPromptType}
+                  snapshot={motivoInput || null} disabled={isProcessingAction || selectedCuenta.estado === "PAGADA"}
+                  hint="Solo recupera el texto. Revisa los adjuntos y confirma la decisión por separado."
+                  recover={setMotivoInput} />}
               <div className="field-group" style={{ marginBottom: 10 }}>
                 <label
                   className="field-label"
@@ -2676,6 +2782,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                       ? "Ej: Se devuelve la cuenta de cobro porque el acta de asistencia del 18 de marzo en Tenaris TuboCaribe carece de la firma y sello de recepción. Además, las horas reportadas (6h) deben conciliarse con la orden de servicio original (4h)."
                       : "Ej: Las actividades reportadas no cuentan con orden de despacho ni autorización de coordinación."
                   }
+                  disabled={isProcessingAction}
                   value={motivoInput}
                   onChange={(e) => setMotivoInput(e.target.value)}
                   autoFocus
@@ -2693,6 +2800,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     Reporte marcado):
                   </label>
                   <input
+                    disabled={isProcessingAction}
                     type="file"
                     accept=".pdf,image/*,.xlsx,.docx"
                     className="input-clean"
@@ -2726,7 +2834,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     fontSize: 12,
                     padding: "6px 14px",
                   }}
-                  disabled={!motivoInput.trim() || isProcessingAction}
+                  disabled={!motivoInput.trim() || isProcessingAction || Boolean(refreshError)}
                   onClick={handleConfirmarDevolucionORechazo}
                 >
                   {isProcessingAction
@@ -2739,6 +2847,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                   type="button"
                   className="action-btn-outline"
                   style={{ fontSize: 12 }}
+                  disabled={isProcessingAction}
                   onClick={() => {
                     setActionPromptType(null);
                     setMotivoInput("");
@@ -2768,6 +2877,9 @@ export const ModuloCuentasCobroFacilitador: React.FC<
               <div
                 className="surface-card"
                 style={{
+                  maxHeight: "calc(100dvh - 32px)",
+                  overflowY: "auto",
+                  boxSizing: "border-box",
                   maxWidth: 580,
                   width: "100%",
                   borderRadius: 16,
@@ -2807,6 +2919,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     type="button"
                     className="action-btn-outline"
                     style={{ fontSize: 12, padding: "2px 8px" }}
+                    disabled={isProcessingPurga}
                     onClick={() => setIsPurgaModalOpen(false)}
                   >
                     Cerrar
@@ -2821,12 +2934,8 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     marginBottom: 16,
                   }}
                 >
-                  Los facilitadores suben fotos y escaneos de asistencia que
-                  pueden pesar entre 8 y 20 MB cada uno. Para optimizar el espacio
-                  de almacenamiento, esta regla depura los archivos adjuntos
-                  pesados de cuentas que ya fueron{" "}
-                  <strong>PAGADAS</strong> o <strong>APROBADAS</strong> tras
-                  cumplirse el periodo de retención.
+                  Solo se retiran referencias y adjuntos de cuentas pagadas que superen el plazo elegido.
+                  Esto no elimina archivos del almacenamiento externo ni modifica el pago.
                 </p>
 
                 <div
@@ -2840,11 +2949,17 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                     color: "#065f46",
                   }}
                 >
-                  <strong>Garantía de Auditoría:</strong> El registro contable,
-                  fechas, nombres, horas trabajadas, totales liquidados y firmas
-                  del facilitador quedan{" "}
-                  <strong>resguardados permanentemente</strong> en el historial
-                  del sistema.
+                  <strong>Historial de hoy · Soportes</strong>
+                  <p>Solo tú puedes recuperarlos hasta la medianoche de Colombia con este mismo perfil.</p>
+                  {purgeMessage && <p role="status">{purgeMessage}</p>}
+                  {removed.length === 0 && !purgeMessage && <p>Sin soportes retirados hoy.</p>}
+                  <div style={{maxHeight:"28dvh",overflowY:"auto"}}>
+                  {removed.map(copy => <p key={copy.id}>
+                    {copy.number} · {historyTime.format(Date.parse(copy.at))}{" "}
+                    <button className="action-btn-outline" type="button" disabled={isProcessingPurga}
+                      onClick={() => void restoreSupports(copy)}>Recuperar soportes</button>
+                  </p>)}
+                  </div>
                 </div>
 
                 <div style={{ marginBottom: 16 }}>
@@ -2867,6 +2982,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                       { dias: 180, label: "180 Días" },
                     ].map((opt) => (
                       <button
+                        disabled={isProcessingPurga}
                         key={opt.dias}
                         type="button"
                         className={`preset-pill ${diasRetencion === opt.dias ? "active" : ""}`}
@@ -2914,13 +3030,7 @@ export const ModuloCuentasCobroFacilitador: React.FC<
                         <strong>{purgaResult.cuentas_afectadas}</strong>
                       </li>
                       <li>
-                        Espacio liberable estimado:{" "}
-                        <strong>
-                          ~{purgaResult.espacio_liberado_estimado_mb} MB
-                        </strong>
-                      </li>
-                      <li>
-                        Criterio: Cuentas Pagadas/Aprobadas con más de{" "}
+                        Criterio: cuentas pagadas con más de{" "}
                         {diasRetencion} días.
                       </li>
                     </ul>

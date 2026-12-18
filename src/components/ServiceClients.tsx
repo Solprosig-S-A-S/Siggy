@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { DailyHistory } from "./DailyHistory";
 import { getSupabaseClient } from "../lib/supabase";
 import { practiceServices, technicalSimulation } from "../lib/technicalSimulationMode";
 import { captureAccountGuard } from "../lib/accountStorage";
@@ -634,6 +635,19 @@ export function ClientSheet({
                     }}
                   >
                     <div className="sheet-fields sheet-edit">
+                      <DailyHistory
+                        section={"company:" + (contact?.id ? "contact:" + contact.id : typeof editing === "object"
+                          ? "kind:" + editing.id : editing === "user" && frozen ? "user:" + nit : editing)}
+                        label="Ficha de empresa" title={contact?.name || name || newNit || "Empresa"}
+                        disabled={busy} snapshot={{name,newNit,email,type,details}}
+                        recover={copy => {
+                          if (editing === "user" && frozen && copy.newNit !== nit)
+                            throw new Error("Esta copia pertenece a otra empresa.");
+                          if (!contact) {
+                            setName(copy.name); setNewNit(copy.newNit); setEmail(copy.email); setType(copy.type);
+                          }
+                          setDetails(copy.details);
+                        }} />
                       {contact ? (
                         <strong className="sheet-wide">
                           {contact.nit} · {contact.kind} · {contact.email}
@@ -757,6 +771,18 @@ export function ClientSheet({
                   ((!core && !onPayer) || (direct && finance)) && (
                     <>
                       <h3>Alcance y recursos para Técnica</h3>
+                      <DailyHistory section={"brief:" + JSON.stringify([core?.id,code,nit,finance])}
+                        label="Alcance y recursos" title={service || description || "Alcance"}
+                        disabled={busy} snapshot={{service,description,kind,hours,duration,baseInput,taxInput,retention,amount}}
+                        hint="Comprueba las horas y los valores antes de guardar. Se conserva el pagador actual."
+                        recover={copy => {
+                          setService(copy.service); setDescription(copy.description);
+                          if (!core) setKind(copy.kind);
+                          if (finance) {
+                            setHours(copy.hours); setDuration(copy.duration); setRetention(copy.retention); setAmount(copy.amount);
+                            if (direct) { setBaseInput(copy.baseInput); setTaxInput(copy.taxInput); }
+                          }
+                        }} />
                       <div className="sheet-fields">
                         <label>
                           Modalidad

@@ -1,3 +1,4 @@
+import { DailyHistory } from "./DailyHistory";
 // ========================================================================================
 // COMPONENTE: CARRITO DE BODEGA, REQUISICIONES Y PEDIDOS DE ELEMENTOS SST
 // ========================================================================================
@@ -604,6 +605,21 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
 
             {/* Lado Derecho: Carrito de Pedido para la Actividad */}
             <aside className="bodega-cart-panel" aria-label="Carrito de pedido de bodega">
+              <DailyHistory section={"cart:" + JSON.stringify([destinoEventId,destinoConsecutivo])}
+                label="Carrito de bodega" disabled={isLoading}
+                title={destinoEmpresa + " · " + carrito.length + " referencias"}
+                hint="Revisa las cantidades y el destino. Recuperar no envía un pedido."
+                snapshot={carrito.length || observacionesPedido ? {carrito,observacionesPedido} : null}
+                recover={copy => {
+                  const items = copy.carrito.map(previous => {
+                    const item = catalogo.find(row => row.sku === previous.sku && row.activo !== false);
+                    if (!item) throw new Error("Ya no está disponible " + previous.nombre_insumo + ". Actualiza el catálogo.");
+                    return {...previous,nombre_insumo:item.nombre_insumo,unidad_medida:item.unidad_medida,
+                      categoria:item.categoria,es_retornable:item.es_retornable,ubicacion_bodega:item.ubicacion_bodega,
+                      codigo_barras_qr:item.codigo_barras_qr};
+                  });
+                  setCarrito(items); setObservacionesPedido(copy.observacionesPedido); setPedidoExitoso(null);
+                }} />
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid var(--border-hairline)", paddingBottom: 10 }}>
                 <div>
                   <span className="mono-code" style={{ fontSize: 10.5, color: "var(--area-ink)", fontWeight: 800 }}>

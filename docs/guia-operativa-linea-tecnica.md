@@ -56,6 +56,52 @@ Las tarjetas muestran un resumen. Usa **Ver detalle** o **Abrir para revisar** p
 
 ---
 
+### Crear tus propios módulos en la hoja
+
+1. Abre un proyecto en **Planeación por cliente**. Pulsa **+ Módulo** o **+ Cuadro → Crear módulo personalizado**.
+2. Ponle un nombre y explica qué hace y cómo se usa. El equipo técnico interno comparte el módulo. Dirección y Operaciones pueden restringir el acceso a esos dos perfiles. Los facilitadores externos no reciben módulos personalizados.
+3. Crea las columnas con **+ Columna**. Elige texto, número, moneda en COP, fecha, casilla, lista o fórmula. Para una lista, separa las opciones con `|`. Puedes mostrar suma, promedio, mínimo, máximo o conteo según el tipo de dato.
+4. En una columna de fórmula escribe, por ejemplo, `[Horas] * [Valor hora]` si has creado esas dos columnas numéricas. También puedes pulsar sus nombres para insertarlos. Para calcular un porcentaje usa `[Importe] * 19%`. Las fórmulas operan sobre la misma fila y pueden usar otros resultados. Un dato numérico en blanco deja el resultado vacío. Una casilla marcada vale 1 y una desmarcada vale 0.
+5. **Crear fórmula con IA** envía a Gemini tu instrucción y los nombres y tipos de las columnas numéricas disponibles. Omite datos sensibles al escribir. Revisa la propuesta antes de pulsar **Usar fórmula** y comprueba los resultados. El simulador ofrece **Ayuda de cálculo local** para instrucciones sencillas, como «Multiplica Horas por Valor hora». Si el servicio de IA falla en la web, puede aparecer una sugerencia identificada como local.
+6. Introduce datos o pega un bloque de Excel en columnas editables contiguas. Escribe los números sin separadores de miles. Pulsa **Ampliar tabla** para concentrarte en las filas. Arrastra los controles numerados para reordenar columnas y filas o usa las flechas.
+7. Pulsa **Crear módulo**. Puedes editar los datos directamente en la hoja y pulsar **Guardar cambios del módulo**. **Configurar módulo** permite cambiar su diseño, duplicarlo con sus filas o eliminarlo del proyecto previa confirmación. Los resultados son auxiliares y no modifican presupuestos, pagos ni asignaciones oficiales.
+8. Con **Organizar** puedes mover, redimensionar u ocultar el módulo. **+ Cuadro** permite volver a mostrarlo. La distribución y las notas son personales en ese navegador. Los borradores se recuperan en la misma pestaña. Si otra persona modificó el módulo, revisa la versión actual o conserva tu borrador como copia.
+
+En SIGGY conectado, los cambios confirmados se guardan con el proyecto. En el simulador permanecen en el navegador de prueba. Una fórmula inválida, una referencia circular o una división por cero impiden guardar hasta que se corrijan.
+
+### Recuperar un borrado del día
+
+En **Planeación por cliente**, abre el proyecto y pulsa **Historial de hoy**, junto a **+ Módulo**. Busca el módulo, la nota o el tipo de cambio y comprueba la hora. El historial personal corresponde al día de Cartagena. Se vacía al cambiar de fecha, incluso si han transcurrido pocos minutos desde el borrado.
+
+- **Reponer faltantes** incorpora filas y columnas eliminadas y completa celdas vacías de una versión compatible. Revisa las cantidades antes de aceptar. Si tienes un borrador visible, los cambios se aplican ahí y debes guardarlo. Si no hay borrador, se guardan en el módulo del proyecto. Los valores existentes y las fórmulas actuales se respetan.
+- **Recuperar copia** permite revisar el contenido anterior sin sustituir nada. Úsala si eliminaste un módulo completo, cambiaste un valor o necesitas recuperar solo una parte. Comprueba sus fórmulas y pulsa **Guardar copia recuperada** para crear un módulo independiente.
+- **Recuperar nota** agrega una nueva nota personal al navegador. Los cuadros ocultos siguen disponibles en **+ Cuadro**.
+
+Las notas, los cambios sin guardar y las pruebas del simulador se recuperan en el navegador donde se hicieron. Borrar los datos del navegador elimina esas copias. Los cambios confirmados en la web conectada también se pueden consultar desde el servidor con la misma cuenta y los permisos adecuados. Este historial corresponde a los módulos personalizados y las notas de la hoja. No cambia pagos, documentos aprobados, asignaciones ni la auditoría del proyecto.
+
+### Operar con dos celdas
+
+Al seleccionar una celda de un módulo personalizado, la barra superior muestra su referencia, el nombre de la columna, la fila y el módulo. Por ejemplo, **C2 · Valor hora · fila 2**. También resalta la fila y la columna. Si la celda contiene una fórmula, la barra muestra la expresión junto a **ƒx**. La referencia sigue al dato cuando cambias el orden de las filas o las columnas.
+
+1. Arrastra el control de seis puntos de la celda de origen sobre la de destino. También puedes pulsar el control de origen y después el de destino con el ratón, el teclado o la pantalla táctil. Para cancelar, usa **Esc** o **Cancelar**.
+2. Revisa los valores y elige la operación. **Restar** y **Dividir** usan primero el destino. **Invertir orden** cambia el cálculo y mantiene la misma celda de destino. **Porcentaje** toma el origen como porcentaje del destino. Si arrastras 10 sobre 200, el resultado es 20.
+3. **Copiar** conserva el origen. **Mover** lo vacía e **Intercambiar** cambia un valor por el otro. Estas dos últimas opciones requieren celdas editables del mismo módulo. En textos puedes **Unir texto**. Las fórmulas pueden aportar su resultado, pero se protegen contra sobrescrituras.
+4. Revisa la vista previa y pulsa **Aplicar al borrador**. Se escribe un valor fijo y se recalculan las fórmulas y los totales del módulo. Pulsa **Guardar cambios del módulo** o **Crear módulo** para confirmar.
+
+En la hoja puedes operar entre módulos del mismo proyecto. Un dato de acceso restringido no puede pasar a un módulo de acceso más amplio.
+
+### Guardar una fórmula entre celdas
+
+En el editor, las etiquetas de arriba identifican las celdas de entrada con el mismo color que tienen en la cuadrícula. La flecha verde indica dónde se escribirá el resultado. Si hay muchas referencias, desliza las etiquetas horizontalmente para revisarlas.
+
+1. Arrastra una celda numérica sobre otra del mismo módulo o de otro módulo del proyecto con el mismo acceso. También puedes pulsar **ƒx Hacer operación** sobre la tabla. Las letras de las cabeceras y los números de fila forman las direcciones de las celdas.
+2. Pulsa **Hacer operación**. Elige la columna y la fila de resultado en el módulo de destino. Si ambas celdas ya tienen valores, se propone una celda libre o una fila nueva. Si eliges una celda ocupada, revisa la confirmación antes de sustituirla.
+3. Pulsa las celdas en la cuadrícula de selección o escribe, por ejemplo, `B1 * C1`. Para combinar filas puedes usar `SUMA(B1;B2;B3)`. Una dirección como `M1!C2` se refiere a la celda C2 del módulo identificado como M1 en el selector. Para vincular otro módulo guarda primero sus datos.
+4. Con **Hacerlo con IA** escribe una instrucción como «Multiplica B1 por C1 y descuenta el 10 %». También puedes tocar celdas para insertar sus direcciones. La web envía a Gemini tu instrucción, las direcciones y sus tipos, sin los valores de la tabla. Evita incluir información sensible. En el simulador puedes probar operaciones sencillas como «Multiplica B1 por C1» con la ayuda local.
+5. Revisa el resultado, pulsa **Aplicar fórmula** y después **Guardar cambios del módulo** o **Crear módulo**. La celda queda marcada con **ƒx**. Pulsa ahí para editar la fórmula o quitarla. Quitarla deja la celda vacía.
+
+Los datos de la tabla actual recalculan el borrador en cuanto los cambias. Los vínculos a otros módulos toman su última versión guardada. Mover filas o columnas actualiza las direcciones y conserva los vínculos. Antes de eliminar una celda o módulo del que dependa otro cálculo, modifica o quita esa fórmula.
+
 ### Controles de la hoja y de Facturación
 
 - Al distribuir los meses con el 009, **Editar presupuesto y gastos** muestra los montos guardados. Si ya estabas editando y la base cambió, copia lo que necesites antes de pulsar **Volver al presupuesto guardado**. Después podrás aplicar tus ajustes sobre la versión actual.

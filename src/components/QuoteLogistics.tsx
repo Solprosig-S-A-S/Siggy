@@ -1,3 +1,4 @@
+import { DailyHistory } from "./DailyHistory";
 import React, { useEffect, useState } from "react";
 import { captureAccountGuard } from "../lib/accountStorage";
 import { formatCOPCurrency, getSupabaseClient } from "../lib/supabase";
@@ -236,11 +237,22 @@ export function QuoteLogistics({
   return <section className="technical-surface quotation-logistics" aria-label="Preparación logística">
     <h2>Preparación de cotizaciones aceptadas</h2>
     <div className="technical-actions quotation-logistics-toolbar">
-      <label>Cotización <select className="input-clean" value={selected} disabled={busy || dirty} onChange={event => setSelected(event.target.value)}>
+      <label>Cotización <select className="input-clean" value={selected} disabled={busy || dirty} onChange={event => {
+        // Clear the old form in the same render as the selection, before history can switch sections.
+        setPlan(null);
+        setSelected(event.target.value);
+      }}>
         <option value="">Seleccionar</option>
         {entries.map(row => <option key={row.id} value={row.id}>{row.codigo_consecutivo} · {row.company} · {row.tematica}</option>)}
       </select></label>
       <button type="button" className="action-btn-outline" disabled={busy || dirty} onClick={() => setRefresh(value => value + 1)}>Actualizar</button>
+      {entry && prep && plan && <DailyHistory section={"logistics:" + entry.id} label="Preparación logística"
+        title={entry.codigo_consecutivo + " · " + prep.commitments.length + " compromisos"}
+        snapshot={prep} disabled={busy} hint="Revisa y guarda la preparación. No modifica aprobaciones ni pagos."
+        recover={copy => {
+          if (plan.purchase_status === "draft") update(copy);
+          else update({...copy,materials:prep.materials});
+        }} />}
       {dirty && <button type="button" className="action-btn-outline" disabled={busy} onClick={() => setRefresh(value => value + 1)}>Descartar cambios locales</button>}
       {entry && ["admin_operaciones", "gerencia_general"].includes(role) && <button type="button"
         className="action-btn-outline" disabled={sendingNotice} onClick={() => void retryNotice()}>Reintentar aviso a Logística</button>}

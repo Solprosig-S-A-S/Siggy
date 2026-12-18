@@ -34,10 +34,36 @@ const STORAGE_KEYS = {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+export type RemovedSupports = { id:string; number:string; at:string };
+async function retention(action:"list"|"simulate"|"purge"|"restore", days=90, copy?:string) {
+  const guard = captureAccountGuard();
+  const client = getSupabaseClient();
+  if (!client || !isLiveSupabaseConfigured()) throw new Error("Conecta SIGGY a Supabase para gestionar los soportes.");
+  const {data,error} = await client.rpc("billing_retention_today",{p_action:action,p_days:days,p_copy:copy ?? null});
+  guard();
+  if (error) throw new Error(error.message);
+  const invalid = action === "list"
+    ? !Array.isArray(data) || data.some(row => typeof row?.id !== "string" ||
+        typeof row.number !== "string" || !Number.isFinite(Date.parse(row.at)))
+    : data?.status !== "success" || (action !== "restore" &&
+        (data.simulacion !== (action === "simulate") || !Number.isSafeInteger(data.cuentas_afectadas) || data.cuentas_afectadas < 0));
+  if (invalid) throw new Error("El servidor no confirmó la operación de soportes.");
+  if (action === "restore" || (action === "purge" && data.cuentas_afectadas > 0)) {
+    // The RPC does not return support data. Never serve stale paid attachments on a failed refresh.
+    try {
+      const cached = JSON.parse(localStorage.getItem(STORAGE_KEYS.CUENTAS) || "[]") as CuentaCobroFacilitador[];
+      localStorage.setItem(STORAGE_KEYS.CUENTAS,JSON.stringify(cached.filter(row => row.estado !== "PAGADA")));
+    } catch { /* The server already confirmed the operation. */ }
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("siggy_cuentas_cobro_updated"));
+  }
+  return data;
+}
+
 export const CuentasCobroService = {
   // Carga todas las cuentas de cobro (o filtradas por facilitador)
   async getCuentasCobro(
     facilitadorId?: string,
+    requireFresh = false,
   ): Promise<CuentaCobroFacilitador[]> {
     const guard = captureAccountGuard();
     let linkedPersonId: string | null = null;
@@ -60,6 +86,7 @@ export const CuentasCobroService = {
     if (isLiveSupabaseConfigured()) {
       try {
         const client = getSupabaseClient();
+        if (!client && requireFresh) throw new Error("No se pudo conectar con la base de datos.");
         if (client) {
           let query = client
             .from("cuentas_cobro_facilitadores")
@@ -87,58 +114,57 @@ export const CuentasCobroService = {
           }
           const { data, error } = await query;
           guard();
-          if (!error && data) {
-            const remote: CuentaCobroFacilitador[] = data
-              .filter((row: any) => !isDemoRecord(row))
-              .map((row: any) => ({
-                id: row.id,
-                numero_consecutivo:
-                  row.numero_consecutivo || row.consecutivo || "",
-                consecutivo: row.consecutivo || row.numero_consecutivo || "",
-                facilitador_id: row.facilitador_id,
-                assigned_worker_id: row.assigned_worker_id,
-                facilitador_nombre: row.titular_cuenta || "Facilitador",
-                facilitador_documento: row.documento_titular,
-                periodo_mes_anio: row.periodo_mes_anio,
-                fecha_radicacion: row.fecha_radicacion,
-                banco_nombre: row.banco_nombre || "Bancolombia",
-                tipo_cuenta: row.tipo_cuenta || "Ahorros",
-                numero_cuenta: row.numero_cuenta || "",
-                titular_cuenta: row.titular_cuenta || "",
-                total_horas: Number(row.total_horas) || 0,
-                total_honorarios: Number(row.total_honorarios) || 0,
-                total_viaticos: Number(row.total_viaticos) || 0,
-                total_liquidado: Number(row.total_liquidado) || 0,
-                soporte_cuenta_cobro_url: row.soporte_cuenta_cobro_url,
-                soporte_pila_url: row.soporte_pila_url,
-                soporte_pila_numero: row.soporte_pila_numero,
-                soporte_observacion_url: row.soporte_observacion_url,
-                archivos_adjuntos: Array.isArray(row.archivos_adjuntos)
-                  ? row.archivos_adjuntos
-                  : [],
-                archivos_purgados: Boolean(row.archivos_purgados),
-                fecha_purga: row.fecha_purga,
-                estado: row.estado as EstadoCuentaCobro,
-                motivo_observacion: row.motivo_observacion,
-                observaciones_facilitador: row.observaciones_facilitador,
-                revisado_por: row.revisado_por,
-                fecha_revision: row.fecha_revision,
-                items: Array.isArray(row.detalles_actividades)
-                  ? row.detalles_actividades
-                  : [],
-              }));
-            cuentas = [
-              ...remote,
-              ...cuentas.filter(
-                (c) =>
-                  c.estado === "BORRADOR" && !remote.some((r) => r.id === c.id),
-              ),
-            ];
-          }
+          if (error || !Array.isArray(data)) throw new Error("No se pudo actualizar la lista de cuentas de cobro.");
+          const remote: CuentaCobroFacilitador[] = data
+            .filter((row: any) => !isDemoRecord(row))
+            .map((row: any) => ({
+              id: row.id,
+              numero_consecutivo:
+                row.numero_consecutivo || row.consecutivo || "",
+              consecutivo: row.consecutivo || row.numero_consecutivo || "",
+              facilitador_id: row.facilitador_id,
+              assigned_worker_id: row.assigned_worker_id,
+              facilitador_nombre: row.titular_cuenta || "Facilitador",
+              facilitador_documento: row.documento_titular,
+              periodo_mes_anio: row.periodo_mes_anio,
+              fecha_radicacion: row.fecha_radicacion,
+              banco_nombre: row.banco_nombre || "",
+              tipo_cuenta: row.tipo_cuenta || "",
+              numero_cuenta: row.numero_cuenta || "",
+              titular_cuenta: row.titular_cuenta || "",
+              total_horas: Number(row.total_horas) || 0,
+              total_honorarios: Number(row.total_honorarios) || 0,
+              total_viaticos: Number(row.total_viaticos) || 0,
+              total_liquidado: Number(row.total_liquidado) || 0,
+              soporte_cuenta_cobro_url: row.soporte_cuenta_cobro_url,
+              soporte_pila_url: row.soporte_pila_url,
+              soporte_pila_numero: row.soporte_pila_numero,
+              soporte_observacion_url: row.soporte_observacion_url,
+              archivos_adjuntos: Array.isArray(row.archivos_adjuntos)
+                ? row.archivos_adjuntos
+                : [],
+              archivos_purgados: Boolean(row.archivos_purgados),
+              fecha_purga: row.fecha_purga,
+              estado: row.estado as EstadoCuentaCobro,
+              motivo_observacion: row.motivo_observacion,
+              observaciones_facilitador: row.observaciones_facilitador,
+              revisado_por: row.revisado_por,
+              fecha_revision: row.fecha_revision,
+              items: Array.isArray(row.detalles_actividades)
+                ? row.detalles_actividades
+                : [],
+            }));
+          cuentas = [
+            ...remote,
+            ...cuentas.filter(
+              (c) =>
+                c.estado === "BORRADOR" && !remote.some((r) => r.id === c.id),
+            ),
+          ];
         }
       } catch {
         guard();
-        // Fallback local seguro
+        if (requireFresh) throw new Error("No se pudo confirmar la versión actual de las cuentas. Actualiza antes de continuar.");
       }
     }
 
@@ -270,15 +296,24 @@ export const CuentasCobroService = {
 
   // Revisión desde la nube: Aprobar, Devolver con observaciones/archivos, Rechazar
   async actualizarEstadoRevision(
-    cuentaId: string,
-    nuevoEstado: EstadoCuentaCobro,
+    expected: CuentaCobroFacilitador,
+    nuevoEstado: "APROBADA" | "DEVUELTA" | "RECHAZADA" | "REQUIERE_DETALLES",
     motivoObservacion?: string,
     soporteObservacionUrl?: string,
     revisorNombre = "Operaciones SIGGY",
-  ): Promise<CuentaCobroFacilitador | null> {
-    const cuentas = await this.getCuentasCobro();
+  ): Promise<{ cuenta:CuentaCobroFacilitador; notificada:boolean }> {
+    const guard = captureAccountGuard();
+    const cuentaId = expected.id;
+    if (!isLiveSupabaseConfigured()) throw new Error("Conecta Supabase para revisar la cuenta.");
+    const cuentas = await this.getCuentasCobro(undefined,true);
+    guard();
     const target = cuentas.find((c) => c.id === cuentaId);
-    if (!target) return null;
+    if (!target) throw new Error("La cuenta ya no está disponible. Actualiza la lista.");
+    if (target.estado === "PAGADA" || target.estado === "BORRADOR" ||
+        target.estado !== expected.estado || target.fecha_radicacion !== expected.fecha_radicacion ||
+        target.fecha_revision !== expected.fecha_revision || target.facilitador_id !== expected.facilitador_id ||
+        target.total_liquidado !== expected.total_liquidado)
+      throw new Error("La cuenta cambió o no admite revisión. Actualiza antes de continuar.");
 
     const fechaRev = new Date().toISOString();
     const resolvedMotivo =
@@ -296,51 +331,51 @@ export const CuentasCobroService = {
       fecha_revision: fechaRev,
     };
 
-    let confirmed: CuentaCobroFacilitador;
-    if (isLiveSupabaseConfigured()) {
-      const guard = captureAccountGuard();
-      const client = getSupabaseClient();
-      if (!client) throw new Error("No hay conexión para confirmar la revisión.");
-      const { data: savedRow, error } = await client
-        .from("cuentas_cobro_facilitadores")
-        .update({
-          estado: nuevoEstado,
-          motivo_observacion: resolvedMotivo ?? null,
-          soporte_observacion_url: resolvedSoporte ?? null,
-          revisado_por: revisorNombre,
-          fecha_revision: fechaRev,
-        })
-        .eq("id", cuentaId)
-        .eq("estado", target.estado)
-        .select("id,facilitador_id,assigned_worker_id,detalles_actividades,estado,motivo_observacion,soporte_observacion_url,revisado_por,fecha_revision")
-        .single();
-      guard();
-      if (error || !savedRow) {
-        throw new Error(
-          error?.code === "PGRST116"
-            ? "La cuenta cambió de estado en otra sesión. Actualiza antes de volver a revisarla."
-            : error?.message || "No se pudo confirmar la revisión de la cuenta.",
-        );
-      }
-      confirmed = {
-        ...updatedCuenta,
-        facilitador_id: savedRow.facilitador_id,
-        assigned_worker_id: savedRow.assigned_worker_id,
-        items: Array.isArray(savedRow.detalles_actividades)
-          ? savedRow.detalles_actividades
-          : updatedCuenta.items,
-      };
-      const nextList = cuentas.map((c) => (c.id === confirmed.id ? confirmed : c));
-      try {
-        localStorage.setItem(STORAGE_KEYS.CUENTAS, JSON.stringify(nextList));
-      } catch {
-        // Conservado en servidor
-      }
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("siggy_cuentas_cobro_updated"));
-      }
-    } else {
-      confirmed = await this.saveCuentaCobro(updatedCuenta);
+    const client = getSupabaseClient();
+    if (!client) throw new Error("No hay conexión para confirmar la revisión.");
+    let review = client
+      .from("cuentas_cobro_facilitadores")
+      .update({
+        estado: nuevoEstado,
+        motivo_observacion: resolvedMotivo ?? null,
+        soporte_observacion_url: resolvedSoporte ?? null,
+        revisado_por: revisorNombre,
+        fecha_revision: fechaRev,
+      })
+      .eq("id", cuentaId)
+      .eq("estado", target.estado)
+      .eq("fecha_radicacion",target.fecha_radicacion)
+      .eq("facilitador_id",target.facilitador_id)
+      .eq("total_liquidado",target.total_liquidado);
+    review = target.fecha_revision ? review.eq("fecha_revision",target.fecha_revision) : review.is("fecha_revision",null);
+    const { data: savedRow, error } = await review
+      .select("id,facilitador_id,assigned_worker_id,detalles_actividades,estado,motivo_observacion,soporte_observacion_url,revisado_por,fecha_revision")
+      .single();
+    guard();
+    if (error || savedRow?.id !== cuentaId || savedRow.estado !== nuevoEstado) {
+      throw new Error(
+        error?.code === "PGRST116"
+          ? "La cuenta cambió de estado en otra sesión. Actualiza antes de volver a revisarla."
+          : error?.message || "No se pudo confirmar la revisión de la cuenta.",
+      );
+    }
+    const confirmed: CuentaCobroFacilitador = {
+      ...updatedCuenta,
+      fecha_revision: savedRow.fecha_revision ?? fechaRev,
+      facilitador_id: savedRow.facilitador_id,
+      assigned_worker_id: savedRow.assigned_worker_id,
+      items: Array.isArray(savedRow.detalles_actividades)
+        ? savedRow.detalles_actividades
+        : updatedCuenta.items,
+    };
+    const nextList = cuentas.map((c) => (c.id === confirmed.id ? confirmed : c));
+    try {
+      localStorage.setItem(STORAGE_KEYS.CUENTAS, JSON.stringify(nextList));
+    } catch {
+      // Conservado en servidor
+    }
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("siggy_cuentas_cobro_updated"));
     }
 
     // Crear notificación para el facilitador
@@ -365,9 +400,11 @@ export const CuentasCobroService = {
       mensajeNotif = `La cuenta de cobro fue rechazada por ${revisorNombre}. Motivo: ${motivoObservacion || "Inconsistencia insubsanable en las actividades reportadas"}.`;
     }
 
+    let notificada = false;
     if (tituloNotif) {
-      await this.enviarNotificacion({
-        id: `notif-${Date.now()}`,
+      guard();
+      notificada = await this.enviarNotificacion({
+        id: crypto.randomUUID(),
         facilitador_id: confirmed.facilitador_id,
         cuenta_cobro_id: target.id,
         tipo: tipoNotif,
@@ -378,7 +415,8 @@ export const CuentasCobroService = {
       });
     }
 
-    return confirmed;
+    guard();
+    return {cuenta:confirmed,notificada};
   },
 
   // Generar automáticamente una Cuenta de Cobro a partir de los eventos del Calendario
@@ -400,7 +438,8 @@ export const CuentasCobroService = {
     )
       throw new Error("Revisa período y viáticos.");
     let rows: Array<Record<string, any>>;
-    if (client && isLiveSupabaseConfigured()) {
+    if (isLiveSupabaseConfigured()) {
+      if (!client) throw new Error("Conecta SIGGY para confirmar el trabajo disponible.");
       const { data, error } = await client.rpc(
         "get_calendar_facilitator_work_items",
         { p_period: periodo, p_facilitator: facilitadorId },
@@ -410,7 +449,8 @@ export const CuentasCobroService = {
         throw new Error(
           `No se pudo consultar el trabajo del calendario: ${error.message}`,
         );
-      rows = data || [];
+      if (!Array.isArray(data)) throw new Error("No se pudo confirmar el trabajo del calendario.");
+      rows = data;
     } else {
       if (
         eventos.some(
@@ -421,10 +461,14 @@ export const CuentasCobroService = {
         throw new Error(
           "Las horas técnicas reconocidas deben consultarse en la conexión compartida.",
         );
+      const claims = await this.getCuentasCobro(facilitadorId);
+      guard();
+      const used = new Set(claims.filter(c => !["BORRADOR","RECHAZADA"].includes(c.estado))
+        .flatMap(c => (c.items || []).map(item => item.evento_id || (item as {event_id?:string}).event_id)));
       rows = eventos
         .filter(
           (row) =>
-            row.facilitador_id === facilitadorId &&
+            row.facilitador_id === facilitadorId && !used.has(row.id) &&
             row.status === "completed" &&
             bogotaDate(new Date(row.start_time)).slice(0, 7) === periodo,
         )
@@ -444,7 +488,17 @@ export const CuentasCobroService = {
           rate_source: "declared_for_review",
         }));
     }
+    const seen = new Map<string,Set<string>>();
     const items: ItemCuentaCobro[] = rows.map((row) => {
+      const eventId = typeof row?.event_id === "string" ? row.event_id.trim() : "";
+      const executionId = row?.technical_execution_id ?? "";
+      const previous = seen.get(eventId) ?? new Set<string>();
+      // An unqualified legacy item covers the entire visit, including every partial execution.
+      if (!eventId || typeof executionId !== "string" || executionId.trim() !== executionId ||
+          previous.has(executionId) || previous.has("") || (!executionId && previous.size))
+        throw new Error("La agenda contiene una actividad repetida o sin identificador. Actualiza antes de cobrar.");
+      previous.add(executionId);
+      seen.set(eventId, previous);
       if (row.eligible !== true)
         throw new Error("Hay trabajo técnico con tarifa pendiente de definir.");
       const rate =
@@ -465,7 +519,7 @@ export const CuentasCobroService = {
         );
       return {
         id: crypto.randomUUID(),
-        evento_id: String(row.event_id),
+        evento_id: eventId,
         consecutivo_siggy: String(row.consecutivo_siggy || ""),
         fecha: String(row.fecha),
         hora_inicio: String(row.hora_inicio),
@@ -634,9 +688,11 @@ export const CuentasCobroService = {
                 .select("id,user_id")
                 .or(`id.eq.${facilitadorId},user_id.eq.${facilitadorId}`)
                 .maybeSingle();
+              guard();
               linkedPersonId = person?.id || null;
               linkedUserId = person?.user_id || null;
             } catch {
+              guard();
               // Continuar con el facilitadorId directo si no se pudo resolver
             }
             const filterParts = new Set<string>([`facilitador_id.eq.${facilitadorId}`]);
@@ -651,8 +707,9 @@ export const CuentasCobroService = {
           }
           const { data, error } = await query;
           guard();
-          if (!error && data && data.length > 0) {
-            const remote: NotificacionFacilitador[] = data
+          if (!error && Array.isArray(data)) {
+            // An empty server result is authoritative. Do not revive old notifications from cache.
+            notifs = data
               .filter((row: any) => !isDemoRecord(row))
               .map((row: any) => ({
                 id: row.id,
@@ -664,10 +721,6 @@ export const CuentasCobroService = {
                 fecha: row.creado_en || new Date().toISOString(),
                 leida: Boolean(row.leida),
               }));
-            notifs = [
-              ...remote,
-              ...notifs.filter((n) => !remote.some((r) => r.id === n.id)),
-            ];
           }
         }
       } catch {
@@ -688,80 +741,62 @@ export const CuentasCobroService = {
     return notifs;
   },
 
-  async enviarNotificacion(notif: NotificacionFacilitador): Promise<void> {
-    const list = await this.getNotificaciones();
-    const updated = [notif, ...list];
+  async enviarNotificacion(notif: NotificacionFacilitador): Promise<boolean> {
+    const guard = captureAccountGuard();
+    const client = getSupabaseClient();
+    if (!client || !isLiveSupabaseConfigured()) return false;
     try {
-      localStorage.setItem(
-        STORAGE_KEYS.NOTIFICACIONES,
-        JSON.stringify(updated),
-      );
-    } catch {
-      // Ignorar
-    }
-
-    if (isLiveSupabaseConfigured()) {
-      try {
-        const client = getSupabaseClient();
-        if (client) {
-          await client.from("notificaciones_facilitador").insert({
-            id: notif.id,
-            facilitador_id: notif.facilitador_id,
-            cuenta_cobro_id: notif.cuenta_cobro_id,
-            tipo: notif.tipo,
-            titulo: notif.titulo,
-            mensaje: notif.mensaje,
-            leida: notif.leida,
-          });
-        }
-      } catch {
-        // En diferido
-      }
-    }
-
+      const {error} = await client.from("notificaciones_facilitador").insert({
+        id: notif.id,
+        facilitador_id: notif.facilitador_id,
+        cuenta_cobro_id: notif.cuenta_cobro_id,
+        tipo: notif.tipo,
+        titulo: notif.titulo,
+        mensaje: notif.mensaje,
+        leida: notif.leida,
+      });
+      guard();
+      if (error) return false;
+    } catch { guard(); return false; }
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("siggy_notificaciones_updated"));
     }
+    return true;
   },
 
   async marcarLeida(notifId: string): Promise<void> {
-    const list = await this.getNotificaciones();
-    const updated = list.map((n) =>
-      n.id === notifId ? { ...n, leida: true } : n,
-    );
+    const guard = captureAccountGuard();
+    const connected = isLiveSupabaseConfigured();
+    if (connected) {
+      const client = getSupabaseClient();
+      if (!client) throw new Error("Conecta SIGGY para confirmar la lectura.");
+      const {data,error} = await client.from("notificaciones_facilitador")
+        .update({leida:true}).eq("id",notifId).select("id,leida").single();
+      guard();
+      if (error || data?.id !== notifId || data.leida !== true)
+        throw new Error("No se pudo confirmar la lectura del aviso. Vuelve a intentarlo.");
+    }
     try {
-      localStorage.setItem(
-        STORAGE_KEYS.NOTIFICACIONES,
-        JSON.stringify(updated),
-      );
+      const stored = localStorage.getItem(STORAGE_KEYS.NOTIFICACIONES);
+      const rows: NotificacionFacilitador[] = JSON.parse(stored || "[]");
+      if (rows.some(row => row.id === notifId)) {
+        const updated = rows.map(row => row.id === notifId ? {...row,leida:true} : row);
+        localStorage.setItem(STORAGE_KEYS.NOTIFICACIONES,JSON.stringify(updated));
+      } else if (!connected) throw new Error("El aviso ya no está disponible.");
     } catch {
-      // Ignorar
+      if (!connected) throw new Error("No se pudo guardar la lectura del aviso en este navegador.");
     }
-
-    if (isLiveSupabaseConfigured()) {
-      try {
-        const client = getSupabaseClient();
-        if (client) {
-          await client
-            .from("notificaciones_facilitador")
-            .update({ leida: true })
-            .eq("id", notifId);
-        }
-      } catch {
-        // Ignorar en modo diferido
-      }
-    }
-
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("siggy_notificaciones_updated"));
     }
   },
 
-  /**
-   * Ejecuta la política de retención contable: elimina los soportes binarios pesados (fotos/PILA)
-   * de cuentas de cobro liquidadas/pagadas con más de N días (por defecto 90 días),
-   * liberando espacio en el bucket sin afectar los registros contables ni la trazabilidad.
-   */
+  async soportesRetiradosHoy():Promise<RemovedSupports[]> {
+    return retention("list");
+  },
+  async recuperarSoportes(id:string) {
+    await retention("restore",90,id);
+  },
   async purgarSoportesAntiguos(
     diasRetencion = 90,
     simulacion = false,
@@ -771,80 +806,6 @@ export const CuentasCobroService = {
     espacio_liberado_estimado_mb: number;
     simulacion: boolean;
   }> {
-    let resultado = {
-      status: "success",
-      cuentas_afectadas: 0,
-      espacio_liberado_estimado_mb: 0,
-      simulacion,
-    };
-
-    if (isLiveSupabaseConfigured()) {
-      try {
-        const client = getSupabaseClient();
-        if (client) {
-          const { data, error } = await client.rpc(
-            "purgar_soportes_cuentas_pagadas",
-            {
-              p_retencion_dias: diasRetencion,
-              p_simulacion: simulacion,
-            },
-          );
-          if (!error && data) {
-            resultado = data;
-          }
-        }
-      } catch (err) {
-        console.warn(
-          "[CuentasCobroService] Error al purgar soportes en Supabase:",
-          err,
-        );
-      }
-    }
-
-    if (!simulacion) {
-      const cuentas = await this.getCuentasCobro();
-      const cutoffDate = new Date();
-      cutoffDate.setDate(cutoffDate.getDate() - diasRetencion);
-
-      let count = 0;
-      const updated = cuentas.map((c: CuentaCobroFacilitador) => {
-        const fecha = new Date(c.fecha_radicacion);
-        if (
-          c.estado === "PAGADA" &&
-          !c.archivos_purgados &&
-          fecha < cutoffDate
-        ) {
-          count++;
-          return {
-            ...c,
-            soporte_cuenta_cobro_url: c.soporte_cuenta_cobro_url?.startsWith(
-              "data:application/pdf",
-            )
-              ? c.soporte_cuenta_cobro_url
-              : undefined,
-            soporte_pila_url: undefined,
-            archivos_adjuntos: [],
-            archivos_purgados: true,
-            fecha_purga: new Date().toISOString(),
-          };
-        }
-        return c;
-      });
-
-      if (resultado.cuentas_afectadas === 0) {
-        resultado.cuentas_afectadas = count;
-        resultado.espacio_liberado_estimado_mb = Math.round(count * 12.5);
-      }
-
-      try {
-        localStorage.setItem(STORAGE_KEYS.CUENTAS, JSON.stringify(updated));
-      } catch {}
-
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("siggy_cuentas_cobro_updated"));
-      }
-    }
-
-    return resultado;
+    return retention(simulacion ? "simulate" : "purge",diasRetencion);
   },
 };

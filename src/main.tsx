@@ -9,6 +9,7 @@ import "./styles/calendar.css";
 import "./styles/workflow-finish.css";
 import "./styles/access-control.css";
 import { removeLegacyDemoData } from "./lib/demoDataCleanup";
+import { startHistoryCleanup } from "./services/moduleHistory";
 
 const TechnicalClientReviewPage=React.lazy(()=>import("./components/technical/TechnicalClientReviewPage").then(module=>({default:module.TechnicalClientReviewPage})));
 
@@ -20,6 +21,7 @@ const Route = hash.startsWith("#encuesta-satisfaccion=") ? SatisfactionPage :
   hash.startsWith("#revision-tecnica=") ? TechnicalClientReviewPage : AuthBoundary;
 
 removeLegacyDemoData();
+startHistoryCleanup();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

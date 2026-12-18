@@ -35,6 +35,8 @@ La planificación pendiente permite registrar una visita aún sin PILA. Confirma
 
 Una cuenta presentada conserva su historial y no se elimina para liberar el trabajo. Una cuenta pagada conserva estado y valores. El historial de cobros se consulta entre períodos y contempla las identidades antiguas; si un cobro antiguo no identifica ejecuciones, no se vuelve a ofrecer automáticamente toda la visita. La primera definición de una tarifa pendiente sigue disponible incluso tras cancelar trabajo parcialmente aceptado, sin reactivar esa visita.
 
+La migración `20261218000003_billing_calendar_overlap.sql` amplía la protección contra cobros repetidos en las cuentas presentadas por Dirección y Operaciones. La comprobación usa la misma clave de bloqueo por persona que el flujo de facilitadores. Se comprueban ambos identificadores del facilitador y las referencias de agenda `evento_id` y `event_id`, incluso entre meses. Dos ejecuciones distintas de una misma visita pueden cobrarse por separado. Una referencia a la visita completa entra en conflicto con cualquier ejecución de esa visita. Los borradores y las cuentas rechazadas no reservan trabajo. La regla aplica al guardar, sin modificar el historial anterior ni las importaciones con rol de servicio.
+
 SIGGY y Flutter usan ese contrato. La radicación requiere confirmación de la base; no se anuncia éxito ante un fallo de red. La consulta personal de cuentas y notificaciones no importa cachés compartidas de otras sesiones.
 
 ## Archivos y equipos
