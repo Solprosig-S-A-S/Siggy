@@ -3,12 +3,14 @@ import {buildWork,availableAreas,emptySupplement,sections,cop,localDay,fold,perm
  type Item,type WorkSource,type Area,type Client,type Trigger,type Watch,type Inquiry,type Supplement} from "../services/workCenter";
 import {startFilters,initial,parseWork,readWork,saveWork,selectWork,dayOffset,askWatch,hasAmount,exportSelection,type Settings,type Filters} from "../services/workCenterTools";
 import {loadSupplement,resolveMessage,logContact} from "../services/workCenterSources";
-import {stages,type Follow} from "../services/workCenter";
+import {stages,monthlyProjection,type Follow} from "../services/workCenter";
+import {exportService} from "../services/workCenterTools";
 import {captureAccountGuard} from "../lib/accountStorage";
 import {bogotaTime} from "../services/ludicaCalendarService";
 import {Documents,getCompanyDetails,companyDetailFields,saveCompanyDetails,type CompanyDetails,type CompanyInput,type Company} from "./ServiceClients";
 import {requestGeminiJson} from "../services/geminiClient";
 import "./WorkCenter.css";
+import {ServiceClosings,ServiceSettlement} from "./ServiceSettlement";
 
 type Model=ReturnType<typeof buildWork>;
 const WorkRoutes=React.lazy(()=>import("./WorkRoutes"));
@@ -197,7 +199,9 @@ function Rules({model,allowed,settings,change,today,see}:{model:Model;allowed:Tr
   </div>;
 }
 
-function Report({rows,model,today,areas}:{rows:Item[];model:Model;today:string;areas:Area[]}){
+function Report({rows,model,today,areas,see}:{rows:Item[];model:Model;today:string;areas:Area[];see:(r:Item)=>void}){
+  const [client,setClient]=useState("");
+  const [project,setProject]=useState("");
   const [month,select]=useState(today.slice(0,7));
   const last=dayOffset(month+"-01",-1).slice(0,7);
   const months=[last,month];
@@ -208,7 +212,10 @@ function Report({rows,model,today,areas}:{rows:Item[];model:Model;today:string;a
   ];
   const deals=rows.filter(r=>r.area==="quote");
   const pipeline=["Borrador","Aprobada","Enviada","Por agendar","Agendada","Ejecutada","Auditada"];
-  const projects=rows.filter(r=>r.area==="project");
+  const all=rows.filter(r=>r.area==="project");
+  const companies=new Set(all.flatMap(r=>r.companies));
+  const options=all.filter(r=>!client||r.companies.includes(client));
+  const projects=options.filter(r=>!project||r.id===project);
   return <div className="wc-dual">
     <div className="wc-card">
       <h3>Comparación mensual</h3>
@@ -216,7 +223,7 @@ function Report({rows,model,today,areas}:{rows:Item[];model:Model;today:string;a
       <table><thead><tr><th>Indicador</th>{months.map(m=><th key={m}>{m}</th>)}</tr></thead>
         <tbody>{measures.filter(([area])=>areas.includes(area)).map(([area,name,field,state])=>
           <tr key={name}><td>{name}</td>{months.map(m=>{
-            const sample=rows.filter(r=>r.day.startsWith(m)&&r.area===area&&(!state||r.state===state)&&(name!=="Visitas abiertas"||!r.finished)&&(area!=="bill"||r.state!=="BORRADOR"));
+            const sample=rows.filter(r=>r.day.startsWith(m)&&r.area===area&&(!state||r.state===state)&&(name!=="Visitas abiertas"||!r.finished)&&(area!=="bill"||!["BORRADOR","RECHAZADA"].includes(r.state)));
             return <td key={m}>{field?cop(summary(sample,field)):sample.length}</td>;
           })}</tr>)}</tbody></table>
       <small>Último despacho o actualización de la propuesta, fecha de la actividad, creación de la orden y radicación de la cuenta. El estado corresponde al momento de la consulta.</small>
@@ -226,14 +233,39 @@ function Report({rows,model,today,areas}:{rows:Item[];model:Model;today:string;a
         const count=deals.filter(r=>r.state===s).length;
         return <div className="wc-bar" key={s}><span>{s}</span><meter min={0} max={deals.length||1} value={count}/><b>{count}</b></div>;
       })}
-      {model.finance&&<><h3>Facturación técnica</h3><p>Por cobrar <b>{cop(summary(projects,"balance"))}</b></p>
-        <p>Registrado como cobrado <b>{cop(summary(projects,"received"))}</b></p>
-        <small>Facturas de clientes en los proyectos consultados. Una cotización o una cuenta de un facilitador no acredita un ingreso.</small></>}
     </div>
+    {model.finance&&<ServiceClosings quotes={deals} see={see}/>}
+    {model.finance&&<section className="wc-card" style={{gridColumn:"1 / -1"}}>
+      <h3>Facturación técnica</h3>
+      <div className="wc-dual">
+        <label>Empresa usuaria o pagadora<select value={client} onChange={e=>{setClient(e.target.value);setProject("");}}>
+          <option value="">Todas las empresas</option>
+          {[...companies].map(k=><option key={k} value={k}>{model.clients.get(k)?.name} · {model.clients.get(k)?.nit}</option>)}
+        </select></label>
+        <label>Proyecto técnico<select value={project} onChange={e=>setProject(e.target.value)}>
+          <option value="">Todos los proyectos</option>
+          {options.map(p=><option key={p.id} value={p.id}>{p.title} · {p.code||p.subtitle}</option>)}
+        </select></label>
+      </div>
+      {!projects.length?<p>Sin proyectos en la selección.</p>:<>
+        <p>{projects.length} proyectos · Todos los meses · Por cobrar <b>{cop(summary(projects,"balance"))}</b> · Registrado como cobrado <b>{cop(summary(projects,"received"))}</b></p>
+        <h4>Proyección desde el mes de corte</h4>
+        <table><thead><tr><th>Mes registrado</th><th>Facturas pendientes</th><th>Gastos y pagos pendientes</th><th>Diferencia pendiente</th><th>Resultado operativo</th></tr></thead>
+          <tbody>{monthlyProjection(projects,month).map(m=><tr key={m.month}><th>{m.month}</th>
+            {m.count?<><td>{cop(m.receivable)}</td><td>{cop(m.payable)}</td><td>{cop(m.difference)}</td><td>{cop(m.result??undefined)}
+              {m.included<m.count&&<small style={{display:"block"}}>{m.included?"Parcial":"Sin resultado"} · {m.included} de {m.count} proyectos</small>}</td></>:
+              <td colSpan={4}>Sin registros</td>}</tr>)}</tbody>
+        </table>
+        <small>El mes registrado puede diferir del vencimiento. La diferencia resta los pagos pendientes de las facturas pendientes.
+          El resultado operativo incluye los proyectos con facturas, importes netos y tarifas de las horas reconocidas. Si faltan datos se indica la cobertura. Los saldos pendientes incluyen todos los proyectos del mes.</small>
+      </>}
+    </section>}
   </div>;
 }
 
-function Details({item:r,model,settings,change,open,resolve,see}:{item:Item;model:Model;settings:Settings;change:(s:Settings)=>boolean;open:()=>void;resolve:(m:Inquiry)=>void;see:(r:Item)=>void}){
+function Details({item:r,model,settings,change,open,resolve,see,loading,refresh}:{item:Item;model:Model;settings:Settings;change:(s:Settings)=>boolean;open:()=>void;resolve:(m:Inquiry)=>void;see:(r:Item)=>void;loading:boolean;refresh:()=>void}){
+  const [exporting,setExporting]=useState(false);
+  const [failed,setFailed]=useState("");
   const people=r.event?model.candidates(r.event,settings.buffer):[];
   const links=model.rows.filter(other=>other.key!==r.key && r.serviceIds?.some(id=>other.serviceIds?.includes(id)))
     .sort((a,b)=>a.day.localeCompare(b.day)||a.key.localeCompare(b.key));
@@ -249,6 +281,7 @@ function Details({item:r,model,settings,change,open,resolve,see}:{item:Item;mode
     {r.amount!=null&&<p>{r.area==="bill"?"Total de la cuenta completa":"Valor de la propuesta"} · {cop(r.amount)}</p>}
     {r.transport!=null&&<p>Transporte {r.area==="order"?"pactado":"cotizado"} · {cop(r.transport)}</p>}
     {r.balance!=null&&<p>Por cobrar · {cop(r.balance)}</p>}
+    {model.finance&&r.settlement&&<ServiceSettlement id={r.id} data={r.settlement} refresh={refresh} loading={loading}/>}
     {t&&<section className="wc-costs">
       <h4>{r.area==="quote"?"Conciliación del servicio":"Conciliación de la visita"}</h4>
       {r.control&&<p>{r.control.plans} planes · {r.control.unread} por leer · {r.control.reports??0} informes · {r.control.pending} solicitudes pendientes</p>}
@@ -262,6 +295,11 @@ function Details({item:r,model,settings,change,open,resolve,see}:{item:Item;mode
       </table>
       {t.paid!=null&&<p>Pagado en estos conceptos · {cop(t.paid)}</p>}
       <small>Las etapas no se suman entre sí. El guion indica que falta un importe confirmado. Se excluyen otros viáticos.</small>
+      {model.finance&&r.area==="quote"&&<p><button disabled={exporting} onClick={async()=>{
+        setExporting(true);setFailed("");
+        try{await exportService(r,model.rows,localDay());}catch{setFailed(r.key);}finally{setExporting(false);}
+      }}>{exporting?"Preparando Excel…":"Descargar informe del servicio"}</button>
+        {failed===r.key&&<span role="alert">No se pudo generar el informe. Actualiza los datos y vuelve a intentarlo.</span>}</p>}
       {!!r.control?.duplicates&&<p>{r.control.duplicates} personas registraron el mismo origen y valores de ida y regreso. Revisa sus partes del viaje antes de aprobar.</p>}
     </section>}
     {r.message?<><p style={{whiteSpace:"pre-wrap"}}>{r.message.body}</p><button className="wc-main" onClick={()=>resolve(r.message!)}>{r.finished?"Reabrir solicitud":"Marcar atendida"}</button></>:
@@ -449,7 +487,7 @@ export default function WorkCenter(props:Props){
       {page==="assistant"&&<Assistant today={today} areas={areas} rows={rows} apply={apply}/>}
       {page==="map"&&<React.Suspense fallback={<p>Abriendo mapa…</p>}><WorkRoutes rows={rows} finance={finance} today={today} open={see}/></React.Suspense>}
       {page==="rules"&&<Rules model={model} allowed={allowed} settings={settings} change={change} today={today} see={see}/>}
-      {page==="report"&&<Report rows={rows} model={model} today={today} areas={areas}/>}
+      {page==="report"&&<Report rows={rows} model={model} today={today} areas={areas} see={see}/>}
 
       {page==="list"&&<>
         <div className="wc-summary">
@@ -520,7 +558,7 @@ export default function WorkCenter(props:Props){
               {comparison&&<button onClick={()=>pin("")}>Soltar ficha</button>}
               <button onClick={()=>{select("");pin("");}}>Ocultar detalle</button></div>
             {[selected,comparison?.key!==selected?.key?comparison:undefined].map(r=>r&&<Details item={r} key={r.key} model={model} settings={settings}
-              change={change} see={see} resolve={resolve} open={()=>{guard();onClose();props.open(r);}}/>)}
+              change={change} see={see} resolve={resolve} loading={loading} refresh={()=>reload(n=>n+1)} open={()=>{guard();onClose();props.open(r);}}/>)}
           </div>}
         </div>
       </>}

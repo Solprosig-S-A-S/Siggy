@@ -1,4 +1,5 @@
 import { appStorage,captureAccountGuard } from "../lib/accountStorage";
+import { settlementRows } from "./serviceSettlement";
 import { requestGeminiJson } from "./geminiClient";
 import { sections,triggers,validWatch,fold,localDay,matchWatch, type Area,type Item,type Trigger,type Watch } from "./workCenter";
 
@@ -75,4 +76,58 @@ export async function exportSelection(rows:Item[],withMoney:boolean,today:string
   const book=excel.utils.book_new();
   excel.utils.book_append_sheet(book,sheet,"Selección");
   excel.writeFile(book,"SIGGY-"+today+".xlsx",{compression:true});
+}
+
+export async function exportService(quote:Item,rows:Item[],today:string){
+  if(quote.area!=="quote"||!quote.fieldTotals)throw new Error("Falta la conciliación del servicio.");
+  const guard=captureAccountGuard();
+  const excel=await import("xlsx");
+  guard();
+  const book=excel.utils.book_new();
+  type Cell=string|number|undefined|null;
+  function sheet(name:string,headers:string[],values:Cell[][],widths:number[]){
+    const page=excel.utils.aoa_to_sheet([headers,...values]);
+    page["!cols"]=headers.map((_,i)=>({wch:widths[i]??22}));
+    page["!autofilter"]={ref:page["!ref"]!};
+    excel.utils.book_append_sheet(book,page,name);
+  }
+  const linked=rows.filter(r=>r.serviceIds?.includes(quote.id)).sort((a,b)=>a.day.localeCompare(b.day));
+  const t=quote.fieldTotals;
+  const delta=(value?:number,budget?:number)=>value==null||budget==null?null:Math.round((value-budget)*100)/100;
+  sheet("Servicio",["Dato","Valor"],[
+    ["Corte",today],["Referencia",quote.code],["Empresa",quote.subtitle],["Servicio",quote.title],
+    ["Estado",quote.state],["Horas cotizadas",quote.hours],["Avisos",quote.issues.join(" · ")],
+    ["Pagado en estos conceptos COP",t.paid],["Cobertura","Solo honorarios y transporte. Se excluyen otros viáticos."],
+    ["Lectura","Las etapas no se suman. Un campo vacío indica que falta el dato."],
+    ["Alcance","La conciliación incluye los controles disponibles. Visitas muestra la agenda consultada."],
+  ],[34,94]);
+  sheet("Conciliación",["Etapa","Honorarios COP","Transporte COP","Diferencia honorarios COP","Diferencia transporte COP"],[
+    ["Presupuesto aceptado",t.budgetFees,t.budgetTravel],
+    ["Previsto",t.planned,t.estimated,delta(t.planned,t.budgetFees),delta(t.estimated,t.budgetTravel)],
+    ["Declarado",null,t.reported,null,delta(t.reported,t.budgetTravel)],
+    ["Radicado",t.claimFees,t.claimTravel,delta(t.claimFees,t.budgetFees),delta(t.claimTravel,t.budgetTravel)],
+  ],[26,22,22,30,30]);
+  sheet("Visitas",["Fecha","Visita","Estado","Planes","Por leer","Informes","Honorarios previstos COP","Transporte previsto COP",
+    "Transporte declarado COP","Honorarios radicados COP","Transporte radicado COP","Pagado COP","Avisos"],
+    linked.filter(r=>r.area==="visit").map(r=>[r.day,r.title,r.state,r.control?.plans,r.control?.unread,r.control?.reports,
+      r.fieldTotals?.planned,r.fieldTotals?.estimated,r.fieldTotals?.reported,r.fieldTotals?.claimFees,r.fieldTotals?.claimTravel,
+      r.fieldTotals?.paid,r.issues.join(" · ")]),[15,48,20,12,12,12,28,28,28,28,28,20,70]);
+  // A bill can cover multiple clients. Never copy its full amount or other items.
+  sheet("Cuentas",["Fecha","Referencia","Estado"],linked.filter(r=>r.area==="bill"&&r.state!=="BORRADOR")
+    .map(r=>[r.day,r.title,r.state]),[16,36,26]);
+  const s=quote.settlement;
+  if(s){
+    sheet("Cierre",["Concepto","Valor"],[
+      ["Estado",s.blockers.length?"Pendiente":"Conciliado"],["Cotización aceptada COP",quote.amount],
+      ...settlementRows(s).map(([name,value])=>[name+" COP",value]),["Margen operativo (%)",s.margin],
+      ...s.blockers.map(reason=>["Pendiente",reason]),
+      ["Alcance","Valores registrados. La utilidad operativa excluye impuestos indirectos. La caja usa importes brutos."],
+    ],[32,86]);
+    sheet("Movimientos",["Origen","Tipo","Documento","Importe COP","Neto COP","Pagado o cobrado COP"],
+      s.documents.map(d=>[d.origin,d.kind,d.reference,d.amount,d.net,d.paid]),[38,18,32,20,20,27]);
+    sheet("Historial complementario",["Versión","Fecha","Documento","Movimiento","Abonos acumulados COP","Referencia o motivo"],
+      s.history.map(m=>[m.revision,m.day,m.reference,m.cancelled?"Anulación":m.entry!==m.revision?"Abono":m.kind==="invoice"?"Factura":"Gasto",m.paid,m.detail]),
+      [12,15,30,17,28,48]);
+  }
+  excel.writeFile(book,"SIGGY-servicio-"+today+".xlsx",{compression:true});
 }

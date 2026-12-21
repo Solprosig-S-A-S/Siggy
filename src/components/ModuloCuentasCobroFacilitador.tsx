@@ -33,10 +33,12 @@ import {
   LudicaCalendarEvent,
 } from "../services/ludicaCalendarService";
 import { SupabaseEnterpriseRepository } from "../services/supabaseRepository";
+import { billingHours, billingTime } from "../lib/billingTime";
 
 type BillCopy = { period:string; rate:string; travel:number; notes:string; work:string[] };
 const workKeys = (bill:CuentaCobroFacilitador) => bill.items.map(item =>
-  JSON.stringify([item.evento_id,item.technical_execution_id || "",item.horas,item.tarifa_hora,item.field_revision,item.transport_amount])).sort();
+  JSON.stringify([item.evento_id,item.technical_execution_id || "",item.horas,item.tarifa_hora,item.field_revision,item.transport_amount,
+    ...(item.plan_revision==null?[]:[item.plan_revision])])).sort();
 const travelTotal = (bill:CuentaCobroFacilitador) =>
   bill.items.reduce((sum,line)=>sum+Math.round((line.transport_amount??0)*100),0)/100;
 
@@ -1292,7 +1294,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                       )}
                       <td className="mono-code">{c.periodo_mes_anio}</td>
                       <td>{(c.items || []).length} ses.</td>
-                      <td>{c.total_horas}h</td>
+                      <td>{billingHours(c.total_horas)}</td>
                       <td>
                         <strong style={{ color: "var(--sura-blue)" }}>
                           {formatCOPCurrency(c.total_liquidado)}
@@ -1955,17 +1957,17 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                 <table className="financial-breakdown-table">
                   <thead>
                     <tr>
-                      <th>Fecha / Horas</th>
+                      <th>Fecha y horario de la visita</th>
                       <th>Empresa y Sede (A dónde fue)</th>
                       <th>Actividad (Qué hizo)</th>
-                      <th>Horas</th>
+                      <th>Tiempo liquidado</th>
                       <th>Honorarios</th>
                       <th>Soportes (Acta &amp; Foto)</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {(selectedCuenta.items || []).map((item) => (
-                      <tr key={item.id}>
+                    {(selectedCuenta.items || []).map((item,index) => (
+                      <tr key={item.id||item.technical_execution_id||item.evento_id||index}>
                         <td>
                           <span className="mono-code" style={{ fontSize: 11 }}>
                             {item.fecha}
@@ -1977,7 +1979,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                               fontSize: 10,
                             }}
                           >
-                            {item.hora_inicio} - {item.hora_fin}
+                            {item.hora_inicio && item.hora_fin ? item.hora_inicio+" – "+item.hora_fin : "Sin horario registrado"}
                           </small>
                         </td>
                         <td>
@@ -2011,7 +2013,8 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                           {technicalLink(item)}
                         </td>
                         <td>
-                          <strong>{item.horas}h</strong>
+                          <strong>{billingTime(item)}</strong>
+                          {item.plan_revision!=null && <small style={{display:"block"}}>Plan v{item.plan_revision} · {formatCOPCurrency(item.tarifa_hora)}/hora</small>}
                         </td>
                         <td>{formatCOPCurrency(item.subtotal)}</td>
                         <td>
@@ -2169,7 +2172,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                             textTransform: "uppercase",
                           }}
                         >
-                          1. Liquidación Bruta ({selectedCuenta.total_horas}h)
+                          1. Liquidación Bruta ({billingHours(selectedCuenta.total_horas)})
                         </span>
                         <div
                           style={{
@@ -2652,7 +2655,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                 Se han compilado automáticamente{" "}
                 <strong>{(selectedCuenta.items || []).length} actividades</strong> de tu
                 agenda con un total de{" "}
-                <strong>{selectedCuenta.total_horas} horas</strong>. Verifica
+                <strong>{billingHours(selectedCuenta.total_horas)}</strong>. Verifica
                 tus datos de desembolso antes de radicar.
               </p>
 
@@ -2709,6 +2712,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                     type="number"
                     className="input-clean"
                     min={0}
+                    step="0.01"
                     value={draftViaticos}
                     onChange={(e) => setDraftViaticos(Number(e.target.value))}
                   />

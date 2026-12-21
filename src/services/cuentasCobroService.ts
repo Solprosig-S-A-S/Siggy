@@ -456,7 +456,7 @@ export const CuentasCobroService = {
     if (
       !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodo) ||
       !Number.isFinite(viaticos) ||
-      viaticos < 0
+      viaticos < 0 || !Number.isSafeInteger(Math.round(viaticos*100)) || Math.round(viaticos*100)/100!==viaticos
     )
       throw new Error("Revisa período y viáticos.");
     let rows: Array<Record<string, any>>;
@@ -539,23 +539,30 @@ export const CuentasCobroService = {
         throw new Error(
           "Define la tarifa declarada para las visitas completadas. La tarifa técnica conserva lo pactado en el proyecto.",
         );
+      if(row.rate_source==="field_plan" && (executionId || !Number.isSafeInteger(row.plan_revision) || row.plan_revision<1))
+        throw new Error("Actualiza el plan individual antes de preparar la cuenta.");
+      if(row.field_revision==null && [row.transport_amount,row.transport_outbound,row.transport_return,row.transport_payer].some(v=>v!=null))
+        throw new Error("Actualiza los transportes antes de preparar la cuenta.");
       const transport = row.field_revision == null ? undefined : {
         field_revision: row.field_revision, transport_amount: row.transport_amount,
         transport_outbound: row.transport_outbound, transport_return: row.transport_return,
         transport_payer: row.transport_payer,
       };
-      if (transport && (executionId || !Number.isInteger(transport.field_revision) ||
-          [transport.transport_outbound,transport.transport_return,transport.transport_amount].some(n=> !Number.isFinite(n)||n<0) ||
-          Math.abs(transport.transport_amount-transport.transport_outbound-transport.transport_return)>0.001))
+      if (transport && (executionId || !Number.isSafeInteger(transport.field_revision) || transport.field_revision<1 ||
+          [transport.transport_outbound,transport.transport_return,transport.transport_amount].some(n=> !Number.isFinite(n)||n<0||Math.round(n*100)/100!==n) ||
+          !["personal","shared","company","none"].includes(transport.transport_payer) ||
+          (["personal","shared"].includes(transport.transport_payer)!==(transport.transport_amount>0)) ||
+          Math.round(transport.transport_amount*100)!==Math.round(transport.transport_outbound*100)+Math.round(transport.transport_return*100)))
         throw new Error("Actualiza los transportes antes de preparar la cuenta.");
       return {
         ...transport,
+        ...(row.rate_source==="field_plan"?{plan_revision:row.plan_revision}:{}),
         id: crypto.randomUUID(),
         evento_id: eventId,
         consecutivo_siggy: String(row.consecutivo_siggy || ""),
         fecha: String(row.fecha),
-        hora_inicio: String(row.hora_inicio),
-        hora_fin: String(row.hora_fin),
+        hora_inicio: String(row.hora_inicio??""),
+        hora_fin: String(row.hora_fin??""),
         horas: hours,
         empresa: String(row.empresa || ""),
         ubicacion: String(row.ubicacion || ""),
@@ -577,6 +584,8 @@ export const CuentasCobroService = {
     if(rows.some(r=>r.travel_pending===true))throw new Error("Hay una solicitud pendiente. Revisa Transporte en la app antes de radicar.");
     if(rows.some(r=>r.transport_ceiling!=null && (r.transport_amount??0)>r.transport_ceiling))
       throw new Error("Hay una visita que supera el transporte autorizado. Solicita el aumento desde la app.");
+    if(rows.every(r=>r.technical_execution_id) && viaticos>0)
+      throw new Error("Una cuenta exclusivamente técnica no tiene visitas con viáticos autorizados.");
     if(rows.some(r=>r.other_ceiling!=null) && Math.round(viaticos*100)>rows.reduce((sum,r)=>sum+Math.round((r.other_ceiling??0)*100),0))
       throw new Error("Los otros viáticos superan lo autorizado. Revisa las solicitudes en la app.");
     const movilidad = items.reduce((sum,item)=>sum+Math.round((item.transport_amount??0)*100),0)/100;

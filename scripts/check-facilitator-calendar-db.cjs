@@ -406,6 +406,25 @@ module.exports = async function checkFacilitatorCalendar(
   await assert.rejects(plan("publish",spec),/PILA/);
   await db.query("INSERT INTO public.validaciones_seguridad_social VALUES($1,$2,true,false,'storage://test/team.pdf')",[person,period]);
   await assert.rejects(plan("publish",{...spec,minutes:31}),/superan/);
+  await db.exec("BEGIN");
+  try{
+    const id=uuid();
+    await db.query(`INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,requires_financial_review,
+      subtotal_honorarios,costo_transporte,propuesta_tecnica_payload)
+      VALUES($1,'FIELD-PREVIEW','DESPACHADO','LUDICA_VIVENCIAL',false,39,0,'{"flujo_presupuesto":true,"titulo":"Prueba de campo"}')`,[id]);
+    await db.query("SELECT public.record_quotation_acceptance('FIELD-PREVIEW','empresa','Aceptación de prueba')");
+    await db.query("UPDATE public.calendar_events SET cotizacion_id=$1 WHERE id=$2",[id,event]);
+    const linked=await plan("list");
+    assert.equal(linked.budget.fees,39);
+    const publish={...spec,travel_estimate:0,version:linked.version,budget:linked.budget};
+    await db.exec("SAVEPOINT overrun");
+    await assert.rejects(plan("publish",publish),/presupuesto/);
+    await db.exec("ROLLBACK TO SAVEPOINT overrun");
+    assert.equal((await plan("list")).team[0].revision,0);
+    const confirmed=await plan("publish",{...publish,confirm_overrun:true});
+    assert.equal(confirmed.budget.current_fee_minutes,2400);
+    await assert.rejects(plan("publish",{...publish,confirm_overrun:true,minutes:23,revision:1}),/planes cambiaron/);
+  }finally{await db.exec("ROLLBACK");}
   await plan("publish",spec);
   await assert.rejects(plan("publish",spec),/desactualizado/);
   assert.deepEqual(await plan("mine",{events:[event]}),[]);
@@ -428,6 +447,24 @@ module.exports = async function checkFacilitatorCalendar(
   const requested=await travel("request",{...costs,visit:snapshot});
   await session(admin,"authenticated");
   assert.equal((await plan("list")).team[0].feedback.worked,"Trabajo en parejas");
+  await assert.rejects(plan("publish",{...spec,revision:1}),/ya está publicado/);
+  const unchanged=(await plan("list")).team[0];
+  assert.equal(unchanged.report_revision,1);
+  await assert.rejects(plan("publish",{...spec,minutes:23,revision:1}),/informe cambió/);
+  await assert.rejects(plan("publish",{...spec,minutes:23,revision:1,report_revision:2}),/informe cambió/);
+  assert.equal((await plan("list")).team[0].report_revision,1);
+  assert.equal(unchanged.reported,true);
+  assert.equal(unchanged.acknowledged,true);
+  assert.equal(unchanged.revision,1);
+  await db.query("BEGIN");
+  try{
+    await plan("publish",{...spec,minutes:23,revision:1,report_revision:unchanged.report_revision});
+    const changed=(await plan("list")).team[0];
+    assert.equal(changed.revision,2);
+    assert.equal(changed.reported,false);
+    assert.equal(changed.acknowledged,false);
+    assert.equal(changed.report_revision,null);
+  }finally{await db.query("ROLLBACK");}
   assert.ok((await alerts()).some(a=>a.kind==="pending"&&a.version===requested.id));
   assert.equal(Number((await summary()).fees),40);
   assert.equal(Number((await summary(ordinary)).claimed_transport),26500);
@@ -475,7 +512,11 @@ module.exports = async function checkFacilitatorCalendar(
   await travel("request",costs);
   await saveRide(event,{payer:"none",outbound:0,return:0,planRevision:3},2);
   await travel("cancel",{id:(await travel("list",{event})).requests.find(r=>r.status==="pending").id});
-  await insert((await items()).find(i=>i.event_id===event));
+  const latestItem=(await items()).find(i=>i.event_id===event);
+  await assert.rejects(insert({...latestItem,plan_revision:1}),/plan de campo cambió/);
+  await assert.rejects(insert({...latestItem,evento_id:ordinary}),/referencias/);
+  await assert.rejects(insert(latestItem,{travel:0.001}),/decimales/);
+  await insert(latestItem);
   assert.equal((await items()).length,0);
   await session(admin,"authenticated");
   await db.query("DELETE FROM public.validaciones_seguridad_social WHERE facilitador_id=$1 AND soporte_pago_url='storage://test/team.pdf'",[person]);

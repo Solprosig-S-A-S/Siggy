@@ -301,6 +301,7 @@ export interface ItemCuentaCobro {
   transport_return?: number;
   transport_payer?: string;
   field_revision?: number;
+  plan_revision?: number;
   tarifa_hora: number;
   subtotal: number;
 }

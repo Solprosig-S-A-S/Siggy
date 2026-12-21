@@ -68,3 +68,7 @@ El cierre de auditoría lee el acta desde `auditoria_sura_paquetes`, donde se re
 No se ha verificado una invitación real ni un inicio de sesión completo contra la base remota mientras estas migraciones y funciones estén pendientes. Una compilación correcta comprueba el código; no sustituye esa activación.
 
 La integración nativa exige una sesión aprobada y deja de usar un administrador ficticio ante errores o ausencia de sesión. El directorio distingue Auth UUID y ficha del facilitador. La migración `20261110000008_technical_facilitator_calendar_contract.sql` limita cobros y custodia propios, impide autoaprobaciones y exige PILA del período de la visita. Véase [contrato de facilitadores](facilitator-calendar-contract.md). Estos cambios todavía no se aplicaron a Supabase remoto.
+
+## Cierre por servicio
+
+Solo Gerencia y Operaciones pueden leer los cierres mediante service_settlements o registrar movimientos mediante record_service_movement. Ambas funciones verifican la sesión y la aceptación de la cotización. La tabla service_movement_history usa RLS sin acceso directo para cuentas de la aplicación. Cada revisión conserva autor, fecha y documento. La escritura bloquea la cotización y verifica la última versión. El registro de un pago complementario no otorga permisos para aprobar cuentas, modificar movimientos técnicos ni autorizar transporte.
