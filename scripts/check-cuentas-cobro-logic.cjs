@@ -99,6 +99,32 @@ const assert = require("node:assert/strict"),
     filename,
   );
   const service = mod.exports.CuentasCobroService;
+  const sourceFrom = client.from;
+  const periods = ["2026-12","2026-11","2026-10"].map((periodo_mes_anio,i) => ({
+    id: crypto.randomUUID(), facilitador_id:person.id, periodo_mes_anio, total_liquidado:100+i,
+    actualizado_en:"2026-12-19T10:00:00.123456Z", estado:"RADICADA",
+  }));
+  let pageMode = "regular";
+  client.from = (table) => {
+    if (table !== "cuentas_cobro_facilitadores") return sourceFrom(table);
+    return {
+      select() {return this;}, order() {return this;}, or() {return this;},
+      async range(start) {
+        if (pageMode === "empty") return {data:[],count:0,error:null};
+        const data = pageMode === "duplicate" && start > 0 ? [periods[1]] : periods.slice(start,start+2);
+        const count = pageMode === "changed" && start > 0 ? periods.length + 1 : periods.length;
+        return {data,count,error:null};
+      },
+    };
+  };
+  const loaded = await service.getCuentasCobro(person.id,true);
+  assert.equal(loaded.length,3);
+  assert.equal(loaded[2].actualizado_en,periods[2].actualizado_en);
+  for (pageMode of ["duplicate","changed"])
+    await assert.rejects(service.getCuentasCobro(person.id,true),/versión actual/);
+  pageMode = "empty";
+  assert.deepEqual(await service.getCuentasCobro(person.id,true),[]);
+  client.from = sourceFrom;
   service.getCuentasCobro = async () => [];
   const claim = {
     id: crypto.randomUUID(),
@@ -107,6 +133,7 @@ const assert = require("node:assert/strict"),
     facilitador_nombre: "Isolated person",
     periodo_mes_anio: "2026-11",
     fecha_radicacion: "2026-11-11T12:00:00Z",
+    actualizado_en: "2026-11-11T12:00:00.123456Z",
     estado: "RADICADA",
     total_horas: 0.5,
     total_honorarios: 50,
@@ -197,6 +224,17 @@ const assert = require("node:assert/strict"),
   workItems = [{ ...workItems[0], eligible: false }];
   await assert.rejects(service.generarDesdeEventosCalendario(person.id, "Persona de prueba", "", "2026-11", [], 999), /tarifa pendiente/);
   const beforePurge = [...cache];
+  workItems=[{event_id:crypto.randomUUID(),eligible:true,horas:1.5,field_revision:1,
+    transport_amount:26500,transport_outbound:12000,transport_return:14500,transport_payer:"personal"}];
+  const field=await service.generarDesdeEventosCalendario(person.id,"Persona de prueba","","2026-11",[],10000,1000);
+  assert.equal(field.total_viaticos,27500);
+  assert.equal(field.total_liquidado,42500);
+  Object.assign(workItems[0],{rate_source:"field_plan",tarifa_hora:100,horas:0.4});
+  const agreed=await prepare();
+  assert.equal(agreed.total_honorarios,40);
+  assert.equal(agreed.total_liquidado,26540);
+  workItems[0].transport_amount=50000;
+  await assert.rejects(prepare(),/transportes/);
   client.rpc = async (name,params) => {
     assert.equal(name,"billing_retention_today");
     assert.equal(params.p_action,"purge");
@@ -209,7 +247,8 @@ const assert = require("node:assert/strict"),
   assert.deepEqual([...cache], beforePurge);
   const approve = () => service.actualizarEstadoRevision(claim, "APROBADA");
   await assert.rejects(approve(), /no está disponible/);
-  for (const change of [{estado:"PAGADA"}, {total_liquidado:70}, {fecha_revision:"2026-11-12"}]) {
+  for (const change of [{estado:"PAGADA"}, {total_liquidado:70}, {fecha_revision:"2026-11-12"},
+    {soporte_pila_url:"updated",actualizado_en:"2026-11-11T12:00:00.123457Z"}]) {
     service.getCuentasCobro = async () => [{...claim,...change}];
     await assert.rejects(approve(), /cambió/);
   }
@@ -227,16 +266,18 @@ const assert = require("node:assert/strict"),
       eq(field,value) { filters[field] = value; return this; },
       is(field,value) { filters[field] = value; return this; },
       select() { return this; },
-      single: async () => conflict ? {error:{code:"PGRST116"}} : {data:{...claim,estado:"APROBADA"}},
+      single: async () => conflict ? {error:{code:"PGRST116"}} :
+        {data:{...claim,estado:"APROBADA",actualizado_en:"2026-11-12T12:00:00Z"}},
     };
   };
   await assert.rejects(approve(), /otra sesión/);
   assert.equal(notifications,0);
   assert.deepEqual(filters, {id:claim.id,estado:"RADICADA",fecha_radicacion:claim.fecha_radicacion,
-    facilitador_id:claim.facilitador_id,total_liquidado:50,fecha_revision:null});
+    facilitador_id:claim.facilitador_id,total_liquidado:50,fecha_revision:null,actualizado_en:claim.actualizado_en});
   conflict = false;
   const reviewed = await approve();
   assert.equal(reviewed.cuenta.estado, "APROBADA");
+  assert.equal(reviewed.cuenta.actualizado_en,"2026-11-12T12:00:00Z");
   assert.equal(reviewed.notificada, false);
   assert.equal(notifications,1);
   const notificationKey = "siggy_v45_notificaciones_facilitador";

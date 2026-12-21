@@ -1,5 +1,7 @@
 # Guía completa a profundidad — Secciones de SIGGY v4.5 Enterprise
 
+Consulta [Mi centro de trabajo](mi-centro.md) para localizar los expedientes de empresa, organizar el seguimiento comercial, consultar el mapa del día y preparar reglas personales.
+
 Documento de referencia operativa y técnica sobre cada pantalla visible de `http://localhost:5173/`. Todas las capturas fueron tomadas en modo de solo lectura bajo sesión autenticada de **Dirección** (`gerencia_general`).
 
 Flujo transversal de la operación:
@@ -14,6 +16,7 @@ Abre **Historial de hoy** en la sección donde estabas trabajando. Para una fich
 - **Cotizador** abre la propuesta, las cantidades, el diseño y el presupuesto como una copia nueva. Revisa los importes antes de guardarla. Un consecutivo eliminado permanece retirado. Los gastos del panel de costos y el texto de entrada de Lotes tienen su propio historial.
 - **Agenda** reabre el formulario. Si ya se guardó ese borrador, abre la actividad desde la agenda para editarla. Al recuperar una actividad eliminada revisa la programación y guarda la nueva actividad pendiente. Las visitas de proyectos técnicos siguen gestionándose en Técnica.
 - **Clientes y Técnica** permiten recuperar borradores de fichas, alcance, registros, distribución de horas, asignaciones, plan de trabajo y previsión de gastos. Se mantienen las validaciones de versión y permisos. Los módulos personalizados y las notas conservan su historial por proyecto.
+- En un **formulario técnico**, al deshacer todos los cambios de esta edición se retira su borrador automático. Las versiones anteriores siguen disponibles en **Historial de hoy** hasta el cambio de fecha, siempre que el navegador haya podido almacenarlas. Al reabrir el formulario en la misma pestaña, SIGGY espera a que termine la escritura pendiente.
 - **Logística** permite recuperar la preparación de una cotización, compromisos, zonas de transporte y el carrito de bodega. También se guardan borradores del registro de equipos y de solicitudes de materiales por actividad. Comprueba el destino y el inventario antes de enviar un pedido.
 - **Mapa de procesos y Gobernanza** permiten recuperar objetivos retirados y ejemplos eliminados de la memoria local, incluido su texto procesado.
 - **Cuentas de cobro** permite recuperar el período, la tarifa declarada, los viáticos y las observaciones. Al recuperar y antes de radicar, SIGGY vuelve a consultar el trabajo disponible. Si las actividades, las horas o las tarifas cambiaron, genera una cuenta nueva. Revisa la información bancaria y vuelve a adjuntar el PDF. En Operaciones, abre la misma cuenta y el mismo tipo de devolución o rechazo para recuperar el motivo.
@@ -236,7 +239,7 @@ La recuperación de soportes requiere la migración `20261218000002_billing_dail
 
 - **Mesa de Control** muestra la lista y los indicadores del mes elegido. Marca **Ver cuentas de todos los períodos** para incluir otros meses. Los filtros de estado se aplican a la lista. Las cuentas en revisión aparecen con las radicadas y las que requieren detalles con las devueltas.
 - **Total radicado** excluye los borradores. El porcentaje indica qué parte del importe radicado está aprobada o pagada. Las cuentas rechazadas siguen en el total presentado.
-- **Revisión** comprueba el estado, el facilitador, las fechas y el importe antes de aprobar o devolver. Si otra persona ya cambió la cuenta, actualiza la lista antes de revisarla. Si el aviso falla después de confirmar la revisión, comprueba el estado guardado antes de repetir una acción.
+- **Revisión** comprueba la versión al aprobar, rechazar o devolver. Si otra persona cambió la cuenta, incluso si solo reemplazó un soporte y el importe sigue igual, actualiza la lista y revisa la nueva versión. Si el aviso falla después de confirmar la revisión, comprueba el estado guardado antes de repetir una acción.
 - **Exportar a Excel** descarga la agenda del período elegido en CSV. **Retención y Purga** se aplica a los soportes de las cuentas pagadas que cumplen el plazo, independientemente del mes mostrado.
 
 ### 6.2 Sub-pestaña `Auditoría PILA y Facilitadores`

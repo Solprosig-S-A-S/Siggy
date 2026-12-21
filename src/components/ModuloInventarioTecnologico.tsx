@@ -1,4 +1,5 @@
 import { DailyHistory } from "./DailyHistory";
+import {findInventoryCode,InventoryLabel,InventoryReader} from "./InventoryQr";
 // ========================================================================================
 // MÓDULO DE INVENTARIO TECNOLÓGICO Y CUSTODIA (DIRECCIÓN GENERAL · SAMUEL HENRÍQUEZ)
 // ========================================================================================
@@ -30,6 +31,7 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
   const [custodias, setCustodias] = useState<CustodiaDispositivo[]>([]);
   const [filtroTipo, setFiltroTipo] = useState<string>("TODOS");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [exactCode, setExactCode] = useState<string>();
   const [showModalCrear, setShowModalCrear] = useState<boolean>(false);
   const [custodyModalDevice, setCustodyModalDevice] = useState<DispositivoTecnologico | null>(null);
   const [custodyFacilitatorId, setCustodyFacilitatorId] = useState<string>("");
@@ -90,7 +92,7 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
       serial: formSerial.trim(),
       codigo_qr: formQr.trim() || `QR-${formCodigo.trim().toUpperCase()}`,
       estado_operativo: "DISPONIBLE",
-      nivel_bateria_pct: Number(formBateria) || 100,
+      nivel_bateria_pct: formBateria,
       ubicacion_actual: formUbicacion.trim(),
       ultimo_check_in: new Date().toISOString(),
       creado_por: actorName || "Dirección General",
@@ -141,11 +143,14 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
     if (filtroTipo === "DISPONIBLES" && d.estado_operativo !== "DISPONIBLE") return false;
     if (filtroTipo === "EN_CUSTODIA" && d.estado_operativo !== "EN_CUSTODIA_CAMPO" && d.estado_operativo !== "RESERVADO") return false;
 
+    if (exactCode) return d.codigo_activo===exactCode;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       return (
         (d.nombre_dispositivo || "").toLowerCase().includes(q) ||
         (d.codigo_activo || "").toLowerCase().includes(q) ||
+        (d.codigo_qr || "").toLowerCase().includes(q) ||
+        (d.marca_modelo || "").toLowerCase().includes(q) ||
         (d.serial || "").toLowerCase().includes(q) ||
         (d.custodio_actual_nombre && d.custodio_actual_nombre.toLowerCase().includes(q))
       );
@@ -293,10 +298,15 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
                 type="text"
                 className="input-clean"
                 style={{ maxWidth: 320 }}
-                placeholder="Buscar por activo, serial, modelo o custodio..."
+                placeholder="Activo, QR, serial, modelo o custodio"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {setExactCode(undefined);setSearchQuery(e.target.value);}}
               />
+              <InventoryReader find={value=>{
+                const row=findInventoryCode(dispositivos,value,d=>[d.codigo_qr,d.codigo_activo]);
+                if(!row)return false;
+                setFiltroTipo("TODOS");setExactCode(row.codigo_activo);setSearchQuery(row.codigo_activo);return true;
+              }}/>
             </div>
 
             {/* TABLA PRINCIPAL DE INVENTARIO */}
@@ -336,6 +346,7 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
                             <div className="mono-code" style={{ fontSize: 10.5, color: "var(--area-ink)" }}>
                               {d.codigo_qr}
                             </div>
+                            <InventoryLabel value={d.codigo_qr||d.codigo_activo}/>
                           </td>
                           <td>
                             <strong>{d.nombre_dispositivo}</strong>

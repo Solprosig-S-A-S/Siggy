@@ -28,6 +28,11 @@ async function mount(name, id = "p") {
   } else if (name === "batch") {
     const { ModuloBatchSura } = await import("../../src/components/ModuloBatchSura");
     element = <ModuloBatchSura onBatchGenerated={() => {}} />;
+  } else if (name === "technical-form") {
+    const { TechnicalRecordForm } = await import("../../src/components/technical/TechnicalRecordForm");
+    element = <TechnicalRecordForm kind="issue" initial={{id:crypto.randomUUID(),company:""}}
+      actor={{id:"local-user",name:"Prueba",role:"admin_operaciones"}} people={[]} quotes={[]}
+      onCancel={() => mount("none")} onSave={async () => {}} />;
   } else if (name === "map") {
     const { MapaProcesosSolprosig } = await import("../../src/components/MapaProcesosSolprosig");
     element = <MapaProcesosSolprosig currentRole="admin_operaciones" onNavigateToModule={() => {}}

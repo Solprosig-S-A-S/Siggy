@@ -904,7 +904,12 @@ export function exportTechnicalFinancialControlGps009(
     }
     const sections: DocxSection[] = [
       { heading: "Control financiero", table: { headers: ["CONCEPTO", "VALOR"], rows: controls.map(([label, value]) => [label, String(value)]) } },
-      { heading: "Consultores", table: { headers: ["CONSULTOR", "HORAS ASIGNADAS", "HORAS REALES", "HORAS RECONOCIDAS", "TOTAL PREVISTO", "DEVENGADO APROBADO", "PAGADO", "PENDIENTE"], rows: consultantRows.map((r) => [r.personName, r.assignedHours, r.actualHours, r.recognizedHours, r.plannedPay, r.recognizedPay, r.paidAmount, r.pendingRecognizedPay].map(String)) } },
+      { heading: "Consultores", table: {
+        headers: ["CONSULTOR", "HORAS ASIGNADAS", "HORAS REALES", "HORAS RECONOCIDAS", "TOTAL PREVISTO",
+          "DEVENGADO APROBADO", "PAGADO", "PENDIENTE", "PAGADO SOBRE LO APROBADO POR ASIGNACIÓN"],
+        rows: consultantRows.map((r) => [r.personName, r.assignedHours, r.actualHours, r.recognizedHours,
+          r.plannedPay, r.recognizedPay, r.paidAmount, r.pendingRecognizedPay, r.paidAboveRecognized].map(String)),
+      } },
       { heading: "Característica de la Oferta", table: { headers: ["DESCRIPCIÓN", "CANTIDAD / MES", "EVIDENCIA", "TOTAL OFERTA", "OBSERVACIÓN"], rows: offerRows.map((r) => [r.description, String(r.monthlyQuantity), r.evidence, String(r.totalQuantity), r.observation]) } },
       { heading: "Tarifas 2025", table: { headers: ["PERFIL", "VALOR ANTES IVA", "RETENCIÓN", "BASE MENOS RETENCIÓN", "UTILIDAD", "GASTO ADMINISTRATIVO", "RECURSO INTERVENCIÓN"], rows: GPS_FOR_009_OFFICIAL_PROFILE_TARIFFS.map((r) => [r.perfil, r.valorAntesIva, r.retencion, r.totalIvaRetencion, r.utilidad, r.gastoAdministrativo, r.recursoIntervencion].map(String)) } },
       { heading: "Recurso mensual", table: {
@@ -930,7 +935,7 @@ export function exportTechnicalFinancialControlGps009(
     const sheets: XlsxSheetInput[] = sections.map((section) => ({ name: section.heading, rows: [[spec.fullLabel, data.core.company, data.core.title], section.table!.headers.map((value) => ({ value, header: true })), ...section.table!.rows] }));
     sheets[0].rows = [[spec.fullLabel, data.core.company, data.core.title], [{ value: "CONCEPTO", header: true }, { value: "VALOR", header: true }], ...controls.map(([label, value, formula]) => [label, { value, formula }])];
     // Keep leading zeros in descriptions, evidence and names.
-    const numericColumns = [[], [1,2,3,4,5,6,7], [1,3], [1,2,3,4,5,6], [1,2,3,5,6,7], [1,2,3,4,5,6,7], [2,3,4]];
+    const numericColumns = [[], [1,2,3,4,5,6,7,8], [1,3], [1,2,3,4,5,6], [1,2,3,5,6,7], [1,2,3,4,5,6,7], [2,3,4]];
     sheets.forEach((sheet, i) => {
       sheet.freezeRows = 2;
       sheet.freezeColumns = 1;
@@ -1112,6 +1117,7 @@ export function exportTechnicalFinancialControlGps009(
         <th class="num">DEVENGADO APROBADO</th>
         <th class="num">PAGADO</th>
         <th class="num">PENDIENTE POR PAGAR</th>
+        <th class="num">PAGADO SOBRE LO APROBADO POR ASIGNACIÓN</th>
       </tr>
     </thead>
     <tbody>
@@ -1129,10 +1135,11 @@ export function exportTechnicalFinancialControlGps009(
               <td class="num">${cop(r.recognizedPay)}</td>
               <td class="num">${cop(r.paidAmount)}</td>
               <td class="num"><strong>${cop(r.pendingRecognizedPay)}</strong></td>
+              <td class="num">${cop(r.paidAboveRecognized)}</td>
             </tr>`,
               )
               .join("")
-          : `<tr><td colspan="9">Sin consultores asignados aún.</td></tr>`
+          : `<tr><td colspan="10">Sin consultores asignados aún.</td></tr>`
       }
     </tbody>
   </table>

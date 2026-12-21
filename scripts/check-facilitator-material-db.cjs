@@ -77,11 +77,21 @@ module.exports = async function checkFacilitatorMaterialDb(PGlite) {
     await db.exec(migration('20261214000001_facilitator_inventory_extra_requests'));
     await db.exec(migration('20261214000002_facilitator_material_permissions'));
     await db.exec(migration('20261214000003_warehouse_movements'));
+    await db.exec("ALTER TABLE insumos_catalogo ADD COLUMN codigo_barras_qr text; UPDATE insumos_catalogo SET codigo_barras_qr='ETIQUETA-01'");
+    await db.exec(migration('20261221000001_material_catalog_qr'));
+    await db.exec('SET ROLE anon');
+    await assert.rejects(db.exec('SELECT * FROM get_facilitator_material_catalog_qr()'), /permission denied/);
+    await db.exec('RESET ROLE');
+    assert.deepEqual(await read('SELECT * FROM get_facilitator_material_catalog_qr()'), []);
     await db.exec(`INSERT INTO event_inventory(event_id,item_name) VALUES ('${event}','Material previsto');`);
 
     await login(worker);
     assert.equal((await read('SELECT costo_unitario FROM insumos_catalogo')).length, 0);
     assert.deepEqual(await read('SELECT sku,unidad_medida FROM get_facilitator_material_catalog()'), [{sku:'KIT-1',unidad_medida:'CAJA'}]);
+    assert.deepEqual(await read('SELECT * FROM get_facilitator_material_catalog_qr()'), [{
+      sku:'KIT-1',nombre_insumo:'Kit',categoria:'SST',unidad_medida:'CAJA',
+      es_retornable:true,ubicacion_bodega:'Estante',codigo_barras_qr:'ETIQUETA-01',
+    }]);
     await assert.rejects(db.exec(insertEvent), /row-level security/);
     assert.equal((await read(`DELETE FROM calendar_events WHERE id='${event}' RETURNING id`)).length, 0);
     assert.deepEqual(await read(`UPDATE calendar_events SET status='in_progress' WHERE id='${event}' RETURNING status`), [{status:'in_progress'}]);

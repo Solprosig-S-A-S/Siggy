@@ -1,4 +1,5 @@
 import { validateModules, type ModuleChange, type TechnicalModule } from "./technicalModules.ts";
+import { namedInputs,validateRules, type RuleSet } from "./technicalRules.ts";
 
 /** Operational project data. Official files are projections of these records. */
 export interface TechnicalProjectControl {
@@ -23,6 +24,7 @@ export interface TechnicalOfferRow {
   totalQuantity: number; observation: string;
 }
 export interface TechnicalProjectData {
+  automations?: RuleSet;
   modules?: TechnicalModule[];
   quotationPricing?: { base: number; ivaPct: number };
   control?: TechnicalProjectControl;
@@ -33,6 +35,7 @@ export type TechnicalProjectDataCommand = {
   type: "project_data";
 } & (
   | ModuleChange
+  | { field:"automations"; value:RuleSet }
   | { field: "control"; value: TechnicalProjectControl }
   | { field: "priorInformation"; value: TechnicalPriorInformation }
   | { field: "offer"; value: TechnicalOfferRow[] }
@@ -40,6 +43,13 @@ export type TechnicalProjectDataCommand = {
 export function validateTechnicalProjectData(data: TechnicalProjectData | undefined) {
   if (!data) return;
   if (data.modules !== undefined) validateModules(data.modules);
+  if (data.automations !== undefined) {
+    validateRules(data.automations);
+    const named=namedInputs(data.modules??[]);
+    for(const rule of data.automations.items)if(rule.enabled&&rule.metric==="celda"&&
+      named.filter(n=>n.name===rule.variable?.toUpperCase()).length!==1)
+      throw new Error("La regla «"+rule.name+"» necesita una celda numérica compartida con nombre único. Revisa la regla antes de cambiar la celda.");
+  }
   const check = (ok: boolean, label: string) => { if (!ok) throw new Error(`Revisa ${label} del proyecto.`); };
   if (data.control) {
     const c = data.control;

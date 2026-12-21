@@ -10,15 +10,25 @@ Deno.serve(async request => {
   if (preflight) return preflight;
   if (request.method !== "POST") return jsonResponse({ message: "Método no permitido." }, 405);
   try {
-    const input = JSON.parse(await readRequestText(request, 1024));
+    const input = JSON.parse(await readRequestText(request, 8192));
     if (!input || typeof input.token !== "string" || !/^[a-f0-9]{64}$/.test(input.token) ||
-        (!["view", "accept", "document"].includes(input.action) ||
+        (!["view", "accept", "document","inquiry"].includes(input.action) ||
           (input.action === "document" && !["technical", "economic"].includes(input.kind)))) {
       return jsonResponse({ message: "El enlace no es válido." }, 400);
     }
     const projectUrl = Deno.env.get("SUPABASE_URL") || "";
     const client = createClient(projectUrl, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "",
       { auth: { persistSession: false, autoRefreshToken: false } });
+    if(input.action==="inquiry"){
+      if(!["Consulta","Cambio solicitado","Nuevo servicio","Reclamación"].includes(input.subject) ||
+        typeof input.body!=="string" || input.body.trim().length<5 || input.body.length>1200)
+        return jsonResponse({message:"Revisa la solicitud."},400);
+      const {data:ticket,error}=await client.rpc("submit_customer_inquiry",{
+        p_hash:await quotationAcceptanceHash(input.token),p_subject:input.subject,p_body:input.body.trim(),
+      });
+      if(error||!ticket)return jsonResponse({message:"No se registró la solicitud. Comprueba la vigencia del enlace y el límite diario."},error?503:400);
+      return jsonResponse({ticket});
+    }
     const { data, error } = await client.rpc("quotation_link_access", {
       p_hash: await quotationAcceptanceHash(input.token), p_accept: input.action === "accept",
     });

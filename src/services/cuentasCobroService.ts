@@ -88,10 +88,7 @@ export const CuentasCobroService = {
         const client = getSupabaseClient();
         if (!client && requireFresh) throw new Error("No se pudo conectar con la base de datos.");
         if (client) {
-          let query = client
-            .from("cuentas_cobro_facilitadores")
-            .select("*")
-            .order("creado_en", { ascending: false });
+          let identityFilter: string | undefined;
           if (facilitadorId && UUID_REGEX.test(facilitadorId)) {
             const { data: person, error: personError } = await client
               .from("facilitadores")
@@ -108,13 +105,33 @@ export const CuentasCobroService = {
               filterParts.add(`facilitador_id.eq.${linkedUserId}`);
               filterParts.add(`assigned_worker_id.eq.${linkedUserId}`);
             }
-            query = query.or([...filterParts].join(","));
-          } else if (facilitadorId) {
-            query = query.eq("facilitador_id", facilitadorId);
+            identityFilter = [...filterParts].join(",");
           }
-          const { data, error } = await query;
-          guard();
-          if (error || !Array.isArray(data)) throw new Error("No se pudo actualizar la lista de cuentas de cobro.");
+          // A server page may be shorter than the requested range. Never publish
+          // partial totals if the list changes or a page is duplicated mid-read.
+          const data: Record<string,unknown>[] = [];
+          const seen = new Set<string>();
+          let total: number | null = null;
+          do {
+            let query = client.from("cuentas_cobro_facilitadores")
+              .select("*", {count:"exact"})
+              .order("creado_en", {ascending:false}).order("id");
+            if (identityFilter) query = query.or(identityFilter);
+            else if (facilitadorId) query = query.eq("facilitador_id",facilitadorId);
+            const {data:page,error,count} = await query.range(data.length,data.length + 499);
+            guard();
+            if (error || !Array.isArray(page) || count == null || !Number.isSafeInteger(count) ||
+                (total !== null && total !== count) || data.length + page.length > count ||
+                (!page.length && data.length < count))
+              throw new Error("No se pudo completar la lista de cuentas de cobro.");
+            total = count;
+            for (const row of page) {
+              if (typeof row?.id !== "string" || seen.has(row.id))
+                throw new Error("Cambió la lista de cuentas durante la consulta.");
+              seen.add(row.id);
+              data.push(row);
+            }
+          } while (data.length < total);
           const remote: CuentaCobroFacilitador[] = data
             .filter((row: any) => !isDemoRecord(row))
             .map((row: any) => ({
@@ -150,6 +167,7 @@ export const CuentasCobroService = {
               observaciones_facilitador: row.observaciones_facilitador,
               revisado_por: row.revisado_por,
               fecha_revision: row.fecha_revision,
+              actualizado_en: row.actualizado_en,
               items: Array.isArray(row.detalles_actividades)
                 ? row.detalles_actividades
                 : [],
@@ -257,7 +275,7 @@ export const CuentasCobroService = {
             revisado_por: cuenta.revisado_por,
             fecha_revision: cuenta.fecha_revision,
           })
-          .select("id,facilitador_id,assigned_worker_id,detalles_actividades")
+          .select("id,facilitador_id,assigned_worker_id,detalles_actividades,actualizado_en")
           .single();
         guard();
         if (error) throw new Error(error.message);
@@ -267,6 +285,7 @@ export const CuentasCobroService = {
           ...cuenta,
           facilitador_id: saved.facilitador_id,
           assigned_worker_id: saved.assigned_worker_id,
+          actualizado_en: saved.actualizado_en,
           items: saved.detalles_actividades,
         };
         updated = updated.map((row) =>
@@ -310,6 +329,7 @@ export const CuentasCobroService = {
     const target = cuentas.find((c) => c.id === cuentaId);
     if (!target) throw new Error("La cuenta ya no está disponible. Actualiza la lista.");
     if (target.estado === "PAGADA" || target.estado === "BORRADOR" ||
+        !target.actualizado_en || target.actualizado_en !== expected.actualizado_en ||
         target.estado !== expected.estado || target.fecha_radicacion !== expected.fecha_radicacion ||
         target.fecha_revision !== expected.fecha_revision || target.facilitador_id !== expected.facilitador_id ||
         target.total_liquidado !== expected.total_liquidado)
@@ -343,25 +363,27 @@ export const CuentasCobroService = {
         fecha_revision: fechaRev,
       })
       .eq("id", cuentaId)
+      .eq("actualizado_en",target.actualizado_en)
       .eq("estado", target.estado)
       .eq("fecha_radicacion",target.fecha_radicacion)
       .eq("facilitador_id",target.facilitador_id)
       .eq("total_liquidado",target.total_liquidado);
     review = target.fecha_revision ? review.eq("fecha_revision",target.fecha_revision) : review.is("fecha_revision",null);
     const { data: savedRow, error } = await review
-      .select("id,facilitador_id,assigned_worker_id,detalles_actividades,estado,motivo_observacion,soporte_observacion_url,revisado_por,fecha_revision")
+      .select("id,facilitador_id,assigned_worker_id,detalles_actividades,estado,motivo_observacion,soporte_observacion_url,revisado_por,fecha_revision,actualizado_en")
       .single();
     guard();
     if (error || savedRow?.id !== cuentaId || savedRow.estado !== nuevoEstado) {
       throw new Error(
         error?.code === "PGRST116"
-          ? "La cuenta cambió de estado en otra sesión. Actualiza antes de volver a revisarla."
+          ? "La cuenta cambió en otra sesión. Actualiza antes de volver a revisarla."
           : error?.message || "No se pudo confirmar la revisión de la cuenta.",
       );
     }
     const confirmed: CuentaCobroFacilitador = {
       ...updatedCuenta,
       fecha_revision: savedRow.fecha_revision ?? fechaRev,
+      actualizado_en: savedRow.actualizado_en,
       facilitador_id: savedRow.facilitador_id,
       assigned_worker_id: savedRow.assigned_worker_id,
       items: Array.isArray(savedRow.detalles_actividades)
@@ -502,7 +524,7 @@ export const CuentasCobroService = {
       if (row.eligible !== true)
         throw new Error("Hay trabajo técnico con tarifa pendiente de definir.");
       const rate =
-          row.rate_source === "technical_assignment"
+          row.rate_source === "technical_assignment" || row.rate_source === "field_plan"
             ? row.tarifa_hora
             : tarifaHora,
         hours = Number(row.horas);
@@ -517,7 +539,17 @@ export const CuentasCobroService = {
         throw new Error(
           "Define la tarifa declarada para las visitas completadas. La tarifa técnica conserva lo pactado en el proyecto.",
         );
+      const transport = row.field_revision == null ? undefined : {
+        field_revision: row.field_revision, transport_amount: row.transport_amount,
+        transport_outbound: row.transport_outbound, transport_return: row.transport_return,
+        transport_payer: row.transport_payer,
+      };
+      if (transport && (executionId || !Number.isInteger(transport.field_revision) ||
+          [transport.transport_outbound,transport.transport_return,transport.transport_amount].some(n=> !Number.isFinite(n)||n<0) ||
+          Math.abs(transport.transport_amount-transport.transport_outbound-transport.transport_return)>0.001))
+        throw new Error("Actualiza los transportes antes de preparar la cuenta.");
       return {
+        ...transport,
         id: crypto.randomUUID(),
         evento_id: eventId,
         consecutivo_siggy: String(row.consecutivo_siggy || ""),
@@ -542,7 +574,14 @@ export const CuentasCobroService = {
       );
     const totalHoras = items.reduce((sum, item) => sum + item.horas, 0);
     const totalHonorarios = items.reduce((sum, item) => sum + item.subtotal, 0);
-    const totalLiquidado = totalHonorarios + viaticos;
+    if(rows.some(r=>r.travel_pending===true))throw new Error("Hay una solicitud pendiente. Revisa Transporte en la app antes de radicar.");
+    if(rows.some(r=>r.transport_ceiling!=null && (r.transport_amount??0)>r.transport_ceiling))
+      throw new Error("Hay una visita que supera el transporte autorizado. Solicita el aumento desde la app.");
+    if(rows.some(r=>r.other_ceiling!=null) && Math.round(viaticos*100)>rows.reduce((sum,r)=>sum+Math.round((r.other_ceiling??0)*100),0))
+      throw new Error("Los otros viáticos superan lo autorizado. Revisa las solicitudes en la app.");
+    const movilidad = items.reduce((sum,item)=>sum+Math.round((item.transport_amount??0)*100),0)/100;
+    const totalViaticos = Math.round((movilidad + viaticos)*100)/100;
+    const totalLiquidado = totalHonorarios + totalViaticos;
 
     const consecutivoNum = crypto.randomUUID().slice(0, 8);
     const nuevoConsecutivo = `CDC-${periodo.replace("-", "")}-${consecutivoNum}`;
@@ -561,7 +600,7 @@ export const CuentasCobroService = {
       titular_cuenta: facilitadorNombre,
       total_horas: totalHoras,
       total_honorarios: totalHonorarios,
-      total_viaticos: viaticos,
+      total_viaticos: totalViaticos,
       total_liquidado: totalLiquidado,
       estado: "BORRADOR",
       items,

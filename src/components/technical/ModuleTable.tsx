@@ -1,9 +1,12 @@
 import React, { useMemo, useState } from "react";
-import { calculateModule, moduleLimits, moduleChoices, type ModuleRow, type TechnicalModule } from "../../../supabase/functions/_shared/technicalModules";
+import { calculateModule, calculateModuleChange, referencingModule, moduleLimits, moduleChoices, type ModuleRow, type TechnicalModule } from "../../../supabase/functions/_shared/technicalModules";
 import { reorder, summaries } from "./ModuleFields";
 import { useModuleCells } from "./ModuleCellMenu";
 import { columnName, displayFormula, duplicateModuleRow, linkedModules, writable } from "../../services/moduleCellFormula";
 import { CellFormulaEditor } from "./CellFormulaEditor";
+import { useGridRange } from "./useGridRange";
+import type { GridPreferences } from "./useSheetPreferences";
+import "./WorkbookTools.css";
 
 export const blankRow = (): ModuleRow => ({ id: crypto.randomUUID(), cells: {} });
 const number = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 8 });
@@ -12,14 +15,19 @@ function display(value: number | null | undefined, currency = false) {
   return value == null ? "—" : (currency ? money : number).format(value);
 }
 
-export function ModuleTable({ model, change, locked, modules }: {
+export function ModuleTable({ model, change, locked, modules, project, prefs,finance }: {
+  finance:boolean;
+  project:string; prefs:GridPreferences;
   modules: TechnicalModule[];
-  model: TechnicalModule; change: (m: TechnicalModule) => void; locked: boolean;
+  model: TechnicalModule; change: (m: TechnicalModule, intent?: "restore") => void; locked: boolean;
 }) {
   const { fields, rows } = model;
   const [moving, setMoving] = useState(-1);
   const [notice, setNotice] = useState("");
-  const [editing, setEditing] = useState<{row:number; column:number}>();
+  const [query,filter]=useState(""),[by,choose]=useState(""),[sort,order]=useState(0);
+  const searchField=fields.find(f=>f.id===by);
+  const filtered=!!query.trim()||!!(sort&&searchField);
+  const [editing, setEditing] = useState<{row:number; column:number;names?:string[];startAI?:boolean}>();
   const tables = useMemo(() => linkedModules(model, modules), [model, modules]);
   const result = useMemo(() => {
     try { return { ...calculateModule(fields, rows, model, modules), error: "" }; }
@@ -30,7 +38,24 @@ export function ModuleTable({ model, change, locked, modules }: {
     setNotice("");
     change({ ...model, rows: next });
   }
-  const cells = useModuleCells(model, modules, locked, result.values, replace);
+  const cells = useModuleCells(model, modules, locked, result.values, replace, (from,to)=>{range.distribute(from,to);});
+  const range=useGridRange({model,modules,project,locked,prefs,finance,filtered,change,values:result.values,open:setEditing,notify:setNotice,
+    active:cells.row>=0 && cells.column>=0 ? {i:cells.row,j:cells.column} : undefined});
+  const visible=rows.map((row,i)=>({row,i})).filter(({row,i})=>!query.trim()||(searchField?[searchField]:fields)
+    .some(f=>String(result.values?.[i].get(f.id)??row.cells[f.id]??"").toLowerCase().includes(query.trim().toLowerCase())));
+  if(sort && searchField)visible.sort((a,b)=>{
+    const value=(r:typeof a)=>result.values?.[r.i].get(searchField.id)??r.row.cells[searchField.id]??"";
+    const x=value(a),y=value(b);
+    return sort*(typeof x==="number"&&typeof y==="number"?x-y:String(x).localeCompare(String(y),"es",{numeric:true}));
+  });
+  React.useLayoutEffect(()=>cells.register(()=>{
+    if(locked||cells.column<0||cells.row<0)return;
+    if(!visible.some(r=>r.i===cells.row))return setNotice("La celda seleccionada está oculta. Revisa el filtro.");
+    const manual=writable(model,cells.column);
+    const col=manual?cells.column:fields.findIndex((_,j)=>writable(model,j));
+    if(col<0)return setNotice("Añade una columna de número o moneda para el resultado.");
+    setEditing({row:cells.names.length||!manual?-1:cells.row,column:col,names:cells.names.length?cells.names:undefined});
+  }));
   function fill(i: number, j: number, value: string) {
     const next = [...rows];
     next[i] = { ...rows[i], cells: { ...rows[i].cells, [fields[j].id]: value } };
@@ -40,6 +65,7 @@ export function ModuleTable({ model, change, locked, modules }: {
     const text = event.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n").replace(/\n$/, "");
     if (!/[\t\n]/.test(text)) return;
     event.preventDefault();
+    if(filtered)return setNotice("Quita el filtro y el orden visual para pegar un bloque.");
     const lines = text.split("\n");
     const next = [...rows];
     if (lines.length + i > moduleLimits.rows) return setNotice("El bloque supera el límite de filas.");
@@ -56,34 +82,68 @@ export function ModuleTable({ model, change, locked, modules }: {
       }
       next[i + offset] = { ...row, cells };
     }
-    try { calculateModule(fields, next, model, modules); }
+    try { calculateModuleChange({ ...model, rows: next }, modules); }
     catch (e) { setNotice((e as Error).message + " No se pegó ningún cambio."); return; }
     replace(next);
   }
 
   return <>
     <div className="pm-bar pm-row-tools">
+      {range.toolbar}
+      <details className="pm-filter"><summary>Filtrar y ordenar{filtered?" · "+visible.length+" visibles":""}</summary>
+        <div className="wb-row">
+          <select aria-label="Columna para filtrar" value={searchField?.id||""} onChange={e=>{choose(e.target.value);order(0);}}>
+            <option value="">Todas las columnas</option>{fields.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}
+          </select>
+          <input type="search" aria-label="Buscar en la tabla" value={query} onChange={e=>filter(e.target.value)}/>
+          <button type="button" disabled={!searchField} onClick={()=>order(1)}>Ascendente</button>
+          <button type="button" disabled={!searchField} onClick={()=>order(-1)}>Descendente</button>
+          <button type="button" onClick={()=>{filter("");order(0);choose("");}}>Ver todas las filas</button>
+        </div>
+        <small>Se conservan las referencias y los totales de la tabla completa. Quita el filtro para pegar o mover bloques.</small>
+      </details>
       <button type="button" disabled={locked || rows.length >= moduleLimits.rows}
         onClick={() => replace([...rows, blankRow()])}>+ Fila</button>
       {fields.some((_, j) => writable(model,j)) && <button type="button" disabled={locked}
-        onClick={() => setEditing({row:-1, column:fields.findIndex((_,j) => writable(model,j))})}>
+        onClick={() => setEditing({row:-1, column:fields.findIndex((_,j) => writable(model,j)),names:cells.names.length?cells.names:undefined})}>
         <span aria-hidden="true">ƒx</span> Hacer operación</button>}
       <small>{rows.length} {rows.length === 1 ? "fila" : "filas"} · {fields.length} columnas</small>
       {cells.hint || (!locked && !result.error && <small>Arrastra ⠿ de una celda a otra o toca ambos controles.</small>)}
     </div>
     {notice && <p role="alert">{notice}</p>}
     {result.error && <p role="alert">{result.error}</p>}
-    <div className={"pm-grid" + (cells.picking ? " pm-picking" : "")} role="region" tabIndex={0} aria-label={"Tabla de " + (model.title || "módulo nuevo")}>
-      <table>
+    <div {...range.gridProps} onKeyDown={e=>{
+      if(e.defaultPrevented || e.shiftKey || e.altKey || locked)return;
+      const td=(e.target as Element).closest("td[data-point]");
+      if(!td)return;
+      const [i,j]=td.getAttribute("data-point")!.split("-").map(Number);
+      if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==="d" && rows.length<moduleLimits.rows){
+        e.preventDefault();replace([...rows.slice(0,i+1),duplicateModuleRow(rows[i]),...rows.slice(i+1)]);
+      }
+      if(e.key==="Enter" && e.target instanceof HTMLInputElement) {
+        const next=visible[visible.findIndex(r=>r.i===i)+1];
+        if(next){
+          e.preventDefault();
+          e.currentTarget.querySelector<HTMLElement>('[data-point="'+next.i+'-'+j+'"] :is(input,select,output,.pm-linked)')?.focus();
+        }
+      }
+    }} className={"pm-grid" + (cells.picking ? " pm-picking" : "")} role="region" tabIndex={0} aria-label={"Tabla de " + (model.title || "módulo nuevo")}>
+      <table style={{tableLayout:"fixed",width:range.tableWidth}}>
+        <colgroup>
+          <col style={{width:64}}/>
+          {fields.map((f,c)=><col key={f.id} style={{width:range.width(c)}}/>)}
+          <col style={{width:156}}/>
+        </colgroup>
         <thead><tr><th scope="col">Fila</th>
-          {fields.map((f,i) => <th key={f.id} scope="col" title={f.formula} data-current={i === cells.column || undefined}>
+          {fields.map((f,i) => <th key={f.id} scope="col" style={range.style(i)} data-pinned={i<=range.pinned||undefined} title={f.formula} data-current={i === cells.column || undefined}>
+            {range.resize(i)}
             <small className="pm-column-code">{columnName(i)}</small>
             {f.kind === "formula" && <span aria-hidden="true">ƒx </span>}{f.name || "Columna " + (i+1)}
           </th>)}
           <th scope="col">Acciones</th></tr></thead>
         <tbody>
-          {rows.map((row,i) => (
-            <tr key={row.id} className={moving === i ? "pm-moving" : ""}
+          {visible.map(({row,i}) => (
+            <tr key={row.id} style={{height:prefs.value.heights[row.id]}} className={moving === i ? "pm-moving" : ""}
               onDragOver={e => { if (moving >= 0) e.preventDefault(); }}
               onDrop={e => {
                 if (moving < 0) return;
@@ -91,15 +151,17 @@ export function ModuleTable({ model, change, locked, modules }: {
                 replace(reorder(rows, moving, i));
                 setMoving(-1);
               }}>
-              <th scope="row" data-current={i === cells.row || undefined}><button type="button" disabled={locked} className="pm-handle" title="Arrastra para mover la fila"
-                draggable={!locked} onDragStart={e => { e.dataTransfer.setData("application/x-siggy-row", row.id); setMoving(i); }}
-                onDragEnd={() => setMoving(-1)} aria-label={"Mover fila " + (i+1)}>⠿ {i+1}</button></th>
+              <th scope="row" data-current={i === cells.row || undefined}><button type="button" disabled={locked||filtered} className="pm-handle" title="Arrastra para mover la fila"
+                draggable={!locked&&!filtered} onDragStart={e => { e.dataTransfer.setData("application/x-siggy-row", row.id); setMoving(i); }}
+                onDragEnd={() => setMoving(-1)} aria-label={"Mover fila " + (i+1)}>⠿ {i+1}</button>{range.resize(i,true)}</th>
               {fields.map((f,j) => {
+                const span=range.span(i,j);
+                if(!span)return null;
                 const raw = row.cells[f.id] ?? "";
                 const label = (f.name || "Columna " + (j+1)) + " · fila " + (i+1);
                 const { attrs, grip } = cells.cell(i,j,label);
                 const formula = row.formulas?.[f.id];
-                return <td key={f.id} {...attrs} onPaste={e => paste(e,i,j)} className={formula || f.kind === "formula" ? "pm-result" : ""}
+                return <td key={f.id} colSpan={span} {...attrs} {...range.cell(i,j)} onPaste={e => paste(e,i,j)} className={formula || f.kind === "formula" ? "pm-result" : ""}
                   data-current={(i === cells.row && j === cells.column) || undefined}>
                   <div className="pm-cell">{grip}
                   {formula ? <button type="button" className="pm-linked" aria-label={"Editar fórmula de " + label}
@@ -120,17 +182,19 @@ export function ModuleTable({ model, change, locked, modules }: {
                         inputMode={["number","money"].includes(f.kind) ? "decimal" : undefined}
                         placeholder={f.kind === "money" ? "COP" : undefined}
                         value={raw} maxLength={moduleLimits.cell} onChange={e => fill(i,j,e.target.value)} />}
-                  </div>
+                  {range.fillHandle(i,j)}</div>
                 </td>;
               })}
               <td><div className="pm-bar">
-                <button type="button" disabled={locked || i === 0} aria-label={"Subir fila " + (i+1)}
+                <button type="button" disabled={locked || filtered || i === 0} aria-label={"Subir fila " + (i+1)}
                   onClick={() => replace(reorder(rows,i,i-1))}>↑</button>
-                <button type="button" disabled={locked || i === rows.length-1} aria-label={"Bajar fila " + (i+1)}
+                <button type="button" disabled={locked || filtered || i === rows.length-1} aria-label={"Bajar fila " + (i+1)}
                   onClick={() => replace(reorder(rows,i,i+1))}>↓</button>
                 <button type="button" aria-label={"Duplicar fila " + (i+1)} disabled={locked || rows.length >= moduleLimits.rows}
                   onClick={() => replace([...rows.slice(0,i+1), duplicateModuleRow(row), ...rows.slice(i+1)])}>⧉</button>
                 <button type="button" aria-label={"Eliminar fila " + (i+1)} disabled={locked} onClick={() => {
+                  const linked = referencingModule(modules, model.id, { row: row.id });
+                  if (linked) return setNotice("El módulo «" + linked.title + "» utiliza esta fila. Modifica su fórmula antes de quitarla.");
                   if (rows.some(r => r.id !== row.id && Object.values(r.formulas || {}).some(
                     formula => formula.refs.some(ref => !ref.module && ref.row === row.id))))
                     return setNotice("Una fórmula utiliza esta fila. Modifica la operación antes de quitarla.");
@@ -144,7 +208,7 @@ export function ModuleTable({ model, change, locked, modules }: {
         </tbody>
         {fields.some(f => f.summary !== "none") && <tfoot>
           <tr><th scope="row">Total</th>
-            {fields.map(f => <td key={f.id}>{f.summary !== "none" &&
+            {fields.map((f,j) => <td key={f.id} style={range.style(j)} data-pinned={j<=range.pinned||undefined}>{f.summary !== "none" &&
               <><small>{summaries[f.summary]}</small> {display(result.totals?.get(f.id),
                 f.summary !== "count" && (f.kind === "money" || f.currency))}</>}</td>)}<td />
           </tr>
@@ -152,6 +216,7 @@ export function ModuleTable({ model, change, locked, modules }: {
       </table>
     </div>
     {cells.menu}
+    {range.dialog}
     {editing && !locked && <CellFormulaEditor {...editing} model={model} modules={modules}
       dismiss={() => setEditing(undefined)} apply={(next,i,j) => {
         setEditing(undefined); replace(next); cells.activate(i,j,next);

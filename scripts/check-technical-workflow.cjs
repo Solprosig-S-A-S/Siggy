@@ -148,6 +148,7 @@ console.log("Reviewer routing checks passed: training, consulting, linked suppor
     technicalMonthlyBalance,
     validateTechnicalWorkspace,
     technicalSummary,
+    technicalDistributionWarning,
     technicalClosureBlockers,
     technicalAlerts,
     projectTechnicalWorkspace,
@@ -190,6 +191,7 @@ console.log("Reviewer routing checks passed: training, consulting, linked suppor
     const { TechnicalProjectPending } = load("src/components/technical/TechnicalProjectPending.tsx");
     const pendingData = {
       ...data,
+      projectData:{automations:{version:1,items:[{id:uuid(),name:"Control interno de revisión",metric:"revision",action:"alert",operator:">",threshold:0,enabled:true}]}},
       executions: [{ id: uuid(), review: "pending", date: "2027-01-12", authorId: worker.id }],
       documents: [
         { id: uuid(), status: "submitted", title: "Informe remitido", authorId: worker.id },
@@ -201,6 +203,8 @@ console.log("Reviewer routing checks passed: training, consulting, linked suppor
       data: { ...pendingData, state }, actor, busy: false, onOpen() {},
     }));
     assert.match(markup(admin), /Revisar ejecución/);
+    assert.match(markup(admin), /Control interno de revisión/);
+    assert.doesNotMatch(markup(worker), /Control interno de revisión/);
     assert.match(markup(admin), /Revisar Informe remitido/);
     assert.match(markup(admin), /Registrar una orden de servicio/);
     assert.match(markup(worker), /Corregir documento devuelto · Acta devuelta/);
@@ -303,6 +307,17 @@ console.log("Reviewer routing checks passed: training, consulting, linked suppor
   assert.equal(data.orders.length, 1);
   assert.equal(data.activities.length, 2);
   assert.equal(technicalSummary(data).plannedHours, 8);
+  const allocationWarning = (rows, workspace=data) => technicalDistributionWarning(workspace,activity.month,order.id,rows);
+  const sameActivity = hours => ({activity:activity.id,hours});
+  assert.equal(allocationWarning([sameActivity(1),sameActivity(3)]),"");
+  assert.match(allocationWarning([sameActivity(2),sameActivity(3)]),/horas disponibles/);
+  assert.match(allocationWarning([{activity:"",hours:1}]),/horas autorizadas de la orden/);
+  assert.match(allocationWarning([{activity:uuid(),hours:1}]),/plan cambió/);
+  assert.match(allocationWarning([sameActivity(3)],{...data,assignments:[{activityId:activity.id,hours:2,status:"planned"}]}),/horas disponibles/);
+  const cancelled = {...data, assignments:[{activityId:activity.id,id:"cancel",hours:4,status:"cancelled"}],
+    executions:[{assignmentId:"cancel",review:"approved",recognizedHours:1}]};
+  assert.equal(allocationWarning([sameActivity(3)],cancelled),"");
+  assert.match(allocationWarning([sameActivity(4)],cancelled),/horas disponibles/);
   assert.throws(
     () =>
       apply(
@@ -1261,6 +1276,15 @@ console.log("Reviewer routing checks passed: training, consulting, linked suppor
   );
   const firstDraft = uuid(),
     secondDraft = uuid();
+  const rapidKey = draftKey + ":draft:" + firstDraft;
+  const writing = drafts.saveTechnicalFormDraft(rapidKey,{...draftValue,draftId:firstDraft},draftGuard);
+  const reopened = await drafts.listTechnicalFormDrafts(draftKey,draftGuard);
+  await writing;
+  assert.equal(reopened.length,1,"Reopening a form must wait for the pending autosave");
+  const removing = drafts.deleteTechnicalFormDraft(rapidKey,draftGuard);
+  const afterDiscard = await drafts.listTechnicalFormDrafts(draftKey,draftGuard);
+  await removing;
+  assert.equal(afterDiscard.length,0,"A pending discard must not offer a deleted draft");
   await Promise.all([
     drafts.saveTechnicalFormDraft(
       `${draftKey}:draft:${firstDraft}`,

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { selectedExperiences } from "./services/experienceLibrary";
 import { DailyHistory } from "./components/DailyHistory";
 import { protectEditor } from "./services/moduleHistory";
 import { getSupabaseClient } from "./lib/supabase";
@@ -79,6 +80,9 @@ import { useTechnicalDialog } from "./components/technical/useTechnicalDialog";
 import type { TechnicalNotification } from "./services/technicalWorkflowService";
 import type { TechnicalWorkspaceFocus } from "./components/technical/TechnicalWorkspace";
 import type { HomeSectionRequest } from "./components/WebHomeQueue";
+import type { Item as WorkItem } from "./services/workCenter";
+const WorkCenter = React.lazy(()=>import("./components/WorkCenter"));
+const HomeWorkSignals=React.lazy(()=>import("./components/HomeWorkSignals"));
 
 const QuoteLogistics = React.lazy(() => import("./components/QuoteLogistics").then(module => ({ default: module.QuoteLogistics })));
 const QuoteVersionHistory = React.lazy(() => import("./components/QuoteVersionHistory").then(module => ({ default: module.QuoteVersionHistory })));
@@ -149,10 +153,15 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     requestKey?: string;
   } | null>(null);
   const [showQuickSearch, setShowQuickSearch] = useState(false);
+  const [center,setCenter]=useState<"list"|"assistant"|"clients"|"rules"|"report"|"today"|"sales"|"alerts"|"messages"|"field">();
   const [selectedWorkloadPerson, setSelectedWorkloadPerson] = useState<FacilitadorConPila | null>(null);
 
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
+      if(document.querySelector("dialog[open]"))return;
+      if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==="k"){
+        e.preventDefault();setShowQuickSearch(false);setCenter("list");return;
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setShowQuickSearch((prev) => !prev);
@@ -634,6 +643,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   };
 
   const buildCurrentQuoteSnapshot = (stored: CotizacionGuardadaRecord) => composeQuotationSnapshot(stored, proposalDraft, {
+    experienceIds: generationOptions.experienceIds,
     input: buildDocumentInput(), role: currentRole, line: currentLine, topic: tematicaSst, supplies: quotedSupplies, budget: quoteBudget,
   });
   useEffect(() => {
@@ -646,7 +656,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       saveQuoteLocally(snapshot);
       setCotizacionesGuardadas(prev => prev.map(row => row.codigo_consecutivo === snapshot.codigo_consecutivo ? snapshot : row));
     } catch { setOperationBanner({ tone: "danger", text: "No se pudieron conservar las ediciones en este navegador. Comprueba el almacenamiento antes de recargar." }); }
-  }, [workspaceReady, consecutivoActual, cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual)?.id, proposalFingerprint(proposalDraft), JSON.stringify(quoteBudget), empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, canal, nombreArl, currentLine, tematicaSst, espacio, aforoPersonas, duracionHoras, municipioZona, JSON.stringify(activityLocation), selectedFacilitador.id, JSON.stringify(financialBreakdown)]);
+  }, [workspaceReady, consecutivoActual, cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual)?.id, proposalFingerprint(proposalDraft), JSON.stringify(generationOptions.experienceIds), JSON.stringify(quoteBudget), empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, canal, nombreArl, currentLine, tematicaSst, espacio, aforoPersonas, duracionHoras, municipioZona, JSON.stringify(activityLocation), selectedFacilitador.id, JSON.stringify(financialBreakdown)]);
 
   const saveLudicaDraft = async () => {
     if (isRunningPipeline || !workspaceReady) return;
@@ -655,6 +665,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       assertQuoteFields({ company: empresaNombre, nit: empresaNit, email: contactoEmail, managerEmail: canal === "ARL_SURA" ? gestorSuraEmail : "", location: municipioZona, participants: aforoPersonas, hours: duracionHoras });
       const input = buildDocumentInput();
       const quote = composeLudicaDraft(storedActiveQuote, proposalDraft, {
+        experienceIds: generationOptions.experienceIds,
         input, role: currentRole, line: currentLine, topic: tematicaSst, supplies: [],
       }, requestedQuoteRows);
       setConsecutivoActual(quote.codigo_consecutivo);
@@ -943,15 +954,16 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           : options.currentDraft;
       const effectiveOptions: ProposalGenerationOptions = {
         ...options,
+        experienceIds: effectiveLine === "LUDICA" ? selectedExperiences(options.experienceIds).map(row => row.id) : undefined,
         instructions: effectiveInstructions,
         sourceMode: effectiveSourceMode,
         strictness: effectiveStrictness,
         currentDraft: effectiveCurrentDraft,
       };
-      const baseFromCatalog = effectiveOptions.baseDinamicaId
-        ? bancoRag.find((row) => row.id === effectiveOptions.baseDinamicaId)
-        : undefined;
       const effectiveCurrentLine: TipoLineaMisional = effectiveLine === "NO_LUDICA" ? "TECNICA_HIGIENE" : effectiveLine === "LUDICA" ? "LUDICA_VIVENCIAL" : "MIXTA";
+      const baseFromCatalog = effectiveSourceMode === "catalogo_existente" && effectiveOptions.baseDinamicaId
+        ? bancoRag.find((row) => row.id === effectiveOptions.baseDinamicaId && (effectiveCurrentLine === "MIXTA" || row.linea === effectiveCurrentLine))
+        : undefined;
       const effectiveBaseMethodology = overrides?.baseMethodology ?? baseFromCatalog?.descripcion_metodologica ?? matchedDinamica.descripcion_metodologica;
       const effectiveLegalRef = overrides?.legalReference ?? baseFromCatalog?.normativa_sst_referencia ?? matchedDinamica.normativa_sst_referencia;
       const effectiveDinamicaId = overrides?.dinamicaId ?? baseFromCatalog?.id ?? matchedDinamica.id;
@@ -1942,6 +1954,39 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       reviewSection: executionId ? "execution" : undefined, reviewRecordId: executionId });
     setActiveModule(module);
   };
+  function openWork(item:WorkItem){
+    assertAccount();
+    const external=currentRole==="facilitador_externo";
+    if(item.area==="bill"){
+      setHomeSection({section:"CUENTAS_COBRO",billId:item.id});
+      setActiveModule(external?"FACILITADOR_PORTAL":"OPERACIONES_PILA_AUDITORIA");
+    }else if(item.area==="visit" || item.area==="request"){
+      if(external){
+        setHomeSection({section:"PILA_OCR",eventId:item.id});setActiveModule("FACILITADOR_PORTAL");
+      }else if(item.area==="request"&&item.quoteId){
+        setTechnicalFocus({id:"",quoteId:item.quoteId,request:crypto.randomUUID(),tab:"operation"});
+        setActiveModule("TECNICA_CONSULTORIA_SST");
+      }else{
+        setAgendaRequestCode(item.area==="request"?item.code||null:null);
+        setAgendaFocusId(item.area==="visit"?item.id:null);
+        setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
+      }
+    }else if(item.area==="project"){
+      setTechnicalFocus({id:item.id,request:crypto.randomUUID(),tab:"operation"});
+      setActiveModule("TECNICA_CONSULTORIA_SST");
+    }else if(item.area==="quote"){
+      const quote=cotizacionesGuardadas.find(q=>q.id===item.id&&canUseLine(currentRole,q.linea_operativa));
+      if(quote&&(!empresaNombre.trim()||window.confirm("¿Cargar esta cotización en el editor? Los cambios sin guardar de la propuesta actual se reemplazarán."))){
+        handleLoadSavedQuoteIntoTriPanel(quote);setActiveModule("COTIZADOR_TRI_PANEL");
+      }
+    }else if(item.area==="order"){
+      setLogisticsFocus(item.quoteId?{id:item.quoteId,request:crypto.randomUUID()}:null);
+      setActiveModule("LOGISTICA_TRANSPORTE");
+    }else if(item.area==="person"){
+      if(external){setHomeSection({section:"PILA_OCR"});setActiveModule("FACILITADOR_PORTAL");}
+      else setSelectedWorkloadPerson(facilitadores.find(p=>p.id===item.id)??null);
+    }
+  }
 
   return (
     <div className={`enterprise-shell${activeModule === "MAPA_PROCESOS" ? "" : " module-workspace"}`} data-theme={themeMode} data-module={activeModule}>
@@ -1974,6 +2019,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
               </svg>
               <span>Buscar</span>
             </button>
+            <button type="button" className="action-btn-outline" title="Mi centro de trabajo (Ctrl + Mayús + K)" aria-label="Mi centro de trabajo"
+              aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+K Meta+Shift+K" onClick={()=>setCenter("list")}>Mi centro</button>
             {currentRole !== "facilitador_externo" && (
               <React.Suspense fallback={null}>
                 <OperationalAlertsPopover
@@ -2131,6 +2178,21 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       <React.Suspense fallback={<p className="module-container" role="status">Cargando módulo…</p>}>
       {/* 5. VISTAS MODULARES DE LA PLATAFORMA */}
       <ModuleQuickGuideBanner moduleKey={activeModule} identityId={identity.id} />
+      {(activeModule==="MAPA_PROCESOS"||currentRole==="facilitador_externo"&&activeModule==="FACILITADOR_PORTAL")&&
+        <nav aria-label="Mi centro de trabajo" style={{display:"flex",flexWrap:"wrap",gap:6,alignItems:"center",margin:"10px var(--module-page-gutter, 16px)"}}>
+          <button type="button" className="action-btn-primary" onClick={()=>setCenter("list")}>Mi centro</button>
+          {currentRole!=="facilitador_externo"&&<button type="button" className="action-btn-outline" onClick={()=>setCenter("clients")}>Expedientes de empresa</button>}
+          <button type="button" className="action-btn-outline" onClick={()=>setCenter("assistant")}>Asistente</button>
+          <button type="button" className="action-btn-outline" onClick={()=>setCenter("rules")}>Mis reglas</button>
+          <button type="button" className="action-btn-outline" onClick={()=>setCenter("report")}>{currentRole==="gerencia_general"?"Gerencia":"Informe mensual"}</button>
+        </nav>}
+      {(activeModule === "MAPA_PROCESOS" || (activeModule === "FACILITADOR_PORTAL" && currentRole === "facilitador_externo")) && (
+        !center&&enterpriseLoaded&&<React.Suspense fallback={null}>
+          <HomeWorkSignals identity={identity} quotes={cotizacionesGuardadas} events={scheduledActivities}
+            people={facilitadores} orders={ordenesLogistica} mail={bandejaOperaciones} audits={paquetesRadicadosSura}
+            show={setCenter}/>
+        </React.Suspense>
+      )}
       {(activeModule === "MAPA_PROCESOS" || (activeModule === "FACILITADOR_PORTAL" && currentRole === "facilitador_externo")) && (
         <WebHomeQueue role={currentRole} identityId={identity.id} facilitatorId={identity.facilitatorId}
           facilitators={facilitadores} orders={ordenesLogistica} enterpriseLoaded={enterpriseLoaded}
@@ -2713,6 +2775,11 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         <button className="m-nav-item" type="button" onClick={() => setIsMobileSheetOpen(true)}>Menú</button>
       </nav>
       {isMobileSheetOpen && <div className="account-navigation-overlay" onClick={() => setIsMobileSheetOpen(false)}><div ref={navigationDialog} className="account-navigation-sheet" role="dialog" aria-modal="true" aria-label="Mi cuenta y navegación" onClick={event => event.stopPropagation()}><header><div><strong>{identity.displayName}</strong><p>{ROLE_LABELS[currentRole]}</p></div><button type="button" aria-label="Cerrar menú" onClick={() => setIsMobileSheetOpen(false)}>X</button></header><nav>{([ ["MAPA_PROCESOS", "Mapa de procesos"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["BATCH_MASIVO_SURA", "Lotes"], ["LUDICA_ESTUDIO_PEDAGOGICO", currentRole === "tecnica_higiene" ? "Agenda · Línea B" : "Agenda y lúdica"], ["TECNICA_CONSULTORIA_SST", "Consultoría técnica"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones y PILA"], ["LOGISTICA_TRANSPORTE", "Logística"], ["FACILITADOR_PORTAL", "Portal del facilitador"], ["DIRECCION_GOBERNANZA_RAG", "Gobernanza"], ["USUARIOS_ACCESOS", "Usuarios y accesos"], ["TUTORIAL", "Tutorial"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).map(([module, label]) => <button type="button" key={module} aria-current={activeModule === module ? "page" : undefined} onClick={() => { setActiveModule(module); setIsMobileSheetOpen(false); }}>{label}</button>)}</nav><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowCloudModal(true); window.scrollTo(0, 0); }}>Sincronización</button><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowAuthModal(true); }}>Mi cuenta</button><button className="action-btn-outline" type="button" onClick={onSignOut}>Cerrar sesión</button></div></div>}
+      {center&&<React.Suspense fallback={<p role="status">Abriendo el centro de trabajo…</p>}>
+        <WorkCenter identity={identity} start={center} quotes={cotizacionesGuardadas} events={scheduledActivities}
+          people={facilitadores} orders={ordenesLogistica} mail={bandejaOperaciones} audits={paquetesRadicadosSura}
+          onClose={()=>setCenter(undefined)} open={openWork}/>
+      </React.Suspense>}
       {showQuickSearch && (
         <React.Suspense fallback={null}>
           <GlobalQuickSearch

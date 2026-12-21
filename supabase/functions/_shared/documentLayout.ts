@@ -10,6 +10,10 @@ const wholeCop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "
 const fractionalCop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money = (value: number) => (Number.isInteger(value) ? wholeCop : fractionalCop).format(value);
 export interface SceneText {
+  marks?:DocumentTextStyle["marks"];
+  art?:GraphicArt;
+  emphasis?:DocumentTextStyle["emphasis"];
+  offset?:number;
   id: string; rootId: string; label: string; text: string; editKey?: string;
   page: number; x: number; y: number; width: number; height: number;
   fontSize: number; lineHeight: number; fontFamily: "sans" | "serif";
@@ -17,13 +21,25 @@ export interface SceneText {
   lines: string[]; kind: "title" | "heading" | "body" | "meta" | "amount";
 }
 export interface SceneImage { id: string; image: DocumentImage; index: number; page: number; x: number; y: number; width: number; height: number; locked: boolean; }
-export interface DocumentScene { width: number; height: number; pageCount: number; blocks: SceneText[]; images: SceneImage[]; variant: DocumentVariant; reference: string; }
+export interface DocumentScene { width: number; height: number; pageCount: number; blocks: SceneText[]; images: SceneImage[]; variant: DocumentVariant; reference: string; order?:number[];accent?:string; }
+export function pageSequence(count:number,order?:number[]){
+  const pages=Array.from({length:count},(_,i)=>i);
+  return [...new Set([...(order??[]).filter(n=>Number.isInteger(n)&&n>=0&&n<count),...pages])];
+}
 const emptyVariant = (): DocumentVariantLayout => ({ blocks: {}, customTexts: [], images: {} });
 const number = (value: unknown, min: number, max: number, fallback?: number) => typeof value === "number" && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
 function cleanStyle(raw: unknown): DocumentTextStyle {
   if (!raw || typeof raw !== "object") return {};
   const s = raw as DocumentTextStyle;
+  const mark=s.emphasis;
+  const marks=Array.isArray(s.marks)?s.marks.slice(0,64).filter(m=>m&&Number.isSafeInteger(m.start)&&m.start>=0&&
+    Number.isSafeInteger(m.end)&&m.end>m.start&&m.end<=300000&&["bold","highlight","underline","color"].includes(m.kind)&&
+    typeof m.color==="string"&&/^#[0-9a-f]{6}$/i.test(m.color)).map(({start,end,kind,color})=>({start,end,kind,color})):undefined;
   return Object.fromEntries(Object.entries({
+    marks:marks?.length?marks:undefined,
+    graphic:["table","flow","card","arrow","metric"].includes(s.graphic??"")?s.graphic:undefined,
+    emphasis:mark&&Number.isSafeInteger(mark.start)&&mark.start>=0&&Number.isSafeInteger(mark.end)&&mark.end>mark.start&&/^#[0-9a-f]{6}$/i.test(mark.color)
+      ?{start:mark.start,end:mark.end,color:mark.color}:undefined,
     x: number(s.x, 0, 792), y: number(s.y, 0, 792), page: s.page === undefined ? undefined : Math.floor(number(s.page, 0, MAX_PAGES - 1, 0)!),
     width: number(s.width, 30, 760), fontSize: number(s.fontSize, 7, 42), lineHeight: number(s.lineHeight, 1.05, 2.2),
     align: ["left", "center", "right"].includes(s.align!) ? s.align : undefined,
@@ -41,6 +57,8 @@ export function normalizeDocumentLayout(raw: unknown): DocumentLayout {
   result.orientation = input.orientation === "landscape" ? "landscape" : "portrait";
   for (const variant of ["technical", "commercial"] as const) {
     const data = input[variant]; if (!data || typeof data !== "object") continue;
+    if(Array.isArray(data.pageOrder))result[variant].pageOrder=[...new Set(data.pageOrder.slice(0,60).filter(n=>Number.isInteger(n)&&n>=0&&n<60))];
+    if(typeof data.accent==="string"&&/^#[0-9a-f]{6}$/i.test(data.accent))result[variant].accent=data.accent;
     if (data.detail === "summary") result[variant].detail = "summary";
     if (typeof data.publicScope === "string" && data.publicScope.trim()) result[variant].publicScope = data.publicScope.trim().slice(0, 1200);
     const entries = Object.entries(data.blocks || {});
@@ -95,6 +113,81 @@ export function lineDocumentX(block: SceneText, text: string): number {
   return block.x + (block.align === "right" ? space : block.align === "center" ? space / 2 : 0);
 }
 
+type GraphicArt={shapes:{points:number[][];fill:string}[];labels:{x:number;y:number;text:string;color:string}[];height:number};
+function graphicArt(text:string,style:DocumentTextStyle,width:number,accent:string):GraphicArt{
+  const shapes:GraphicArt["shapes"]=[],labels:GraphicArt["labels"]=[];
+  const size=style.fontSize??11,step=size*(style.lineHeight??1.35);
+  const grid=style.graphic==="table",flow=style.graphic==="flow";
+  const rows=grid?text.split("\n").map(row=>row.split("\t")):flow?[text.split("\n")]:[[text]];
+  const cols=Math.max(...rows.map(row=>row.length));
+  if(cols>6||rows.length>16||width/cols<36)throw new Error("Amplía el cuadro o utiliza hasta 6 columnas y 16 filas.");
+  const w=width/cols;
+  let y=0;
+  for(const [r,row] of rows.entries()){
+    const cells=Array.from({length:cols},(_,i)=>wrapDocumentText(row[i]??"",Math.max(10,w-((flow||style.graphic==="arrow")?30:16)),size,style.fontFamily??"sans",!!style.bold));
+    const h=16+Math.max(...cells.map(c=>c.length))*step;
+    cells.forEach((lines,i)=>{
+      const x=i*w,end=x+w-1,base=y+h-1;
+      const dark=(grid&&r===0)||style.graphic==="metric"||style.graphic==="arrow"||(flow&&i%2===0);
+      const points=flow||style.graphic==="arrow"?[[x,y],[end-10,y],[end,y+h/2],[end-10,base],[x,base],[x+(i?9:0),y+h/2]]:[[x,y],[end,y],[end,base],[x,base]];
+      shapes.push({points,fill:dark?accent:r%2?"#edf3fa":"#dce8f3"});
+      if(style.graphic==="card")shapes.push({points:[[x,y],[x+4,y],[x+4,base],[x,base]],fill:accent});
+      lines.forEach((line,j)=>labels.push({x:x+(flow?14:8),y:y+8+step*j,text:line,color:dark?"#ffffff":DOCUMENT_INK}));
+    });
+    y+=h;
+  }
+  return {shapes,labels,height:y};
+}
+export function markedLine(block:SceneText,line:string,i:number){
+  if(!block.emphasis)return null;
+  const from=(block.offset??0)+block.lines.slice(0,i).join("").replace(/\s/g,"").length;
+  const {start,end,color}=block.emphasis;
+  let cursor=from,left=-1,right=0;
+  for(let k=0;k<line.length;k++){
+    if(/\s/.test(line[k]))continue;
+    if(cursor>=start&&cursor<end){if(left<0)left=k;right=k+1;}
+    cursor++;
+  }
+  if(left<0)return null;
+  const measure=(s:string)=>measureDocumentText(s,block.fontSize,block.fontFamily,block.bold);
+  const text=line.slice(left,right);
+  return {text,color,x:lineDocumentX(block,line)+measure(line.slice(0,left)),width:measure(text)};
+}
+export function styledRuns(text:string,style:Pick<DocumentTextStyle,"marks"|"emphasis">,from=0){
+  const marks=[...(style.marks??[])];
+  if(style.emphasis)marks.unshift({...style.emphasis,kind:"underline"});
+  const positions=[0];
+  let cursor=from;
+  for(let n=0;n<text.length;n++){
+    const char=text[n];
+    cursor+=char==="…" ?3:/\s/.test(char)?0:1;
+    positions.push(cursor-from);
+  }
+  const range=(v:number)=>{
+    if(v<=from)return 0;
+    if(v>=cursor)return text.length;
+    let lo=0,hi=text.length;
+    while(lo<hi){const mid=(lo+hi)>>1;if(positions[mid]<v-from)lo=mid+1;else hi=mid;}
+    return lo;
+  };
+  const cuts=[...new Set([0,text.length,...marks.flatMap(m=>[range(m.start),range(m.end)])])].sort((a,b)=>a-b);
+  return cuts.slice(1).map((end,i)=>{
+    const start=cuts[i],pos=from+positions[start];
+    const attrs:Partial<Record<"bold"|"color"|"highlight"|"underline",string>>={};
+    for(const mark of marks)if(mark.start<=pos&&pos<mark.end)attrs[mark.kind]=mark.color;
+    return {text:text.slice(start,end),...attrs};
+  });
+}
+export function styledLine(block:SceneText,line:string,index:number){
+  let x=lineDocumentX(block,line);
+  const from=(block.offset??0)+block.lines.slice(0,index).join("").replace(/\s/g,"").length;
+  return styledRuns(line,block,from).map(run=>{
+    const width=measureDocumentText(run.text,block.fontSize,block.fontFamily,block.bold);
+    const result={...run,width,x,bold:block.bold||!!run.bold,color:run.color??block.color};
+    x+=width;
+    return result;
+  });
+}
 export function buildDocumentScene(input: DualDocumentCompilerInput, variant: DocumentVariant): DocumentScene {
   const layout = normalizeDocumentLayout(input.layout), settings = layout[variant];
   const landscape = (input.orientation ?? layout.orientation) === "landscape";
@@ -113,7 +206,9 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
     const w = Math.max(30, Math.min(width - 32, style.width ?? options.width ?? contentWidth));
     const x = Math.max(16, Math.min(width - 16 - w, style.x ?? options.x ?? MARGIN));
     const lines = wrapDocumentText(text, w, fontSize, fontFamily, bold), step = fontSize * lineHeight;
-    if (y + Math.min(lines.length * step, height - TOP - BOTTOM) + (options.keepNext || 0) > height - BOTTOM) nextPage();
+    // Allow long paragraphs to start under their heading and continue on the next sheet.
+    const visibleLines = lines.length * step > (height - TOP - BOTTOM) / 2 ? Math.min(3,lines.length) : lines.length;
+    if (y + visibleLines * step + (options.keepNext || 0) > height - BOTTOM) nextPage();
     const bottomMargin = style.y === undefined ? BOTTOM : 16;
     let targetPage = style.page ?? page, targetY = Math.max(style.y === undefined ? TOP - 6 : 16, Math.min(height - bottomMargin - step, style.y ?? y)), rest = lines;
     let fragment = 0, lastPage = targetPage, lastY = targetY;
@@ -122,6 +217,7 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
       const chunk = rest.slice(0, capacity); rest = rest.slice(capacity);
       if (targetPage >= MAX_PAGES) throw new Error("El texto supera el límite de páginas. Amplía su ancho o reduce el tamaño.");
       blocks.push({ id: `${id}:${fragment}`, rootId: id, text, label: options.label ?? id, editKey: options.editKey, page: targetPage, x, y: targetY, width: w, height: chunk.length * step,
+        marks:style.marks,emphasis:style.emphasis,offset:style.emphasis||style.marks?lines.slice(0,lines.length-rest.length-chunk.length).join("").replace(/\s/g,"").length:0,
         fontSize, lineHeight, fontFamily, bold, color: style.color ?? options.color ?? DOCUMENT_INK, align: style.align ?? options.align ?? "left", locked: style.locked === true, lines: chunk, kind: options.kind ?? "body" });
       lastPage = targetPage; lastY = targetY + chunk.length * step; fragment++;
       if (rest.length) { targetPage++; targetY = TOP; }
@@ -239,9 +335,48 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
     input.insumosIncluidos.forEach((item, index) => add(`commercial-supply-${index}`, `${item.cantidad} × ${item.nombre_insumo}${item.sku ? " (" + item.sku + ")" : ""}  /  ${money(item.subtotal)}${item.proveedor_principal ? `\nProveedor: ${item.proveedor_principal}` : ""}`, { fontSize: 9.5, gap: 6, label: `Material ${index + 1}` }));
   }
   anchors.appendix = { page, y: y + 12 };
-  for (const item of settings.customTexts) add(`custom:${item.id}`, item.text, { label: "Texto adicional", editKey: `custom:${item.id}`, style: { page: page, y, width: contentWidth, ...item.style } });
+  for(const item of settings.customTexts){
+    const style=item.style,id="custom:"+item.id;
+    if(style.hidden)continue;
+    if(style.graphic){
+      const w=Math.min(style.width??contentWidth,width-32);
+      const art=graphicArt(item.text,style,w,style.color??settings.accent??DOCUMENT_BLUE);
+      if(art.height>height-32)throw new Error("La figura no cabe. Reduce el tamaño del texto o divide la tabla.");
+      if(style.page===undefined){
+        const lastBottom=Math.max(y,...blocks.filter(b=>b.page===page).map(b=>b.y+b.height+12));
+        y=lastBottom;
+        while(y+art.height>height-BOTTOM){
+          nextPage();
+          const occupied=blocks.filter(b=>b.page===page);
+          if(!occupied.length)break;
+          y=Math.max(...occupied.map(b=>b.y+b.height+12));
+        }
+      }
+      const top=Math.max(16,Math.min(style.y??y,height-art.height-16));
+      blocks.push({id:id+":0",rootId:id,editKey:id,label:({table:"Tabla",flow:"Diagrama",metric:"Indicador",arrow:"Flecha",card:"Recuadro"})[style.graphic],
+        text:item.text,lines:[],page:style.page??page,x:Math.max(16,Math.min(style.x??MARGIN,width-w-16)),y:top,width:w,height:art.height,art,
+        color:style.color??settings.accent??DOCUMENT_BLUE,fontFamily:style.fontFamily??"sans",fontSize:style.fontSize??11,lineHeight:style.lineHeight??1.35,
+        bold:!!style.bold,locked:!!style.locked,align:"left",kind:"body"});
+      if(style.page===undefined)y=top+art.height+12;
+    }else add(id,item.text,{label:"Texto adicional",editKey:id,style:{width:contentWidth,...style}});
+  }
   (input.images || []).forEach((image, index) => {
     const override = settings.images[image.id], anchor = anchors[image.anchor] || { page: 0, y: TOP };
+    if (/^Referencia (externa|propia) · /.test(image.name)) {
+      if (variant!=="technical") return;
+      const maxPage=Math.max(page,...blocks.map(b=>b.page),...images.map(i=>i.page));
+      const refPage=override?.page??maxPage+1;
+      const caption="Imagen de referencia. "+image.name.replace(/^Referencia (externa|propia) · /,"").replace(/\s+/g," ").trim();
+      const captionHeight=wrapDocumentText(caption,contentWidth,9,"sans",false).length*13+20;
+      const imageScale=Math.min(Math.min(width-32,override?.width??contentWidth)/image.pixelWidth,
+        Math.max(1,height-TOP-BOTTOM-captionHeight)/image.pixelHeight);
+      const w=imageScale*image.pixelWidth,h=imageScale*image.pixelHeight;
+      const top=Math.max(TOP,Math.min(override?.y??TOP,height-BOTTOM-h-captionHeight));
+      images.push({id:image.id,image,index,page:refPage,x:Math.max(16,Math.min(width-16-w,override?.x??(width-w)/2)),
+        y:top,width:w,height:h,locked:override?.locked===true});
+      add("credit-"+image.id,caption,{fontSize:9,label:"Crédito de imagen",style:{page:refPage,y:top+h+9,width:contentWidth,locked:true}});
+      return;
+    }
     let imageWidth = Math.min(width - 32, override?.width ?? image.width * contentWidth);
     let imageHeight = imageWidth * image.pixelHeight / image.pixelWidth;
     const availableHeight = override ? height - 32 : height - TOP - BOTTOM;
@@ -256,7 +391,8 @@ export function buildDocumentScene(input: DualDocumentCompilerInput, variant: Do
   });
   const pageCount = Math.max(1, ...blocks.map(block => block.page + 1), ...images.map(image => image.page + 1));
   if (pageCount > MAX_PAGES) throw new Error("El documento supera el límite de 60 páginas.");
-  return { width, height, pageCount, blocks, images, variant, reference: input.consecutivo };
+  if(settings.accent)for(const b of blocks)if(b.color===DOCUMENT_BLUE&&!b.locked)b.color=settings.accent;
+  return { width, height, pageCount, blocks, images, variant, reference: input.consecutivo,order:pageSequence(pageCount,settings.pageOrder),accent:settings.accent };
 }
 
 export function documentOverlaps(scene: DocumentScene): string[] {
@@ -280,10 +416,10 @@ export function documentPageFurniture(scene: DocumentScene, page: number): Scene
     lines: wrapDocumentText(value, width, fontSize, "sans", bold), kind: "meta",
   });
   return [
-    text("brand", "SOLPROSIG", MARGIN, 28, 220, 17, true, "left", DOCUMENT_BLUE),
+    text("brand", "SOLPROSIG", MARGIN, 28, 220, 17, true, "left", scene.accent??DOCUMENT_BLUE),
     text("document-type", scene.variant === "technical" ? "Propuesta metodológica de servicios SST" : "Propuesta económica de servicios SST", MARGIN, 52, scene.width - 84, 8.5),
     text("reference", `Ref. ${scene.reference}`, scene.width - 272, 30, 230, 8, false, "right"),
     text("footer", `SOLPROSIG  /  ${scene.reference}`, MARGIN, scene.height - 33, scene.width - 170, 7.5),
-    text("page", `${String(page + 1).padStart(2, "0")} / ${String(scene.pageCount).padStart(2, "0")}`, scene.width - 106, scene.height - 33, 64, 8, false, "right"),
+    text("page", `${String((scene.order?.indexOf(page)??page)+1).padStart(2, "0")} / ${String(scene.pageCount).padStart(2, "0")}`, scene.width - 106, scene.height - 33, 64, 8, false, "right"),
   ];
 }

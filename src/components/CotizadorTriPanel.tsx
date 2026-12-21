@@ -1,4 +1,6 @@
 import { DailyHistory } from "./DailyHistory";
+import { ExperienceLibrary } from "./ExperienceLibrary";
+import { priorSelections } from "../services/experienceLibrary";
 import { transportDestinationKey, type MapLocation } from "../../supabase/functions/_shared/location.ts";
 import { canUseLine, hasPermission, normalizeRole } from "../../supabase/functions/_shared/accessControl.ts";
 import { QuoteBudgetPlanner } from "./QuoteBudgetPlanner";
@@ -270,6 +272,9 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const canUseMixta = canUseLine(normalizedRole, "MIXTA");
   const canDispatchQuote = hasPermission(normalizedRole, "dispatch");
   const visibleCotizaciones = cotizacionesGuardadas.filter((cot) => canUseLine(normalizedRole, cot.linea_operativa));
+  const previousExperiences = React.useMemo(() => canUseLudica && tipoActividad === "LUDICA"
+    ? priorSelections(cotizacionesGuardadas, empresaNit, consecutivoActual) : new Set<string>(),
+    [canUseLudica, tipoActividad, cotizacionesGuardadas, empresaNit, consecutivoActual]);
   useEffect(() => {
     if (tipoActividad === "LUDICA" && !canUseLudica && canUseTecnica) {
       setTipoActividad("NO_LUDICA");
@@ -944,12 +949,14 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
         onBriefChange={instructions => onChangeGenerationOptions({ ...generationOptions, instructions })}
         getMarketReferences={() => getBudgetMarketReferences(tipoActividad, tematicaSst)}
         suggestOptions={(clientAmount, fitOnly, marketReferences) => suggestBudgetOptions({
+          experienceIds: generationOptions.experienceIds,
           topic: tematicaSst, participants: aforoPersonas, hours: duracionHoras, space: espacio,
           line: tipoActividad, channel: canal, clientAmount, examples: budgetExamples, instructions: generationOptions.instructions, fitOnly, marketReferences,
           transportCost: quoteBudget ? financialBreakdown.costoTransporte : 0,
           personnelHourlyRate: quoteBudget?.personnelHourlyRate ?? null,
         })}
         suggestIdeas={(clientAmount, marketReferences) => suggestQuoteIdeas({
+          experienceIds: generationOptions.experienceIds,
           topic: tematicaSst, participants: aforoPersonas, space: espacio, hours: duracionHoras,
           line: tipoActividad, instructions: generationOptions.instructions, clientAmount, marketReferences,
         })}
@@ -2322,6 +2329,19 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <button type="button" aria-pressed={!editingAll} onClick={() => setEditingAll(false)}>Generar con IA</button>
               <button type="button" aria-pressed={editingAll} onClick={() => setEditingAll(true)}>Editar todo</button>
             </div>
+            {tipoActividad === "LUDICA" && canUseLudica && !quoteArchived && (
+              <ExperienceLibrary key={consecutivoActual} ids={generationOptions.experienceIds}
+                previous={previousExperiences}
+                disabled={isRunningPipeline} topic={tematicaSst}
+                minutes={Math.round(duracionHoras * 60)} participants={aforoPersonas}
+                onSelect={experienceIds => onChangeGenerationOptions({ ...generationOptions, experienceIds })}
+                onInsert={(text, phases) => {
+                  const existing = proposalDraft.methodology.trim();
+                  onUpdateProposal({ methodology: existing.endsWith(text) ? existing : [existing, text].filter(Boolean).join("\n\n"),
+                    ...(phases ? { phases } : {}) });
+                  setEditingAll(true);
+                }} />
+            )}
             {editingAll ? (
               <>
                 <ProposalEditor draft={proposalDraft} onChange={onUpdateProposal} />
@@ -2453,7 +2473,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                         })
                       }
                     >
-                      {catalogoDinamicas.map((item) => (
+                      {catalogoDinamicas.filter(item => tipoActividad === "MIXTA" || item.linea === (tipoActividad === "LUDICA" ? "LUDICA_VIVENCIAL" : "TECNICA_HIGIENE")).map((item) => (
                         <option key={item.id} value={item.id}>
                           {item.codigo_dinamica} · {item.titulo}
                         </option>
@@ -2815,7 +2835,15 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             </div>
 
             {previewTab === "SALIDA_1A_SIN_PRECIOS" && (
-              <DocumentLayoutEditor key={`${consecutivoActual}-technical`} input={buildDocumentInput(docOrientation)} variant="technical" draft={proposalDraft} onChange={onUpdateProposal} />
+              <DocumentLayoutEditor key={`${consecutivoActual}-technical`} input={buildDocumentInput(docOrientation)} variant="technical" draft={proposalDraft} onChange={onUpdateProposal}
+                proposalTools={tipoActividad!=="NO_LUDICA" && canUseLudica ? {
+                  context:{code:consecutivoActual,company:empresaNombre,topic:tematicaSst,participants:aforoPersonas,
+                    line:tipoActividad,experienceIds:generationOptions.experienceIds,
+                    minutes:Math.round(duracionHoras*60),space:espacio,
+                    resources:budgetRows.filter(r=>r.kind==="material"&&r.quantity!=null).map(r=>r.quantity+" × "+r.description)},
+                  blocked:exportBlocked||proposalBlocked||isRunningPipeline,
+                  readOnly:quoteArchived||isRunningPipeline||!hasPermission(normalizedRole,"generate"),
+                }:undefined} />
             )}
             {previewTab === "SALIDA_1B_FINANCIERA" && canSeeFinancials && (
               <DocumentLayoutEditor key={`${consecutivoActual}-commercial`} input={buildDocumentInput(docOrientation)} variant="commercial" draft={proposalDraft} onChange={onUpdateProposal} />

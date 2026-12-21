@@ -1,15 +1,20 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { StructuredProposalDraft } from "../types/proposal";
-import type { DocumentLayout, DocumentTextStyle, DocumentVariant } from "../types/documentLayout";
+import type { DocumentLayout, DocumentTextStyle, DocumentVariant, InlineMark } from "../types/documentLayout";
 import type { DualDocumentCompilerInput } from "../../supabase/functions/_shared/pdfCompiler.ts";
 import { buildDocumentScene, documentOverlaps, documentPageFurniture, lineDocumentX, measureDocumentText, normalizeDocumentLayout } from "../../supabase/functions/_shared/documentLayout.ts";
 import type { SceneImage, SceneText } from "../../supabase/functions/_shared/documentLayout.ts";
+import {markedLine,styledLine,normalizeDocumentText,pageSequence} from "../../supabase/functions/_shared/documentLayout.ts";
+import {GraphicCells,PageStrip} from "./ProposalDesign";
 import { prepareDocumentImage } from "../services/documentImageService";
 import { DocumentLibraryPanel } from "./DocumentLibraryPanel";
+import { ProposalTools, type ProposalSettings, type ProposalTool } from "./ProposalTools";
+import { proposalFingerprint } from "../services/proposalDocumentService";
+import { captureAccountGuard } from "../lib/accountStorage";
 import { alignDocumentObjects, previewDocumentPositions, selectionKey, selectionObject, setDocumentObjectPosition } from "../services/documentEditorOperations";
 import "../styles/document-layout.css";
 
-interface Props { input: DualDocumentCompilerInput; variant: DocumentVariant; draft: StructuredProposalDraft; onChange: (patch: Partial<StructuredProposalDraft>) => void; }
+interface Props { input: DualDocumentCompilerInput; variant: DocumentVariant; draft: StructuredProposalDraft; onChange: (patch: Partial<StructuredProposalDraft>) => void; proposalTools?:ProposalSettings; }
 type Selection = { kind: "text" | "image"; id: string };
 type Drag = { selection: Selection; group: Array<{selection: Selection; object: SceneText | SceneImage}>; mode: "move" | "width" | "scale"; original: SceneText | SceneImage; clientX: number; clientY: number; grabX: number; grabY: number; pageLeft: number; pageTop: number; scale: number; layout: DocumentLayout; next: DocumentLayout; moved: boolean; };
 function NumericField({ label, value, min, max, step = 1, onCommit }: { label: string; value: number; min: number; max: number; step?: number; onCommit: (value: number) => void }) {
@@ -29,7 +34,14 @@ function textValue(draft: StructuredProposalDraft, key: string): string {
   return ({ title: draft.title, objective: draft.objective, methodology: draft.methodology, impact: draft.expectedImpact, legal: draft.legalReference } as Record<string, string>)[key] || "";
 }
 
-export function DocumentLayoutEditor({ input, variant, draft, onChange }: Props) {
+export function DocumentLayoutEditor({ input, variant, draft, onChange,proposalTools }: Props) {
+  const [tool,setTool]=useState<ProposalTool|null>(null);
+  const [find,setFind]=useState(""),[replacement,setReplacement]=useState("");
+  const [ink,setInk]=useState("#006a78");
+  const textArea=useRef<HTMLTextAreaElement>(null);
+  const [pagesVisible,showPages]=useState(false);
+  const version=proposalFingerprint(draft), latest=useRef(version);
+  latest.current=version;
   const container = useRef<HTMLDivElement>(null), viewport = useRef<HTMLDivElement>(null), fileInput = useRef<HTMLInputElement>(null);
   const drag = useRef<Drag | null>(null), undo = useRef<StructuredProposalDraft[]>([]), redo = useRef<StructuredProposalDraft[]>([]);
   const [, setHistoryVersion] = useState(0);
@@ -39,6 +51,7 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange }: Props)
   const frame = useRef<number | null>(null);
   const [zoom, setZoom] = useState(0), [fit, setFit] = useState(.8), [guides, setGuides] = useState(true), [snap, setSnap] = useState(true), [expanded, setExpanded] = useState(false);
   const [currentPage, setCurrentPage] = useState(0), [message, setMessage] = useState(""), [uploading, setUploading] = useState(false), [editing, setEditing] = useState<string | null>(null);
+  const matches=editing&&find?editing.split(find).length-1:0;
   const layout = normalizeDocumentLayout(draft.layout), activeLayout = working || layout;
   const baseResult = useMemo(() => {
     try { return { scene: buildDocumentScene({ ...input, images: draft.images || [], layout }, variant), error: "" }; }
@@ -46,10 +59,11 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange }: Props)
   }, [input, draft.images, JSON.stringify(layout), variant]);
   const result = useMemo(() => {
     if (!working) return baseResult;
-    try { return {scene:drag.current?.mode === "move" && baseResult.scene ? previewDocumentPositions(baseResult.scene,working,drag.current.group.map(item=>item.selection)) : buildDocumentScene({...input,images:draft.images||[],layout:activeLayout},variant),error:""}; }
+    try { return {scene:drag.current?.mode === "move" && baseResult.scene && !drag.current.group.some(g=>"art" in g.object) ? previewDocumentPositions(baseResult.scene,working,drag.current.group.map(item=>item.selection)) : buildDocumentScene({...input,images:draft.images||[],layout:activeLayout},variant),error:""}; }
     catch(error) {return {scene:baseResult.scene,error:error instanceof Error?error.message:"No se pudo mover el elemento."};}
   },[baseResult,working,input,draft.images,variant]);
   const scene = result.scene, scale = zoom || fit;
+  const order=pageSequence(scene?.pageCount??1,scene?.order);
   const selectedText = scene?.blocks.find(block => selection?.kind === "text" && block.rootId === selection.id);
   const selectedImage = scene?.images.find(image => selection?.kind === "image" && image.id === selection.id);
   const selected = selectedText || selectedImage;
@@ -63,15 +77,25 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange }: Props)
   }, [scene?.width, expanded]);
   useEffect(() => { if (scene && currentPage >= scene.pageCount) setCurrentPage(scene.pageCount - 1); }, [scene?.pageCount]);
   useEffect(() => { if (!expanded) return; const previous = document.body.style.overflow; document.body.style.overflow = "hidden"; return () => { document.body.style.overflow = previous; }; }, [expanded]);
-  useEffect(() => { setSelection(null); undo.current = []; redo.current = []; setWorking(null); setEditing(null); }, [input.consecutivo, variant]);
+  useEffect(() => { setSelection(null); undo.current = []; redo.current = []; setWorking(null); setEditing(null); setTool(null); }, [input.consecutivo, variant]);
   const snapshot = () => ({ ...draft, images: draft.images || [], layout });
   const commit = (patch: Partial<StructuredProposalDraft>) => {
+    if(proposalTools?.readOnly)return false;
+    try{
+      buildDocumentScene({...input,images:patch.images??draft.images??[],layout:patch.layout??layout,
+        notasMetodologicas:patch.methodology??input.notasMetodologicas,cronogramaEscalado:patch.phases??input.cronogramaEscalado,
+        objetivosEspecificos:patch.specificObjectives??input.objetivosEspecificos,impactoEsperado:patch.expectedImpact??input.impactoEsperado,
+        dinamica:{...input.dinamica,titulo:patch.title??input.dinamica.titulo,objetivo_pedagogico:patch.objective??input.dinamica.objetivo_pedagogico,
+          requerimientos_empresa:patch.requirements??input.dinamica.requerimientos_empresa,normativa_sst_referencia:patch.legalReference??input.dinamica.normativa_sst_referencia}},variant);
+    }catch(error){setMessage(error instanceof Error?error.message:"Revisa el diseño del documento.");return false;}
+    setMessage("");
     const previous = snapshot();
-    if ((Object.keys(patch) as Array<keyof StructuredProposalDraft>).every(key => JSON.stringify(previous[key]) === JSON.stringify(patch[key]))) return;
+    if ((Object.keys(patch) as Array<keyof StructuredProposalDraft>).every(key => JSON.stringify(previous[key]) === JSON.stringify(patch[key]))) return true;
     undo.current = [...undo.current.slice(-19), previous]; redo.current = [];
-    setHistoryVersion(version => version + 1); onChange(patch);
+    setHistoryVersion(version => version + 1); onChange(patch);return true;
   };
   const history = (back: boolean) => {
+    if(proposalTools?.readOnly)return;
     const source = back ? undo : redo, destination = back ? redo : undo, entry = source.current.pop();
     if (!entry) return; destination.current.push(snapshot()); setHistoryVersion(version => version + 1); setWorking(null); setEditing(null); onChange(entry);
   };
@@ -106,24 +130,52 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange }: Props)
     setSelection(null); setEditing(null);
   };
   const openText = (block: SceneText) => {
+    setFind("");setReplacement("");
     if (block.locked) { setMessage("Desbloquea este elemento para editarlo."); return; }
     if (!block.editKey) { setMessage("Este dato se cambia en la configuración del servicio. Aquí puedes ajustar su diseño."); return; }
+    setTool(null);
     setSelection({ kind: "text", id: block.rootId });
     setEditing(block.editKey.startsWith("custom:") ? layout[variant].customTexts.find(item => item.id === block.editKey!.slice(7))?.text || "" : textValue(draft, block.editKey));
+  };
+  const markSelection=(kind:InlineMark["kind"]|"clear")=>{
+    const el=textArea.current;
+    if(!el||!selectedText?.editKey||editing===null)return;
+    if(kind==="clear"){styleSelection({emphasis:undefined,marks:undefined});return;}
+    const position=(n:number)=>normalizeDocumentText(editing.slice(0,n)).replace(/\s/g,"").length+
+      (/^(specific-|requirement-)/.test(selectedText.editKey!)?1:0);
+    const start=position(el.selectionStart),end=position(el.selectionEnd);
+    if(start===end){setMessage("Selecciona las palabras que deseas destacar.");return;}
+    const color=kind==="highlight"?"#fff1a5":ink;
+    const marks=selectedText.marks??[];
+    if(!marks.length&&!selectedText.emphasis&&kind==="underline"){
+      styleSelection({emphasis:{start,end,color}});return;
+    }
+    if(marks.length>=64){setMessage("El bloque ya tiene 64 marcas. Quita el formato antes de agregar más.");return;}
+    styleSelection({marks:[...marks,{kind,start,end,color}]});
   };
   const saveText = () => {
     if (!selectedText?.editKey || editing === null) return;
     const key = selectedText.editKey;
-    if (key.startsWith("custom:")) { const next = normalizeDocumentLayout(layout); next[variant].customTexts = next[variant].customTexts.map(text => text.id === key.slice(7) ? { ...text, text: editing } : text); commit({ layout: next }); }
-    else if (key.startsWith("specific-")) commit({ specificObjectives: draft.specificObjectives.map((text, index) => index === Number(key.slice(9)) ? editing : text) });
-    else if (key.startsWith("requirement-")) commit({ requirements: draft.requirements.map((text, index) => index === Number(key.slice(12)) ? editing : text) });
-    else if (key.startsWith("phase-")) {
-      const [, index, field] = key.match(/^phase-(\d+)-(title|objective|description)$/)!;
-      commit({ phases: draft.phases.map((phase, i) => i === Number(index) ? { ...phase, [PHASE_FIELDS[field]]: editing } : phase) });
-    } else commit({ [PROPOSAL_FIELDS[key]]: editing });
+    const patch:Partial<StructuredProposalDraft>={};
+    if(key.startsWith("custom:")){
+      const next=normalizeDocumentLayout(layout);
+      next[variant].customTexts=next[variant].customTexts.map(t=>t.id===key.slice(7)?{...t,text:editing}:t);
+      patch.layout=next;
+    }else if(key.startsWith("specific-"))patch.specificObjectives=draft.specificObjectives.map((text,i)=>i===Number(key.slice(9))?editing:text);
+    else if(key.startsWith("requirement-"))patch.requirements=draft.requirements.map((text,i)=>i===Number(key.slice(12))?editing:text);
+    else if(key.startsWith("phase-")){
+      const [,index,field]=key.match(/^phase-(\d+)-(title|objective|description)$/)!;
+      patch.phases=draft.phases.map((phase,i)=>i===Number(index)?{...phase,[PHASE_FIELDS[field]]:editing}:phase);
+    }else patch[PROPOSAL_FIELDS[key]]=editing;
+    const original=key.startsWith("custom:")?selectedText.text:textValue(draft,key);
+    if(editing!==original&&(selectedText.emphasis||selectedText.marks)){
+      patch.layout=styled(patch.layout??layout,selectedText.rootId,{marks:undefined,emphasis:undefined});
+    }
+    if(!commit(patch))return;
     setEditing(null);
   };
   const addText = (newPage = false) => {
+    setTool(null);
     if (layout[variant].customTexts.length >= 40) { setMessage("Puedes añadir hasta 40 cuadros de texto por versión."); return; }
     const id = crypto.randomUUID(), next = normalizeDocumentLayout(layout), page = newPage ? scene?.pageCount || 0 : currentPage;
     if (page > 59) { setMessage("El documento admite hasta 60 páginas."); return; }
@@ -135,8 +187,11 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange }: Props)
     const files = Array.from(event.target.files || []); event.target.value = ""; if (!files.length) return;
     if ((draft.images?.length || 0) + files.length > 40) { setMessage("El documento admite hasta 40 imágenes."); return; }
     setUploading(true); setMessage("");
+    const verifyAccount=captureAccountGuard();
     try {
       const images = await Promise.all(files.map(prepareDocumentImage)), next = normalizeDocumentLayout(layout);
+      verifyAccount();
+      if(latest.current!==version)throw new Error("La propuesta cambió. Vuelve a seleccionar las imágenes.");
       images.forEach((image, index) => {
         for (const target of ["technical", "commercial"] as const) next[target].images[image.id] = { page: currentPage, x: 84 + index * 18, y: 150 + index * 18, width: Math.min(240, (scene?.height || 792) * .45 * image.pixelWidth / image.pixelHeight) };
       });
@@ -215,13 +270,31 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange }: Props)
   const reset = () => {
     if (!selection || selected?.locked) return; const next = normalizeDocumentLayout(layout);
     if (selection.kind === "image") delete next[variant].images[selection.id];
-    else if (selection.id.startsWith("custom:")) next[variant].customTexts = next[variant].customTexts.map(item => item.id === selection.id.slice(7) ? { ...item, style: {} } : item);
+    else if (selection.id.startsWith("custom:")) next[variant].customTexts = next[variant].customTexts.map(item => item.id === selection.id.slice(7) ? { ...item, style: {graphic:item.style.graphic} } : item);
     else delete next[variant].blocks[selection.id];
     commit({ layout: next });
   };
-  const renderText = (block: SceneText) => block.lines.map((line, index) => <text key={`${block.id}-${index}`} x={lineDocumentX(block, line)} y={block.y + block.fontSize * .93 + index * block.fontSize * block.lineHeight} fill={block.color}
+  const renderText = (block: SceneText) => <>
+    {block.art&&<g transform={`translate(${block.x} ${block.y})`}>
+      {block.art.shapes.map((s,i)=><polygon key={i} points={s.points.map(p=>p.join(",")).join(" ")} fill={s.fill}/>)}
+      {block.art.labels.map((s,i)=><text key={i} x={s.x} y={s.y+block.fontSize*.93} fontSize={block.fontSize} fill={s.color} fontFamily={block.fontFamily==="serif"?"Times New Roman":"Arial"} fontWeight={block.bold?700:400}>{s.text}</text>)}
+    </g>}
+    {block.marks?.length?block.lines.map((line,index)=>{
+      const baseline=block.y+block.fontSize*.93+index*block.fontSize*block.lineHeight;
+      return <g key={index}>{styledLine(block,line,index).map((run,j)=><g key={j}>
+        {run.highlight&&<rect x={run.x} y={baseline-block.fontSize-1} width={run.width} height={block.fontSize+3} fill={run.highlight}/>}
+        {run.underline&&<rect x={run.x} y={baseline+.4} width={run.width} height={1.6} fill={run.underline}/>}
+        <text xmlSpace="preserve" x={run.x} y={baseline} fontSize={block.fontSize} fill={run.color} fontFamily={block.fontFamily==="serif"?"Times New Roman":"Arial"}
+          textLength={run.width} lengthAdjust="spacingAndGlyphs" fontWeight={run.bold?700:400}>{run.text}</text>
+      </g>)}</g>;
+    }):<>
+    {block.lines.map((line,index)=>{
+      const m=markedLine(block,line,index);
+      return m&&<rect key={index} x={m.x} width={m.width} height={1.6} y={block.y+block.fontSize*.93+index*block.fontSize*block.lineHeight+.4} fill={m.color}/>;
+    })}
+    {block.lines.map((line, index) => <text key={`${block.id}-${index}`} x={lineDocumentX(block, line)} y={block.y + block.fontSize * .93 + index * block.fontSize * block.lineHeight} fill={block.color}
     fontFamily={block.fontFamily === "serif" ? '"Times New Roman", Times, serif' : 'Arial, Helvetica, sans-serif'} fontWeight={block.bold ? 700 : 400} fontSize={block.fontSize}
-    textLength={line ? measureDocumentText(line, block.fontSize, block.fontFamily, block.bold) : undefined} lengthAdjust="spacingAndGlyphs">{line}</text>);
+    textLength={line ? measureDocumentText(line, block.fontSize, block.fontFamily, block.bold) : undefined} lengthAdjust="spacingAndGlyphs">{line}</text>)}</>}</>;
   const toggleLock = () => {
     if (!scene) return; const locked = !selections.every(choice => selectionObject(scene,choice)?.locked); let next=layout;
     for (const choice of selections) { const object=selectionObject(scene,choice); if(object) next=setDocumentObjectPosition(next,variant,choice,object,{locked}); }
@@ -229,21 +302,29 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange }: Props)
   };
   const align = (action: Parameters<typeof alignDocumentObjects>[4]) => { if(!scene)return; try { commit({layout:alignDocumentObjects(layout,variant,scene,selections,action)}); setMessage(""); } catch(error) { setMessage(error instanceof Error ? error.message : "No se pudo alinear la selección."); } };
   const summaryOnly = layout[variant].detail === "summary";
+  const tools=variant==="technical"?proposalTools:undefined;
+  const activeTool=tools&&!summaryOnly?tool:null;
   return <div ref={container} tabIndex={-1} className={`pdf-layout-editor ${expanded ? "is-expanded" : ""}`} onKeyDown={keyboard} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
     onLostPointerCapture={() => { if (drag.current) { drag.current = null; setWorking(null); } }}>
     <div className="pdf-editor-topbar">
       <div><strong>Diseño del documento</strong><span>Selecciona un texto para moverlo o cambiar su tamaño. Doble clic para editar.</span></div>
       <div className="pdf-editor-tools">
+        {tools&&<button type="button" aria-pressed={pagesVisible} disabled={summaryOnly} onClick={()=>showPages(v=>!v)}>Páginas</button>}
+        {tools&&([["ideas","Creatividad con IA"],["design","Diseño y tablas"],["photos","Referencias"],["import","Importar"],["team","Revisión en equipo"],["proof","Word y PowerPoint"]] as const).map(([id,label])=>
+          <button type="button" key={id} aria-pressed={activeTool===id}
+            disabled={summaryOnly||editing!==null||uploading||(!["proof","team"].includes(id)&&tools.readOnly)}
+            onClick={()=>setTool(activeTool===id?null:id)}>{label}</button>)}
         <button type="button" disabled={!undo.current.length} onClick={() => history(true)} title="Deshacer (Ctrl+Z)">↶ Deshacer</button><button type="button" disabled={!redo.current.length} onClick={() => history(false)} title="Rehacer (Ctrl+Mayús+Z)">↷ Rehacer</button>
         <button type="button" disabled={summaryOnly || editing !== null} onClick={() => addText()}>+ Texto</button><button type="button" disabled={summaryOnly || editing !== null} onClick={() => addText(true)}>+ Página</button>
-        <button type="button" onClick={() => { const next = normalizeDocumentLayout(layout); next[variant] = { ...next[variant], blocks: {}, images: {}, customTexts: next[variant].customTexts.map(text => ({ ...text, style: {} })) }; commit({ layout: next }); }}>Restaurar diseño</button>
+        <button type="button" onClick={() => { const next = normalizeDocumentLayout(layout); next[variant] = { ...next[variant], blocks: {}, images: {}, customTexts: next[variant].customTexts.map(text => ({ ...text, style: {graphic:text.style.graphic} })),pageOrder:undefined,accent:undefined }; commit({ layout: next }); }}>Restaurar diseño</button>
         <button type="button" disabled={summaryOnly || uploading || editing !== null} onClick={() => fileInput.current?.click()}>{uploading ? "Preparando…" : "+ Imagen"}</button>
         <button type="button" onClick={() => setExpanded(value => !value)}>{expanded ? "Cerrar vista amplia" : "Ampliar editor"}</button>
         <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={upload} aria-label="Agregar imagen al documento" />
       </div>
     </div>
     <div className="pdf-editor-viewbar">
-      <label>Detalle del documento <select value={summaryOnly ? "summary" : "detailed"} onChange={event => {
+      <label>Detalle del documento <select disabled={editing!==null} value={summaryOnly ? "summary" : "detailed"} onChange={event => {
+        setTool(null);
         const next = normalizeDocumentLayout(layout);
         next[variant].detail = event.target.value === "summary" ? "summary" : undefined;
         setSelections([]);
@@ -264,10 +345,13 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange }: Props)
         const separator = value.indexOf(":"), kind = value.slice(0, separator) as Selection["kind"], id = value.slice(separator + 1);
         setSelection({ kind, id });
         const object = kind === "text" ? scene?.blocks.find(block => block.rootId === id) : scene?.images.find(image => image.id === id);
-        if (object) { setCurrentPage(object.page); viewport.current?.querySelector<HTMLElement>(`[data-document-page="${object.page}"]`)?.scrollIntoView({ block: "nearest" }); }
-      }}><option value="">Selecciona en la hoja</option>{scene?.blocks.filter((block, index, blocks) => blocks.findIndex(other => other.rootId === block.rootId) === index).map(block => <option key={block.rootId} value={`text:${block.rootId}`}>Pág. {block.page + 1} · {block.label}</option>)}{scene?.images.map(image => <option key={image.id} value={`image:${image.id}`}>Pág. {image.page + 1} · {image.image.name}</option>)}</select></label>
+        if (object) {
+          setCurrentPage(object.page);
+          requestAnimationFrame(()=>viewport.current?.querySelector<HTMLElement>(".pdf-editor-object.is-selected")?.scrollIntoView({block:"center"}));
+        }
+      }}><option value="">Selecciona en la hoja</option>{scene?.blocks.filter((block, index, blocks) => blocks.findIndex(other => other.rootId === block.rootId) === index).map(block => <option key={block.rootId} value={`text:${block.rootId}`}>Pág. {order.indexOf(block.page)+1} · {block.label}</option>)}{scene?.images.map(image => <option key={image.id} value={`image:${image.id}`}>Pág. {order.indexOf(image.page)+1} · {image.image.name}</option>)}</select></label>
       <label>Zoom <select value={zoom} onChange={event => setZoom(Number(event.target.value))}><option value={0}>Ajustar al ancho</option>{[.5, .75, 1, 1.25, 1.5].map(value => <option key={value} value={value}>{Math.round(value * 100)}%</option>)}</select></label>
-      <label>Ir a página <select value={currentPage} onChange={event => { const page = Number(event.target.value); setCurrentPage(page); viewport.current?.querySelector<HTMLElement>(`[data-document-page="${page}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }); }}>{Array.from({ length: scene?.pageCount || 1 }, (_, page) => <option key={page} value={page}>{page + 1}</option>)}</select></label>
+      <label>Ir a página <select value={currentPage} onChange={event => { const page = Number(event.target.value); setCurrentPage(page); viewport.current?.querySelector<HTMLElement>(`[data-document-page="${page}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }); }}>{order.map((page,i) => <option key={page} value={page}>{i+1}</option>)}</select></label>
       <label className="pdf-editor-check"><input type="checkbox" checked={guides} onChange={event => setGuides(event.target.checked)} />Guías</label><label className="pdf-editor-check"><input type="checkbox" checked={snap} onChange={event => setSnap(event.target.checked)} />Ajustar al mover</label>
       <button type="button" onClick={() => { const next = normalizeDocumentLayout(layout); Object.values(next[variant].blocks).forEach(style => delete style.hidden); commit({ layout: next }); }}>Mostrar textos ocultos</button>
     </div>
@@ -281,12 +365,15 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange }: Props)
     </div>
     {message && <div className="pdf-editor-message" role="status"><span>{message}</span><button type="button" onClick={() => setMessage("")} aria-label="Cerrar aviso">×</button></div>}
     {overlaps.length > 0 && <p className="pdf-editor-overlap" role="status">Hay elementos superpuestos. Revisa su posición antes de exportar.</p>}
-    <div className="pdf-editor-workspace">
+    {tools&&pagesVisible&&scene&&!summaryOnly&&<PageStrip scene={scene} current={currentPage} disabled={editing!==null||tools.readOnly}
+      jump={page=>{setCurrentPage(page);viewport.current?.querySelector<HTMLElement>(`[data-document-page="${page}"]`)?.scrollIntoView({block:"start"});}}
+      reorder={pageOrder=>commit({layout:{...layout,technical:{...layout.technical,pageOrder}}})}/>}
+    <div className={"pdf-editor-workspace"+(activeTool?" has-proposal-tools":"")}>
       <div ref={viewport} className="pdf-editor-viewport" aria-label="Páginas del documento">
         {result.error && <div className="pdf-editor-empty" role="alert"><p>{result.error}</p><button type="button" onClick={() => commit({ layout: normalizeDocumentLayout(null) })}>Restaurar diseño</button></div>}
-        {scene && Array.from({ length: scene.pageCount }, (_, page) => <div key={page} className="pdf-editor-page-wrap" style={{ width: scene.width * scale, height: scene.height * scale }}>
+        {scene && order.map((page,ordinal) => <div key={page} className="pdf-editor-page-wrap" style={{ width: scene.width * scale, height: scene.height * scale }}>
           <div data-document-page={page} className="pdf-editor-paper" style={{ width: scene.width, height: scene.height, transform: `scale(${scale})` }} onPointerDown={event => { if ((event.target as HTMLElement).closest(".pdf-editor-object") || editing !== null) return; setSelection(null); setCurrentPage(page); }}>
-            <svg width={scene.width} height={scene.height} viewBox={`0 0 ${scene.width} ${scene.height}`} aria-label={`Página ${page + 1}`}>
+            <svg width={scene.width} height={scene.height} viewBox={`0 0 ${scene.width} ${scene.height}`} aria-label={`Página ${ordinal + 1}`}>
               <line x1={42} x2={scene.width - 42} y1={76} y2={76} stroke="#c9d4df" strokeWidth={.6} /><line x1={42} x2={scene.width - 42} y1={scene.height - 43} y2={scene.height - 43} stroke="#d4dce3" strokeWidth={.5} />
               {documentPageFurniture(scene, page).map(block => <g key={block.id}>{renderText(block)}</g>)}
               {scene.blocks.filter(block => block.page === page).map(block => <g key={block.id}>{renderText(block)}</g>)}
@@ -306,17 +393,43 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange }: Props)
               </div>;
             })}
           </div>
-          <span className="pdf-editor-page-caption">Página {page + 1} de {scene.pageCount}</span>
+          <span className="pdf-editor-page-caption">Página {ordinal + 1} de {scene.pageCount}</span>
         </div>)}
       </div>
-      <aside className="pdf-editor-inspector" aria-label="Propiedades del elemento seleccionado">
-        {!selected && <div className="pdf-editor-help"><strong>Tu documento, a tu medida</strong><p>Selecciona un texto o una imagen en la hoja.</p><p>Arrastra para mover, incluso entre páginas. Usa la esquina para ampliar o reducir y el lateral para cambiar el ancho del texto.</p><p>Flechas: mover · Mayús: mover más rápido · Supr: eliminar · Ctrl+Z: deshacer.</p><p>Los ajustes se guardan con esta propuesta y se aplican al PDF.</p></div>}
-        {selected && <>
+      <aside className="pdf-editor-inspector" aria-label={activeTool?"Herramientas de la propuesta":"Propiedades del elemento seleccionado"}>
+        {tools&&<ProposalTools {...tools} tool={activeTool} editKey={selectedText?.editKey} draft={draft}
+          blocked={tools.blocked||!!result.error||uploading||!!working||editing!==null||summaryOnly}
+          close={()=>setTool(null)} onChange={patch=>{
+            if(activeTool==="ideas"||activeTool==="import"){
+              const next=normalizeDocumentLayout(patch.layout??layout);
+              const after={...draft,...patch};
+              let changed=false;
+              for(const [key,style] of Object.entries(next.technical.blocks)){
+                if((style.marks||style.emphasis)&&textValue(draft,key)!==textValue(after,key)){
+                  delete style.marks;delete style.emphasis;changed=true;
+                }
+              }
+              if(changed)patch.layout=next;
+            }
+            if(!commit(patch))return false;
+            const added=patch.layout?.technical.customTexts.find(t=>!layout.technical.customTexts.some(old=>old.id===t.id));
+            const image=patch.images?.at(-1);
+            if(added||image){
+              setSelection(added?{kind:"text",id:"custom:"+added.id}:{kind:"image",id:image!.id});
+              requestAnimationFrame(()=>{
+                const object=viewport.current?.querySelector<HTMLElement>(".pdf-editor-object.is-selected");
+                if(object){setCurrentPage(Number(object.closest<HTMLElement>("[data-document-page]")?.dataset.documentPage??0));object.scrollIntoView({block:"center"});}
+              });
+            }
+            return true;
+          }}/>}
+        {!activeTool&&!selected && <div className="pdf-editor-help"><strong>Tu documento, a tu medida</strong><p>Selecciona un texto o una imagen en la hoja.</p><p>Arrastra para mover, incluso entre páginas. Usa la esquina para ampliar o reducir y el lateral para cambiar el ancho del texto.</p><p>Flechas para mover · Mayús para mover más rápido · Supr para eliminar · Ctrl+Z para deshacer.</p><p>Los ajustes se guardan con esta propuesta y se aplican al PDF.</p></div>}
+        {!activeTool&&selected && <>
           <div className="pdf-editor-inspector-title"><strong>{selectedText?.label || "Imagen"}</strong><button type="button" onClick={() => { setSelection(null); setEditing(null); }} aria-label="Deseleccionar elemento">×</button></div>
           {selected.locked && <p className="pdf-editor-field-hint">Elemento bloqueado. Usa Desbloquear para modificarlo.</p>}
           {selections.length > 1 && <p className="pdf-editor-field-hint">Mueve la selección en conjunto o usa las herramientas de alineación. Selecciona un solo elemento para cambiar sus propiedades.</p>}
           <fieldset className="pdf-editor-properties" disabled={selected.locked || selections.length > 1}>
-          <label>Página <select value={selected.page} onChange={event => { const page = Number(event.target.value); positionSelection({ page, x: selected.x, y: selected.y }); setCurrentPage(page); }}>{Array.from({ length: Math.min(60, (scene?.pageCount || 1) + 1) }, (_, page) => <option key={page} value={page}>{page + 1}{page === scene?.pageCount ? " · nueva" : ""}</option>)}</select></label>
+          <label>Página <select value={selected.page} onChange={event => { const page = Number(event.target.value); positionSelection({ page, x: selected.x, y: selected.y }); setCurrentPage(page); }}>{pageSequence(Math.min(60,order.length+1),order).map((page,i) => <option key={page} value={page}>{i+1}{page === scene?.pageCount ? " · nueva" : ""}</option>)}</select></label>
           {selectedText && <>
             <label>Fuente <select value={selectedText.fontFamily} onChange={event => styleSelection({ fontFamily: event.target.value as "sans" | "serif" })}><option value="sans">Sans serif</option><option value="serif">Serif clásica</option></select></label>
             <div className="pdf-editor-font-size"><button type="button" aria-label="Reducir letra" onClick={() => styleSelection({ fontSize: Math.max(7, selectedText.fontSize - 1) })}>A−</button><NumericField label="Tamaño (pt)" value={selectedText.fontSize} min={7} max={42} step={.5} onCommit={fontSize => styleSelection({ fontSize })} /><button type="button" aria-label="Ampliar letra" onClick={() => styleSelection({ fontSize: Math.min(42, selectedText.fontSize + 1) })}>A+</button></div>
@@ -326,7 +439,30 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange }: Props)
           <div className="pdf-editor-position-fields"><NumericField label="X (pt)" value={selected.x} min={16} max={(scene?.width || 612) - selected.width - 16} onCommit={x => positionSelection({ x })} /><NumericField label="Y (pt)" value={selected.y} min={16} max={(scene?.height || 792) - 32} onCommit={y => positionSelection({ y })} /><NumericField label="Ancho (pt)" value={selected.width} min={selectedText ? 30 : 16} max={(scene?.width || 612) - selected.x - 16} onCommit={width => positionSelection({ width })} /></div>
           <div className="pdf-editor-inspector-actions">{selectedText?.editKey && <button type="button" onClick={() => openText(selectedText)}>Editar texto</button>}<button type="button" onClick={() => positionSelection({ x: ((scene?.width || 612) - selected.width) / 2 })}>Centrar cuadro</button><button type="button" onClick={reset}>Restaurar elemento</button><button type="button" className="pdf-editor-delete" onClick={remove}>{selection?.kind === "text" && !selection.id.startsWith("custom:") ? "Ocultar texto" : "Eliminar"}</button></div>
           {selectedText && !selectedText.editKey && <p className="pdf-editor-field-hint">El contenido de este dato se cambia en la configuración del servicio.</p>}
-          {editing !== null && selectedText?.editKey && <div className="pdf-editor-text-edit"><label>Contenido<textarea autoFocus rows={7} maxLength={10000} value={editing} onChange={event => setEditing(event.target.value)} /></label><div><button type="button" onClick={() => setEditing(null)}>Cancelar</button><button type="button" className="action-btn-primary" onClick={saveText}>Aplicar texto</button></div></div>}
+          {editing !== null && selectedText?.editKey && <div className="pdf-editor-text-edit">
+            {selectedText.art?<GraphicCells text={editing} update={setEditing} kind={layout[variant].customTexts.find(t=>"custom:"+t.id===selectedText.editKey)?.style.graphic}/>:<>
+            <label>Contenido<textarea ref={textArea} autoFocus aria-label="Contenido" rows={12} maxLength={selectedText.editKey.startsWith("custom:")?10000:100000}
+              value={editing} onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();saveText();}}}
+              onChange={event => setEditing(event.target.value)} /></label>
+            <fieldset className="ps-inline" disabled={editing!==(selectedText.editKey.startsWith("custom:")?selectedText.text:textValue(draft,selectedText.editKey))}>
+              <legend>Formato de selección</legend>
+              <button type="button" onClick={()=>markSelection("bold")}>Negrita parcial</button>
+              <button type="button" onClick={()=>markSelection("highlight")}>Resaltar</button>
+              <button type="button" onClick={()=>markSelection("underline")}>Subrayar selección</button>
+              <input type="color" aria-label="Tinta de selección" value={ink} onChange={e=>setInk(e.target.value)}/>
+              <button type="button" onClick={()=>markSelection("color")}>Colorear</button>
+              <button type="button" onClick={()=>markSelection("clear")}>Quitar marcas del bloque</button>
+            </fieldset>
+            <small>Aplica el texto antes de marcarlo. Al reescribir un bloque se retiran sus marcas.</small></>}
+            <small>{editing.trim().split(/\s+/).filter(Boolean).length} palabras · Ctrl + Enter para aplicar</small>
+            <details><summary>Buscar y reemplazar en este texto</summary>
+              <label>Buscar<input value={find} onChange={e=>setFind(e.target.value)} /></label>
+              <label>Reemplazar por<input value={replacement} onChange={e=>setReplacement(e.target.value)} /></label>
+              <button type="button" disabled={!matches||editing.length+matches*(replacement.length-find.length)>(selectedText.editKey.startsWith("custom:")?10000:100000)}
+                onClick={()=>setEditing(editing.split(find).join(replacement))}>Reemplazar ({matches})</button>
+            </details>
+            <div><button type="button" onClick={() => setEditing(null)}>Cancelar</button><button type="button" className="action-btn-primary" onClick={saveText}>Aplicar texto</button></div>
+          </div>}
           </fieldset>
         </>}
       </aside>

@@ -14,6 +14,7 @@ import { BillingAcknowledgment } from "./BillingAcknowledgment";
 // ========================================================================================
 
 import React, { useEffect, useRef, useState } from "react";
+import {TransportRequests} from "./TransportRequests";
 import { formatCOPCurrency, getSupabaseClient, isLiveSupabaseConfigured } from "../lib/supabase";
 import { captureAccountGuard, getAccountScope } from "../lib/accountStorage";
 import { resolveStoredFileUrl } from "../services/fileUploadService";
@@ -35,7 +36,46 @@ import { SupabaseEnterpriseRepository } from "../services/supabaseRepository";
 
 type BillCopy = { period:string; rate:string; travel:number; notes:string; work:string[] };
 const workKeys = (bill:CuentaCobroFacilitador) => bill.items.map(item =>
-  JSON.stringify([item.evento_id,item.technical_execution_id || "",item.horas,item.tarifa_hora])).sort();
+  JSON.stringify([item.evento_id,item.technical_execution_id || "",item.horas,item.tarifa_hora,item.field_revision,item.transport_amount])).sort();
+const travelTotal = (bill:CuentaCobroFacilitador) =>
+  bill.items.reduce((sum,line)=>sum+Math.round((line.transport_amount??0)*100),0)/100;
+
+function FieldEvidence({eventId,worker,revision,open}:{
+  eventId:string;worker?:string|null;revision:number;open:(url:string)=>void;
+}){
+  const [report,setReport]=useState<Record<string,unknown>>();
+  const [loading,busy]=useState(false);
+  const [error,warn]=useState("");
+  async function load(){
+    const guard=captureAccountGuard();
+    busy(true);warn("");
+    try{
+      const client=getSupabaseClient();
+      if(!client||!worker)throw new Error();
+      const {data,error}=await client.from("field_visits").select("report")
+        .eq("event_id",eventId).eq("worker_id",worker).eq("revision",revision).single();
+      guard();
+      if(error||!data)throw new Error();
+      setReport(data.report);
+    }catch{warn("No se pudo consultar esta versión del registro.");}
+    finally{busy(false);}
+  }
+  if(!worker)return null;
+  if(!report)return <><button type="button" disabled={loading} className="action-btn-outline"
+    onClick={load}>{loading?"Consultando…":"Ver registro de campo"}</button>{error&&<small>{error}</small>}</>;
+  const files=Array.isArray(report.files)?report.files.filter((p):p is string=>typeof p==="string"&&
+    p.startsWith(worker+"/campo/"+eventId+"/")&&!p.includes("..")):[];
+  return <div>
+    <small>{({company:"Cubierto por la empresa",none:"Sin gasto",shared:"Parte personal de viaje compartido",personal:"Pago personal"} as Record<string,string>)[String(report.payer)]}</small>
+    {["origin","arrival","notes","incident","inventory","customer"].map((key,i)=>typeof report[key]==="string" && report[key] ?
+      <p key={key}><b>{["Origen","Llegada","Informe","Novedad","Materiales","Responsable"][i]}</b> · {String(report[key])}</p>:null)}
+    {Array.isArray(report.attendance)&&<details><summary>Asistentes ({report.attendance.length})</summary>
+      {report.attendance.map((a,i)=><div key={i}>{String(a)}</div>)}</details>}
+    {files.map((path,i)=><button type="button" key={path} className="action-btn-outline"
+      onClick={()=>open("storage://documentos-firmados/"+path)}>{path.split("/").pop()?.split("-")[0]} · {i+1}</button>)}
+    <button type="button" className="action-btn-outline" onClick={()=>setReport(undefined)}>Ocultar registro</button>
+  </div>;
+}
 
 interface ModuloCuentasCobroFacilitadorProps {
   focusBill?: { billId?: string };
@@ -128,7 +168,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
     setArchivoDevolucion(null);
     setMotivoInput("");
     setActionPromptType(null);
-  },[selectedCuenta?.id, selectedCuenta?.estado, selectedCuenta?.fecha_revision, selectedCuenta?.fecha_radicacion]);
+  },[selectedCuenta?.id, selectedCuenta?.estado, selectedCuenta?.fecha_revision, selectedCuenta?.fecha_radicacion, selectedCuenta?.actualizado_en]);
   useEffect(() => {
     if (selectedCuenta?.id && selectedCuenta.id === focusBill?.billId && !isCreatingDraft) {
       billDetail.current?.focus();
@@ -640,6 +680,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {mode==="OPERACIONES"&&<TransportRequests/>}
       {/* NOTIFICACIONES PARA EL FACILITADOR */}
       {mode === "FACILITADOR" && notificaciones.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1953,6 +1994,12 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                         </td>
                         <td>
                           <div>{item.actividad_titulo}</div>
+                          {item.field_revision && <>
+                            <small style={{display:"block"}}>Transporte declarado · Ida {formatCOPCurrency(item.transport_outbound??0)} · Regreso {formatCOPCurrency(item.transport_return??0)}</small>
+                            {item.evento_id && <FieldEvidence key={selectedCuenta.id+item.evento_id}
+                              eventId={item.evento_id} worker={selectedCuenta.assigned_worker_id}
+                              revision={item.field_revision} open={url=>void handleOpenSupportUrl(url,"Soporte de campo","FOTO","preview")}/>}
+                          </>}
                           {item.consecutivo_siggy && (
                             <span
                               className="mono-code text-muted"
@@ -2151,7 +2198,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                               justifyContent: "space-between",
                             }}
                           >
-                            <span>Viáticos y Movilidad:</span>
+                            <span>Viáticos y movilidad (incluye {formatCOPCurrency(travelTotal(selectedCuenta))} de transporte)</span>
                             <strong>
                               {formatCOPCurrency(selectedCuenta.total_viaticos)}
                             </strong>
@@ -2656,7 +2703,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                 </div>
                 <div className="field-group">
                   <label className="field-label">
-                    Viáticos y Transporte Aprobados (COP)
+                    Otros viáticos autorizados (COP)
                   </label>
                   <input
                     type="number"
@@ -2665,6 +2712,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                     value={draftViaticos}
                     onChange={(e) => setDraftViaticos(Number(e.target.value))}
                   />
+                  <small>Ya se incluyen {formatCOPCurrency(travelTotal(selectedCuenta))} de transporte registrado en campo. No los repitas.</small>
                 </div>
               </div>
 
@@ -2711,7 +2759,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                     }}
                   >
                     {formatCOPCurrency(
-                      selectedCuenta.total_honorarios + Number(draftViaticos),
+                      selectedCuenta.total_honorarios + travelTotal(selectedCuenta) + Number(draftViaticos),
                     )}
                   </div>
                 </div>

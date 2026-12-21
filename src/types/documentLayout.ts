@@ -1,5 +1,10 @@
 export type DocumentVariant = "technical" | "commercial";
+export type DocumentGraphic = "table"|"flow"|"card"|"arrow"|"metric";
+export type InlineMark={start:number;end:number;kind:"bold"|"color"|"highlight"|"underline";color:string};
 export interface DocumentTextStyle {
+  marks?:InlineMark[];
+  graphic?: DocumentGraphic;
+  emphasis?: {start:number;end:number;color:string};
   x?: number; y?: number; page?: number; width?: number;
   fontSize?: number; lineHeight?: number;
   align?: "left" | "center" | "right";
@@ -11,6 +16,8 @@ export interface DocumentCustomText {
 }
 export interface DocumentImagePosition { x: number; y: number; page: number; width: number; locked?: boolean; }
 export interface DocumentVariantLayout {
+  pageOrder?:number[];
+  accent?:string;
   detail?: "detailed" | "summary";
   publicScope?: string;
   blocks: Record<string, DocumentTextStyle>;

@@ -11,6 +11,7 @@ import {
   calculateModule, isNumericField, moduleLimits, type ModuleRow, type TechnicalModule,
 } from "../../../supabase/functions/_shared/technicalModules";
 import { SheetDialog } from "../SheetDialog";
+import { affectedResults } from "../../services/sheetTools";
 import "./CellFormulaEditor.css";
 
 const number = new Intl.NumberFormat("es-CO", { maximumFractionDigits:8 });
@@ -24,12 +25,14 @@ interface Props {
   row: number;
   column: number;
   startAI?: boolean;
+  names?: string[];
+  link?: boolean;
   dismiss: () => void;
   back?: () => void;
   apply: (rows: ModuleRow[], row:number, column:number) => void;
 }
 
-export function CellFormulaEditor({ model, modules, source, row, column, startAI, dismiss, back, apply }: Props) {
+export function CellFormulaEditor({ model, modules, source, row, column, startAI, names:selectionNames, link, dismiss, back, apply }: Props) {
   const { fields, rows } = model;
   const [blank] = useState<ModuleRow>(() => ({ id: crypto.randomUUID(), cells:{} }));
   const [tables] = useState(() => linkedModules(model, modules));
@@ -40,8 +43,8 @@ export function CellFormulaEditor({ model, modules, source, row, column, startAI
   const occupied = (i:number,j:number) => !!(rows[i]?.cells[fields[j].id]?.trim() || rows[i]?.formulas?.[fields[j].id]);
   const [destColumn, setDestColumn] = useState(first);
   const [destRow, setDestRow] = useState(() => {
-    if (row >= 0 && (!source || original || !occupied(row,first))) return row;
-    const empty = rows.findIndex((_,i) => !occupied(i,first) && address(i,first) !== from);
+    if (row >= 0 && (link || !source || original || !occupied(row,first))) return row;
+    const empty = rows.findIndex((_,i) => !occupied(i,first) && address(i,first) !== from && !selectionNames?.includes(address(i,first)));
     return empty !== -1 ? empty : rows.length < moduleLimits.rows ? rows.length : Math.max(0,row);
   });
   const destination = address(destRow,destColumn);
@@ -49,11 +52,11 @@ export function CellFormulaEditor({ model, modules, source, row, column, startAI
   const editing = !!original && destRow === row && destColumn === column;
   const available = useMemo(() => isNew ? [{ ...model, rows:[...rows,blank] }, ...tables.slice(1)] : tables,
     [isNew, tables, model, rows, blank]);
-  const pair = [from, row >= 0 && isNumericField(fields[column]) ? address(row,column) : ""]
+  const pair = (selectionNames || [from, row >= 0 && isNumericField(fields[column]) ? address(row,column) : ""])
     .filter(n => n && n !== "#REF" && n !== destination);
   const [ai, setAI] = useState(!!startAI);
   const [prompt,setPrompt] = useState("");
-  const [formula,setFormula] = useState(() => original ? displayFormula(original,tables) : pair.join(" + "));
+  const [formula,setFormula] = useState(() => link ? from : original ? displayFormula(original,tables) : pair.join(" + "));
   const [pending,setPending] = useState(false);
   const [error,setError] = useState("");
   const [generated,setGenerated] = useState(false);
@@ -101,7 +104,10 @@ export function CellFormulaEditor({ model, modules, source, row, column, startAI
   }, [table,tables]);
   const preview = useMemo(() => {
     if (!formula.trim() || forPrompt) return;
-    try { return { ...formulaPreview(available, destination, formula), error:"" }; }
+    try {
+      const result=formulaPreview(available,destination,formula);
+      return {...result,impact:affectedResults(available[0],result.rows,available),error:""};
+    }
     catch (e) { return { error:(e as Error).message, rows:undefined, value:undefined }; }
   }, [available, destination, formula, forPrompt]);
   const changed = model !== tables[0] || tables.slice(1).some(t => modules.find(m => m.id === t.id)?.version !== t.version);
@@ -179,9 +185,14 @@ export function CellFormulaEditor({ model, modules, source, row, column, startAI
         </div>}
         {!forPrompt && <>
           <label>{ai ? "Fórmula propuesta" : "Fórmula de la celda"}
-            <input ref={expression} spellCheck={false} placeholder="B1 * C1" maxLength={moduleLimits.expression}
+            <input ref={expression} spellCheck={false} list="pm-expressions" placeholder="B1 * C1" maxLength={moduleLimits.expression}
               value={formula} onChange={e => { setFormula(e.target.value); setPicked(""); setError(""); }} />
           </label>
+          <datalist id="pm-expressions">
+            {["SUMA(","PROMEDIO(","SI(","SUMAR.SI(","CONTAR.SI(","BUSCARX(","MAX(","MIN(","REDONDEAR("].map(s=><option key={s} value={s}/>)}
+            {Object.values(model.annotations??{}).filter(a=>a.alias).map(a=><option key={a.alias} value={"@"+a.alias}/>)}
+          </datalist>
+          <small>SUMA(B1:B5) · CONTAR.SI(B1:B5;"&gt;0") · SUMAR.SI(B1:B5;"&gt;0";C1:C5) · BUSCARX(B1;C1:C5;D1:D5) · $A$1 fija una referencia. Usa @nombre para una celda con nombre.</small>
           <div className="pm-symbols">
             {["+","-","*","/","%","(",")",";"].map(op => <button type="button" key={op} onClick={() => insert(op)}>{op}</button>)}
             <button type="button" onClick={() => { setFormula(""); expression.current?.focus(); }}>Limpiar</button>
@@ -215,6 +226,8 @@ export function CellFormulaEditor({ model, modules, source, row, column, startAI
       <div role="status" className="pm-formula-total">
         {message ? <span role="alert">{message}</span> : preview?.rows ? <>
           <strong>{destination} = {show(preview.value, fields[destColumn].kind === "money")}</strong>
+          {!!preview.impact?.length&&<details><summary>Resultados afectados ({preview.impact.length})</summary>
+            <div className="pm-impact">{preview.impact.map((item,i)=><div key={i}>{item}</div>)}</div></details>}
           <small>{preview.value == null ? "Faltan datos. " : ""}{isNew ? "Se añadirá una fila. " : ""}
             Se recalcula al cambiar las entradas.{fields[destColumn].summary === "sum" && " Este valor también suma al total de la columna."}</small>
         </> : <small>{pair.length ? "Entradas sugeridas · " + pair.join(", ") : "Selecciona al menos una celda de entrada."}</small>}

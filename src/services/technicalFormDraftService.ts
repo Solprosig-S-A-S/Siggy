@@ -64,7 +64,15 @@ export async function listTechnicalFormDrafts(
   guard: () => void,
 ) {
   guard();
-  const rows = await readLocalRecords<TechnicalFormDraft>(prefix + ":draft:");
+  // Closing a form enqueues a final write. Reopening it in the same tab must
+  // observe that write (or the final discard) before opening the read transaction.
+  const draftPrefix = prefix + ":draft:";
+  const pending = [...queues].filter(([key]) => key.startsWith(draftPrefix));
+  if (pending.length) {
+    await Promise.allSettled(pending.map(([, operation]) => operation));
+    guard();
+  }
+  const rows = await readLocalRecords<TechnicalFormDraft>(draftPrefix);
   guard();
   const legacy = await readTechnicalFormDraft(prefix, guard);
   guard();

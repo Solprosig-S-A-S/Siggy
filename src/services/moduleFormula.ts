@@ -1,6 +1,28 @@
 import { compileModuleFields, isNumericField, type ModuleField } from "../../supabase/functions/_shared/technicalModules";
 
 const simple = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+// Match the column compiler exactly. The prompt matcher below is accent-insensitive.
+export const columnKey = (name: string) => name.trim().toLocaleLowerCase("es");
+const references = /\[([^\[\]\r\n]+)\]/g;
+
+export function usesColumn(formula: string, field: ModuleField) {
+  return [...formula.matchAll(references)].some(match => columnKey(match[1]) === columnKey(field.name));
+}
+
+// Resolve every old caption against its original ID before writing any new
+// names. A sequence of string replacements would break swaps such as A ↔ B.
+export function restoreColumnFormula(formula: string, before: ModuleField[], after: ModuleField[]) {
+  return formula.replace(references, (_, caption: string) => {
+    const matches = before.filter(field => columnKey(field.name) === columnKey(caption));
+    const original = matches[0];
+    const current = matches.length === 1 && after.find(field => field.id === original.id);
+    if (!current || !current.name.trim() || !isNumericField(original))
+      throw new Error("No se puede identificar la columna [" + caption + "]. Recupera una copia para revisarla.");
+    if (original.kind !== current.kind)
+      throw new Error("Cambió el tipo de la columna [" + caption + "]. Recupera una copia para revisarla.");
+    return "[" + current.name.trim() + "]";
+  });
+}
 const escape = (s: string) => s.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
 
 // The simulator has no server session. Only suggest familiar operations locally.

@@ -25,6 +25,7 @@ export function useTechnicalFormDraft(
     >([]),
     [candidate, setCandidate] = useState<TechnicalFormDraft | null>(null),
     [candidateKey, setCandidateKey] = useState(""),
+    [discarding, setDiscarding] = useState(false),
     [ready, setReady] = useState(false),
     [message, setMessage] = useState("Recuperando borrador del formulario…");
   const draftId = useRef(crypto.randomUUID()),
@@ -33,6 +34,8 @@ export function useTechnicalFormDraft(
   const latest = useRef(value),
     alive = useRef(true),
     submitting = useRef(false),
+    ownDraft = useRef(false),
+    discardingRef = useRef(false),
     saved = useRef(false),
     blocked = useRef(true);
   latest.current = value;
@@ -43,9 +46,21 @@ export function useTechnicalFormDraft(
       weekdays: latest.current.weekdays,
     }) !== initial.current;
   const persist = async () => {
-    if (blocked.current || submitting.current || saved.current || !dirty())
+    if (blocked.current || submitting.current || saved.current)
       return;
     try {
+      if (!dirty()) {
+        // Undoing the last edit clears only this form's autosave. Earlier
+        // versions remain available in the separate daily history.
+        if (!ownDraft.current) return;
+        ownDraft.current = false;
+        try { await deleteTechnicalFormDraft(writeKey, guard); }
+        catch (cause) { ownDraft.current = true; throw cause; }
+        if (alive.current && !dirty())
+          setMessage("Los cambios sin guardar se conservarán en este navegador.");
+        return;
+      }
+      ownDraft.current = true;
       await saveTechnicalFormDraft(
         writeKey,
         {
@@ -56,7 +71,7 @@ export function useTechnicalFormDraft(
         },
         guard,
       );
-      if (alive.current)
+      if (alive.current && dirty())
         setMessage("Borrador del formulario conservado en este navegador.");
     } catch (error) {
       if (alive.current)
@@ -111,9 +126,11 @@ export function useTechnicalFormDraft(
   }, [serialized, ready, candidate]);
   return {
     candidate,
+    discarding,
     choices,
     candidateKey,
     choose: (key: string) => {
+      if (discardingRef.current) return;
       const choice = choices.find((row) => row.key === key);
       if (choice) {
         setCandidate(choice.value);
@@ -126,7 +143,7 @@ export function useTechnicalFormDraft(
       candidate && candidate.sourceFingerprint !== value.sourceFingerprint,
     ),
     restore: () => {
-      if (candidate) {
+      if (candidate && !discardingRef.current) {
         restore(candidate);
         restoredKey.current = candidateKey;
         setCandidate(null);
@@ -134,14 +151,17 @@ export function useTechnicalFormDraft(
       }
     },
     discard: async () => {
+      if (discardingRef.current || !candidate) return;
+      discardingRef.current = true;
+      setDiscarding(true);
       try {
         guard();
-        if (!candidate) return;
         await protectEditor(key,"Borrador descartado",{
           item:candidate.item,weekdays:candidate.weekdays,repeatUntil:candidate.repeatUntil,
           sourceFingerprint:candidate.sourceFingerprint,
         });
         guard();
+        if (!alive.current) return;
         await deleteTechnicalFormDraft(candidateKey, guard);
         const remaining = choices.filter((row) => row.key !== candidateKey);
         setChoices(remaining);
@@ -159,6 +179,9 @@ export function useTechnicalFormDraft(
             ? error.message
             : "No se pudo descartar el borrador.",
         );
+      } finally {
+        discardingRef.current = false;
+        if (alive.current) setDiscarding(false);
       }
     },
     beginSubmit: () => {
@@ -171,9 +194,9 @@ export function useTechnicalFormDraft(
     saved: async () => {
       saved.current = true;
       try {
-        await deleteTechnicalFormDraft(writeKey, guard);
-        if (restoredKey.current)
-          await deleteTechnicalFormDraft(restoredKey.current, guard);
+        const removals = [deleteTechnicalFormDraft(writeKey, guard)];
+        if (restoredKey.current) removals.push(deleteTechnicalFormDraft(restoredKey.current, guard));
+        await Promise.all(removals);
       } catch {
         if (alive.current)
           setMessage(

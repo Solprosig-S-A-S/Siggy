@@ -1,10 +1,14 @@
 # Usuarios y permisos
 
+La conciliación de campo por visita está restringida en servidor a Gerencia y Operaciones mediante `field_control()`. El personal de campo consulta sus avisos en `field_alerts()`. La designación como encargado se verifica de nuevo al decidir una solicitud. Una coincidencia entre dos recorridos requiere comprobación manual.
+
 El flujo es: **solicitud pública → revisión administrativa → invitación por correo → contraseña personal → acceso según perfil**. Enviar una solicitud no crea una sesión ni concede permisos. La persona solicita un área; Dirección decide el perfil final.
 
 No hay contraseñas compartidas de la aplicación, selección manual de roles, administrador de demostración ni permisos deducidos del correo. La contraseña de la revisión por ngrok es una protección adicional del enlace, independiente de estas cuentas.
 
 ## Perfiles
+
+En [Mi centro de trabajo](mi-centro.md), cada consulta conserva los permisos de su origen. El seguimiento comercial se consulta por línea y las solicitudes recibidas por enlace solo están disponibles para Dirección y Operaciones. Las nuevas tablas tienen RLS y carecen de acceso directo para los perfiles de la web. El envío público emplea el enlace de aceptación vigente y la identidad del destinatario determinada por el servidor. Los avisos de los facilitadores se limitan a su propia ficha, actividades y cuentas.
 
 | Perfil | Acceso y acciones |
 | --- | --- |

@@ -17,6 +17,7 @@ export type TechnicalRole =
   | "admin_operaciones"
   | "tecnica_higiene"
   | "facilitador_externo";
+import { evaluateRules, missingRates, namedInputs, validateRules } from "./technicalRules.ts";
 export interface TechnicalActor {
   id: string;
   name: string;
@@ -1378,8 +1379,29 @@ export function applyTechnicalCommand(
   let formalizedOrder: string | undefined;
   switch (command.type) {
     case "project_data":
+      if(command.field==="automations"){
+        validateRules(command.value);
+        const old=data.projectData?.automations;
+        requireCondition(command.value.version===(old?.version??0)+1,"Las automatizaciones cambiaron. Actualiza el proyecto.");
+        const blocks=(items:typeof command.value.items)=>items.filter(x=>x.action==="block");
+        requireCondition(director || finance || JSON.stringify(blocks(old?.items??[]))===JSON.stringify(blocks(command.value.items)),
+          "Solo Dirección, Operaciones o la dirección del proyecto pueden modificar bloqueos de cierre.");
+        data.projectData={...data.projectData,automations:command.value};
+        break;
+      }
       if (command.field === "modules") {
-        const modules = updateModules(data.projectData?.modules ?? [], command, finance);
+        const previous=data.projectData?.modules ?? [];
+        const modules = updateModules(previous, command, finance);
+        const watched=data.projectData?.automations?.items.filter(r=>r.enabled && r.metric==="celda")??[];
+        if(watched.length){
+          const before=namedInputs(previous), after=namedInputs(modules);
+          for(const rule of watched){
+            const source=before.find(c=>c.name===rule.variable?.toUpperCase());
+            requireCondition(source && after.some(c=>c.name===source.name && c.m.id===source.m.id &&
+              c.id===source.id && c.m.rows[c.i].id===source.m.rows[source.i].id),
+              "Pausa la regla «"+rule.name+"» antes de cambiar su celda de origen.");
+          }
+        }
         data.projectData = { ...data.projectData, modules };
         break;
       }
@@ -2064,10 +2086,8 @@ export function applyTechnicalCommand(
         director,
         "El cierre corresponde al director del proyecto.",
       );
-      requireCondition(
-        !technicalClosureBlockers(data).length,
-        technicalClosureBlockers(data).join(" "),
-      );
+      const blockers=technicalClosureBlockers(data,new Date(Date.parse(now)-18000000).toISOString().slice(0,10));
+      requireCondition(!blockers.length,blockers.join(" "));
       string(command.notes, "Liquidación/cierre", 10000, true);
       data.state = "closed";
       data.closureNotes = command.notes;
@@ -2168,6 +2188,38 @@ export function technicalOrderControl(data: TechnicalWorkspace, order: Technical
     pendingReview: docs.filter(d => d.status === "submitted").length,
     remaining: order.authorizedHours == null ? null : order.authorizedHours - actual
   };
+}
+
+// Existing activities already consumed their planned hours from the order.
+// Multiple rows can assign that same activity, so check their combined hours.
+export function technicalDistributionWarning(
+  data: TechnicalWorkspace, month: string, orderId: string,
+  rows: {activity: string; hours: number}[],
+) {
+  const order = data.orders.find(o => o.id === orderId && o.status === "active");
+  if (!order && (orderId || data.orders.some(o => o.status === "active")))
+    return "Selecciona la orden a la que cargarás estas horas.";
+  const allocated = new Map<string,number>();
+  let added = 0;
+  for (const row of rows) {
+    if (!Number.isFinite(row.hours) || row.hours <= 0) return "Revisa las horas de cada fila.";
+    if (!row.activity) added += row.hours;
+    else allocated.set(row.activity,(allocated.get(row.activity) ?? 0) + row.hours);
+  }
+  if (order && order.authorizedHours != null &&
+      technicalOrderControl(data,order).planned + added > order.authorizedHours + 0.0001)
+    return "Las actividades nuevas superan las horas autorizadas de la orden.";
+  for (const [id,hours] of allocated) {
+    const activity = data.activities.find(a => a.id === id);
+    if (!activity || activity.month !== month || activity.status !== "planned" ||
+        activity.orderId !== (orderId || null) || data.activities.some(child => child.parentId === id))
+      return "Revisa la actividad de origen. El plan cambió.";
+    const used = data.assignments.filter(a => a.activityId === id)
+      .reduce((sum,a) => sum + allocationHours(data,a),0);
+    if (used + hours > activity.plannedHours + 0.0001)
+      return "Las filas superan las horas disponibles de «" + activity.title + "».";
+  }
+  return "";
 }
 
 export function technicalMonthlyBalance(data: TechnicalWorkspace) {
@@ -2271,6 +2323,7 @@ export function technicalSummary(data: TechnicalWorkspace) {
     operatingExpenses,
     consultantPendingPay: consultants.reduce((sum, item) => sum + item.pendingRecognizedPay, 0),
     committedPendingPay: consultants.reduce((sum, item) => sum + item.pendingPlannedPay, 0),
+    paidAboveRecognized: consultants.reduce((sum, item) => sum + item.paidAboveRecognized, 0),
     unallocatedConsultantPayments,
     invoicedToClient,
     collectedFromClient,
@@ -2281,11 +2334,7 @@ export function technicalSummary(data: TechnicalWorkspace) {
     additional,
     balance: resource + additional - expenses,
     hasBudget: data.periods.some((item) => item.approved),
-    missingRates: data.assignments.filter(
-      (item) =>
-        item.hourlyPay === null &&
-        (item.status !== "cancelled" || allocationHours(data, item) > 0),
-    ).length,
+    missingRates: missingRates(data),
     unassigned: data.activities.filter(
       (item) =>
         item.status !== "cancelled" &&
@@ -2309,13 +2358,20 @@ export interface TechnicalConsultantEconomicRow {
   paidAmount: number;
   pendingRecognizedPay: number;
   pendingPlannedPay: number;
+  paidAboveRecognized: number;
   rates: number[];
 }
 export function technicalConsultantEconomics(
   data: TechnicalWorkspace,
 ): TechnicalConsultantEconomicRow[] {
   const rows = new Map<string, TechnicalConsultantEconomicRow>();
-  const assignmentToFacilitator = new Map<string, string>();
+  const balances = new Map<string, {
+    entry: TechnicalConsultantEconomicRow;
+    planned: number;
+    recognized: number;
+    paid: number;
+    rate: number;
+  }>();
   const ensure = (facilitatorId: string, personName: string) => {
     const existing = rows.get(facilitatorId);
     if (existing) return existing;
@@ -2331,37 +2387,37 @@ export function technicalConsultantEconomics(
       paidAmount: 0,
       pendingRecognizedPay: 0,
       pendingPlannedPay: 0,
+      paidAboveRecognized: 0,
       rates: [],
     };
     rows.set(facilitatorId, created);
     return created;
   };
   for (const assignment of data.assignments) {
-    assignmentToFacilitator.set(assignment.id, assignment.facilitatorId);
     const entry = ensure(assignment.facilitatorId, assignment.personName);
     const hours = allocationHours(data, assignment);
+    const rate = assignment.hourlyPay ?? 0;
+    balances.set(assignment.id, { entry, planned: hours * rate, recognized: 0, paid: 0, rate });
     if (assignment.status !== "cancelled") {
       entry.assignmentsCount += 1;
       entry.assignedHours += assignment.hours;
     }
-    entry.plannedPay += hours * (assignment.hourlyPay ?? 0);
     if (
       assignment.hourlyPay !== null &&
       !entry.rates.includes(assignment.hourlyPay)
     )
       entry.rates.push(assignment.hourlyPay);
   }
-  const assignmentMap = new Map(data.assignments.map((item) => [item.id, item]));
   for (const execution of data.executions) {
     if (execution.outcome === "cancelled" || execution.review === "returned") continue;
-    const assignment = assignmentMap.get(execution.assignmentId);
-    if (!assignment) continue;
-    const entry = ensure(assignment.facilitatorId, assignment.personName);
+    const balance = balances.get(execution.assignmentId);
+    if (!balance) continue;
+    const { entry } = balance;
     entry.actualHours += execution.actualHours;
     if (execution.review === "approved") {
       const rec = execution.recognizedHours ?? 0;
       entry.recognizedHours += rec;
-      entry.recognizedPay += rec * (assignment.hourlyPay ?? 0);
+      balance.recognized += rec * balance.rate;
     }
   }
   for (const mov of data.finance) {
@@ -2371,18 +2427,19 @@ export function technicalConsultantEconomics(
       !mov.assignmentId
     )
       continue;
-    const facilitatorId = assignmentToFacilitator.get(mov.assignmentId);
-    if (!facilitatorId) continue;
-    const entry = rows.get(facilitatorId);
-    if (entry) entry.paidAmount += mov.amount;
+    const balance = balances.get(mov.assignmentId);
+    if (balance) balance.paid += mov.amount;
   }
-  return Array.from(rows.values())
-    .map((entry) => ({
-      ...entry,
-      pendingRecognizedPay: Math.max(0, entry.recognizedPay - entry.paidAmount),
-      pendingPlannedPay: Math.max(0, entry.plannedPay - entry.paidAmount),
-    }))
-    .sort((a, b) => b.plannedPay - a.plannedPay);
+  // Payments settle only their own assignment, even for the same consultant.
+  for (const { entry, planned, recognized, paid } of balances.values()) {
+    entry.plannedPay += planned;
+    entry.recognizedPay += recognized;
+    entry.paidAmount += paid;
+    entry.pendingRecognizedPay += Math.max(0, recognized - paid);
+    entry.pendingPlannedPay += Math.max(0, planned - paid);
+    entry.paidAboveRecognized += Math.max(0, paid - recognized);
+  }
+  return Array.from(rows.values()).sort((a, b) => b.plannedPay - a.plannedPay);
 }
 export function technicalAlerts(
   data: TechnicalWorkspace,
@@ -2509,10 +2566,17 @@ export function technicalAlerts(
         tone: "warning",
       }),
     );
+  for (const hit of evaluateRules(data,today)) if(hit.rule.action!=="indicator") alerts.push({
+    id:"automation-"+hit.rule.id+"-"+hit.id,section:hit.section,
+    title:hit.rule.name+(hit.label?" · "+hit.label:"")+" · "+hit.value.toLocaleString("es-CO"),
+    tone:hit.rule.action==="block"?"danger":"warning",
+  });
   return alerts;
 }
-export function technicalClosureBlockers(data: TechnicalWorkspace): string[] {
+export function technicalClosureBlockers(data: TechnicalWorkspace, today=new Date(Date.now()-18000000).toISOString().slice(0,10)): string[] {
   const errors: string[] = [];
+  for(const hit of evaluateRules(data,today))if(hit.rule.action==="block")
+    errors.push(hit.rule.name+(hit.label?" · "+hit.label:""));
   if (data.orders.some((item) => item.status === "provisional"))
     errors.push("Hay órdenes provisionales sin formalizar.");
   if (
@@ -2540,13 +2604,7 @@ export function technicalClosureBlockers(data: TechnicalWorkspace): string[] {
     )
   )
     errors.push("Hay actividades sin asignar o sin cancelar.");
-  if (
-    data.assignments.some(
-      (item) =>
-        item.hourlyPay === null &&
-        (item.status !== "cancelled" || allocationHours(data, item) > 0),
-    )
-  )
+  if (missingRates(data))
     errors.push("Hay asignaciones con tarifa pendiente.");
   if (
     data.assignments.some(
@@ -2578,6 +2636,7 @@ export function projectTechnicalWorkspace(
   actor: TechnicalActor,
 ): TechnicalWorkspace {
   const copy: TechnicalWorkspace = JSON.parse(JSON.stringify(data));
+  if(copy.projectData && !canManageTechnical(actor)) delete copy.projectData.automations;
   if (copy.projectData?.modules) {
     if (!canManageTechnical(actor)) delete copy.projectData.modules;
     else if (!canManageTechnicalFinance(actor))

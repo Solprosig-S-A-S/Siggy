@@ -2,6 +2,7 @@ import { MapLocation } from "./location.ts";
 import type { DocumentLayout } from "../../../src/types/documentLayout.ts";
 import { buildDocumentScene, documentCustomText, documentPageFurniture, lineDocumentX, normalizeDocumentLayout, normalizeDocumentText, sceneFont } from "./documentLayout.ts";
 import type { SceneText } from "./documentLayout.ts";
+import {markedLine,styledLine,measureDocumentText} from "./documentLayout.ts";
 // Vector PDF compiler. The editor reuses its line breaks, fonts and page coordinates.
 import type {
   CanalCliente,
@@ -176,9 +177,32 @@ function renderDocumentPdf(input: DualDocumentCompilerInput, variant: "technical
   const color = (hex: string) => [1, 3, 5].map(start => (parseInt(hex.slice(start, start + 2), 16) / 255).toFixed(4)).join(" ");
   const drawText = (block: SceneText) => {
     const font = ({ "Helvetica": "/F1", "Helvetica-Bold": "/F2", "Times-Roman": "/F3", "Times-Bold": "/F4" } as const)[sceneFont(block)];
+    const commands=pages[block.page];
+    for(const shape of block.art?.shapes??[]){
+      const path=shape.points.map(([x,y],i)=>(block.x+x).toFixed(2)+" "+(scene.height-block.y-y).toFixed(2)+(i?" l":" m")).join(" ");
+      commands.push("q "+color(shape.fill)+" rg "+path+" h f Q");
+    }
+    for(const label of block.art?.labels??[]){
+      commands.push("BT "+font+" "+block.fontSize.toFixed(2)+" Tf "+color(label.color)+" rg "+(block.x+label.x).toFixed(2)+" "+
+        (scene.height-block.y-label.y-block.fontSize*.93).toFixed(2)+" Td ("+toAsciiPdfSafe(label.text)+") Tj ET");
+    }
     block.lines.forEach((line, index) => {
       if (!line) return;
       const baseline = scene.height - block.y - block.fontSize * .93 - index * block.fontSize * block.lineHeight;
+      if(block.marks?.length){
+        for(const run of styledLine(block,line,index)){
+          const x=run.x.toFixed(3),w=run.width.toFixed(3);
+          if(run.highlight)commands.push("q "+color(run.highlight)+" rg "+x+" "+(baseline-2).toFixed(3)+" "+w+" "+(block.fontSize+3).toFixed(3)+" re f Q");
+          if(run.underline)commands.push("q "+color(run.underline)+" rg "+x+" "+(baseline-2).toFixed(3)+" "+w+" 1.6 re f Q");
+          const face=run.bold?(block.fontFamily==="serif"?"/F4":"/F2"):font;
+          const natural=measureDocumentText(run.text,block.fontSize,block.fontFamily,run.bold);
+          const ratio=natural>0?run.width/natural:1;
+          commands.push("BT "+face+" "+block.fontSize.toFixed(3)+" Tf "+color(run.color)+" rg "+ratio.toFixed(5)+" 0 0 1 "+x+" "+baseline.toFixed(3)+" Tm ("+toAsciiPdfSafe(run.text)+") Tj ET");
+        }
+        return;
+      }
+      const mark=markedLine(block,line,index);
+      if(mark)commands.push("q "+color(mark.color)+" rg "+mark.x.toFixed(2)+" "+(baseline-2).toFixed(2)+" "+mark.width.toFixed(2)+" 1.6 re f Q");
       pages[block.page].push(`BT ${font} ${block.fontSize.toFixed(3)} Tf ${color(block.color)} rg ${lineDocumentX(block,line).toFixed(3)} ${baseline.toFixed(3)} Td (${toAsciiPdfSafe(normalizeDocumentText(line))}) Tj ET`);
     });
   };
@@ -188,10 +212,11 @@ function renderDocumentPdf(input: DualDocumentCompilerInput, variant: "technical
     documentPageFurniture(scene,page).forEach(drawText);
   });
   [...scene.blocks].sort((a,b) => a.page-b.page || a.y-b.y || a.x-b.x).forEach(drawText);
-  scene.images.forEach(image => {
-    pages[image.page].push(`q ${image.width.toFixed(3)} 0 0 ${image.height.toFixed(3)} ${image.x.toFixed(3)} ${(scene.height-image.y-image.height).toFixed(3)} cm /Im${image.index+1} Do Q`);
+  scene.images.forEach((image,index) => {
+    pages[image.page].push(`q ${image.width.toFixed(3)} 0 0 ${image.height.toFixed(3)} ${image.x.toFixed(3)} ${(scene.height-image.y-image.height).toFixed(3)} cm /Im${index+1} Do Q`);
   });
-  return buildIso32000BinaryPdf(pages.map(page => page.join("\n")), input.orientation ?? normalizeDocumentLayout(input.layout).orientation, scene.images.length ? input.images || [] : []);
+  const ordered=scene.order?.map(i=>pages[i])??pages;
+  return buildIso32000BinaryPdf(ordered.map(page => page.join("\n")), input.orientation ?? normalizeDocumentLayout(input.layout).orientation, scene.images.map(item=>item.image));
 }
 
 export function generateBinaryPdfSalida1A(input: DualDocumentCompilerInput): Uint8Array {
@@ -205,6 +230,7 @@ export function generateBinaryPdfSalida1A(input: DualDocumentCompilerInput): Uin
     cronograma: input.cronogramaEscalado.map(phase => `${phase.fase} ${phase.objetivo_momento} ${phase.descripcion_vivencial}`).join(" | "),
     requerimientos: (input.dinamica.requerimientos_empresa || []).join(" | "),
     textos_adicionales: documentCustomText(input.layout),
+    creditos: (input.images??[]).filter(i=>/^Referencia (externa|propia) · /.test(i.name)).map(i=>i.name).join(" | "),
     materiales: input.insumosIncluidos.map(row => row.nombre_insumo).join(" | "),
     equipo: input.equipoPrevisto?.join(" | ") ?? "",
   });

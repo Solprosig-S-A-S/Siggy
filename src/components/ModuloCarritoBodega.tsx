@@ -1,4 +1,5 @@
 import { DailyHistory } from "./DailyHistory";
+import {findInventoryCode,InventoryLabel,InventoryReader} from "./InventoryQr";
 // ========================================================================================
 // COMPONENTE: CARRITO DE BODEGA, REQUISICIONES Y PEDIDOS DE ELEMENTOS SST
 // ========================================================================================
@@ -42,6 +43,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
   const [solicitudesExtra, setSolicitudesExtra] = useState<SolicitudInsumoFacilitadorRecord[]>([]);
   const [carrito, setCarrito] = useState<ItemCarritoPedido[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [exactSku, setExactSku] = useState<string>();
   const [categoriaFiltro, setCategoriaFiltro] = useState("TODAS");
   const [activeTab, setActiveTab] = useState<"CATALOGO" | "PEDIDOS_ACTIVOS" | "SOLICITUDES_FACILITADOR">("CATALOGO");
   const cargaActual = useRef(0);
@@ -129,6 +131,11 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
   const [nuevaCategoria, setNuevaCategoria] = useState("MATERIAL_LUDICO");
   const [nuevaUnidad, setNuevaUnidad] = useState("UNIDAD");
   const [nuevoStock, setNuevoStock] = useState(1);
+  const [minimum,setMinimum]=useState(1);
+  const [editing,setEditing]=useState<InsumoBodegaItem>();
+  const [lowOnly,low]=useState(false);
+  const [savingSku,pendingSku]=useState(false);
+  const [skuError,warnSku]=useState("");
   const [nuevoCosto, setNuevoCosto] = useState(0);
   const [nuevaUbicacion, setNuevaUbicacion] = useState("Bodega Principal");
   const [nuevoRetornable, setNuevoRetornable] = useState(true);
@@ -137,18 +144,23 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
     e.preventDefault();
     if (!nuevoSku.trim() || !nuevoNombre.trim()) return;
     const skuNorm = nuevoSku.trim().toUpperCase();
+    if(savingSku)return;
+    if(!editing&&catalogo.some(x=>x.sku.toUpperCase()===skuNorm)){warnSku("Este SKU ya existe. Usa Editar para actualizarlo.");return;}
+    pendingSku(true);warnSku("");
+    try{
     await PedidosBodegaService.saveInsumo({
-      id: `sku-${Date.now().toString(36)}`,
-      sku: skuNorm,
+      ...editing,
+      id: editing?.id??`sku-${Date.now().toString(36)}`,
+      sku: editing?.sku??skuNorm,
       nombre_insumo: nuevoNombre.trim(),
       categoria: nuevaCategoria,
       unidad_medida: nuevaUnidad,
       costo_unitario: Number(nuevoCosto) || 0,
       stock_actual: Math.max(0, Number(nuevoStock) || 0),
-      stock_seguridad: 1,
+      stock_seguridad: minimum,
       ubicacion_bodega: nuevaUbicacion.trim() || "Bodega Principal",
       es_retornable: nuevoRetornable,
-      codigo_barras_qr: `QR-${skuNorm}`,
+      codigo_barras_qr: editing?.codigo_barras_qr||`QR-${skuNorm}`,
     });
     setNuevoSku("");
     setNuevoNombre("");
@@ -156,6 +168,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
     setNuevoCosto(0);
     setShowModalNuevoSku(false);
     await cargarDatos();
+    }catch(e){warnSku((e as Error).message);}finally{pendingSku(false);}
   };
 
   const cargarDatos = async () => {
@@ -336,13 +349,14 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
 
   const itemsFiltrados = catalogo.filter((it) => {
     const matchCat = categoriaFiltro === "TODAS" || it.categoria === categoriaFiltro;
+    if(exactSku)return matchCat && it.sku===exactSku;
     const query = searchQuery.toLowerCase().trim();
     const matchQuery =
       !query ||
       (it.sku || "").toLowerCase().includes(query) ||
       (it.nombre_insumo || "").toLowerCase().includes(query) ||
       (it.codigo_barras_qr && it.codigo_barras_qr.toLowerCase().includes(query));
-    return matchCat && matchQuery;
+    return matchCat && matchQuery && (!lowOnly||it.stock_actual<=it.stock_seguridad);
   });
 
   const categorias = [
@@ -407,7 +421,11 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
           <button
             type="button"
             className="action-btn-outline"
-            onClick={() => setShowModalNuevoSku(true)}
+            onClick={() => {
+              setEditing(undefined);warnSku("");setNuevoSku("");setNuevoNombre("");setNuevoStock(1);setMinimum(1);
+              setNuevaCategoria("MATERIAL_LUDICO");setNuevaUnidad("UNIDAD");setNuevoCosto(0);
+              setNuevaUbicacion("Bodega Principal");setNuevoRetornable(true);setShowModalNuevoSku(true);
+            }}
             style={{ fontSize: 12, padding: "6px 14px" }}
           >
             + Registrar Elemento (SKU)
@@ -515,8 +533,17 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                   style={{ maxWidth: 340 }}
                   placeholder="Buscar por código SKU (ej. ACT-VR-QUEST3), nombre o QR..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {setExactSku(undefined);setSearchQuery(e.target.value);}}
                 />
+                <InventoryReader find={value=>{
+                  const row=findInventoryCode(catalogo,value,it=>[it.codigo_barras_qr,it.sku]);
+                  if(!row)return false;
+                  setCategoriaFiltro("TODAS");low(false);setExactSku(row.sku);setSearchQuery(row.sku);return true;
+                }}/>
+                <button type="button" className={lowOnly?"action-btn-primary":"action-btn-outline"} aria-pressed={lowOnly}
+                  onClick={()=>{low(!lowOnly);setCategoriaFiltro("TODAS");setExactSku(undefined);setSearchQuery("");}}>
+                  En el mínimo o por debajo · {catalogo.filter(i=>i.stock_actual<=i.stock_seguridad).length}
+                </button>
               </div>
 
               {itemsFiltrados.length === 0 ? (
@@ -547,6 +574,8 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                         <h4 style={{ margin: "0 0 6px 0", fontSize: 13.5, fontWeight: 700, color: "var(--ink-primary)", lineHeight: 1.35 }}>
                           {it.nombre_insumo}
                         </h4>
+                        <InventoryLabel value={it.codigo_barras_qr||it.sku}/>
+                        {it.stock_actual<=it.stock_seguridad&&<span className="status-pill" data-tone="warning">Revisar existencias · mínimo {it.stock_seguridad}</span>}
 
                         {it.descripcion && (
                           <p style={{ margin: "0 0 8px 0", fontSize: 12, color: "var(--ink-secondary)", lineHeight: 1.45 }}>
@@ -573,6 +602,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                             className="action-btn-outline"
                             onClick={() => {
                               setNuevoSku(it.sku);
+                              setEditing(it);setMinimum(it.stock_seguridad??1);warnSku("");
                               setNuevoNombre(it.nombre_insumo);
                               setNuevaCategoria(it.categoria);
                               setNuevaUnidad(it.unidad_medida);
@@ -1095,6 +1125,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                     className="input-clean mono-code"
                     placeholder="Ej. BOD-001"
                     value={nuevoSku}
+                    readOnly={!!editing}
                     onChange={(e) => setNuevoSku(e.target.value)}
                     required
                   />
@@ -1136,6 +1167,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                     onChange={(e) => setNuevoStock(Number(e.target.value) || 0)}
                     required
                   />
+                  <label className="field-label">Stock mínimo<input type="number" min={0} step={1} className="input-clean" value={minimum} required onChange={e=>setMinimum(Number(e.target.value))}/></label>
                 </div>
                 <div className="field-group" style={{ margin: 0 }}>
                   <label className="field-label">Unidad</label>
@@ -1184,7 +1216,8 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                 >
                   Cancelar
                 </button>
-                <button type="submit" className="action-btn-primary">
+                {skuError&&<p role="alert">{skuError}</p>}
+                <button type="submit" className="action-btn-primary" disabled={savingSku}>
                   Guardar en Bodega
                 </button>
               </div>

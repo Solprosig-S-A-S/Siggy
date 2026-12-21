@@ -583,6 +583,7 @@ export function TechnicalRecordForm({
                     Elegir borrador
                     <select
                       value={draft.candidateKey}
+                      disabled={draft.discarding}
                       onChange={(event) => draft.choose(event.target.value)}
                     >
                       {draft.choices.map((row, index) => (
@@ -607,11 +608,11 @@ export function TechnicalRecordForm({
                     : ""}
                 </p>
                 <div className="technical-actions">
-                  <button type="button" onClick={draft.restore}>
+                  <button type="button" disabled={draft.discarding} onClick={draft.restore}>
                     Recuperar mi borrador
                   </button>
-                  <button type="button" onClick={() => void draft.discard()}>
-                    Descartar borrador anterior
+                  <button type="button" disabled={draft.discarding} onClick={() => void draft.discard()}>
+                    {draft.discarding ? "Conservando copia…" : "Descartar borrador anterior"}
                   </button>
                 </div>
               </>
@@ -619,7 +620,7 @@ export function TechnicalRecordForm({
           </div>
           <fieldset
             className="technical-form-fields"
-            disabled={!draft.ready || Boolean(draft.candidate)}
+            disabled={!draft.ready || Boolean(draft.candidate) || busy || uploading}
           >
             {kind === "issue" && !data && (
               <label className="technical-field-wide">

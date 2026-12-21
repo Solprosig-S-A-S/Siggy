@@ -17,7 +17,7 @@ const page = await context.newPage();
 const errors = [],
   outside = [];
 page.on("pageerror", (e) => errors.push(e.message));
-page.on("dialog", (d) => d.accept());
+page.on("dialog", (d) => d.message().includes("Hay cambios sin guardar en las automatizaciones") ? d.dismiss() : d.accept());
 page.setDefaultTimeout(15000);
 await context.route("**/*", (route) => {
   const target = new URL(route.request().url());
@@ -213,6 +213,21 @@ try {
       .fill(i ? "6" : "3");
     await field("Pago por hora").nth(i).fill("100000");
   }
+  await work.getByText("Repartir horas entre estas filas").click();
+  await field("Horas a distribuir").fill("9");
+  assert.ok(await button("Aplicar reparto al borrador").isDisabled());
+  await field("Horas a distribuir").fill("0.001");
+  assert.ok(await button("Aplicar reparto al borrador").isDisabled());
+  await field("Pago por hora").nth(1).fill("120000");
+  await field("Horas a distribuir").fill("8");
+  assert.ok(await button("Aplicar reparto al borrador").isDisabled());
+  await field("Pago por hora").nth(1).fill("100000");
+  await field("Horas a distribuir").fill("8");
+  await button("Aplicar reparto al borrador").click();
+  assert.deepEqual(await field("Horas").evaluateAll(items=>items.map(x=>x.value)),["4","4"]);
+  await button("Deshacer edición",work.locator("dialog[open]")).click();
+  assert.deepEqual(await field("Horas").evaluateAll(items=>items.map(x=>x.value)),["3","6"]);
+  await work.getByText("Repartir horas entre estas filas").click();
   await button("Guardar y asignar").click();
   await work.getByText(/supera las horas disponibles/).waitFor();
   await field("Horas").nth(1).fill("5");
@@ -329,6 +344,19 @@ try {
   await position.selectOption("0");
   assert.match(await firstLink.innerText(), /Órdenes/);
   assert.ok((await tile("orders").boundingBox()).x < (await tile("overview").boundingBox()).x);
+  // A competing write must not consume the undo step or replace another tab's layout.
+  const conflict = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find(k => k.includes("technical-board:v1:"));
+    const previous = localStorage.getItem(key);
+    const changed = JSON.stringify({ ...JSON.parse(previous), testRevision: 2 });
+    localStorage.setItem(key, changed);
+    return { key, previous, changed };
+  });
+  await button("Deshacer").click();
+  await work.getByText(/La distribución cambió en otra pestaña/).waitFor();
+  assert.match(await firstLink.innerText(), /Órdenes/);
+  assert.equal(await page.evaluate(key => localStorage.getItem(key),conflict.key),conflict.changed);
+  await page.evaluate(({ key, previous }) => localStorage.setItem(key,previous),conflict);
   await button("Deshacer").click();
   assert.match(await firstLink.innerText(), /Ficha y alcance/);
   await button("Rehacer").click();
@@ -436,6 +464,20 @@ try {
   await note.waitFor({state:"hidden"});
   await button("Historial de hoy").click();
   const daily = work.getByRole("dialog",{name:"Historial de hoy"});
+  // Simulate a full browser quota once. The recovery must remain open and retryable.
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key,value) {
+      if (this === localStorage && key.includes("technical-board:v1:")) {
+        Storage.prototype.setItem = write;
+        throw new DOMException("Prueba de cuota", "QuotaExceededError");
+      }
+      return write.call(this,key,value);
+    };
+  });
+  await button("Recuperar nota",daily.getByRole("listitem").filter({hasText:"Nota eliminada"}).first()).click();
+  await daily.getByText(/No se pudo guardar la nota/).waitFor();
+  assert.equal(await note.count(),0);
   await button("Recuperar nota",daily.getByRole("listitem").filter({hasText:"Nota eliminada"}).first()).click();
   await note.waitFor();
   assert.equal(await note.inputValue(),"Nota recuperada");
@@ -748,6 +790,12 @@ try {
   await commercial.getByRole("combobox", { name: "Modalidad", exact: true }).selectOption("single");
   await field("Tipo de servicio", commercial).fill("Asesoría de prueba");
   await field("Descripción y alcance", commercial).fill("Visita de diagnóstico de prueba");
+  await field("Base antes de IVA", commercial).fill("100002.20");
+  await field("IVA (%)", commercial).fill("2.5");
+  await field(/Retención sobre/, commercial).fill("2.5");
+  await commercial.getByText(/^IVA .*2\.500,06$/).waitFor();
+  await commercial.getByText(/^Retención .*2\.500,06$/).waitFor();
+  await commercial.getByText(/^Máximo operativo .*97\.502,14$/).waitFor();
   await field("Base antes de IVA", commercial).fill("750000");
   await field("IVA (%)", commercial).fill("19");
   await field(/Retención sobre/, commercial).fill("4");

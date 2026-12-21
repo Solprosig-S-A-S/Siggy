@@ -61,6 +61,50 @@ const fixture = load("tests/fixtures/enterprise.ts");
 const { generateBinaryPdfSalida1A } = load("src/services/pdfVectorCompiler.ts");
 const input = { consecutivo: "IMAGE-TEST", canal: "ARL_SURA", empresaNombre: "Empresa de prueba", empresaNit: "TEST", municipioDestino: "Lugar registrado", aforo: 10, duracionHoras: 2, espacio: "ABIERTO", dinamica: fixture.BANCO_RAG_SEED[0], cronogramaEscalado: fixture.BANCO_RAG_SEED[0].fases_cronograma, notasMetodologicas: "Metodologia de prueba para comprobar la imagen.", insumosIncluidos: [], zonaTransporte: fixture.ZONAS_TRANSPORTE_SEED[0], facilitador: fixture.FACILITADORES_PILA_SEED[0] };
 const initialPdf = generateBinaryPdfSalida1A({ ...input, images: [original] });
+const { buildDocumentScene } = load("supabase/functions/_shared/documentLayout.ts");
+const {documentOverlaps,markedLine,normalizeDocumentLayout}=load("supabase/functions/_shared/documentLayout.ts");
+const design=normalizeDocumentLayout({technical:{pageOrder:[1,1,0,80],accent:"#005566",
+  blocks:{title:{emphasis:{start:0,end:3,color:"#014526"}}},
+  customTexts:[{id:"tabla",style:{graphic:"table"},text:"Uno\tDos\nTres\tCuatro"},
+    {id:"pasos",style:{graphic:"flow"},text:"Primero\nSegundo"}]}});
+const illustrated={...input,layout:design,notasMetodologicas:"Contenido largo y continuo. ".repeat(400)};
+const composed=buildDocumentScene(illustrated,"technical");
+assert.deepEqual(composed.order.slice(0,2),[1,0]);
+const title=composed.blocks.find(b=>b.rootId==="title");
+assert.equal(markedLine(title,title.lines[0],0).text.replace(/\s/g,""),title.lines[0].replace(/\s/g,"").slice(0,3));
+assert.equal(composed.blocks.find(b=>b.rootId==="custom:tabla").art.shapes.length,4);
+assert.ok(!documentOverlaps(composed).some(id=>id.startsWith("custom:")));
+const designedPdf=new TextDecoder().decode(generateBinaryPdfSalida1A(illustrated));
+const {styledRuns}=load("supabase/functions/_shared/documentLayout.ts");
+const rich=normalizeDocumentLayout(design);
+rich.technical.blocks.title.marks=[{start:0,end:3,kind:"highlight",color:"#fff1a5"},{start:2,end:5,kind:"color",color:"#ff0000"}];
+const richPdf=new TextDecoder().decode(generateBinaryPdfSalida1A({...illustrated,layout:rich}));
+assert.ok(richPdf.includes("1.0000 0.0000 0.0000 rg")&&richPdf.includes(" re f Q"));
+const {applyDocumentTemplate}=load("src/services/documentLibraryService.ts");
+const themed=applyDocumentTemplate(rich,{variant:"technical",accent:"#0c6743",blocks:{title:{bold:true}},orientation:"portrait"},"technical");
+assert.equal(themed.technical.accent,"#0c6743");
+assert.equal(themed.technical.blocks.title.marks.length,2);
+assert.deepEqual(styledRuns("Prueba simple",{marks:[{kind:"bold",start:0,end:6,color:"#aa0000"},{kind:"color",start:6,end:12,color:"#bb0000"}]}).map(r=>r.text.trim()),["Prueba","simple"]);
+assert.match(designedPdf,/\(Cuatro\) Tj/);
+assert.match(designedPdf,/\(Segundo\) Tj/);
+assert.ok(designedPdf.indexOf("Contenido largo")<designedPdf.indexOf("Empresa de prueba"));
+const { generateBinaryPdfSalida1B } = load("src/services/pdfVectorCompiler.ts");
+const reference = {...original,id:"ref-1",name:"Referencia externa · Imagen de prueba, Autor, CC BY-SA 4.0, https://commons.wikimedia.org/?curid=123"};
+const mixed = {...input,images:[reference,original],liquidacion:{subtotalHonorarios:0,subtotalInsumos:0,costoTransporte:0,subtotalOperativo:0,margenPorcentaje:0,valorMargen:0,baseGravable:0,ivaPorcentaje:0,valorIva:0,totalPropuesta:0}};
+for (const orientation of ["landscape","portrait"]){
+  const data={...mixed,orientation,notasMetodologicas:"Texto de prueba. ".repeat(800)};
+  const scene=buildDocumentScene(data,"technical");
+  assert.equal(scene.blocks.find(b=>b.rootId==="section-methodology").page,scene.blocks.find(b=>b.rootId==="methodology").page);
+  const credit=scene.blocks.find(b=>b.rootId==="credit-ref-1");
+  const photo=scene.images.find(i=>i.id==="ref-1");
+  assert.ok(credit&&photo&&credit.page===photo.page&&credit.y>photo.y+photo.height);
+  assert.ok(credit.y+credit.height<scene.height-43);
+  assert.ok(new TextDecoder().decode(generateBinaryPdfSalida1A(data)).includes("CC BY-SA"));
+  const commercial=new TextDecoder().decode(generateBinaryPdfSalida1B(data));
+  assert.equal(commercial.match(/\/Subtype \/Image/g)?.length,1);
+  assert.ok(!commercial.includes("CC BY-SA")&&commercial.includes("/Im1 Do"));
+}
+assert.throws(()=>generateBinaryPdfSalida1A({...input,images:[{...reference,name:"Referencia propia · $450.000"}]}),/importes/);
 const movedForPdf = { ...moved, anchor: "appendix", x: .1, y: .025, width: .4 };
 const movedPdf = generateBinaryPdfSalida1A({ ...input, images: [movedForPdf] });
 const removedPdf = generateBinaryPdfSalida1A({ ...input, images: [] });
