@@ -1,3 +1,4 @@
+import { ActionMenu } from "./ActionMenu";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { StructuredProposalDraft } from "../types/proposal";
 import type { DocumentLayout, DocumentTextStyle, DocumentVariant, InlineMark } from "../types/documentLayout";
@@ -307,23 +308,32 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange,proposalT
   return <div ref={container} tabIndex={-1} className={`pdf-layout-editor ${expanded ? "is-expanded" : ""}`} onKeyDown={keyboard} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
     onLostPointerCapture={() => { if (drag.current) { drag.current = null; setWorking(null); } }}>
     <div className="pdf-editor-topbar">
-      <div><strong>Diseño del documento</strong><span>Selecciona un texto para moverlo o cambiar su tamaño. Doble clic para editar.</span></div>
+      <div><strong>Diseño del documento</strong><span>Doble clic para editar · Mayús + clic para seleccionar varios</span></div>
       <div className="pdf-editor-tools">
         {tools&&<button type="button" aria-pressed={pagesVisible} disabled={summaryOnly} onClick={()=>showPages(v=>!v)}>Páginas</button>}
-        {tools&&([["ideas","Creatividad con IA"],["design","Diseño y tablas"],["photos","Referencias"],["import","Importar"],["team","Revisión en equipo"],["proof","Word y PowerPoint"]] as const).map(([id,label])=>
+        {tools&&([["ideas","Creatividad con IA"],["design","Diseño y tablas"]] as const).map(([id,label])=>
           <button type="button" key={id} aria-pressed={activeTool===id}
             disabled={summaryOnly||editing!==null||uploading||(!["proof","team"].includes(id)&&tools.readOnly)}
             onClick={()=>setTool(activeTool===id?null:id)}>{label}</button>)}
-        <button type="button" disabled={!undo.current.length} onClick={() => history(true)} title="Deshacer (Ctrl+Z)">↶ Deshacer</button><button type="button" disabled={!redo.current.length} onClick={() => history(false)} title="Rehacer (Ctrl+Mayús+Z)">↷ Rehacer</button>
+        <ActionMenu label="Insertar">
         <button type="button" disabled={summaryOnly || editing !== null} onClick={() => addText()}>+ Texto</button><button type="button" disabled={summaryOnly || editing !== null} onClick={() => addText(true)}>+ Página</button>
-        <button type="button" onClick={() => { const next = normalizeDocumentLayout(layout); next[variant] = { ...next[variant], blocks: {}, images: {}, customTexts: next[variant].customTexts.map(text => ({ ...text, style: {graphic:text.style.graphic} })),pageOrder:undefined,accent:undefined }; commit({ layout: next }); }}>Restaurar diseño</button>
         <button type="button" disabled={summaryOnly || uploading || editing !== null} onClick={() => fileInput.current?.click()}>{uploading ? "Preparando…" : "+ Imagen"}</button>
+        </ActionMenu>
+        {tools && <ActionMenu label="Más herramientas" active={["photos","import","team","proof"].includes(activeTool || "")}>
+          {([["photos","Referencias"],["import","Importar"],["team","Revisión en equipo"],["proof","Word y PowerPoint"]] as const).map(([id,label])=>
+          <button type="button" key={id} aria-pressed={activeTool===id}
+            disabled={summaryOnly||editing!==null||uploading||(!["proof","team"].includes(id)&&tools.readOnly)}
+            onClick={()=>setTool(activeTool===id?null:id)}>{label}</button>)}
+        </ActionMenu>}
+        <span className="editor-history">
+        <button type="button" disabled={!undo.current.length} onClick={() => history(true)} title="Deshacer (Ctrl+Z)">↶ Deshacer</button><button type="button" disabled={!redo.current.length} onClick={() => history(false)} title="Rehacer (Ctrl+Mayús+Z)">↷ Rehacer</button>
+        </span>
         <button type="button" onClick={() => setExpanded(value => !value)}>{expanded ? "Cerrar vista amplia" : "Ampliar editor"}</button>
         <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={upload} aria-label="Agregar imagen al documento" />
       </div>
     </div>
     <div className="pdf-editor-viewbar">
-      <label>Detalle del documento <select disabled={editing!==null} value={summaryOnly ? "summary" : "detailed"} onChange={event => {
+      <label>Detalle <select aria-label="Detalle del documento" disabled={editing!==null} value={summaryOnly ? "summary" : "detailed"} onChange={event => {
         setTool(null);
         const next = normalizeDocumentLayout(layout);
         next[variant].detail = event.target.value === "summary" ? "summary" : undefined;
@@ -351,18 +361,21 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange,proposalT
         }
       }}><option value="">Selecciona en la hoja</option>{scene?.blocks.filter((block, index, blocks) => blocks.findIndex(other => other.rootId === block.rootId) === index).map(block => <option key={block.rootId} value={`text:${block.rootId}`}>Pág. {order.indexOf(block.page)+1} · {block.label}</option>)}{scene?.images.map(image => <option key={image.id} value={`image:${image.id}`}>Pág. {order.indexOf(image.page)+1} · {image.image.name}</option>)}</select></label>
       <label>Zoom <select value={zoom} onChange={event => setZoom(Number(event.target.value))}><option value={0}>Ajustar al ancho</option>{[.5, .75, 1, 1.25, 1.5].map(value => <option key={value} value={value}>{Math.round(value * 100)}%</option>)}</select></label>
-      <label>Ir a página <select value={currentPage} onChange={event => { const page = Number(event.target.value); setCurrentPage(page); viewport.current?.querySelector<HTMLElement>(`[data-document-page="${page}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }); }}>{order.map((page,i) => <option key={page} value={page}>{i+1}</option>)}</select></label>
+      <label>Página <select aria-label="Ir a página" value={currentPage} onChange={event => { const page = Number(event.target.value); setCurrentPage(page); viewport.current?.querySelector<HTMLElement>(`[data-document-page="${page}"]`)?.scrollIntoView({ block: "start", behavior: "smooth" }); }}>{order.map((page,i) => <option key={page} value={page}>{i+1}</option>)}</select></label>
       <label className="pdf-editor-check"><input type="checkbox" checked={guides} onChange={event => setGuides(event.target.checked)} />Guías</label><label className="pdf-editor-check"><input type="checkbox" checked={snap} onChange={event => setSnap(event.target.checked)} />Ajustar al mover</label>
+      <ActionMenu label="Opciones de diseño">
       <button type="button" onClick={() => { const next = normalizeDocumentLayout(layout); Object.values(next[variant].blocks).forEach(style => delete style.hidden); commit({ layout: next }); }}>Mostrar textos ocultos</button>
+        <button type="button" onClick={() => { const next = normalizeDocumentLayout(layout); next[variant] = { ...next[variant], blocks: {}, images: {}, customTexts: next[variant].customTexts.map(text => ({ ...text, style: {graphic:text.style.graphic} })),pageOrder:undefined,accent:undefined }; commit({ layout: next }); }}>Restaurar diseño</button>
+      </ActionMenu>
     </div>
     <DocumentLibraryPanel reference={input.consecutivo} variant={variant} draft={draft} layout={layout} paused={Boolean(working) || editing !== null || uploading} onRestore={restored => { setEditing(null); setSelection(null); setWorking(null); commit(restored); }} onApplyLayout={next => { setSelection(null); commit({layout:next}); }} />
-    <div className="pdf-editor-selection-tools" aria-label="Herramientas de selección">
+    {selections.length > 0 && <div className="pdf-editor-selection-tools" aria-label="Herramientas de selección">
       <span>{selections.length ? `${selections.length} elemento(s)` : "Mayús + clic para seleccionar varios"}</span>
       <button type="button" disabled={!selections.length || editing !== null} onClick={toggleLock}>{selections.length && selections.every(choice => scene && selectionObject(scene,choice)?.locked) ? "Desbloquear" : "Bloquear"}</button>
       <button type="button" disabled={!selections.length || editing !== null} onClick={remove}>Eliminar selección</button>
       <button type="button" disabled={editing !== null} onClick={()=>setSelection(null)}>Deseleccionar</button>
-      <label>Alinear <select value="" disabled={selections.length < 2 || editing !== null} onChange={event=>align(event.target.value as Parameters<typeof alignDocumentObjects>[4])}><option value="">Elegir alineación</option><option value="left">Izquierda</option><option value="center">Centro horizontal</option><option value="right">Derecha</option><option value="top">Arriba</option><option value="middle">Centro vertical</option><option value="bottom">Abajo</option><option value="horizontal">Distribuir horizontalmente</option><option value="vertical">Distribuir verticalmente</option></select></label>
-    </div>
+      {selections.length > 1 && <label>Alinear <select value="" disabled={selections.length < 2 || editing !== null} onChange={event=>align(event.target.value as Parameters<typeof alignDocumentObjects>[4])}><option value="">Elegir alineación</option><option value="left">Izquierda</option><option value="center">Centro horizontal</option><option value="right">Derecha</option><option value="top">Arriba</option><option value="middle">Centro vertical</option><option value="bottom">Abajo</option><option value="horizontal">Distribuir horizontalmente</option><option value="vertical">Distribuir verticalmente</option></select></label>}
+    </div>}
     {message && <div className="pdf-editor-message" role="status"><span>{message}</span><button type="button" onClick={() => setMessage("")} aria-label="Cerrar aviso">×</button></div>}
     {overlaps.length > 0 && <p className="pdf-editor-overlap" role="status">Hay elementos superpuestos. Revisa su posición antes de exportar.</p>}
     {tools&&pagesVisible&&scene&&!summaryOnly&&<PageStrip scene={scene} current={currentPage} disabled={editing!==null||tools.readOnly}

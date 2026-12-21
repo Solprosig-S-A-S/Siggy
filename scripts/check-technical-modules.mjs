@@ -228,6 +228,7 @@ export async function checkCustomModules({ page, work, button, field }) {
   assert.equal(await duplicate.count(), 0);
   assert.match(await section.locator("tfoot").innerText(), /70.000/);
   const history = work.getByRole("dialog", {name:"Historial de hoy"});
+  await button("Herramientas de la hoja").click();
   await button("Historial de hoy").click();
   const deleted = history.getByRole("listitem").filter({hasText:"Módulo eliminado"}).filter({hasText:name + " · copia"}).first();
   await button("Recuperar copia",deleted).click();
@@ -238,6 +239,7 @@ export async function checkCustomModules({ page, work, button, field }) {
   assert.match(await button("Editar fórmula de Horas · fila 3",recovered).innerText(),/6/);
   await field("Horas · fila 1",recovered).fill("");
   await field("Tarea · fila 3",recovered).fill("Se conserva este cambio de borrador");
+  await button("Herramientas de la hoja").click();
   await button("Historial de hoy").click();
   const previousValues = history.getByRole("listitem").filter({hasText:"Datos anteriores"}).filter({hasText:"recuperado"}).last();
   await button("Reponer faltantes",previousValues).click();
@@ -250,6 +252,7 @@ export async function checkCustomModules({ page, work, button, field }) {
   await button("Guardar cambios del módulo",recovered).click();
   await recovered.getByText(/Borrador en esta pestaña/).waitFor({state:"hidden"});
   await reopen();
+  await button("Herramientas de la hoja").click();
   await button("Historial de hoy").click();
   const removedRow = history.getByRole("listitem").filter({hasText:"Fila eliminada"}).filter({hasText:"recuperado"}).first();
   await button("Reponer faltantes",removedRow).click();
@@ -293,6 +296,7 @@ export async function checkCustomModules({ page, work, button, field }) {
   if (await other.count()) {
     await other.click();
     await section.waitFor({state:"hidden"});
+    await button("Herramientas de la hoja").click();
     await button("Historial de hoy").click();
     await history.getByText("Consultando versiones…").waitFor({state:"hidden"});
     assert.equal(await history.getByText(name,{exact:true}).count(),0);
@@ -346,6 +350,7 @@ export async function checkCustomModules({ page, work, button, field }) {
   await section.getByText(/Borrador en esta pestaña · falta guardar/).waitFor();
   await button("Descartar borrador",section).click();
   assert.equal(await hours1.inputValue(),"6");
+  await button("Herramientas de la hoja").click();
   await button("Plantillas y asistente").click();
   await dialog.getByText("Guardar como plantilla personal").click();
   await dialog.getByRole("checkbox",{name,exact:true}).check();
@@ -404,6 +409,7 @@ export async function checkCustomModules({ page, work, button, field }) {
   assert.equal(await work.locator("[data-group]").count(),2);
   await button("Deshacer").click();
   await button("Listo").click();
+  await button("Herramientas de la hoja").click();
   await button("Plantillas y asistente").click();
   await field("Instrucción para la hoja",dialog).fill("Crea una tabla semanal");
   await button("Proponer localmente",dialog).click();
@@ -440,6 +446,7 @@ export async function checkCustomModules({ page, work, button, field }) {
   await reopen();
   assert.equal(await clean.locator("thead th[data-pinned]").count(),2);
   console.log("OK: las preferencias dañadas y los borradores ilegibles conservan los datos y no se publica una entrada inválida.");
+  await button("Herramientas de la hoja").click();
   await button("Automatizaciones IA").click();
   await field("Instrucción de automatización",dialog).fill("Avisar si el saldo es menor que $100.000");
   await button("Interpretar localmente",dialog).click();
@@ -452,6 +459,7 @@ export async function checkCustomModules({ page, work, button, field }) {
   await work.locator(".wb-alerts").getByText(/Actualizar el indicador/).waitFor();
   await reopen();
   await work.locator(".wb-alerts").getByText(/Actualizar el indicador/).waitFor();
+  await button("Herramientas de la hoja").click();
   await button("Automatizaciones IA").click();
   await button("Editar",dialog).click();
   assert.ok(await button("Pausar",dialog).isDisabled());
@@ -464,6 +472,7 @@ export async function checkCustomModules({ page, work, button, field }) {
   await button("Pausar",dialog).click();
   await button("Guardar automatizaciones",dialog).click();
   await work.locator(".wb-alerts").waitFor({state:"hidden"});
+  await button("Herramientas de la hoja").click();
   await button("Análisis y Gantt").click();
   await field("Horas A",dialog).fill("2");
   await field("Tarifa COP A",dialog).fill("20000");
@@ -482,6 +491,7 @@ export async function checkCustomModules({ page, work, button, field }) {
   await clean.getByText(/Borrador en esta pestaña/).waitFor({state:"hidden"});
   await reopen();
   assert.equal(await clean.locator("td[data-comment]").count(),1);
+  await button("Herramientas de la hoja").click();
   await button("Automatizaciones IA").click();
   await field("Instrucción de automatización",dialog).fill("Avisar si @HorasBase es menor que 7");
   await button("Interpretar localmente",dialog).click();
@@ -490,6 +500,7 @@ export async function checkCustomModules({ page, work, button, field }) {
   await page.screenshot({path:"tmp/verification/rule-preview.png"});
   await button("Guardar automatizaciones",dialog).click();
   await work.locator(".wb-alerts").getByText(/Avisar si @HorasBase/).waitFor();
+  await button("Herramientas de la hoja").click();
   await button("Historial de hoy").click();
   await dialog.getByText("Versiones de los cuadros del proyecto").click();
   await field("Nombre de la versión",dialog).fill("Versión del día");

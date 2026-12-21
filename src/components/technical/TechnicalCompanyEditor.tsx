@@ -1,65 +1,150 @@
 import { DailyHistory } from "../DailyHistory";
 import React, { useEffect, useState } from "react";
 import {
-  companies, companyDetailFields, getCompanyDetails, normalizeCompanyNit, saveCompanyDetails,
+  companies, companyDetailFields, getBrief, getCompanyDetails, normalizeCompanyNit, saveCompanyDetails,
   type Company, type CompanyInput,
 } from "../ServiceClients";
-import { captureAccountGuard } from "../../lib/accountStorage";
+import { ApprovedCompanies, CompanyPair, type CompanyRole } from "../CompanyPair";
 
-export function TechnicalCompanyEditor({ initial, linked, disabled, onUse }: {
-  initial: CompanyInput;
-  linked: boolean;
+type Item = Record<string, unknown>;
+
+export function TechnicalCompanies({ item, setItem, disabled, setPending }: {
+  item: Item;
+  setItem: React.Dispatch<React.SetStateAction<Item>>;
   disabled: boolean;
-  onUse: (company: Company) => void;
+  setPending: (value: boolean) => void;
 }) {
+  const linked = item.origin === "quotation";
+  const code = linked ? String(item.quoteReference || "") : "";
   const [rows, setRows] = useState<Company[]>([]);
-  const [id, setId] = useState("");
-  const [draft, setDraft] = useState(initial);
-  const [busy, setBusy] = useState(true);
-  const [ready, setReady] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
+  const [editing, setEditing] = useState<CompanyRole | "details">();
+  const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [failure, setFailure] = useState(false);
-
-  async function select(row?: Company) {
-    const details = row ? await getCompanyDetails(row.id) : {};
-    setId(row?.id || "");
-    setDraft(row ? { name: row.name, nit: row.nit, email: row.email, kind: row.kind, ...details } : initial);
-  }
+  const snapshot = { name: String(item.company || ""), nit: String(item.companyNit || "") };
+  const nit = normalizeCompanyNit(snapshot.nit);
+  const user = nit ? rows.find(c => normalizeCompanyNit(c.nit) === nit) : undefined;
+  const payerId = String(item.servicePayerId || "");
+  const payer = rows.find(c => c.id === payerId);
+  const missingPayer = !linked && Boolean(payerId) && !payer && !loading;
 
   useEffect(() => {
     let active = true;
-    const guard = captureAccountGuard();
-    void (async () => {
-      try {
-        const directory = await companies();
-        const nit = normalizeCompanyNit(initial.nit);
-        const match = nit ? directory.find(row => normalizeCompanyNit(row.nit) === nit) : undefined;
-        const details = match ? await getCompanyDetails(match.id) : {};
-        guard();
-        if (!active) return;
-        setRows(directory);
-        if (match) {
-          setId(match.id);
-          setDraft({ name: match.name, nit: match.nit, email: match.email, kind: match.kind, ...details });
-        }
-        setReady(true);
-      } catch (error) {
-        if (active) setMessage(error instanceof Error ? error.message : "No se pudo consultar el directorio.");
-      } finally {
-        if (active) setBusy(false);
-      }
-    })();
+    setLoading(true);
+    setError("");
+    void Promise.all([companies(), code ? getBrief(code) : null]).then(([directory, brief]) => {
+      if (!active) return;
+      setRows(directory);
+      if (code) setItem(prev => prev.quoteReference === code
+        ? { ...prev, servicePayerId: brief?.payer } : prev);
+    }).catch(cause => {
+      if (active) setError(cause instanceof Error ? cause.message : "No se pudo consultar el directorio.");
+    }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [code, retry, setItem]);
+
+  useEffect(() => {
+    setPending(loading || Boolean(editing) || Boolean(error) || missingPayer);
+    return () => setPending(false);
+  }, [loading, editing, error, missingPayer, setPending]);
+
+  function edit(role?: CompanyRole | "details") {
+    setEditing(role);
+    setMessage("");
+  }
+  function choosePayer(next?: Company) {
+    const client = next || user;
+    setItem(prev => ({
+      ...prev, servicePayerId: client?.id,
+      arl: client?.kind === "ARL" ? client.name : payer?.kind === "ARL" && prev.arl === payer.name ? "" : prev.arl,
+    }));
+  }
+  function chooseUser(company: Company) {
+    const client = payerId && payerId !== user?.id ? payer : company;
+    setItem(prev => ({
+      ...prev, company: linked ? prev.company : company.name, companyNit: linked ? prev.companyNit : company.nit,
+      servicePayerId: linked ? prev.servicePayerId : client?.id || payerId || undefined,
+      arl: !linked && client?.kind === "ARL" ? client.name
+        : !linked && payer?.kind === "ARL" && prev.arl === payer.name ? "" : prev.arl,
+      contactEmail: company.email, contactName: company.details?.contactName || "",
+      contactPosition: company.details?.contactPosition || "", contactPhone: company.details?.contactPhone || "",
+    }));
+  }
+  async function select(company: Company) {
+    setMessage("");
+    setLoading(true);
+    try {
+      chooseUser({ ...company, details: await getCompanyDetails(company.id) });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "No se pudo consultar la empresa.");
+    } finally {
+      setLoading(false);
+    }
+  }
+  const initial: CompanyInput = editing === "details" ? {
+    ...snapshot,
+    email: String(item.contactEmail || ""), kind: "Empresa",
+    contactName: String(item.contactName || ""), contactPosition: String(item.contactPosition || ""),
+    contactPhone: String(item.contactPhone || ""),
+  } : { name: "", nit: "", email: "", kind: "Empresa" };
+
+  return <div className="technical-field-wide">
+    {linked ? <ApprovedCompanies user={snapshot}
+      payer={payer} pending={loading} /> :
+      <fieldset disabled={disabled || loading || Boolean(editing) || Boolean(error)}>
+        <CompanyPair rows={rows} user={user} snapshot={snapshot} payerId={payerId} onUser={select}
+          onPayer={id => { setMessage(""); choosePayer(rows.find(c => c.id === id)); }} onCreate={edit} />
+      </fieldset>}
+    {loading && <p role="status">Consultando empresas…</p>}
+    {missingPayer && <p role="alert">Selecciona otra empresa cliente. La anterior ya no está disponible.</p>}
+    {error && <p role="alert">{error} <button type="button" onClick={() => setRetry(n => n + 1)}>Reintentar</button></p>}
+    {message && <p role="status">{message}</p>}
+    {!editing && Boolean(item.company) && !loading && !error &&
+      <button type="button" onClick={() => edit("details")}>Completar datos de la empresa</button>}
+    {editing && <TechnicalCompanyEditor initial={initial} existing={editing === "details" ? user : undefined}
+      linked={linked} disabled={disabled} onCancel={() => edit()} onUse={company => {
+        setRows(previous => [...previous.filter(row => row.id !== company.id), company]);
+        if (editing === "payer") choosePayer(company);
+        else chooseUser(company);
+        edit();
+        setMessage("Empresa guardada en el directorio y vinculada a este formulario.");
+      }} />}
+  </div>;
+}
+
+function TechnicalCompanyEditor({ initial, existing, linked, disabled, onUse, onCancel }: {
+  initial: CompanyInput;
+  existing?: Company;
+  linked: boolean;
+  disabled: boolean;
+  onUse: (company: Company) => void;
+  onCancel: () => void;
+}) {
+  const id = existing?.id;
+  const [draft, setDraft] = useState(initial);
+  const [busy, setBusy] = useState(Boolean(existing));
+  const [ready, setReady] = useState(!existing);
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    if (!existing) return;
+    let active = true;
+    void getCompanyDetails(existing.id).then(details => {
+      if (!active) return;
+      setDraft({ name: existing.name, nit: existing.nit, email: existing.email, kind: existing.kind, ...details });
+      setReady(true);
+    }).catch(error => {
+      if (active) setMessage(error instanceof Error ? error.message : "No se pudo consultar la empresa.");
+    }).finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, [existing]);
 
   async function run(action: () => Promise<void>) {
     setMessage("");
-    setFailure(false);
     setBusy(true);
     try {
       await action();
     } catch (error) {
-      setFailure(true);
       setMessage(error instanceof Error ? error.message : "No se pudo guardar la empresa.");
     } finally {
       setBusy(false);
@@ -74,29 +159,17 @@ export function TechnicalCompanyEditor({ initial, linked, disabled, onUse }: {
     }
     if (fields.billingEmail && !isEmail(fields.billingEmail)) throw new Error("Revisa el correo de facturación.");
     const company = await saveCompanyDetails(id || null, fields);
-    setRows(previous => [...previous.filter(row => row.id !== company.id), company]);
-    setId(company.id);
     onUse(company);
-    setMessage("Empresa guardada en el directorio y vinculada a este formulario.");
   }
 
   return (
-    <fieldset className="technical-form-details" disabled={disabled || busy || !ready}
+    <fieldset className="technical-form-details" disabled={disabled || busy}
       onKeyDown={event => { if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault(); }}>
-      {!linked && <label>Empresa del directorio
-        <select value={id} onChange={event => {
-          const row = rows.find(company => company.id === event.target.value);
-          void run(() => select(row));
-        }}>
-          <option value="">Registrar otra empresa</option>
-          {rows.map(company => <option key={company.id} value={company.id}>{company.name} · {company.nit}</option>)}
-        </select>
-      </label>}
       {ready && <DailyHistory section={"technical-company:" + (id || (linked ? initial.nit : "new"))}
         label="Ficha de empresa" disabled={busy || disabled} title={draft.name || "Empresa"} snapshot={draft}
         recover={copy => setDraft({...copy, ...(id || linked ? {name:draft.name,nit:draft.nit} : {}),
           ...(id ? {kind:draft.kind,email:draft.email} : {})})} />}
-      <div className="technical-form-fields">
+      {ready && <div className="technical-form-fields">
         {([
           ["name", "Razón social", 255],
           ["nit", "NIT de la empresa", 20],
@@ -111,10 +184,11 @@ export function TechnicalCompanyEditor({ initial, linked, disabled, onUse }: {
               onChange={event => setDraft(previous => ({ ...previous, [key]: event.target.value }))} />
           </label>
         ))}
-      </div>
-      <button type="button" onClick={() => void run(save)}>{id ? "Actualizar empresa y usar sus datos" : "Guardar empresa y usar sus datos"}</button>
+      </div>}
+      <button type="button" onClick={onCancel}>Cancelar</button>
+      <button type="button" disabled={!ready} onClick={() => void run(save)}>{id ? "Actualizar empresa y usar sus datos" : "Guardar empresa y usar sus datos"}</button>
       {busy && <p role="status">Consultando directorio…</p>}
-      {message && <p role={failure || !ready ? "alert" : "status"}>{message}</p>}
+      {message && <p role="alert">{message}</p>}
     </fieldset>
   );
 }

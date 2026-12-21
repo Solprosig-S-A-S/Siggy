@@ -157,6 +157,7 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
   const [special, setSpecial] = useState(false);
   const [rowId, setRowId] = useState(transportRows.length === 1 ? transportRows[0].id : "");
   const [busy, setBusy] = useState(false);
+  const [editRoute, setEditRoute] = useState(false);
   const [message, setMessage] = useState("");
   const revision = useRef(0);
   const route = readRoadRouteRequest({ origin, destination, roundTrip });
@@ -204,6 +205,7 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
 
   useLayoutEffect(() => {
     setBusy(false);
+    setEditRoute(false);
     setOutbound(emptyLeg);
     setInbound(emptyLeg);
     setMessage("");
@@ -246,9 +248,12 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
     } catch {
       if (request !== revision.current) return;
       setRoad(previous => roundTrip ? null : { inbound: previous?.inbound });
-      setOutbound(discardMeasuredLeg);
-      if (roundTrip) setInbound(discardMeasuredLeg);
-      setMessage("La ruta automática no está disponible. Verifica la distancia y la duración en carro con Google Maps.");
+      const manualLeg = (leg: LegInput): LegInput => ({
+        ...discardMeasuredLeg(leg), source: leg.source || (canSuggestUrban ? "urbano" : ""),
+      });
+      setOutbound(manualLeg);
+      if (roundTrip) setInbound(manualLeg);
+      setMessage("No pudimos consultar la ruta por carretera.");
     } finally {
       if (request === revision.current) setBusy(false);
     }
@@ -267,6 +272,23 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
   const totals = mode === "tarifario" ? transportBudgetTotals(validSurcharge ? tariffPerDay : null, tariffDayCount, count)
     : mode === "daily" ? transportBudgetTotals(costPerDay, dayCount, count)
     : transportBudgetTotals(routeCost, routeDayCount, count);
+  const missingRoad = !road?.outbound || (roundTrip && !road.inbound);
+  const showLegs = editRoute || outboundPrice === null || inboundPrice === null;
+  const routeStarted = Boolean(message || road || editRoute);
+  const needsFallback = routeStarted && !editRoute && !road?.outbound &&
+    !(roundTrip && road?.inbound) && outboundPrice === null;
+  function useDailyFallback() {
+    setDays(routeDays);
+    setTrips(roundTrip ? "2" : "1");
+    setDailyExtras(extras);
+    setMode("daily");
+  }
+  function selectTrip(both: boolean) {
+    if (both === roundTrip) return;
+    setRoundTrip(both);
+    if (!both && road?.outbound) setMessage("");
+    if (both && !road?.inbound && road?.outbound) setMessage("Calcula el regreso o introduce sus datos.");
+  }
   const validRow = rowId ? transportRows.some(row => row.id === rowId) : canAddRow;
   return <section className="transport-estimate" aria-label="Estimar transporte en Cartagena">
     <h3>Transporte en carro · Cartagena</h3>
@@ -389,32 +411,56 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
         outbound: road?.outbound?.path, inbound: roundTrip ? road?.inbound?.path : undefined }} />
     {destinationLocked && <p className="text-muted">Esta propuesta ya está agendada. Modifica el lugar desde el calendario.</p>}
     {!route && <p role="status">{origin && destination ? "La salida y la llegada deben ser puntos distintos." : "Selecciona ambos puntos para consultar el recorrido."}</p>}
-    <label className="quote-budget-market-toggle">
-      <input type="checkbox" checked={roundTrip} disabled={busy} onChange={event => setRoundTrip(event.target.checked)} />
-      Incluir regreso al punto de salida
-    </label>
     <div className="quote-budget-actions">
-      <button type="button" className="action-btn-outline" disabled={!route || busy} onClick={() => void calculateRoute()}>
-        {busy ? "Calculando…" : "Calcular ruta por carretera"}
-      </button>
-      {route && <a href={mapsLink(false)} target="_blank" rel="noreferrer">Ver ida en Google Maps</a>}
-      {route && roundTrip && <a href={mapsLink(true)} target="_blank" rel="noreferrer">Ver regreso en Google Maps</a>}
+    <div className="route-choice" role="group" aria-label="Trayectos por día">
+      <button type="button" aria-pressed={!roundTrip} disabled={busy} onClick={() => selectTrip(false)}>Solo ida</button>
+      <button type="button" aria-pressed={roundTrip} disabled={busy} onClick={() => selectTrip(true)}>Ida y regreso</button>
     </div>
-    {road?.outbound?.path && roundTrip && road.inbound?.path && <small>Ida en azul · Regreso en línea punteada</small>}
-    {message && <p role="status">{message}</p>}
-    <fieldset disabled={!route || busy} className="transport-estimate-inputs">
+    <button type="button" className="action-btn-primary" disabled={!route || busy}
+      onClick={() => void calculateRoute()}>
+      {busy ? "Calculando…" : !routeStarted ? "Calcular ruta por carretera" : "Recalcular ruta"}
+    </button>
+    {route && !busy && !routeStarted && <button type="button" className="action-btn-outline"
+      onClick={() => setEditRoute(true)}>Ingresar datos a mano</button>}
+    </div>
+    {route && !busy && routeStarted && <>
+      {missingRoad && message && (outboundPrice === null || inboundPrice === null) && <div className="route-warning">
+        <span role="status">{message}</span>
+        {needsFallback && <button type="button" className="action-btn-outline" onClick={() => setEditRoute(true)}>
+          Ingresar datos de Google Maps
+        </button>}
+        {(!specificRoute || mamonal) && <button type="button" className="action-btn-outline" onClick={useDailyFallback}>Usar cuota diaria</button>}
+      </div>}
+      {outboundPrice !== null && inboundPrice !== null && <div className="route-breakdown">
+        <div><strong>Ida · {cop.format(outboundPrice)}</strong>
+          <span>{decimal.format(Number(outbound.km))} km · {decimal.format(Number(outbound.minutes))} min · {fareOriginLabel(outbound)}</span></div>
+        {roundTrip && <div><strong>Regreso · {cop.format(inboundPrice)}</strong>
+          <span>{decimal.format(Number(inbound.km))} km · {decimal.format(Number(inbound.minutes))} min · {fareOriginLabel(inbound)}</span></div>}
+        <button type="button" className="action-btn-outline" aria-expanded={showLegs} onClick={() => setEditRoute(!editRoute)}>
+          {editRoute ? "Listo" : "Ajustar tarifas y ruta"}
+        </button>
+      </div>}
+      {road?.outbound?.path && roundTrip && road.inbound?.path && <small>Ida en azul · Regreso en línea punteada</small>}
+      {showLegs && !needsFallback && <fieldset className="transport-estimate-inputs">
+        <div className="quote-budget-actions">
+          <a href={mapsLink(false)} target="_blank" rel="noreferrer">Ver ida en Google Maps</a>
+          {roundTrip && <a href={mapsLink(true)} target="_blank" rel="noreferrer">Ver regreso en Google Maps</a>}
+        </div>
       {mamonal ? <p>En Mamonal, consulta el precio para la portería y el horario de cada tramo. El Universal documentó carreras de inDrive hacia la zona de $30.000 a $40.000 COP en 2022. <a href={mamonalFareReference} target="_blank" rel="noreferrer">Ver referencia histórica</a></p>
         : <label className="quote-budget-market-toggle"><input type="checkbox" checked={special} onChange={event => setSpecial(event.target.checked)} />
           Zona industrial, aeropuerto o viaje fuera de la ciudad
         </label>}
+      <div className="route-leg-grid">
       <LegFields label="Ida" value={outbound} price={outboundPrice} specificRoute={specificRoute} routeMatches={outboundMatches}
-        from={origin} to={destination} onChange={patch => setOutbound(value => ({ ...value, ...patch }))} />
+        from={origin} to={destination} onChange={patch => { setEditRoute(true); setOutbound(value => ({ ...value, ...patch })); }} />
       {roundTrip && <LegFields label="Regreso" value={inbound} price={inboundPrice} specificRoute={specificRoute} routeMatches={inboundMatches}
-        from={destination} to={origin} onChange={patch => setInbound(value => ({ ...value, ...patch }))} />}
-      <small>Consulta cada carrera para el punto y la hora previstos. Registra solamente los cargos adicionales que queden por pagar.</small>
-    </fieldset>
+        from={destination} to={origin} onChange={patch => { setEditRoute(true); setInbound(value => ({ ...value, ...patch })); }} />}
+      </div>
+      <small>Revisa el precio de cada trayecto según el horario previsto.</small>
+      </fieldset>}
     </>}
-    <fieldset disabled={mode === "route" && busy} className="transport-estimate-inputs">
+    </>}
+    {(mode !== "route" || (route && !busy && routeStarted && !needsFallback)) && <fieldset className="transport-estimate-inputs">
       <div className="transport-estimate-fields">
         <label>Vehículos<input className="input-clean" type="number" min="1" step="1" value={vehicles} onChange={event => setVehicles(event.target.value)} /></label>
         {mode === "route" && <>
@@ -435,17 +481,17 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
           </select>
         </label>}
       </div>
-      <div className="quote-budget-actions">
-        {mode === "route" && routeCost !== null && <p>{cop.format(routeCost)} por vehículo al día</p>}
-        {mode === "route" && totals && routeDayCount && count && outboundPrice !== null && <div className="surface-card panel-body">
-          <strong>Cómo se calcula esta partida</strong>
-          <ul>
-            <li>Ida · {decimal.format(Number(outbound.km))} km · {cop.format(outboundPrice)} · {fareOriginLabel(outbound)}</li>
-            {roundTrip && inboundPrice !== null && <li>Regreso · {decimal.format(Number(inbound.km))} km · {cop.format(inboundPrice)} · {fareOriginLabel(inbound)}</li>}
-            <li>{cop.format(routeCost ?? 0)} al día por vehículo × {routeDayCount} día(s) × {count} vehículo(s)</li>
-          </ul>
-        </div>}
-        {totals && <p><strong>{cop.format(totals.total)} total estimado</strong> · {cop.format(totals.unitCost)} por vehículo</p>}
+      <div className="quote-budget-actions transport-total">
+        <div role="status">
+          {totals ? <>
+            <strong>{cop.format(totals.total)} total estimado</strong>
+            <span>{mode === "route" && routeCost !== null
+              ? cop.format(routeCost) + " por vehículo al día × " + routeDayCount + (routeDayCount === 1 ? " día" : " días") + " × " + count + (count === 1 ? " vehículo" : " vehículos")
+              : cop.format(totals.unitCost) + " por vehículo"}</span>
+          </> : <span>{mode === "route" && (outboundPrice === null || inboundPrice === null)
+            ? "Completa " + (outboundPrice === null ? "la ida" : "el regreso") + " para calcular el total."
+            : "Revisa los valores para calcular el total."}</span>}
+        </div>
         <button type="button" className="action-btn-primary" disabled={!totals || !validRow} onClick={() => {
           if (count === null || !totals || !validRow) return;
           const describeLeg = (leg: LegInput) => {
@@ -468,7 +514,7 @@ export function TransportEstimate({ destination, destinationLocked, onDestinatio
           });
         }}>{rowId ? "Reemplazar partida con el estimado" : "Agregar estimado al presupuesto"}</button>
       </div>
-    </fieldset>
+    </fieldset>}
   </section>;
 }
 

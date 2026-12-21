@@ -4,7 +4,7 @@ import { canManageTechnical, technicalReportTeam, weeklyVisits } from "../../ser
 import { useTechnicalDialog } from "./useTechnicalDialog";
 import { TechnicalRequiredMark } from "./TechnicalRequiredMark";
 import { TechnicalOperationalRecordEditor } from "./TechnicalOperationalRecordEditor";
-import { TechnicalCompanyEditor } from "./TechnicalCompanyEditor";
+import { TechnicalCompanies } from "./TechnicalCompanyEditor";
 import type { TechnicalRecordValues, TechnicalRecordRows } from "../../../supabase/functions/_shared/technicalRecordData";
 import { canReceiveTechnicalQuote, technicalQuotationSource } from "../../../supabase/functions/_shared/technicalQuotationSource.ts";
 import React, { useEffect, useRef, useState } from "react";
@@ -77,8 +77,8 @@ export function TechnicalRecordForm({
     [uploading, setUploading] = useState(false);
   const [repeatUntil, setRepeatUntil] = useState(""),
     [weekdays, setWeekdays] = useState<number[]>([]);
-  const [companyOpen, setCompanyOpen] = useState(false);
-  const linkedCompany = item.origin === "quotation" && Boolean(item.quoteId);
+  const [companyPending, setCompanyPending] = useState(false);
+  const showCompanies = kind === "create" && canManageTechnical(actor);
   const ref = useTechnicalDialog(() => {
       if (!busy && !uploading) onCancel();
     }),
@@ -127,16 +127,11 @@ export function TechnicalRecordForm({
       if (kind === "finance" && data && key === "assignmentId" && value) {
         next.orderId = technicalMovementOrderId(data, { assignmentId: String(value) });
       }
-      if (kind === "create" && key === "company" && typeof value === "string") {
-        const normalized = value.trim().toLowerCase();
-        const match = normalized
-          ? quotes.find((q) => q.empresa_nombre?.trim().toLowerCase() === normalized)
-          : undefined;
-        if (match) {
-          if (match.empresa_nit) next.companyNit = match.empresa_nit;
-          if (match.contacto_email) next.contactEmail = match.contacto_email;
-          if (match.nombre_arl) next.arl = match.nombre_arl;
-        }
+      if (kind === "create" && key === "origin" && (previous.origin === "quotation" || value === "quotation")) {
+        Object.assign(next, {
+          quoteId: null, quoteReference: "", sourceTechnical: undefined, servicePayerId: undefined,
+          company: "", companyNit: "", contactEmail: "", contactName: "", contactPhone: "", contactPosition: "", arl: "",
+        });
       }
       if (kind === "document" && data && !existing && ["activityId", "executionId", "assignmentId"].includes(key)) {
         const execution = key === "executionId" ? data.executions.find(e => e.id === value) : undefined;
@@ -166,7 +161,9 @@ export function TechnicalRecordForm({
       return next;
     });
   const operationalKind = kind === "document" && (item.type === "visit_record" || item.type === "weekly_report") ? item.type : kind === "report" ? "progress_report" : null;
-  const fields = fieldsFor(kind, data, people).filter(f => f.key !== "netAmount" || item.type === "client_invoice" || item.type === "expense").filter((field) => !operationalKind || kind === "report" || !["summary", "results", "commitments", "templateName"].includes(field.key));
+  const fields = fieldsFor(kind, data, people)
+    .filter(field => !showCompanies || !["company", "companyNit"].includes(field.key))
+    .filter(f => f.key !== "netAmount" || item.type === "client_invoice" || item.type === "expense").filter((field) => !operationalKind || kind === "report" || !["summary", "results", "commitments", "templateName"].includes(field.key));
   const executionAssignment = kind === "execution" ? data?.assignments.find(row => row.id === item.assignmentId) : undefined;
   const scheduledDate = localDateTime(executionAssignment?.start).slice(0, 10);
   const needsExecutionReason = kind === "execution" && (item.outcome !== "completed" ||
@@ -176,7 +173,8 @@ export function TechnicalRecordForm({
     : isSupportingField(kind, field, item);
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!draft.ready || draft.candidate || busy || uploading) return;
+    if (!draft.ready || draft.candidate || busy || uploading || companyPending) return;
+    if (showCompanies && !item.company) { setError("Selecciona la empresa usuaria."); return; }
     draft.beginSubmit();
     setBusy(true);
     setError("");
@@ -369,13 +367,6 @@ export function TechnicalRecordForm({
                 return;
               }
               set(field.key, nextVal);
-              if (
-                field.key === "origin" &&
-                event.target.value !== "quotation"
-              ) {
-                set("quoteId", null);
-                set("quoteReference", "");
-              }
             }}
           >
             <option value="">
@@ -419,21 +410,8 @@ export function TechnicalRecordForm({
             id={name}
             type={field.type || "text"}
             disabled={disabled}
-            readOnly={kind === "create" && linkedCompany && ["company", "companyNit"].includes(field.key)}
-            list={
-              field.key === "owner"
-                ? "technical-people-datalist"
-                : kind === "create" && field.key === "company" && quotes.length > 0
-                  ? "technical-known-companies"
-                  : undefined
-            }
-            placeholder={
-              field.key === "owner"
-                ? "Selecciona un facilitador o escribe un nombre…"
-                : kind === "create" && field.key === "company" && quotes.length > 0
-                  ? "Escribe o elige una empresa ya cotizada…"
-                  : undefined
-            }
+            list={field.key === "owner" ? "technical-people-datalist" : undefined}
+            placeholder={field.key === "owner" ? "Selecciona un facilitador o escribe un nombre…" : undefined}
             required={required}
             maxLength={
               field.type === "email"
@@ -489,19 +467,6 @@ export function TechnicalRecordForm({
             ))}
           </datalist>
         )}
-        {kind === "create" && field.key === "company" && quotes.length > 0 && (
-          <datalist id="technical-known-companies">
-            {Array.from(
-              new Set(
-                quotes
-                  .map((q) => q.empresa_nombre?.trim())
-                  .filter((companyName): companyName is string => Boolean(companyName)),
-              ),
-            ).map((companyName) => (
-              <option key={companyName} value={companyName} />
-            ))}
-          </datalist>
-        )}
         {field.hint && <small>{field.hint}</small>}
         {field.key === "assignmentId" && kind === "finance" && Boolean(item.assignmentId) && (
           <small>{linkedOrder ? "Orden del movimiento · " + linkedOrder.reference : "Movimiento del proyecto sin orden"}</small>
@@ -521,7 +486,7 @@ export function TechnicalRecordForm({
       }}
     >
       <div
-        className="technical-form"
+        className="technical-form" data-intake={kind === "create" || undefined}
         role="dialog"
         aria-modal="true"
         aria-labelledby="technical-form-title"
@@ -645,33 +610,36 @@ export function TechnicalRecordForm({
                     const quote = quotes.find(
                       (row) => row.id === event.target.value,
                     );
-                    if (quote) {
-                      const source = technicalQuotationSource(
-                        quote.propuesta_tecnica_payload,
-                        quote.duracion_horas,
-                        quote.activity_location,
-                        quote.subtotal_operativo,
-                        quote.matriz_operativa,
-                      );
-                      setItem((previous) => ({
-                        ...previous,
-                        sourceTechnical: source,
-                        ...(technicalSimulation ? { kind: quote.propuesta_tecnica_payload.modalidad_simulada === "single" ? "single" : "project" } : {}),
-                        quoteId: quote.id,
-                        quoteReference: quote.codigo_consecutivo,
-                        company: quote.empresa_nombre,
-                        companyNit: quote.empresa_nit,
-                        contactEmail: quote.contacto_email,
-                        contactName: "",
-                        contactPosition: "",
-                        contactPhone: "",
-                        title: source.title || quote.tematica,
-                        scope: [source.objective, source.methodology]
-                          .filter(Boolean)
-                          .join("\n\n"),
-                        arl: quote.nombre_arl || "",
-                      }));
+                    if (!quote) {
+                      set("origin", "quotation");
+                      return;
                     }
+                    const source = technicalQuotationSource(
+                      quote.propuesta_tecnica_payload,
+                      quote.duracion_horas,
+                      quote.activity_location,
+                      quote.subtotal_operativo,
+                      quote.matriz_operativa,
+                    );
+                    setItem((previous) => ({
+                      ...previous,
+                      sourceTechnical: source,
+                      ...(technicalSimulation ? { kind: quote.propuesta_tecnica_payload.modalidad_simulada === "single" ? "single" : "project" } : {}),
+                      quoteId: quote.id,
+                      servicePayerId: undefined,
+                      quoteReference: quote.codigo_consecutivo,
+                      company: quote.empresa_nombre,
+                      companyNit: quote.empresa_nit,
+                      contactEmail: quote.contacto_email,
+                      contactName: "",
+                      contactPosition: "",
+                      contactPhone: "",
+                      title: source.title || quote.tematica,
+                      scope: [source.objective, source.methodology]
+                        .filter(Boolean)
+                        .join("\n\n"),
+                      arl: quote.nombre_arl || "",
+                    }));
                   }}
                 >
                   <option value="">Seleccionar cotización aprobada</option>
@@ -688,30 +656,11 @@ export function TechnicalRecordForm({
                 </small>
               </label>
             )}
-            {fields.filter(field => !isDetail(field)).map(renderField)}
-            {kind === "create" && canManageTechnical(actor) && (
-              <div className="technical-field-wide">
-                <button type="button" aria-expanded={companyOpen} onClick={() => setCompanyOpen(value => !value)}>
-                  {companyOpen ? "Cerrar ficha de empresa" : linkedCompany ? "Completar datos de la empresa" : "Seleccionar o crear empresa"}
-                </button>
-                {companyOpen && <TechnicalCompanyEditor
-                  key={String(item.quoteId || item.origin || "empresa")}
-                  disabled={busy || uploading}
-                  linked={linkedCompany}
-                  initial={{
-                    name: String(item.company || ""), nit: String(item.companyNit || ""),
-                    email: String(item.contactEmail || ""), kind: "Empresa",
-                    contactName: String(item.contactName || ""), contactPosition: String(item.contactPosition || ""),
-                    contactPhone: String(item.contactPhone || ""),
-                  }}
-                  onUse={company => setItem(previous => ({
-                    ...previous, company: linkedCompany ? previous.company : company.name, companyNit: linkedCompany ? previous.companyNit : company.nit,
-                    contactEmail: company.email, contactName: company.details?.contactName || "",
-                    contactPosition: company.details?.contactPosition || "", contactPhone: company.details?.contactPhone || "",
-                  }))}
-                />}
-              </div>
+            {showCompanies && (item.origin !== "quotation" || Boolean(item.quoteId)) && (
+              <TechnicalCompanies key={String(item.quoteId || "direct")} item={item} setItem={setItem}
+                disabled={busy || uploading} setPending={setCompanyPending} />
             )}
+            {fields.filter(field => !isDetail(field)).map(renderField)}
             {fields.some(isDetail) && (
               <details className="technical-field-wide technical-form-details">
                 <summary>Datos adicionales</summary>
@@ -1027,7 +976,7 @@ export function TechnicalRecordForm({
               type="submit"
               className="action-btn-primary"
               disabled={
-                busy || uploading || !draft.ready || Boolean(draft.candidate)
+                busy || uploading || companyPending || !draft.ready || Boolean(draft.candidate)
               }
             >
               {busy ? "Guardando…" : "Guardar registro"}

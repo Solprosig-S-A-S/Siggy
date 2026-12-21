@@ -113,7 +113,12 @@ export function buildWork(source:WorkSource, extra:Supplement, today:string, now
     const projectQuote=c.quoteId?byId.get(c.quoteId):byCode.get(c.quoteReference||"");
     if(projectQuote)projectQuotes.set(c.id,projectQuote.id);
     const linked=projectQuote?quoteClients.get(projectQuote.id):undefined;
-    const keys=linked?.length?linked:connections("p:"+c.id,()=>client(c.company,c.companyNit,"p:"+c.id));
+    const projectKey="p:"+c.id;
+    const keys=linked?.length?linked:connections(projectKey,()=>client(c.company,c.companyNit,projectKey));
+    if(!linked?.length && !links.has(projectKey) && c.servicePayerId){
+      const payer="d:"+c.servicePayerId;
+      if(clients.has(payer) && !keys.includes(payer))keys.push(payer);
+    }
     projectClients.set(c.id,keys);
     const finished=p.state==="closed";
     const issues:string[]=[];

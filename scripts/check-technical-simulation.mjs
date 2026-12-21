@@ -37,7 +37,9 @@ try {
   await work.getByRole("heading", { name: "Planeación por cliente" }).waitFor();
   await button("Orden de servicio ARL").click();
   const createProject = page.locator(".technical-form[role=dialog]");
-  await button("Seleccionar o crear empresa", createProject).click();
+  await field("Empresa usuaria", createProject).waitFor();
+  assert.equal(await field("Empresa cliente", createProject).inputValue(), "");
+  await button("+ Crear empresa usuaria", createProject).click();
   const newCompany = {
     "Razón social": "Empresa nueva desde el proyecto",
     "NIT de la empresa": "901234567-8",
@@ -52,10 +54,17 @@ try {
   for (const [name, value] of Object.entries(newCompany)) await field(name, createProject).fill(value);
   await button("Guardar empresa y usar sus datos", createProject).click();
   await createProject.getByText(/Empresa guardada en el directorio/).waitFor();
-  assert.equal(
-    await createProject.getByRole("textbox", { name: /^Empresa(?:\s|$)/ }).inputValue(),
-    newCompany["Razón social"],
-  );
+  const selectedUser = field("Empresa usuaria", createProject).locator("option:checked");
+  assert.match(await selectedUser.innerText(), /Empresa nueva desde el proyecto/);
+  await button("+ Crear empresa cliente", createProject).click();
+  await field("Razón social", createProject).fill("Pagador de prueba");
+  await field("NIT de la empresa", createProject).fill("000123-4");
+  await field("Correo principal", createProject).fill("pagador@example.test");
+  await field("Tipo de empresa", createProject).fill("ARL");
+  await button("Guardar empresa y usar sus datos", createProject).click();
+  await createProject.getByText(/Empresa guardada en el directorio/).waitFor();
+  assert.match(await selectedUser.innerText(), /Empresa nueva desde el proyecto/);
+  assert.match(await field("Empresa cliente", createProject).locator("option:checked").innerText(), /Pagador de prueba/);
   await page.keyboard.press("Escape");
   await createProject.waitFor({ state: "hidden" });
   assert.equal(await page.locator(".technical-dock").count(), 0);
@@ -108,6 +117,7 @@ try {
   await button("Guardar característica de la oferta", offer).click();
   await offer.getByText(/Oferta guardada para este proyecto/).waitFor();
   await closeWindow();
+  await work.getByText(/Recibir un pase autorizado/).click();
   await button("Consultar entradas").click();
   await work.getByText(/Sin entradas disponibles/).waitFor();
   await work.getByText(/Recibir un pase autorizado/).click();
@@ -236,7 +246,7 @@ try {
   await work.getByText(/costo supera el saldo/).waitFor();
   await field("Pago por hora").nth(1).fill("100000");
   await button("Guardar y asignar").click();
-  await work.getByText("8.00 de 8", { exact: true }).waitFor();
+  await work.getByText("8.00 de 8 · 100%", { exact: true }).waitFor();
   await closeWindow();
   console.log("OK: reserva y gastos, orden, bloqueos de horas y costos, asignación 3+5.");
   await jump("Presupuesto y cobros");
@@ -462,6 +472,7 @@ try {
   console.log("OK: recuperación del orden y notas con dimensiones incompletas.");
   await button("Eliminar nota").click();
   await note.waitFor({state:"hidden"});
+  await button("Herramientas de la hoja").click();
   await button("Historial de hoy").click();
   const daily = work.getByRole("dialog",{name:"Historial de hoy"});
   // Simulate a full browser quota once. The recovery must remain open and retryable.
@@ -512,7 +523,7 @@ try {
   }
   await button("Finalizar recorrido", guide).click();
   assert.equal(await guide.count(), 0);
-  await work.getByText("8.00 de 8", { exact: true }).waitFor();
+  await work.getByText("8.00 de 8 · 100%", { exact: true }).waitFor();
   console.log("OK: recorrido por los ocho cuadros y regreso a movimientos.");
   await button("Resumen técnico", work).click();
   await page
@@ -566,7 +577,7 @@ try {
     "OK: exportación 003 con origen y evidencia, pase 009 sin descuentos duplicados y protección de compromisos.",
   );
   await button("Cerrar detalle", expediente).click();
-  await work.getByText("8.00 de 8", { exact: true }).waitFor();
+  await work.getByText("8.00 de 8 · 100%", { exact: true }).waitFor();
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 840 });
     await checkFullTables();
@@ -668,7 +679,7 @@ try {
   await button(/5 h reales · 4 h reconocidas/, assignmentRow).click();
   await expediente.getByText(/Resultado ficticio del segundo consultor/).first().waitFor();
   await button("Cerrar detalle", expediente).click();
-  await work.getByText("8.00 de 8", { exact: true }).waitFor();
+  await work.getByText("8.00 de 8 · 100%", { exact: true }).waitFor();
   const activityRow = work.locator(".sheet-scroll tr").filter({ hasText: "Tarea de prueba 1" })
     .filter({ has: button("Verificar avance") });
   await button("Verificar avance", activityRow).click();
@@ -707,7 +718,8 @@ try {
   await position.selectOption("0");
   await button("Listo").click();
   await button(/Proyecto o servicio directo/).click();
-  await button(/Abrir directorio/, work.getByRole("dialog")).click();
+  await field("Empresa usuaria", work.getByRole("dialog")).waitFor();
+  assert.equal(await field("Empresa cliente", work.getByRole("dialog")).inputValue(), "");
   await button(/Crear empresa usuaria/).click();
   await field("Razón social").fill("Cliente directo ficticio");
   await field("NIT").fill("000009-2");
@@ -734,7 +746,7 @@ try {
     "followup",
   ]);
   await button(/Usuaria de prueba/).click();
-  await work.getByText("8.00 de 8", { exact: true }).waitFor();
+  await work.getByText("8.00 de 8 · 100%", { exact: true }).waitFor();
   assert.deepEqual(await boardOrder(), [
     "orders",
     "overview",
@@ -770,7 +782,7 @@ try {
   assert.match(await work.innerText(), /1.150.000/);
   await page.reload();
   await button(/Cliente directo ficticio/).click();
-  await work.getByText("0.00 de 6", { exact: true }).waitFor();
+  await work.getByText("0.00 de 6 · 0%", { exact: true }).waitFor();
   await button(/Abrir directorio/).click();
   await button("Ver ficha", work.locator(".sheet-party").filter({ hasText: "directo@example.test" })).click();
   assert.equal(await field("Cargo del contacto", companyWindow).inputValue(), "Dirección de prueba");
@@ -784,9 +796,8 @@ try {
   await closeWindow();
   await button("Preparar pase de Línea A").click();
   const commercial = page.getByRole("region", { name: "Preparar pase de Línea A" });
-  await commercial.getByRole("combobox", { name: "Origen", exact: true }).selectOption("other");
-  await field(/Empresa cliente · paga/, commercial).selectOption({ index: 1 });
-  await field(/Empresa usuaria · recibe/, commercial).selectOption({ index: 2 });
+  await field("Empresa usuaria", commercial).selectOption({ index: 2 });
+  await field("Empresa cliente", commercial).selectOption({ index: 1 });
   await commercial.getByRole("combobox", { name: "Modalidad", exact: true }).selectOption("single");
   await field("Tipo de servicio", commercial).fill("Asesoría de prueba");
   await field("Descripción y alcance", commercial).fill("Visita de diagnóstico de prueba");
@@ -804,6 +815,7 @@ try {
   await field(/Recurso para Técnica/, commercial).fill("700000");
   await button(/Confirmar pase comercial/, commercial).click();
   await work.getByText(/Visita de diagnóstico de prueba · 4 h · .*700.000/).waitFor();
+  assert.match(await work.locator(".sheet-block .company-pair").getByLabel("Empresa cliente").inputValue(), /Caja de compensación de prueba/);
   await page.reload();
   await work.getByText(/Recibir un pase autorizado/).click();
   await button("Consultar entradas").click();
@@ -813,7 +825,7 @@ try {
   await button("Recibir y planificar").click();
   await work.getByText(/Servicio puntual · 2027-04-01/).waitFor();
   await work.getByText(/Cliente pagador · Caja de compensación de prueba · Asesoría de prueba/).waitFor();
-  await work.getByText("0.00 de 4", { exact: true }).waitFor();
+  await work.getByText("0.00 de 4 · 0%", { exact: true }).waitFor();
   await button(/Abrir directorio/).click();
   await work.getByText(/4 h · .*700.000 autorizados/).waitFor();
   assert.match(await work.innerText(), /862.500/);
@@ -821,10 +833,10 @@ try {
   await closeWindow();
   await button("Orden de servicio ARL").click();
   await button("Recuperar mi borrador", createProject).click();
-  await button("Seleccionar o crear empresa", createProject).click();
-  await createProject
-    .getByRole("combobox", { name: "Empresa del directorio", exact: true })
-    .selectOption({ label: "Empresa nueva desde el proyecto · 901234567-8" });
+  await button("Completar datos de la empresa", createProject).waitFor();
+  assert.match(await selectedUser.innerText(), /Empresa nueva desde el proyecto/);
+  assert.match(await field("Empresa cliente", createProject).locator("option:checked").innerText(), /Pagador de prueba/);
+  await button("Completar datos de la empresa", createProject).click();
   await button("Actualizar empresa y usar sus datos", createProject).waitFor();
   assert.equal(await field("Correo de facturación", createProject).inputValue(), "contabilidad@example.test");
   await page.keyboard.press("Escape");

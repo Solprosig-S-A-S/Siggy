@@ -168,6 +168,16 @@ export function TechnicalSimulation() {
           >
             Caja de compensación y usuaria
           </button>
+        <button
+          type="button"
+          aria-expanded={preparing}
+          aria-controls="simulation-commercial"
+          onClick={() => {
+            setPreparing((value) => !value);
+          }}
+        >
+          Preparar pase de Línea A
+        </button>
         </div>
         {notice && (
           <p className="simulation-notice" role="status">
@@ -197,18 +207,6 @@ export function TechnicalSimulation() {
           </dialog>
         )}
       </section>
-      <div className="simulation-sheet-actions">
-        <button
-          type="button"
-          aria-expanded={preparing}
-          aria-controls="simulation-commercial"
-          onClick={() => {
-            setPreparing((value) => !value);
-          }}
-        >
-          Preparar pase de Línea A
-        </button>
-      </div>
         <section id="simulation-commercial" aria-label="Preparar pase de Línea A" hidden={!preparing}>
           <h2>Pase comercial de prueba</h2>
           <p>
