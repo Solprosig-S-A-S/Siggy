@@ -1,4 +1,5 @@
 import type { Brief, Company, CompanyInput } from "../../components/ServiceClients";
+import { roundServiceAmount, servicePercentage } from "../../services/serviceAmounts";
 import type {
   TechnicalEnvelope,
   TechnicalQuotationEntry,
@@ -273,11 +274,11 @@ export async function serviceOperation(name: string, args: Input) {
         brief.resource > 0 &&
         brief.hours > 0
       ) ||
-      brief.resource > base - Math.round(base * pct) / 100 + 0.001 ||
+      brief.resource > roundServiceAmount(base - servicePercentage(base, pct)) ||
       !rows.some((c) => c.id === brief.payer)
     )
       throw new Error("Verifica el pagador, las horas y los recursos del pase comercial.");
-    brief.vat = Math.round(base * vatPct) / 100;
+    brief.vat = servicePercentage(base, vatPct);
     checkLimits(data, brief, rows.find((c) => c.id === brief.beneficiary)?.nit);
     registry.briefs[id] = brief;
     await save();

@@ -27,6 +27,7 @@ async function check() {
       fs.readFileSync("supabase/migrations/20261215000001_service_clients_and_resources.sql", "utf8"),
     );
     await db.exec(fs.readFileSync("supabase/migrations/20261216000001_technical_company_details.sql", "utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261219000005_work_center_links.sql", "utf8"));
     const companyData = { name: "Ficha técnica de prueba", nit: "901001", email: "contacto@example.test", kind: "Empresa",
       municipality: "Cartagena", address: "Dirección ficticia", contactName: "Contacto ficticio",
       contactPosition: "Coordinación", contactPhone: "5550100", billingEmail: "facturas@example.test" };
@@ -74,6 +75,7 @@ async function check() {
       JSON.stringify({ ...input, revision: 0 }),
     ]);
     assert.equal(scope.payer, payer);
+    assert.equal(await value("select payer as result from service_work_links()"),payer);
     assert.equal(scope.base, undefined);
     await assert.rejects(authorize(input), /alcance/);
     input.revision = scope.revision;
@@ -82,6 +84,7 @@ async function check() {
     await assert.rejects(authorize({ ...input, base: 1 }), /cambiaron/);
     const approved = await authorize(input);
     assert.equal(approved.payer, payer);
+    assert.equal(await value("select count(*)::int as result from service_work_links() where beneficiary=$1",[beneficiary]),1);
     assert.equal(approved.vat, 228000);
     await assert.rejects(authorize(input), /ya fue confirmado/);
     await assert.rejects(
@@ -106,6 +109,14 @@ async function check() {
     const directBrief = await manual({ ...input, kind: "single", vatPct: 19 });
     assert.equal(directBrief.vat, 228000);
     assert.equal(directBrief.beneficiary, beneficiary);
+    const centsId = crypto.randomUUID();
+    await db.query("insert into technical_workspaces values($1,$2)", [centsId, JSON.stringify(direct)]);
+    const centsBrief = resource => value("select authorize_service_brief('', $1, $2::jsonb) as result",
+      [centsId,JSON.stringify({...input,kind:"single",base:100002.2,vatPct:2.5,withholding_pct:2.5,resource})]);
+    await assert.rejects(centsBrief(97502.15), /check constraint/);
+    const limit = await centsBrief(97502.14);
+    assert.equal(limit.vat,2500.06);
+    assert.equal(limit.resource,97502.14);
     const project = {
       core: { quoteId, kind: "project", companyNit: "900002" },
       periods: [
@@ -154,6 +165,7 @@ async function check() {
     await update();
     await db.exec("set test.role='facilitador_externo'");
     assert.equal(await value("select count(*)::int as result from service_companies()"), 0);
+    assert.equal(await value("select count(*)::int as result from service_work_links()"),0);
     await assert.rejects(value("select get_service_brief('', $1) as result", [id]), /restringido/);
     console.log(
       "OK: clientes, aprobación, proyección por perfil, costos, dos consultores y horas reconocidas.",

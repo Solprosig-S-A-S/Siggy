@@ -1,6 +1,8 @@
 import React, { useRef, useState } from "react";
 import { appStorage, captureAccountGuard } from "../lib/accountStorage";
 import { SheetDialog } from "./SheetDialog";
+import { useSheetPreferences, validOptions } from "./technical/useSheetPreferences";
+import { sheetShortcut } from "./useSheetDraft";
 import { protectChange,historyWarning } from "../services/moduleHistory";
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -53,9 +55,31 @@ function slotOrder(layout: Layout) {
   let index = 0;
   return (layout.slots || layout.visible).map((id) => (visible.has(id) ? layout.visible[index++] : id));
 }
-function move(layout: Layout, id: string, resize: boolean, dx: number, dy: number, stacked: boolean) {
+function move(layout: Layout, id: string, resize: boolean, dx: number, dy: number, stacked: boolean, group:string[] = []) {
   const visible = [...layout.visible];
   const boxes = { ...layout.boxes };
+  const members=visible.filter(key=>group.includes(key));
+  if (!resize && members.length>1 && members.includes(id)) {
+    const rest=visible.filter(key=>!members.includes(key));
+    if (stacked) {
+      rest.splice(clamp(visible.indexOf(id)+dy-members.indexOf(id),0,rest.length),0,...members);
+      if (boxes[id]) rest.forEach((key,i)=>{ boxes[key]=layout.boxes[visible[i]]; });
+      return {...layout,visible:rest,boxes};
+    }
+    const originals=members.map(key=>boxes[key]);
+    const x=clamp(dx,-Math.min(...originals.map(b=>b.x)),12-Math.max(...originals.map(b=>b.x+b.w)));
+    const y=clamp(dy,-Math.min(...originals.map(b=>b.y)),bottom(Object.values(boxes)));
+    for (const key of members) boxes[key]={...boxes[key],x:boxes[key].x+x,y:boxes[key].y+y};
+    const placed=members.map(key=>boxes[key]);
+    for(const key of rest) {
+      let box=boxes[key], hit:Box|undefined;
+      while ((hit=placed.find(b=>intersects(b,box)))) box={...box,y:hit.y+hit.h};
+      boxes[key]=box;
+      placed.push(box);
+    }
+    visible.sort((a,b)=>boxes[a].y-boxes[b].y || boxes[a].x-boxes[b].x);
+    return {...layout,visible,boxes};
+  }
   if (stacked) {
     const index = visible.indexOf(id);
     visible.splice(index, 1);
@@ -193,6 +217,21 @@ export function useSheetBoard(
   const [complete, setComplete] = useState(false);
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [manager,manage]=useState(false);
+  const [group,groupBy]=useState<string[]>([]);
+  const [focus,focusOn]=useState("");
+  const [query,search]=useState("");
+  const [name,setName]=useState("");
+  type Settings={colors:Record<string,string>; minimized:string[]; layouts:{name:string;layout:Arrangement;colors:Record<string,string>;minimized:string[]}[]};
+  const validColors=(items:Settings["colors"])=>validOptions(items) &&
+    Object.values(items).every(color=>typeof color==="string" && /^#[a-f0-9]{6}$/i.test(color));
+  const validIds=(ids:string[])=>Array.isArray(ids) && ids.every(id=>typeof id==="string");
+  const options=useSheetPreferences<Settings>("layout:"+project,{colors:{},minimized:[],layouts:[]},{
+    colors:validColors, minimized:validIds,
+    layouts:items=>Array.isArray(items) && items.every(view=>view && typeof view.name==="string" &&
+      validColors(view.colors) && validIds(view.minimized) && validIds(view.layout?.visible)),
+  });
+  const {colors,minimized,layouts}=options.value;
   const [warning, setWarning] = useState("");
   const matrix = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
@@ -209,6 +248,27 @@ export function useSheetBoard(
     ...Object.keys(layout.notes).map((id, i) => ({ id, label: "Nota " + (i + 1) })),
   ];
   const shown = touring ? primary.map(p => p.id) : layout.visible;
+  const isolated=!touring && !editing && shown.includes(focus) ? focus : "";
+  function navigate(id:string) {
+    if (minimized.includes(id)) options.update({minimized:minimized.filter(k=>k!==id)});
+    if(focus && focus!==id) focusOn("");
+    if(!shown.includes(id) && !add(id)) return;
+    manage(false);
+    requestAnimationFrame(()=>{
+      const element=document.getElementById(prefix+id);
+      element?.focus({preventScroll:true});
+      element?.scrollIntoView({block:"start"});
+    });
+  }
+  React.useEffect(()=>{
+    function shortcut(e:KeyboardEvent) {
+      if(touring || document.querySelector("dialog[open]")) return;
+      if(e.key==="Escape") focusOn("");
+      if((e.metaKey||e.ctrlKey)&&e.shiftKey&&e.key.toLowerCase()==="f") { e.preventDefault(); manage(true); }
+    }
+    window.addEventListener("keydown",shortcut);
+    return ()=>window.removeEventListener("keydown",shortcut);
+  },[touring]);
   const full = complete && !touring && !editing;
   const positioned = Object.keys(layout.boxes).length > 0;
   const custom = !touring && !full && positioned;
@@ -216,18 +276,13 @@ export function useSheetBoard(
   const stacked = () =>
     Boolean(matrix.current?.closest(".is-stacked")) || (matrix.current?.clientWidth || 0) < 940;
   function save(next: Layout, previous: Layout | null = layout) {
-    if (previous && (previous.visible !== next.visible || previous.boxes !== next.boxes)) {
-      undo.current = [...undo.current.slice(-29), arrangement(previous)];
-      redo.current = [];
-    }
-    setLayout(next);
     try {
       guard();
       if (appStorage.getItem(key) !== persisted.current) {
         setWarning(
-          "La distribución cambió en otra pestaña. Los cambios de esta vista no se guardaron. Copia tus notas antes de recargar.",
+          "La distribución cambió en otra pestaña. Copia tus notas y recarga antes de continuar.",
         );
-        return;
+        return false;
       }
       const serialized = JSON.stringify({ ...next, version: 2 });
       appStorage.setItem(key, serialized);
@@ -237,16 +292,23 @@ export function useSheetBoard(
       setWarning(
         "No se pudo guardar esta distribución o nota en el navegador. Conserva una copia antes de salir.",
       );
+      return false;
     }
+    if (previous && (previous.visible !== next.visible || previous.boxes !== next.boxes)) {
+      undo.current = [...undo.current.slice(-29), arrangement(previous)];
+      redo.current = [];
+    }
+    setLayout(next);
+    return true;
   }
   function restore(from: Arrangement[], to: Arrangement[]) {
-    const prior = from.pop();
-    if (!prior) return;
+    const prior = from[from.length - 1];
+    if (!prior || !save({ ...layout, ...prior }, null)) return;
+    from.pop();
     to.push(arrangement(layout));
-    save({ ...layout, ...prior }, null);
   }
   function place(id: string, position: number) {
-    save(move(layout, id, false, 0, position - layout.visible.indexOf(id), true));
+    if (!save(move(layout, id, false, 0, position - layout.visible.indexOf(id), true, group))) return;
     requestAnimationFrame(() => document.getElementById(prefix + id)?.scrollIntoView({ block: "start" }));
   }
   function snapshot() {
@@ -295,11 +357,12 @@ export function useSheetBoard(
         boxes[key] = positions[i];
       });
     }
-    save({ visible, boxes, notes, slots, parked });
+    if (!save({ visible, boxes, notes, slots, parked })) return false;
     setAdding(false);
     setComplete(false);
     setEditing(true);
     requestAnimationFrame(() => document.getElementById(prefix + id)?.scrollIntoView({ block: "center" }));
+    return true;
   }
   async function remove(id: string, erase = false) {
     const boxes = { ...layout.boxes };
@@ -323,14 +386,16 @@ export function useSheetBoard(
         finally { setDeletingNote(""); }
       }
       delete notes[id];
-      undo.current = [];
-      redo.current = [];
     }
     delete boxes[id];
-    save(
+    const saved = save(
       { visible: layout.visible.filter((key) => key !== id), boxes, notes, slots, parked },
       erase ? null : layout,
     );
+    if (saved && erase) {
+      undo.current = [];
+      redo.current = [];
+    }
   }
   function handle(id: string, resize: boolean) {
     return {
@@ -355,14 +420,14 @@ export function useSheetBoard(
         if (!g || g.pointer !== event.pointerId) return;
         const dx = Math.round((event.clientX - g.x) / g.unit);
         const dy = Math.round((event.clientY - g.y) / (g.stacked ? 90 : rowSize));
-        g.result = dx || dy ? move(g.base, g.id, g.resize, dx, dy, g.stacked) : g.original;
+        g.result = dx || dy ? move(g.base, g.id, g.resize, dx, dy, g.stacked,group) : g.original;
         setLayout(g.result);
       },
       onPointerUp(event: React.PointerEvent<HTMLButtonElement>) {
         const g = gesture.current;
         if (g?.pointer !== event.pointerId) return;
         gesture.current = null;
-        if (g.result !== g.original) save(g.result, g.original);
+        if (g.result !== g.original && !save(g.result, g.original)) setLayout(g.original);
       },
       onLostPointerCapture() {
         if (gesture.current) setLayout(gesture.current.original);
@@ -373,16 +438,25 @@ export function useSheetBoard(
         const dy = Number(event.key === "ArrowDown") - Number(event.key === "ArrowUp");
         if (!dx && !dy) return;
         event.preventDefault();
-        save(move(snapshot(), id, resize, dx, dy, stacked()));
+        save(move(snapshot(), id, resize, dx, dy, stacked(),group));
       },
     };
   }
   const hidden = panels.filter((p) => !layout.visible.includes(p.id));
+  const fold=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  function matches(p:Panel) {
+    const term=fold(query.trim());
+    if(!term || fold(p.label).includes(term))return true;
+    const el=document.getElementById(prefix+p.id);
+    return el && (fold(el.textContent || "").includes(term) ||
+      Array.from(el.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>("input,textarea")).some(node=>fold(node.value).includes(term)));
+  }
   return {
+    navigate,
     restoreNote: (text:string) => {
       guard();
       if (appStorage.getItem(key) !== persisted.current) throw new Error("Recarga la hoja antes de recuperar la nota.");
-      add("note",text);
+      if (!add("note",text)) throw new Error("No se pudo guardar la nota. Libera espacio y vuelve a intentarlo.");
     },
     sections: shown.map((id) => panels.find((panel) => panel.id === id)!),
     actions: !touring && (
@@ -392,11 +466,13 @@ export function useSheetBoard(
           aria-pressed={editing}
           onClick={() => {
             setComplete(false);
-            setEditing(!editing);
+            groupBy([]); focusOn(""); setEditing(!editing);
           }}
         >
           {editing ? "Listo" : "Organizar"}
         </button>
+        <button type="button" onClick={()=>{search("");manage(true);}} title="Ctrl + Mayús + F">Mapa y vistas</button>
+        {isolated && <button type="button" onClick={()=>focusOn("")}>Salir del enfoque</button>}
         <button type="button" onClick={() => setAdding(true)}>
           + Cuadro
         </button>
@@ -428,8 +504,45 @@ export function useSheetBoard(
       const content = React.Children.toArray(children.props.children);
       return (
         <>
+          {manager && <SheetDialog title="Mapa del proyecto y vistas" onDismiss={()=>manage(false)} wide>
+            <div className="sheet-toolbox">
+              <label>Buscar en el proyecto<input type="search" autoFocus placeholder="Cuadro, empresa, actividad o valor" value={query} onChange={e=>search(e.target.value)}/></label>
+              <div className="board-mini">
+                {[...shown,...hidden.map(p=>p.id)].map(id=>{
+                  const p=panels.find(p=>p.id===id)!;
+                  if(!matches(p))return null;
+                  const b=layout.boxes[id];
+                  return <button type="button" key={id} style={{borderLeftColor:colors[id]||"#078377",
+                    gridColumn:"span "+(b?.w||4)}} onClick={()=>navigate(id)}>
+                    <small>{shown.includes(id)?String(shown.indexOf(id)+1).padStart(2,"0"):"Oculto"}</small> {p.label}
+                  </button>;
+                })}
+              </div>
+              <strong>Distribuciones personales</strong>
+              <div className="sheet-tools">
+                <input aria-label="Nombre de la vista" value={name} maxLength={60} onChange={e=>setName(e.target.value)} placeholder="Nombre de la vista"/>
+                <button type="button" disabled={!name.trim() || layouts.some(l=>l.name===name.trim())} onClick={()=>{
+                  if(options.update({layouts:[...layouts,{name:name.trim(),layout:arrangement(layout),colors,minimized}]}))setName("");
+                }}>Guardar vista</button>
+              </div>
+              {layouts.map(view=><div key={view.name} className="sheet-tools">
+                <button type="button" onClick={()=>{
+                  const next=readLayout(key,defaults,available,{...view.layout,notes:layout.notes});
+                  if(save(next)&&options.update({colors:view.colors,minimized:view.minimized})) {
+                    focusOn("");setComplete(false);groupBy([]);manage(false);
+                  }
+                }}>Usar {view.name}</button>
+                <button type="button" aria-label={"Eliminar vista "+view.name} onClick={()=>{
+                  if(window.confirm("¿Quitar esta vista personal?"))options.update({layouts:layouts.filter(v=>v!==view)});
+                }}>Eliminar</button>
+              </div>)}
+              <small>Selecciona un cuadro para ir a él. En Organizar puedes cambiar colores o seleccionar varios cuadros para moverlos juntos.</small>
+              {(options.warning||warning)&&<p role="alert">{options.warning||warning}</p>}
+            </div>
+          </SheetDialog>}
           {adding && (
             <SheetDialog title="Añadir cuadro" onDismiss={() => setAdding(false)}>
+              {warning && <p role="alert">{warning}</p>}
               <p>
                 Elige un cuadro para esta hoja. Los datos del proyecto se actualizan con el mes seleccionado.
               </p>
@@ -452,9 +565,10 @@ export function useSheetBoard(
               <p>La distribución y las notas son privadas de tu perfil en este navegador.</p>
             </SheetDialog>
           )}
-          {warning && <p role="alert">{warning}</p>}
+          {(options.warning||warning) && <p role="alert">{options.warning||warning}</p>}
           {isEditing && (
             <div className="board-help">
+              {group.length>0 && <button type="button" onClick={()=>groupBy([])}>Separar grupo ({group.length})</button>}
               <span>
                 Elige el número de posición o arrastra Mover al centro de otro cuadro para intercambiarlos.
                 Usa Tamaño o las flechas del teclado para ajustar el espacio.
@@ -473,6 +587,11 @@ export function useSheetBoard(
           <div className="board-frame">
             <div
               ref={matrix}
+              data-focus={isolated || undefined}
+              onKeyDown={e=>{
+                if(!isEditing || (e.target as HTMLElement).closest("input,select,textarea,dialog,.project-module"))return;
+                sheetShortcut(e,forward=>forward ? restore(redo.current,undo.current):restore(undo.current,redo.current));
+              }}
               className={`service-matrix${custom ? " board-custom" : ""}${isEditing ? " board-edit" : ""}${full ? " board-full" : ""}`}
             >
               {panels.map(({ id, label }, i) => {
@@ -486,14 +605,28 @@ export function useSheetBoard(
                 const span = standard ? (id === "pdt" || id.startsWith("module-") ? 12 : order <= 2 ? 4 : 6) : remaining <= pairs ? 6 : 4;
                 const style = {
                   order,
+                  "--tile-accent":colors[id]||"#137c77",
                   "--span": full || shown.length === 1 ? 12 : span,
                   "--col": box ? box.x + 1 + " / span " + box.w : undefined,
                   "--row": box ? box.y + 1 + " / span " + box.h : undefined,
                 } as React.CSSProperties;
                 return (
-                  <div key={id} hidden={order < 0} data-tile={id} className="board-tile" style={style}>
+                  <div key={id} hidden={order < 0} data-tile={id} className="board-tile" style={style}
+                    data-isolated={isolated===id || undefined} data-group={isEditing && group.includes(id) || undefined}
+                    data-fold={!touring && !editing && !isolated && minimized.includes(id) || undefined}>
+                    {!touring && !editing && <div className="tile-controls">
+                      {!isolated && <button type="button" aria-label={(minimized.includes(id)?"Expandir ":"Minimizar ")+label}
+                        onClick={()=>options.update({minimized:minimized.includes(id)?minimized.filter(k=>k!==id):[...minimized,id]})}>
+                        {minimized.includes(id)?"＋ "+label:"−"}</button>}
+                      <button type="button" aria-label={(isolated?"Salir del enfoque de ":"Enfocar ")+label}
+                        onClick={()=>{focusOn(isolated?"":id);requestAnimationFrame(()=>document.getElementById(prefix+id)?.scrollIntoView({block:"start"}));}}>⛶</button>
+                    </div>}
                     {isEditing && (
                       <div className="board-handles">
+                        <input type="checkbox" aria-label={"Agrupar "+label} checked={group.includes(id)}
+                          onChange={e=>groupBy(e.target.checked?[...group,id]:group.filter(k=>k!==id))}/>
+                        <input type="color" aria-label={"Color de "+label} value={colors[id]||"#137c77"}
+                          onChange={e=>options.update({colors:{...colors,[id]:e.target.value}})}/>
                         <select
                           aria-label={"Posición de " + label}
                           value={order}
@@ -546,7 +679,9 @@ export function useSheetBoard(
                               noteStarted.current = "";
                               void protectChange(project,"Texto de nota anterior",previous).catch(() => setWarning(historyWarning));
                             }
-                            save({ ...layout, notes: { ...layout.notes, [id]: e.target.value } });
+                            const next = { ...layout, notes: { ...layout.notes, [id]: e.target.value } };
+                            // Retain typed text for copying or retry even if storage is full.
+                            if (!save(next)) setLayout(next);
                           }}
                         />
                         <button type="button" disabled={!!deletingNote} onClick={() => remove(id, true)}>

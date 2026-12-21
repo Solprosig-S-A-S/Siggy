@@ -1,5 +1,5 @@
 import {
-  calculateModule, isNumericField, moduleLimits,
+  calculateModuleChange, isNumericField, moduleLimits,
   type CellFormula, type CellReference, type ModuleRow, type TechnicalModule,
 } from "../../supabase/functions/_shared/technicalModules";
 import { localModuleFormula } from "./moduleFormula";
@@ -20,19 +20,40 @@ export function referenceName(ref: CellReference, tables: TechnicalModule[]) {
   const n = ref.module ? tables.findIndex(m => m.id === ref.module) : 0;
   const i = tables[n]?.rows.findIndex(r => r.id === ref.row) ?? -1;
   const j = tables[n]?.fields.findIndex(f => f.id === ref.field) ?? -1;
-  return i < 0 || j < 0 ? "#REF" : modulePrefix(n) + address(i,j);
+  return i < 0 || j < 0 ? "#REF" : modulePrefix(n)+(ref.fixedColumn?"$":"")+columnName(j)+(ref.fixedRow?"$":"")+(i+1);
 }
 
 export function displayFormula(formula: CellFormula, tables: TechnicalModule[]) {
-  return formula.expression.replace(/\[(\d+)\]/g, (_, n) => referenceName(formula.refs[Number(n)], tables));
+  return formula.expression.replace(/\[(\d+)\]/g, (_, n) =>
+    formula.refs[Number(n)] ? referenceName(formula.refs[Number(n)], tables) : "#REF")
+    .replace(/RANGO\(([^()]+)\)/g,(all,items:string)=>{
+      const entries=items.split(";");
+      const short=entries[0]+":"+entries[entries.length-1];
+      try {return expandRanges(short)==="RANGO("+items+")"?short:all;}catch{return all;}
+    });
 }
 
-const token = /\b(?:M[1-9]\d?!)?[A-Z]{1,2}[1-9]\d{0,2}\b/gi;
+const token = /(?<![A-Z0-9_])(?:M[1-9]\d?!)?\$?[A-Z]{1,2}\$?[1-9]\d{0,2}\b/gi;
+function expandRanges(text:string){
+  let count=0;
+  return text.replace(/((?:M[1-9]\d?!)?)(\$?)([A-Z]{1,2})(\$?)(\d+):((?:M[1-9]\d?!)?)(\$?)([A-Z]{1,2})(\$?)(\d+)/g,
+    (_,m,c,a,r,b,other,d,e,t,f)=>{
+      const col=(v:string)=>v.length===1?v.charCodeAt(0)-65:(v.charCodeAt(0)-64)*26+v.charCodeAt(1)-65;
+      if(other && m!==other || c!==d || r!==t || col(a)>col(e) || col(e)>=32 || +b<1 || +f>500 || +b>+f)
+        throw new Error("Revisa los límites y anclajes del rango.");
+      const parts:string[]=[];
+      for(let i=+b;i<=+f;i++)for(let j=col(a);j<=col(e);j++){
+        if(++count>1024)throw new Error("El rango supera 1024 celdas.");
+        parts.push(m+c+columnName(j)+r+i);
+      }
+      return "RANGO("+parts.join(";")+")";
+    });
+}
 export function cellNames(text: string) {
   return [...new Set(text.toUpperCase().match(token) || [])];
 }
 export function resolveAddress(input: string, tables: TechnicalModule[]) {
-  const match = input.toUpperCase().match(/^(?:M([1-9]\d?)!)?([A-Z]{1,2})([1-9]\d{0,2})$/);
+  const match = input.toUpperCase().replace(/\$/g,"").match(/^(?:M([1-9]\d?)!)?([A-Z]{1,2})([1-9]\d{0,2})$/);
   if (!match) throw new Error("Escribe una celda como B2.");
   const table = tables[Number(match[1] || 0)];
   const row = Number(match[3]) - 1;
@@ -47,16 +68,23 @@ export function bindFormula(text: string, tables: TechnicalModule[]): CellFormul
     throw new Error("Usa referencias como B1 y C2, sin corchetes.");
   const refs: CellReference[] = [];
   const names = new Map<string, number>();
-  const expression = text.trim().toUpperCase().replace(token, name => {
+  const named=text.trim().toUpperCase().replace(/@([A-Z][A-Z0-9_]*)/g,(_,name:string)=>{
+    const key=Object.entries(tables[0].annotations??{}).find(([,v])=>v.alias?.toUpperCase()===name)?.[0];
+    if(!key)throw new Error("No se encontró la celda @"+name+".");
+    const [row,field]=key.split("/");
+    return referenceName({row,field,fixedRow:true,fixedColumn:true},tables);
+  });
+  const expression = expandRanges(named).replace(token, name => {
     if (!names.has(name)) {
       const { table, row, column } = resolveAddress(name, tables);
       names.set(name, refs.length);
       refs.push({ row: table.rows[row].id, field: table.fields[column].id,
+        ...(/\$\d+$/.test(name)?{fixedRow:true}:{}),...(/\$[A-Z]/.test(name)?{fixedColumn:true}:{}),
         ...(table === tables[0] ? {} : { module: table.id }) });
     }
     return "[" + names.get(name) + "]";
   });
-  if (!refs.length || refs.length > 64) throw new Error("Elige de 1 a 64 celdas numéricas.");
+  if (!refs.length || refs.length > 1024) throw new Error("Elige de 1 a 1024 celdas numéricas.");
   return { expression, refs };
 }
 
@@ -80,7 +108,7 @@ export function duplicateModuleRow(row: ModuleRow): ModuleRow {
   const id = crypto.randomUUID();
   const copy: ModuleRow = { id, cells: { ...row.cells } };
   if (row.formulas) copy.formulas = Object.fromEntries(Object.entries(row.formulas).map(([key, formula]) => [
-    key, { ...formula, refs: formula.refs.map(ref => !ref.module && ref.row === row.id ? { ...ref, row:id } : ref) },
+    key, { ...formula, refs: formula.refs.map(ref => !ref.module && !ref.fixedRow && ref.row === row.id ? { ...ref, row:id } : ref) },
   ]));
   return copy;
 }
@@ -90,7 +118,7 @@ export function formulaPreview(tables: TechnicalModule[], destination: string, t
   if (table !== tables[0] || !writable(table, column)) throw new Error("Elige un destino de número o moneda en este módulo.");
   const formula = bindFormula(text, tables);
   const rows = changeFormula(table, row, column, formula);
-  const { values } = calculateModule(table.fields, rows, table, tables);
+  const { values } = calculateModuleChange({ ...table, rows }, tables);
   return { rows, value: values[row].get(table.fields[column].id), row, column };
 }
 

@@ -83,6 +83,27 @@ Deno.serve(async (req) => {
       throw new AccessError(
         "Tu ficha no está activa para nuevas operaciones. Conservas la consulta de tu historial.",
       );
+    if(input.action==="active_cells"){
+      if(!canManageTechnical(actor)) throw new AccessError("Presencia reservada al equipo técnico.",403);
+      const uuid=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+      if(!uuid.test(input.workspaceId)||![input.moduleId,input.rowId,input.fieldId].every(id=>id==null||typeof id==="string"&&uuid.test(id)))
+        throw new AccessError("Posición no válida.",400);
+      const {data,error}=await context.admin.rpc("technical_active_cells",{p_actor:actor.id,p_workspace:input.workspaceId,
+        p_module:input.moduleId??null,p_row:input.rowId??null,p_field:input.fieldId??null});
+      if(error)throw new AccessError("Presencia no disponible.",503);
+      return jsonResponse({cells:data},200,cors);
+    }
+    if (input.action === "cell_activity") {
+      if (!canManageTechnical(actor)) throw new AccessError("Historial reservado al equipo técnico.",403);
+      if (![input.workspaceId,input.moduleId,input.rowId,input.fieldId].every(id=>
+        typeof id==="string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)))
+        throw new AccessError("Referencia de celda inválida.",400);
+      const { data,error }=await context.admin.rpc("technical_cell_activity",{
+        p_workspace:input.workspaceId,p_actor:actor.id,p_module:input.moduleId,p_row:input.rowId,p_field:input.fieldId,
+      });
+      if (error) throw new AccessError("No se pudo consultar la actividad de esta celda.",503);
+      return jsonResponse({entries:data},200,cors);
+    }
     if (input.action === "module_history") {
       if (!canManageTechnical(actor)) throw new AccessError("Historial reservado al equipo técnico.", 403);
       const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;

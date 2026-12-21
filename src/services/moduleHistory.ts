@@ -1,6 +1,7 @@
 import type { TechnicalModule } from "../../supabase/functions/_shared/technicalModules";
 import { captureAccountGuard, getAccountStorageScope } from "../lib/accountStorage";
 import { technicalSimulation } from "../lib/technicalSimulationMode";
+import { restoreColumnFormula } from "./moduleFormula";
 
 export interface HistoryEntry {
   id: string;
@@ -205,13 +206,26 @@ function insertMissing<T extends { id:string }>(current:T[], previous:T[]) {
 export function recoverMissing(current:TechnicalModule, previous:TechnicalModule) {
   if (current.id !== previous.id || current.restricted !== previous.restricted)
     throw new Error("No es posible combinar versiones con distinto módulo o acceso.");
-  const fields = insertMissing(current.fields,previous.fields);
+  const merged = insertMissing(current.fields,previous.fields);
+  const existing = new Set(current.fields.map(field => field.id));
+  const fields = merged.map(field => !existing.has(field.id) && field.kind === "formula" && field.formula
+    ? {...field,formula:restoreColumnFormula(field.formula,previous.fields,merged)}
+    : field);
   const kinds = new Map(previous.fields.map(f => [f.id,f.kind]));
   const old = new Map(previous.rows.map(r => [r.id,r]));
   let values = 0;
   const rows = insertMissing(current.rows,previous.rows).map(row => {
     const prior = old.get(row.id);
-    if (!prior || prior === row) return row;
+    if (!prior) return row;
+    if (prior === row) {
+      // A removed row is copied as a unit, including any old values and operations.
+      for (const field of fields) {
+        if (kinds.has(field.id) && field.kind !== kinds.get(field.id) &&
+            (prior.cells[field.id] || prior.formulas?.[field.id]))
+          throw new Error("Cambió el tipo de la columna [" + field.name + "]. Recupera una copia para revisarla.");
+      }
+      return row;
+    }
     const cells = { ...row.cells }, formulas = { ...row.formulas };
     for (const f of fields) {
       const id = f.id;

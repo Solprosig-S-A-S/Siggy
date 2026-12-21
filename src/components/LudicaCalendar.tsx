@@ -1,4 +1,5 @@
 import { DailyHistory } from "./DailyHistory";
+import { FieldCoordination } from "./FieldCoordination";
 import { protectEditor } from "../services/moduleHistory";
 import {
   hasCoordinates,
@@ -65,6 +66,7 @@ type EventForm = {
   address: string;
   location: MapLocation | null;
   facilitatorId: string;
+  team?: string[];
   date: string;
   start: string;
   end: string;
@@ -156,7 +158,7 @@ export const LudicaCalendar: React.FC<Props> = ({
     (form.date !== bogotaDate(new Date(original.start_time)) || form.start !== bogotaTime(original.start_time) ||
       form.end !== bogotaTime(original.end_time)));
   const placeChanged = Boolean(form && original &&
-    (form.location?.latitude !== (original.activity_location?.latitude ?? original.latitude) ||
+    (form.address.trim() !== original.location_address || form.location?.latitude !== (original.activity_location?.latitude ?? original.latitude) ||
       form.location?.longitude !== (original.activity_location?.longitude ?? original.longitude)));
   const quoteCode = original?.consecutivo_siggy?.trim() || "";
   const canCheckResources = hasPermission(currentRole, "logistics");
@@ -191,6 +193,7 @@ export const LudicaCalendar: React.FC<Props> = ({
     order.estado_logistica !== "ENTREGADO_EN_PLANTA") ?? [];
   const scheduleWarnings: string[] = [];
   if (form && (scheduleChanged || placeChanged)) {
+    if (original && !original.technical_workspace_id) scheduleWarnings.push("Al cambiar el horario o el destino, revisa y vuelve a publicar los planes individuales. Se retiran las solicitudes y los topes anteriores.");
     if (original && scheduleChanged) {
       const previousMinutes = Math.round((Date.parse(original.end_time) - Date.parse(original.start_time)) / 60_000);
       const newMinutes = minutes(form.end) - minutes(form.start);
@@ -417,6 +420,7 @@ export const LudicaCalendar: React.FC<Props> = ({
       company: event?.company_name_snapshot ?? order?.company ?? "",
       address: event?.location_address ?? order?.address ?? "",
       facilitatorId: initialFacilitatorId,
+      team: event?.co_workers ?? [],
       date: event ? bogotaDate(new Date(event.start_time)) : date,
       start: event ? bogotaTime(event.start_time) : startTime,
       end: event ? bogotaTime(event.end_time) : end,
@@ -455,6 +459,11 @@ export const LudicaCalendar: React.FC<Props> = ({
       if (form.id && !form.reason.trim())
         throw new Error("Indica el motivo de la modificación.");
       const existing = form.original;
+      const support = [...new Set(form.team ?? existing?.co_workers ?? [])]
+        .filter(id => id !== facilitator?.user_id);
+      if (support.some(id => !existing?.co_workers?.includes(id) &&
+          !facilitadores.some(f => f.user_id === id && f.verificado_por_operaciones && !f.bloqueado_para_servicio)))
+        throw new Error("Selecciona personas de apoyo habilitadas por Operaciones.");
       if (form.status !== "cancelled" && !hasCoordinates(form.location))
         throw new Error("Selecciona la ubicación de la actividad en el mapa.");
       if (
@@ -478,6 +487,7 @@ export const LudicaCalendar: React.FC<Props> = ({
         end_time: calendarTimestamp(form.date, form.end),
         facilitador_id: facilitator?.id ?? null,
         assigned_worker_id: facilitator?.user_id ?? null,
+        co_workers: support,
         assigned_worker_name: facilitator?.nombre_completo ?? "",
         activity_location: form.location
           ? { ...form.location, label: form.address.trim() }
@@ -707,6 +717,7 @@ export const LudicaCalendar: React.FC<Props> = ({
           )}
         </div>
       </header>
+      {(role === "admin_operaciones" || role === "gerencia_general") && <FieldCoordination events={events} focusDate={focusDate} />}
       {notice && (
         <div className="ludica-calendar-notice" role="status">
           <p>{notice}</p>
@@ -1143,6 +1154,7 @@ export const LudicaCalendar: React.FC<Props> = ({
                     );
                     updateForm({
                       facilitatorId: nextId,
+                      team: form.team?.filter(id => id !== person?.user_id),
                       status:
                         !form.id && form.status === "pending" && canAutoConfirm
                           ? "scheduled"
@@ -1166,6 +1178,21 @@ export const LudicaCalendar: React.FC<Props> = ({
                   ))}
                 </select>
               </label>
+              {(role === "admin_operaciones" || role === "gerencia_general") && !form.original?.technical_workspace_id &&
+                <details>
+                  <summary>Personal de apoyo ({form.team?.length ?? 0})</summary>
+                  <p>Publica el plan de cada persona después de guardar. Al cambiar el equipo se revisan los planes y los topes de transporte.</p>
+                  {facilitadores.filter(f=>f.id!==form.facilitatorId && f.user_id).map(f=>{
+                    const id=f.user_id!;
+                    const selected=form.team?.includes(id) ?? false;
+                    return <label key={f.id} style={{display:"flex",alignItems:"center",gap:8}}>
+                      <input type="checkbox" style={{width:"auto"}} checked={selected}
+                        disabled={!selected && (f.bloqueado_para_servicio || !f.verificado_por_operaciones)}
+                        onChange={e=>updateForm({team:e.target.checked?[...(form.team??[]),id]:form.team?.filter(item=>item!==id)})}/>
+                      {f.nombre_completo}
+                    </label>;
+                  })}
+                </details>}
               <p
                 style={{
                   fontSize: 12,

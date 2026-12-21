@@ -1,6 +1,6 @@
-import { calculateModule, type TechnicalModule } from "../../supabase/functions/_shared/technicalModules";
+import { calculateModuleChange, formatModuleDecimal, type TechnicalModule } from "../../supabase/functions/_shared/technicalModules";
 
-export function moduleCell(model: TechnicalModule, row: number, column: number, values: ReturnType<typeof calculateModule>["values"]) {
+export function moduleCell(model: TechnicalModule, row: number, column: number, values: ReturnType<typeof calculateModuleChange>["values"]) {
   const field = model.fields[column];
   const numeric = values[row].get(field.id) ?? null;
   const computed = field.kind === "formula" || !!model.rows[row].formulas?.[field.id];
@@ -18,11 +18,9 @@ export const operations = {
 export type CellAction = keyof typeof operations;
 
 function decimal(value: number) {
-  if (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER)
-    throw new Error("El resultado está fuera del rango permitido.");
-  const rounded = Number(value.toFixed(8));
-  if (value !== 0 && rounded === 0) throw new Error("El valor requiere más de ocho decimales.");
-  return rounded.toFixed(8).replace(/\.?0+$/, "");
+  const text = formatModuleDecimal(value, 8);
+  if (value !== 0 && text === "0") throw new Error("El valor requiere más de ocho decimales.");
+  return text;
 }
 
 export function cellActions(source: ModuleCell, target: ModuleCell): CellAction[] {
@@ -67,6 +65,6 @@ export function applyCellAction(source: ModuleCell, target: ModuleCell, action: 
   }
   put(target, result);
   if (action === "move" || action === "swap") put(source, action === "move" ? "" : target.raw);
-  calculateModule(target.model.fields, rows, target.model, modules);
+  calculateModuleChange({ ...target.model, rows }, modules);
   return { rows, result };
 }

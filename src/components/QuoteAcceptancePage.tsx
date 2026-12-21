@@ -7,14 +7,15 @@ interface QuoteReview { code: string; version: number; kind: "empresa" | "arl"; 
 
 function requestReview(action: "view" | "accept", signal: AbortSignal): Promise<QuoteReview>;
 function requestReview(action: "document", signal: AbortSignal, kind: DocumentKind): Promise<{ url: string }>;
-async function requestReview(action: "view" | "accept" | "document", signal: AbortSignal, kind?: DocumentKind) {
+function requestReview(action:"inquiry",signal:AbortSignal,kind:undefined,inquiry:{subject:string;body:string}):Promise<{ticket:string}>;
+async function requestReview(action: "view" | "accept" | "document" | "inquiry", signal: AbortSignal, kind?: DocumentKind,inquiry?:{subject:string;body:string}) {
   const token = location.hash.slice("#aceptar-cotizacion=".length);
   if (!/^[a-f0-9]{64}$/.test(token)) throw new Error("El enlace no es válido.");
   const config = getRuntimeConfig();
   if (!config.supabaseUrl || !config.supabaseAnonKey) throw new Error("El servicio de aprobación no está disponible.");
   const response = await fetch(config.supabaseUrl + "/functions/v1/quote-acceptance", {
     method: "POST", headers: { apikey: config.supabaseAnonKey, "Content-Type": "application/json" },
-    body: JSON.stringify({ token, action, kind }), cache: "no-store", referrerPolicy: "no-referrer", signal,
+    body: JSON.stringify({ token, action, kind,...inquiry }), cache: "no-store", referrerPolicy: "no-referrer", signal,
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message || "No se pudo consultar la propuesta.");
@@ -33,6 +34,9 @@ export function QuoteAcceptancePage() {
     return () => controller.abort();
   }, []);
   const [opening, setOpening] = useState(false);
+  const [subject,choose]=useState("Consulta");
+  const [body,write]=useState("");
+  const [receipt,confirm]=useState("");
   const openDocument = async (kind: DocumentKind) => {
     setOpening(true);
     setError("");
@@ -64,6 +68,26 @@ export function QuoteAcceptancePage() {
           setError(""); setPending(true);
           void requestReview("accept", AbortSignal.timeout(15000)).then(result => setReview({ ...result, documents: review.documents })).catch(error => setError(error.message)).finally(() => setPending(false));
         }}>{pending ? "Registrando…" : "Aceptar esta versión"}</button>}
+      <details style={{marginTop:24}}>
+        <summary>Consultas, cambios y nuevos servicios</summary>
+        <form style={{display:"grid",gap:12,marginTop:14}} onSubmit={async event=>{
+          event.preventDefault();
+          setPending(true);setError("");confirm("");
+          try{
+            const answer=await requestReview("inquiry",AbortSignal.timeout(15000),undefined,{subject,body});
+            if(!answer.ticket)throw new Error("Falta la confirmación. Revisa el envío.");
+            confirm(answer.ticket);write("");
+          }catch(e){setError((e as Error).message);}finally{setPending(false);}
+        }}>
+          <p>El equipo recibirá el mensaje asociado a esta versión. El envío conserva el estado de aceptación. Evita incluir datos sensibles.</p>
+          <select aria-label="Tipo de solicitud" disabled={pending} value={subject} onChange={e=>choose(e.target.value)}>
+            {["Consulta","Cambio solicitado","Nuevo servicio","Reclamación"].map(k=><option key={k}>{k}</option>)}
+          </select>
+          <textarea aria-label="Mensaje" rows={4} minLength={5} maxLength={1200} required disabled={pending} value={body} onChange={e=>write(e.target.value)}/>
+          <button type="submit" className="action-btn-outline" disabled={pending||opening||body.trim().length<5}>Enviar solicitud</button>
+          {receipt&&<p role="status">Solicitud registrada · {receipt}</p>}
+        </form>
+      </details>
     </>}
   </main>;
 }

@@ -48,6 +48,10 @@ export default defineConfig(({ mode }) => {
   },
   build: { rollupOptions: { output: { manualChunks(id) {
     if (id.includes("node_modules")) {
+      if (id.includes("/xlsx/")) return "excel";
+      if (id.includes("/docx/")) return "word-export";
+      if (id.includes("/pptxgenjs/")) return "powerpoint-export";
+      if (id.includes("/jsqr/")) return "qr-reader";
       if (id.includes("@supabase")) return "supabase";
       if (id.includes("zod")) return "validation";
       return "vendor";

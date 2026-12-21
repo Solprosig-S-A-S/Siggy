@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { validateModule, type TechnicalModule } from "../../../supabase/functions/_shared/technicalModules";
 import { captureAccountGuard, getAccountStorageScope } from "../../lib/accountStorage";
 import { technicalSimulation } from "../../lib/technicalSimulationMode";
+import {editorHistory,protectEditor,readEditorCopy} from "../../services/moduleHistory";
+import {emptyTables,insertionOrder} from "../../services/sheetTools";
 import { historyDay, historyTime, localModuleHistory, protectChange, recoverMissing, visibleHistory, type HistoryEntry } from "../../services/moduleHistory";
 import { readModuleHistory } from "../../services/technicalWorkflowService";
 import { SheetDialog } from "../SheetDialog";
@@ -20,6 +22,14 @@ function moduleDraft(project:string, id:string) {
 export function ModuleHistory({ dismiss, restoreNote, ...props }:Props) {
   const { modules, finance, locked, project, save, prefix, drafts } = props;
   const [today,setToday] = useState(() => historyDay());
+  const section="book:"+project;
+  const [snapshots,showVersions]=useState<Awaited<ReturnType<typeof editorHistory>>>([]);
+  const [label,setLabel]=useState("");
+  useEffect(()=>{
+    let mounted=true;
+    editorHistory(section).then(list=>{if(mounted)showVersions(list);}).catch(()=>{if(mounted)showVersions([]);});
+    return ()=>{mounted=false;};
+  },[section,today]);
   const [entries,setEntries] = useState<HistoryEntry[]>([]);
   const [loading,setLoading] = useState(true);
   const [warning,setWarning] = useState("");
@@ -121,11 +131,45 @@ export function ModuleHistory({ dismiss, restoreNote, ...props }:Props) {
     finally { setWorking(""); }
   }
 
+  async function version(id?:string) {
+    if(working||!finance||locked)return;
+    setWorking(id||"snapshot");setError("");
+    const guard=captureAccountGuard();
+    try{
+      if(!id){
+        await protectEditor(section,label.trim()||"Libro · "+modules.length+" cuadros",modules,"Versión guardada");
+        showVersions(await editorHistory(section));setLabel("");return;
+      }
+      const prior=await readEditorCopy<TechnicalModule[]>(section,id);
+      const copies=insertionOrder(emptyTables(prior,finance,true));
+      // Formula references are already bound to the new IDs. Keep automation aliases unique.
+      const names=new Set(current.current.modules.flatMap(m=>Object.values(m.annotations??{}).map(a=>a.alias?.toUpperCase())));
+      for(const copy of copies)for(const meta of Object.values(copy.annotations??{})){
+        if(!meta.alias)continue;
+        const base=meta.alias.slice(0,32);
+        let n=1;
+        while(names.has(meta.alias.toUpperCase()))meta.alias=base+"_"+(++n);
+        names.add(meta.alias.toUpperCase());
+      }
+      guard();
+      if(!mounted.current || current.current.locked || !current.current.finance || historyDay()!==today)return;
+      if(copies.length+current.current.modules.length>60)throw new Error("Esta copia supera el límite de 60 cuadros. Recupera módulos individuales.");
+      if(!window.confirm("¿Crear "+copies.length+" cuadros recuperados con sus valores y vínculos? Se conservan las versiones actuales."))return;
+      if(await save({type:"planning_batch",steps:copies.map(value=>({type:"project_data",field:"modules",value,id:value.id,expectedVersion:0}))}))dismiss();
+    }catch(e){setError((e as Error).message);}finally{setWorking("");}
+  }
   if (recovery) return <ProjectModule {...props} recovery={recovery} recoveryKey={recoveryKey} close={dismiss} />;
   const shown = entries.filter(e => visibleHistory(e,modules,finance) &&
     (e.reason + " " + e.title).toLocaleLowerCase("es").includes(search.trim().toLocaleLowerCase("es")));
   return <SheetDialog title="Historial de hoy" onDismiss={dismiss} busy={!!working} showError>
     <div className="pm-history">
+      {finance&&<details><summary>Versiones de los cuadros del proyecto</summary>
+        <p>Copias personales hasta medianoche. Incluyen los datos y fórmulas guardados de hasta 40 módulos. Los registros operativos, las aprobaciones y los borradores se conservan por separado.</p>
+        <div className="wb-row"><input aria-label="Nombre de la versión" value={label} onChange={e=>setLabel(e.target.value)} maxLength={80}/>
+          <button type="button" onClick={()=>version()} disabled={locked||!!working||!modules.length||modules.length>40}>Guardar versión de cuadros</button></div>
+        {snapshots.map(s=><div key={s.id} className="wb-row">{historyTime.format(s.at)} · {s.title}
+          <button type="button" disabled={locked||!!working} onClick={()=>version(s.id)}>Recuperar cuadros como copias</button></div>)}
+      </details>}
       <p>Tu actividad en este proyecto hasta la medianoche de Cartagena. Al cambiar de día, estas versiones dejan de estar disponibles.</p>
       <p>Recupera una copia para revisarla antes de guardarla. <strong>Reponer faltantes</strong> añade filas y columnas eliminadas y completa celdas vacías del módulo guardado.</p>
       <input type="search" aria-label="Buscar en el historial" placeholder="Buscar por módulo o cambio" value={search}

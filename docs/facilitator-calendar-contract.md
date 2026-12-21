@@ -29,7 +29,8 @@ La planificación pendiente permite registrar una visita aún sin PILA. Confirma
 `get_my_calendar_work_items(periodo)` consulta el período completo del usuario. `get_calendar_facilitator_work_items(periodo, facilitador)` permite a Operaciones y Gerencia consultar a otra persona; los demás consultan sus propios registros.
 
 - Trabajo técnico: cada ejecución aceptada aporta sus horas reconocidas y la tarifa pactada de su asignación, incluso si posteriormente se cancela la visita. Un reporte pendiente no genera un cobro.
-- Otras visitas: se consideran las completadas con asignación principal propia y su duración programada, incluidas fracciones de hora. La tarifa debe declararse para revisión; no hay mínimo artificial de una hora ni tarifa de respaldo inventada.
+- En visitas completadas con plan individual vigente, `rate_source=field_plan` identifica la tarifa acordada y las horas se obtienen de los minutos publicados. El servidor verifica ambos importes. Un acompañante necesita su propio plan para figurar en la cuenta. La mera inclusión en `co_workers` no genera honorarios.
+- Las visitas ordinarias sin plan conservan el procedimiento de asignación principal, duración programada y tarifa declarada para revisión. Las visitas con planes o informes invalidados requieren revisión antes de volver a liquidarse.
 - No se atribuyen todas las horas a cada acompañante, ni a personas sin asignación. Se excluyen actividades futuras y unidades ya presentadas en otra cuenta vigente.
 - El servidor valida identidad, ejecución, horas, tarifa técnica, subtotales y totales. Un facilitador no puede aprobar su propia cuenta ni modificar una cuenta ya presentada fuera de una devolución.
 
@@ -38,6 +39,8 @@ Una cuenta presentada conserva su historial y no se elimina para liberar el trab
 La migración `20261218000003_billing_calendar_overlap.sql` amplía la protección contra cobros repetidos en las cuentas presentadas por Dirección y Operaciones. La comprobación usa la misma clave de bloqueo por persona que el flujo de facilitadores. Se comprueban ambos identificadores del facilitador y las referencias de agenda `evento_id` y `event_id`, incluso entre meses. Dos ejecuciones distintas de una misma visita pueden cobrarse por separado. Una referencia a la visita completa entra en conflicto con cualquier ejecución de esa visita. Los borradores y las cuentas rechazadas no reservan trabajo. La regla aplica al guardar, sin modificar el historial anterior ni las importaciones con rol de servicio.
 
 SIGGY y Flutter usan ese contrato. La radicación requiere confirmación de la base; no se anuncia éxito ante un fallo de red. La consulta personal de cuentas y notificaciones no importa cachés compartidas de otras sesiones.
+
+La migración `20261219000001_billing_review_version.sql` debe aplicarse antes de desplegar la revisión web de cuentas. PostgreSQL actualiza `actualizado_en` en cada modificación de la fila y conserva su precisión de microsegundos. La web envía ese valor sin convertirlo a una fecha de JavaScript y comprueba que coincida al escribir. Si se sustituyen soportes entre la consulta y la revisión, se exige actualizar la lista. La migración no cambia saldos ni reescribe las cuentas existentes. La lista solicita todas las páginas y descarta el resultado si cambia la cantidad de filas o encuentra identificadores repetidos durante la carga.
 
 ## Archivos y equipos
 

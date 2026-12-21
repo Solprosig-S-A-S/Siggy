@@ -8,6 +8,12 @@ interface ProposalEditorProps {
 }
 
 export function ProposalEditor({ draft, onChange }: ProposalEditorProps) {
+  const move=(from:number,to:number,copy=false)=>{
+    const phases=[...draft.phases];
+    const [phase]=copy?[{...phases[from]}]:phases.splice(from,1);
+    phases.splice(to,0,phase);
+    onChange({phases:normalizeProposalTimeline(phases,totalProposalMinutes(phases))});
+  };
   const editPhase = (index: number, field: string, value: string | number) => {
     const phases = draft.phases.map((phase, i) => i === index
       ? field === "duration"
@@ -63,6 +69,9 @@ export function ProposalEditor({ draft, onChange }: ProposalEditorProps) {
           <label htmlFor={`phase-description-${index}`}>Cómo se realizará</label>
           <textarea id={`phase-description-${index}`} rows={3} value={phase.descripcion_vivencial} onChange={(e) => editPhase(index, "descripcion_vivencial", e.target.value)} />
           <div className="proposal-phase-footer">
+            <button type="button" className="action-btn-outline" disabled={!index} onClick={()=>move(index,index-1)}>Subir</button>
+            <button type="button" className="action-btn-outline" disabled={index===draft.phases.length-1} onClick={()=>move(index,index+1)}>Bajar</button>
+            <button type="button" className="action-btn-outline" disabled={draft.phases.length>=200} onClick={()=>move(index,index+1,true)}>Duplicar</button>
             <label htmlFor={`phase-duration-${index}`}>Duración en minutos</label>
             <input id={`phase-duration-${index}`} type="number" min={1} max={1440} step={1} value={phase.minuto_fin - phase.minuto_inicio} onChange={(e) => editPhase(index, "duration", e.target.value)} />
             <button type="button" className="action-btn-outline" disabled={draft.phases.length < 2} onClick={() => {
@@ -72,7 +81,7 @@ export function ProposalEditor({ draft, onChange }: ProposalEditorProps) {
           </div>
         </fieldset>
       ))}
-      <button type="button" className="action-btn-outline" onClick={() => {
+      <button type="button" className="action-btn-outline" disabled={draft.phases.length >= 200} onClick={() => {
         const start = totalProposalMinutes(draft.phases);
         onChange({ phases: [...draft.phases, { minuto_inicio: start, minuto_fin: start + 10, fase: "Nueva actividad", objetivo_momento: "", descripcion_vivencial: "" }] });
       }}>+ Añadir actividad</button>

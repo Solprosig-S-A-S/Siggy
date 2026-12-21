@@ -13,6 +13,7 @@ export interface QuotationSnapshotContext {
   role: RolSistema;
   line: TipoLineaMisional;
   topic: string;
+  experienceIds?: string[];
   supplies: Array<Pick<InsumoHomologado, "sku" | "nombre_insumo" | "costo_unitario" | "proveedor_principal"> & { cantidad: number; subtotal: number }>;
 }
 export function budgetGenerationKey(plan: QuoteBudget, input: DualDocumentCompilerInput, topic: string, line: TipoLineaMisional): string {
@@ -105,6 +106,8 @@ export function composeQuotationSnapshot(stored: CotizacionGuardadaRecord, draft
     espacio: input.espacio as TipoEspacio, aforo: input.aforo, duracion_horas: input.duracionHoras, municipio_destino: input.municipioDestino,
     facilitador_id: planningDraft ? "" : input.facilitador.id, facilitador_nombre: planningDraft ? "" : input.facilitador.nombre_completo,
     propuesta_tecnica_payload: { ...technical, linea_misional: line, ...(budget ? { equipo_previsto: input.equipoPrevisto ?? [] } : {}), nombre_arl: resolvedArl, ubicacion_actividad: input.activityLocation, dinamica_origen_id: input.dinamica.id,
+      ...(line === "LUDICA_VIVENCIAL" && stored.estado === "BORRADOR_IA" && context.experienceIds !== undefined
+        ? { solicitud_generacion: { ...record(technical.solicitud_generacion), experienceIds: context.experienceIds } } : {}),
       empresa_usuaria: { ...record(technical.empresa_usuaria), razon_social: input.empresaNombre, nit: input.empresaNit, municipio_ejecucion: input.municipioDestino,
         espacio_intervenido: input.espacio, aforo_estimado: input.aforo, duracion_total_horas: input.duracionHoras } },
     ...(canRecalculate ? {

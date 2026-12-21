@@ -1,0 +1,148 @@
+import React, { useRef, useState } from "react";
+import { captureAccountGuard } from "../lib/accountStorage";
+import { getSupabaseClient, formatCOPCurrency as money } from "../lib/supabase";
+import { bogotaDate, bogotaTime, type LudicaCalendarEvent } from "../services/ludicaCalendarService";
+import "../styles/field-coordination.css";
+
+type Member = {
+  worker:string; name:string; primary:boolean; revision:number; instructions:string|null;
+  hourly_rate:number|null; minutes:number|null; travel_estimate:number|null;
+  invalid:boolean; acknowledged:boolean; reported:boolean; pending:boolean;
+  allowed:number; spent:number|null; incident?:string; inventory?:string;
+  feedback?:Partial<Record<"worked"|"improve"|"resources"|"minutes",string>>;
+};
+type Visit = {
+  version:string|null; team:Member[]; start_time:string; end_time:string;
+  guide?:string; description?:string; address?:string;
+  history?:{count:number; minutes:number|null; resources:number; improve:number};
+};
+const questions = {worked:"Funcionó", improve:"Para mejorar", resources:"Recursos necesarios", minutes:"Tiempo real (min)"};
+function status(p:Member){
+  if(p.invalid) return "Requiere nueva publicación";
+  if(!p.revision) return "Sin plan";
+  return p.acknowledged ? "Lectura confirmada" : "Por leer";
+}
+
+export function FieldCoordination({events,focusDate}:{events:LudicaCalendarEvent[];focusDate:string}){
+  const [id,select] = useState("");
+  const [visit,show] = useState<Visit>();
+  const [busy,wait] = useState(false);
+  const [message,notify] = useState("");
+  const [error,warn] = useState("");
+  const dirty = useRef(new Set<string>());
+  const options = events.filter(e=>!e.technical_workspace_id && e.status!=="cancelled")
+    .sort((a,b)=>a.start_time.localeCompare(b.start_time));
+  const current = options.find(e=>e.id===id);
+  const team = visit?.team ?? [];
+  const active = team.filter(p=>p.revision && !p.invalid);
+  const estimate = active.reduce((sum,p)=>sum+Number(p.travel_estimate),0);
+  const fees = active.reduce((sum,p)=>sum+Number(p.minutes)*Number(p.hourly_rate)/60,0);
+
+  async function run(event:string,person?:Member,form?:HTMLFormElement){
+    if(busy) return;
+    if(!person){
+      if(dirty.current.size && !window.confirm("Hay planes sin publicar. ¿Descartar esas ediciones?")) return;
+      dirty.current.clear();
+      select(event);
+      show(undefined);
+    }
+    warn(""); notify("");
+    if(!event) return;
+    wait(true);
+    const guard=captureAccountGuard();
+    try{
+      const client=getSupabaseClient();
+      if(!client) throw new Error("Conecta SIGGY para coordinar la visita.");
+      if(person && form && visit){
+        const fields=new FormData(form);
+        const {data,error}=await client.rpc("field_plan",{p_action:"publish",p_data:{
+          event,worker:person.worker,revision:person.revision,version:visit.version,
+          instructions:String(fields.get("instructions")).trim(),minutes:Number(fields.get("minutes")),
+          hourly_rate:Number(fields.get("hourly_rate")),travel_estimate:Number(fields.get("travel_estimate")),
+        }});
+        guard();
+        if(error || !data?.revision) throw new Error(error?.code==="P0001"?error.message:"No se confirmó la publicación. Actualiza para comprobarla.");
+        dirty.current.delete(person.worker);
+        notify("Plan publicado para "+person.name+".");
+        show({...visit,team:team.map(p=>p===person ? {...p,revision:data.revision,invalid:false,
+          acknowledged:false,instructions:String(fields.get("instructions")).trim(),minutes:Number(fields.get("minutes")),
+          hourly_rate:Number(fields.get("hourly_rate")),travel_estimate:Number(fields.get("travel_estimate"))}:p)});
+      }else{
+        const {data,error}=await client.rpc("field_plan",{p_action:"list",p_data:{event}});
+        guard();
+        if(error || !Array.isArray(data?.team)) throw new Error(error?.code==="P0001"?error.message:"No se pudo consultar el plan. Comprueba la conexión y la activación del servicio.");
+        show(data);
+      }
+    }catch(e){warn(e instanceof Error?e.message:"Actualiza la agenda.");}
+    finally{wait(false);}
+  }
+
+  return <details className="premium-card field-coordination">
+    <summary>Planes de campo y seguimiento por persona</summary>
+    <div className="field-selector">
+      <label>Visita en agenda
+        <select className="input-clean" value={id} disabled={busy} onChange={e=>void run(e.target.value)}>
+          <option value="">Elige una visita</option>
+          {options.map(e=>{
+            const date=bogotaDate(new Date(e.start_time));
+            return <option key={e.id} value={e.id}>{date===focusDate?"● ":""}{date} · {bogotaTime(e.start_time)} · {e.title} · {e.company_name_snapshot}</option>;
+          })}
+        </select>
+      </label>
+      <button type="button" className="action-btn-outline" disabled={!current||busy} onClick={()=>void run(id)}>Actualizar</button>
+    </div>
+    <div role="status">{busy?"Consultando SIGGY…":message}</div>
+    {error && <p role="alert">{error}</p>}
+    {id && !current && <p role="alert">Esta visita ya no está en la agenda disponible.</p>}
+    {visit && current && <>
+      <p>{bogotaTime(visit.start_time)} – {bogotaTime(visit.end_time)} · {visit.address}</p>
+      {visit.history && visit.history.count>0 && <aside className="field-summary">
+        <b>{visit.history.count} evaluaciones previas con el mismo título y categoría</b>
+        {visit.history.minutes!=null && <span>Tiempo medio informado · {visit.history.minutes} min</span>}
+        <span>Faltaron recursos en {visit.history.resources}</span>
+        <span>Sugerencias de mejora en {visit.history.improve}</span>
+      </aside>}
+      {!team.length ? <p>Asigna una persona con cuenta activa en la agenda para publicar instrucciones.</p> : <>
+        <div className="field-summary">
+          <b>{active.length} de {team.length} con plan</b>
+          <span>{active.filter(p=>!p.acknowledged).length} por leer</span>
+          <span>{team.filter(p=>p.pending).length} con solicitud pendiente</span>
+          <span>{team.filter(p=>p.reported).length} con informe</span>
+          <span>Honorarios {money(fees)}</span><span>Traslados previstos {money(estimate)}</span>
+        </div>
+        <p>Publica solo las instrucciones de cada persona. El transporte previsto es una referencia. El encargado autoriza el tope en Cuentas de cobro.</p>
+        <div className="field-grid">
+          {team.map(p=><form key={id+p.worker+p.revision} onChange={()=>dirty.current.add(p.worker)}
+            onSubmit={e=>{e.preventDefault();void run(id,p,e.currentTarget);}}>
+            <h4>{p.name} · {p.primary?"Responsable":"Apoyo"}</h4>
+            <strong>{status(p)}</strong>
+            <label>Tarea e indicaciones
+              <textarea name="instructions" className="input-clean" required minLength={3} maxLength={6000} rows={5}
+                defaultValue={p.instructions??""} disabled={busy}/>
+            </label>
+            {(visit.guide||visit.description) && <button type="button" className="action-btn-outline" disabled={busy}
+              onClick={e=>{
+                const box=e.currentTarget.form?.elements.namedItem("instructions") as HTMLTextAreaElement;
+                if(box.value && !window.confirm("¿Reemplazar estas indicaciones con el texto de referencia?"))return;
+                box.value=(visit.guide||visit.description||"").slice(0,6000);
+                dirty.current.add(p.worker);box.focus();
+              }}>{visit.guide?"Revisar metodología de la propuesta aceptada":"Usar descripción de agenda"}</button>}
+            <div className="field-amounts">
+              <label>Minutos<input name="minutes" required type="number" min={1} max={Math.min(1440,Math.floor((Date.parse(visit.end_time)-Date.parse(visit.start_time))/60000))} defaultValue={p.minutes??""} disabled={busy}/></label>
+              <label>COP por hora<input name="hourly_rate" required type="number" min={1} max={1e9} defaultValue={p.hourly_rate??""} disabled={busy}/></label>
+              <label>Transporte COP<input name="travel_estimate" required type="number" min={0} max={1e9} defaultValue={p.travel_estimate??""} disabled={busy}/></label>
+            </div>
+            <button type="submit" className="action-btn-primary" disabled={busy}>Publicar plan individual</button>
+            <p>Tope {money(p.allowed)} · {p.spent==null?"Sin informe":"Declarado "+money(p.spent)}{p.pending?" · En revisión":""}</p>
+            {p.incident && <p>Novedad · {p.incident}</p>}
+            {p.inventory && <p>Materiales · {p.inventory}</p>}
+            {Object.entries(questions).map(([key,label])=>{
+              const value=p.feedback?.[key as keyof typeof questions];
+              return value && <p key={key}><b>{label}</b> · {String(value)}</p>;
+            })}
+          </form>)}
+        </div>
+      </>}
+    </>}
+  </details>;
+}

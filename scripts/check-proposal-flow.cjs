@@ -390,12 +390,19 @@ function checkTransportBudget() {
         ? { fases_cronograma, titulo_intervencion: "El título de control debe ignorarse" } : {});
       return { ok: true, json: async () => ({ model: "gemini-test", text }) };
     }
-    const payloadText = JSON.stringify(responseMode === "budget" ? aiOptions : responseMode === "invalid" ? { titulo_intervencion: "Incompleta" } : generated);
+    const payloadText = JSON.stringify(responseMode === "ideas" ? { ideas:[{ title:"Ensayo", description:"Una pista" }] } :
+      responseMode === "budget" ? aiOptions : responseMode === "invalid" ? { titulo_intervencion: "Incompleta" } : generated);
     return { ok: true, json: async () => ({ model: "gemini-2.5-flash", text: payloadText, candidates: [{ content: { parts: [{ text: payloadText }] } }] }) };
   };
   try {
     responseMode = "budget";
-    const { generateMethodologicalDraft, getBudgetMarketReferences, suggestBudgetOptions } = load("src/services/geminiProposalService.ts");
+    const { generateMethodologicalDraft, getBudgetMarketReferences, suggestBudgetOptions, suggestQuoteIdeas } = load("src/services/geminiProposalService.ts");
+    responseMode = "ideas";
+    await suggestQuoteIdeas({topic:"Extintores",participants:20,hours:1,space:"ABIERTO",line:"LUDICA",clientAmount:null});
+    const ideaPrompt = requests.shift().body.system;
+    assert.match(ideaPrompt,/rompecabezas/);
+    assert.doesNotMatch(ideaPrompt,/\.pdf|SOL-LUD|Rompecocos/);
+    responseMode = "budget";
     const references = await getBudgetMarketReferences("LUDICA", "Comunicación");
     assert.deepEqual(references, marketReferences);
     assert.deepEqual(requests.shift().body, { operation: "budget-market", marketLine: "LUDICA", marketTopic: "Comunicación" });
@@ -405,6 +412,7 @@ function checkTransportBudget() {
     });
     assert.equal(generatedBudgets.length, 2);
     const budgetRequest = requests.shift().body;
+    assert.match(budgetRequest.system, /Laboratorio creativo/);
     const budgetPrompt = JSON.parse(budgetRequest.parts[0].text);
     assert.equal(budgetPrompt.clientAmount, 350000);
     assert.deepEqual(budgetPrompt.marketReferences, marketReferences);
@@ -425,11 +433,17 @@ function checkTransportBudget() {
     const experience = { title: candidates[0].title, description: candidates[0].description, steps: candidates[0].steps };
     const methodologyInput = {
       company: "Empresa de prueba", nit: "123", location: "Cartagena", topic: budgetScope.topic, participants: 35,
-      minutes: 120, space: "ABIERTO", line: "LUDICA", options: { strictness: "strict_params" }, experience,
+      minutes: 120, space: "ABIERTO", line: "LUDICA", options: { strictness: "strict_params", experienceIds:["rompecocos","torre"] }, experience,
     };
+    await generateMethodologicalDraft({...methodologyInput,options:{},topic:"Cuidado de manos"});
+    const auto = JSON.parse(requests.shift().body.parts[0].text);
+    assert.match(auto.referencias,/herramientas/);
     await generateMethodologicalDraft(methodologyInput);
     const methodologyRequest = requests.shift().body;
     assert.deepEqual(JSON.parse(methodologyRequest.parts[0].text).experience, experience);
+    const libraryText = JSON.parse(methodologyRequest.parts[0].text).referencias;
+    assert.match(libraryText, /Rompecocos.*La Torre de Datos/);
+    assert.doesNotMatch(libraryText, /\$|\bCOP\b|SOL-LUD|\.pdf/i);
     assert.match(methodologyRequest.system, /resultado observable de cada fase/);
     assert.equal(requests.length, 0);
     responseMode = "repair";
@@ -438,6 +452,7 @@ function checkTransportBudget() {
     assert.equal(requests.length, 2);
     const repairRequest = requests[1].body;
     const repairPayload = JSON.parse(repairRequest.parts[0].text);
+    assert.equal(repairPayload.solicitud.referencias, libraryText);
     assert.deepEqual(repairRequest.schema.required, ["fases_cronograma"]);
     assert.deepEqual(Object.keys(repairRequest.schema.properties), ["fases_cronograma"]);
     assert.equal(repairPayload.seccionesValidas.titulo_intervencion, generated.titulo_intervencion);
@@ -459,11 +474,12 @@ function checkTransportBudget() {
     assert.equal(requests.length, 1);
     requests.length = 0;
     responseMode = "valid";
-    const result = await runMultiAgentCognitivePipeline(params);
+    const result = await runMultiAgentCognitivePipeline({...params, generationOptions:{...params.generationOptions,experienceIds:["rompecocos","torre"]}});
     const request = requests.find((item) => item.body?.parts || item.url.includes(":generateContent"));
     const promptText = request.body.parts?.[0]?.text || request.body.contents?.[0]?.parts?.[0]?.text || "";
     const schemaObj = request.body.schema || request.body.generationConfig?.responseJsonSchema;
     assert.ok(promptText.includes(params.generationOptions.instructions));
+    assert.ok(promptText.includes(libraryText));
     assert.ok(promptText.includes("personalizado"));
     assert.ok(schemaObj.required.includes("fases_cronograma"));
     assert.equal(result.aiGeneratedTitle, generated.titulo_intervencion);

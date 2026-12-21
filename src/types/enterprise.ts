@@ -296,6 +296,11 @@ export interface ItemCuentaCobro {
   cantidad_equipos_tech?: number;
   acta_asistencia_url?: string;
   foto_evidencia_url?: string;
+  transport_amount?: number;
+  transport_outbound?: number;
+  transport_return?: number;
+  transport_payer?: string;
+  field_revision?: number;
   tarifa_hora: number;
   subtotal: number;
 }
@@ -344,6 +349,7 @@ export interface CuentaCobroFacilitador {
   observaciones_facilitador?: string;
   revisado_por?: string;
   fecha_revision?: string;
+  actualizado_en?: string;
   items: ItemCuentaCobro[];
 }
 

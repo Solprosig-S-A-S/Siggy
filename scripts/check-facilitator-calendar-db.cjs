@@ -180,7 +180,7 @@ module.exports = async function checkFacilitatorCalendar(
       rate = overrides.rate ?? item.tarifa_hora ?? 90;
     return db.query(
       `INSERT INTO public.cuentas_cobro_facilitadores(id,numero_consecutivo,facilitador_id,assigned_worker_id,periodo_mes_anio,estado,total_horas,total_honorarios,total_viaticos,total_liquidado,detalles_actividades)
-      VALUES($1,$1,$2,$3,$4,$5,$6,$7,0,$7,$8::jsonb) RETURNING *`,
+      VALUES($1,$1,$2,$3,$4,$5,$6,$7,$9,$7::numeric+$9::numeric,$8::jsonb) RETURNING *`,
       [
         id,
         worker,
@@ -192,6 +192,7 @@ module.exports = async function checkFacilitatorCalendar(
         JSON.stringify([
           { ...item, tarifa_hora: rate, subtotal: hours * rate },
         ]),
+        overrides.travel ?? 0,
       ],
     );
   };
@@ -336,8 +337,150 @@ module.exports = async function checkFacilitatorCalendar(
   );
   await session(worker, "authenticated");
   await insert(earned[1]);
-  await insert(candidates.find((e) => e.event_id === ordinary));
+  const ride = {payer:"personal", outbound:12000, return:14500, notes:"Solo para Operaciones"};
+  const saveRide = async (id, report, version=0, request=uuid()) =>
+    (await db.query("SELECT * FROM public.save_field_visit($1,$2,$3,$4::jsonb)", [id,version,request,JSON.stringify(report)])).rows[0];
+  await assert.rejects(saveRide(unassigned,ride),/asignada/);
+  await assert.rejects(saveRide(coworkerOnly,ride),/asignada/);
+  await assert.rejects(saveRide(ordinary,{...ride,payer:"company"}),/pagado/);
+  await assert.rejects(saveRide(ordinary,{...ride,files:["otro/campo/foto.png"]}),/soporte/);
+  const request=uuid();
+  assert.equal((await saveRide(ordinary,ride,0,request)).revision,1);
+  assert.equal((await saveRide(ordinary,ride,0,request)).revision,1);
+  await assert.rejects(saveRide(ordinary,ride), /sesión/);
+  const withRide=(await items()).find(i=>i.event_id===ordinary);
+  assert.equal(withRide.transport_amount,26500);
+  assert.equal(withRide.notes,undefined);
+  await assert.rejects(insert(candidates.find(e=>e.event_id===ordinary)), /transporte/);
+  await assert.rejects(insert(withRide), /transporte/);
+  await assert.rejects(insert({...withRide,transport_amount:30000},{travel:30000}), /transporte/);
+  const travel = async(action,body={}) => (await db.query('SELECT field_travel($1,$2::jsonb) AS data',[action,JSON.stringify(body)])).rows[0].data;
+  const ask = (amount,kind='transport')=>travel('request',{event:ordinary,amount,kind,reason:'Trayecto de prueba'});
+  await assert.rejects(insert(withRide,{travel:26500}),/supera/);
+  await assert.rejects(travel('designate',{user:worker,enabled:true}), /Gerencia/);
+  const base=await ask(20000);
+  await assert.rejects(ask(26500),/pendiente/);
+  await assert.rejects(travel('approve',{id:base.id,reason:'Autorizado'}),/encargado/);
+  await session(admin,'authenticated');
+  await assert.rejects(travel('approve',{id:base.id,reason:'Autorizado'}),/encargado/);
+  await travel('designate',{user:admin,enabled:true});
+  await travel('approve',{id:base.id,reason:'Tope inicial'});
+  await assert.rejects(travel('approve',{id:base.id,reason:'Duplicado'}), /cambió/);
+  await session(worker,'authenticated');
+  await assert.rejects(insert(withRide,{travel:26500}),/supera/);
+  const rejected=await ask(29000);
+  assert.equal((await items()).find(i=>i.event_id===ordinary).travel_pending,true);
+  await assert.rejects(insert(withRide,{travel:26500}),/pendiente/);
+  await session(admin,'authenticated');
+  await travel('reject',{id:rejected.id,reason:'Falta justificar la diferencia'});
+  await session(worker,'authenticated');
+  assert.equal((await travel('list')).requests[0].allowed,20000);
+  const extra=await ask(26500);
+  await session(admin,'authenticated');
+  await travel('designate',{user:admin,enabled:false});
+  await assert.rejects(travel('approve',{id:extra.id,reason:'Ya no es encargado'}), /encargado/);
+  await travel('designate',{user:admin,enabled:true});
+  await travel('approve',{id:extra.id,reason:'Diferencia comprobada'});
+  assert.equal((await db.query('SELECT * FROM public.notificaciones_facilitador WHERE user_id=$1',[worker])).rows.length,3);
+  await session(worker,'authenticated');
+  await assert.rejects(insert(withRide,{travel:27000}),/viáticos/);
+  assert.equal((await items()).find(i=>i.event_id===ordinary).transport_ceiling,26500);
+  await insert(withRide,{travel:26500});
+  await assert.rejects(ask(30000),/presentada/);
+  await assert.rejects(saveRide(ordinary,ride,1), /presentada/);
   assert.equal((await items()).length, 0);
+  {
+  const event = coworkerOnly;
+  const summary=async(id=event)=>(await db.query("SELECT * FROM public.field_control() WHERE event_id=$1",[id])).rows[0];
+  const alerts=async()=>(await db.query("SELECT public.field_alerts() AS data")).rows[0].data;
+  await assert.rejects(summary(),/Operaciones/);
+  const plan = async (action, data={}) => (await db.query(
+    "SELECT public.field_plan($1,$2::jsonb) AS data", [action,JSON.stringify({event,...data})])).rows[0].data;
+  const costs = {event,amount:20000,reason:"Trayecto individual"};
+  await assert.rejects(plan("list"),/Operaciones/);
+  await assert.rejects(travel("request",costs),/asignación/);
+  await session(admin,"authenticated");
+  const initial = await plan("list");
+  const spec = {worker,minutes:24,hourly_rate:100,travel_estimate:18000,instructions:"Organizar el cierre",
+    revision:0,version:initial.version};
+  await assert.rejects(plan("publish",spec),/PILA/);
+  await db.query("INSERT INTO public.validaciones_seguridad_social VALUES($1,$2,true,false,'storage://test/team.pdf')",[person,period]);
+  await assert.rejects(plan("publish",{...spec,minutes:31}),/superan/);
+  await plan("publish",spec);
+  await assert.rejects(plan("publish",spec),/desactualizado/);
+  assert.deepEqual(await plan("mine",{events:[event]}),[]);
+  await session(worker,"authenticated");
+  const mine = async () => (await plan("mine",{events:[event]}))[0];
+  assert.equal((await mine()).acknowledged,false);
+  await plan("ack",{revision:1});
+  assert.equal((await mine()).acknowledged,true);
+  const solo=(await items()).find(i=>i.event_id===event);
+  assert.equal(solo.horas,0.4);
+  assert.equal(solo.tarifa_hora,100);
+  assert.equal(solo.transport_ceiling,0);
+  await assert.rejects(insert(solo,{rate:101}),/tarifa/);
+  await assert.rejects(saveRide(event,ride),/plan/);
+  const snapshot={start:today+"T13:00:00Z",end:today+"T13:30:00Z",address:"",lat:null,lng:null};
+  await assert.rejects(saveRide(event,{...ride,planRevision:1,visit:{...snapshot,lat:10}}),/ruta/);
+  await assert.rejects(saveRide(event,{...ride,planRevision:1,feedback:{minutes:"0"}}),/evaluación/);
+  await saveRide(event,{...ride,origin:"Punto de prueba",visit:snapshot,planRevision:1,feedback:{worked:"Trabajo en parejas",minutes:"26"}});
+  await assert.rejects(travel("request",{...costs,visit:{...snapshot,address:"Otra sede"}}),/ruta/);
+  const requested=await travel("request",{...costs,visit:snapshot});
+  await session(admin,"authenticated");
+  assert.equal((await plan("list")).team[0].feedback.worked,"Trabajo en parejas");
+  assert.ok((await alerts()).some(a=>a.kind==="pending"&&a.version===requested.id));
+  assert.equal(Number((await summary()).fees),40);
+  assert.equal(Number((await summary(ordinary)).claimed_transport),26500);
+  assert.equal(Number((await summary()).over_limit),1);
+  assert.equal(Number((await summary()).duplicates),0);
+  const secondRider=uuid();
+  await db.query("INSERT INTO public.field_visits(event_id,worker_id,revision,request_id,report,transport) VALUES($1,$2,1,$3,$4::jsonb,26500)",
+    [event,secondRider,uuid(),JSON.stringify({...ride,origin:" PUNTO  de prueba "})]);
+  assert.equal(Number((await summary()).duplicates),2);
+  assert.equal((await travel("list",{event})).requests[0].duplicate_trip,true);
+  await session(worker,"authenticated");
+  assert.equal((await travel("list",{event})).requests[0].duplicate_trip,undefined);
+  await session(admin,"authenticated");
+  assert.equal(Number((await summary()).spent),53000);
+  assert.equal(Number((await summary()).estimate),18000);
+  await db.query("DELETE FROM public.field_visits WHERE worker_id=$1",[secondRider]);
+  assert.equal((await travel("list",{event})).requests[0].duplicate_trip,false);
+  assert.equal((await plan("list",{event:future})).history.minutes,26);
+  await travel("approve",{id:requested.id,reason:"Aprobación de prueba"});
+  await session(worker,"authenticated");
+  await assert.rejects(travel("request",{...costs,amount:26500,increase:6501}),/tope/);
+  assert.ok((await alerts()).some(a=>a.kind==="approved"&&a.version===requested.id));
+  const pending=await travel("request",{...costs,amount:26500,increase:6500});
+  await session(admin,"authenticated");
+  for (const lat of [10.4,null]) {
+    await db.query("UPDATE public.calendar_events SET latitude=$1 WHERE id=$2",[lat,event]);
+    const row=(await plan("list")).team[0];
+    assert.equal(row.pending,false);
+    assert.equal(row.allowed,0);
+    assert.equal(row.invalid,true);
+    assert.equal((await summary()).spent,null);
+    assert.equal(Number((await summary()).withdrawn),1);
+    assert.equal((await alerts()).some(a=>a.event_id===event),false);
+  }
+  await assert.rejects(travel("approve",{id:pending.id,reason:"Decisión vieja"}),/cambió/);
+  assert.equal((await plan("list",{event:future})).history.count,0);
+  await session(worker,"authenticated");
+  assert.equal(await mine(),undefined);
+  assert.equal((await items()).length,0);
+  await session(admin,"authenticated");
+  const latest=await plan("list");
+  await plan("publish",{...spec,revision:latest.team[0].revision,version:latest.version});
+  await session(worker,"authenticated");
+  await assert.rejects(plan("ack",{revision:1}),/desactualizado/);
+  await travel("request",costs);
+  await saveRide(event,{payer:"none",outbound:0,return:0,planRevision:3},2);
+  await travel("cancel",{id:(await travel("list",{event})).requests.find(r=>r.status==="pending").id});
+  await insert((await items()).find(i=>i.event_id===event));
+  assert.equal((await items()).length,0);
+  await session(admin,"authenticated");
+  await db.query("DELETE FROM public.validaciones_seguridad_social WHERE facilitador_id=$1 AND soporte_pago_url='storage://test/team.pdf'",[person]);
+  await session(worker,"authenticated");
+  }
   await assert.rejects(
     db.query(
       "UPDATE public.cuentas_cobro_facilitadores SET estado='APROBADA' WHERE id=$1",

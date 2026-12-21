@@ -29,7 +29,7 @@ import { defaultTemplateForDocumentType, gps009Months } from "../services/techni
 import { emptyTechnicalItem, TECHNICAL_LABELS } from "./technical/forms/formModel";
 import { money } from "./ServiceClients";
 import { SheetDialog, SheetError } from "./SheetDialog";
-import { useSheetDraft } from "./useSheetDraft";
+import { sheetShortcut, useSheetDraft } from "./useSheetDraft";
 import "../styles/technical-workflow.css";
 import "./TechnicalSheetGrids.css";
 
@@ -141,7 +141,11 @@ function clipboardRows(text: string) {
 
 export function PlanGrid(props: Editing & { onReview: (type: "activity", id: string) => void }) {
   const { data, actor, busy, save } = props;
-  const { draft, change, warning, dirty } = useSheetDraft<Changes>("pdt:" + data.core.id, {});
+  const { draft, change, warning, dirty, undo, redo, travel } = useSheetDraft<Changes>("pdt:" + data.core.id, {},
+    changes => !!changes && typeof changes==="object" && !Array.isArray(changes) &&
+      Object.values(changes).every(row=>typeof row?.basis==="string" && !!row.values &&
+        typeof row.values==="object" && !Array.isArray(row.values) &&
+        Object.entries(row.values).every(([key,value])=>typeof value==="string" && columns.some(([field])=>field===key))));
   const [edit, setEdit] = useState(dirty);
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
@@ -317,6 +321,10 @@ export function PlanGrid(props: Editing & { onReview: (type: "activity", id: str
             </button>
           </>
         )}
+        {editing && <>
+          <button type="button" disabled={busy||!undo} onClick={()=>travel()}>Deshacer edición</button>
+          <button type="button" disabled={busy||!redo} onClick={()=>travel(true)}>Rehacer edición</button>
+        </>}
         <button
           type="button"
           disabled={dirty}
@@ -349,6 +357,7 @@ export function PlanGrid(props: Editing & { onReview: (type: "activity", id: str
         className={"sheet-scroll sheet-wide-rows project-grid" + (editing ? " is-writing" : "")}
         role="region"
         aria-label="Cuadrícula del plan de trabajo"
+        onKeyDown={e=>{if(editing&&!busy)sheetShortcut(e,travel);}}
         tabIndex={0}
       >
         <table>

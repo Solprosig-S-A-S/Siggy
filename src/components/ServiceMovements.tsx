@@ -7,6 +7,8 @@ import type {
 } from "../services/technicalWorkflowService";
 import { SheetDialog } from "./SheetDialog";
 import { money } from "./ServiceClients";
+import { sheetShortcut, useSheetDraft } from "./useSheetDraft";
+import { technicalMonthlyBalance } from "../services/technicalWorkflowService";
 
 const types = {
   expense: "Gasto",
@@ -25,7 +27,18 @@ type Props = {
 export function ServiceMovements({ busy, data, month, orderId, save }: Props) {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
-  const [type, setType] = useState<TechnicalFinance["type"]>("expense");
+  const initial={type:"expense" as TechnicalFinance["type"],reference:"",amount:"",date:"",net:"",assignment:"",notes:"",status:"pending"};
+  const { draft, change, dirty, undo, redo, travel, warning }=useSheetDraft(
+    "movement:"+data.core.id+":"+month+":"+orderId,initial,
+    value=>value && Object.keys(initial).every(key=>typeof value[key as keyof typeof initial]==="string") &&
+      Object.hasOwn(types,value.type) && ["pending","paid"].includes(value.status),
+  );
+  const {type}=draft;
+  const bind=(key:Exclude<keyof typeof draft,"type">)=>({value:draft[key],
+    onChange:(e:React.ChangeEvent<HTMLInputElement|HTMLSelectElement>)=>change({...draft,[key]:e.target.value})});
+  const balance=technicalMonthlyBalance(data).find(r=>r.month===month)?.balance??0;
+  const impact=type==="client_invoice" || draft.status!=="paid" ? 0 :
+    Number(draft.amount)*(type==="additional_resource"?1:-1);
   const order = data.orders.find((o) => o.id === orderId);
   const orderNames = new Map(data.orders.map(o => [o.id, o.reference]));
   const movements = data.finance.filter((f) => f.month === month)
@@ -69,7 +82,7 @@ export function ServiceMovements({ busy, data, month, orderId, save }: Props) {
     if (await save({ type: "finance", item })) {
       form.reset();
       setCreating(false);
-      setType("expense");
+      change(initial,true);
     }
   }
   return (
@@ -130,6 +143,7 @@ export function ServiceMovements({ busy, data, month, orderId, save }: Props) {
           >
             + Movimiento
           </button>
+          {dirty && <small>Borrador de movimiento en esta pestaña</small>}
           {creating && (
             <SheetDialog
               busy={busy}
@@ -137,10 +151,18 @@ export function ServiceMovements({ busy, data, month, orderId, save }: Props) {
               showError
               onDismiss={() => setCreating(false)}
             >
-              <form className="sheet-fields" onSubmit={submit}>
+              <div className="pm-bar">
+                <button type="button" disabled={busy||!undo} onClick={()=>travel()}>Deshacer edición</button>
+                <button type="button" disabled={busy||!redo} onClick={()=>travel(true)}>Rehacer edición</button>
+                {dirty && <button type="button" disabled={busy} onClick={()=>{
+                  if(window.confirm("¿Descartar el borrador de este movimiento?"))change(initial,true);
+                }}>Descartar borrador de movimiento</button>}
+              </div>
+              {warning && <p role="alert">{warning}</p>}
+              <form className="sheet-fields" onSubmit={submit} onKeyDown={e=>{if(!busy)sheetShortcut(e,travel);}}>
                 <label>
                   Movimiento
-                  <select value={type} onChange={(e) => setType(e.target.value as TechnicalFinance["type"])}>
+                  <select value={type} onChange={(e) => change({...draft,type:e.target.value as TechnicalFinance["type"],assignment:"",net:""})}>
                     {Object.entries(types).map(([id, label]) => (
                       <option key={id} value={id}>
                         {label}
@@ -150,26 +172,26 @@ export function ServiceMovements({ busy, data, month, orderId, save }: Props) {
                 </label>
                 <label>
                   Referencia de pago o factura
-                  <input required name="reference" maxLength={150} />
+                  <input required name="reference" maxLength={150} {...bind("reference")} />
                 </label>
                 <label>
                   Fecha del movimiento
-                  <input required name="date" type="date" min={month + "-01"} />
+                  <input required name="date" type="date" min={month + "-01"} {...bind("date")} />
                 </label>
                 <label>
                   Importe total
-                  <input required name="amount" type="number" min="0.01" step="0.01" />
+                  <input required name="amount" type="number" min="0.01" step="0.01" {...bind("amount")} />
                 </label>
                 {(isInvoice || type === "expense") && (
                   <label>
                     Antes de impuestos
-                    <input name="net" type="number" min="0" step="0.01" />
+                    <input name="net" type="number" min="0" step="0.01" {...bind("net")} />
                   </label>
                 )}
                 {type === "consultant_payment" && (
                   <label>
                     Asignación
-                    <select required name="assignment">
+                    <select required name="assignment" {...bind("assignment")}>
                       <option value="">Elegir consultor y actividad</option>
                       {assigned.map((a) => (
                         <option key={a.id} value={a.id}>
@@ -182,16 +204,17 @@ export function ServiceMovements({ busy, data, month, orderId, save }: Props) {
                 )}
                 <label>
                   Estado
-                  <select name="status">
+                  <select name="status" {...bind("status")}>
                     <option value="pending">Pendiente</option>
                     <option value="paid">{isInvoice ? "Cobrada" : "Pagado"}</option>
                   </select>
                 </label>
                 <label>
                   Soporte o motivo
-                  <input name="notes" required />
+                  <input name="notes" required {...bind("notes")} />
                 </label>
-                <button type="submit">Registrar movimiento</button>
+                <strong role="status">Saldo mensual tras registrar · {money(balance+impact)}</strong>
+                <button type="submit" disabled={busy}>Registrar movimiento</button>
               </form>
               {error && <p role="alert">{error}</p>}
             </SheetDialog>

@@ -9,6 +9,7 @@ import {
   canManageTechnicalFinance,
   technicalActivityDateRange,
   technicalAllocationHours,
+  technicalDistributionWarning,
   technicalMonthlyBalance,
   technicalMovementOrderId,
   technicalOrderControl,
@@ -37,7 +38,14 @@ import { loadTechnicalEntries, type TechnicalQuotationEntry } from "../services/
 import { technicalQuotationSource } from "../../supabase/functions/_shared/technicalQuotationSource";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
 import { SheetDialog, SheetError } from "./SheetDialog";
-import { useSheetDraft } from "./useSheetDraft";
+import { useSheetDraft, sheetShortcut } from "./useSheetDraft";
+import { WorkbookAssistant } from "./technical/WorkbookAssistant";
+import {AutomationEditor, RuleBar} from "./technical/AutomationEditor";
+import {ProjectAnalysis} from "./technical/ProjectAnalysis";
+const ExcelExchange=React.lazy(()=>import("./technical/ExcelExchange").then(m=>({default:m.ExcelExchange})));
+import { useSheetPreferences } from "./technical/useSheetPreferences";
+import { splitQuantity } from "../services/sheetTools";
+import { technicalSummary } from "../services/technicalWorkflowService";
 import { PlanGrid, BudgetGrid, TrackingGrid } from "./TechnicalSheetGrids";
 import { useSheetBoard } from "./SheetBoard";
 import { ProjectModule, type LiveModuleDraft } from "./technical/ProjectModule";
@@ -57,6 +65,7 @@ const validNumber = (value: string) =>
   value.trim() !== "" && Number.isFinite(Number(value)) && Number(value) >= 0;
 
 type Operations = {
+  sheetNavigation?: React.RefObject<((id:string)=>void)>;
   open: (section: TechnicalSection, recordId?: string) => void;
   edit: (kind: TechnicalFormKind, initial: Record<string, unknown>) => void;
   review: (type: "execution" | "document" | "activity", id: string) => void;
@@ -97,6 +106,7 @@ export default function ServiceWorkbook({
   const [compact, setCompact] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [expanded, setExpanded] = useState(false);
+  const density=useSheetPreferences("density",{size:"normal"});
   const [pan, setPan] = useState(false);
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{
@@ -257,6 +267,7 @@ export default function ServiceWorkbook({
     <section
       className={`service-sheet service-book${compact ? " is-compact" : ""}${stacked ? " is-stacked" : ""}${expanded ? " is-expanded" : ""}${pan ? " can-pan" : ""}${dragging ? " is-panning" : ""}`}
       style={{ "--service-view-scale": zoom / 100 } as React.CSSProperties}
+      data-density={density.value.size}
       onPointerDown={startPan}
       onPointerMove={movePan}
       onPointerUp={endPan}
@@ -322,6 +333,10 @@ export default function ServiceWorkbook({
         <button type="button" aria-pressed={stacked} onClick={() => setStacked(!stacked)}>
           {stacked ? "Ver en cuadrícula" : "Una columna"}
         </button>
+        <select aria-label="Espaciado de la hoja" value={density.value.size} onChange={e=>density.update({size:e.target.value})}>
+          <option value="compact">Compacto</option><option value="normal">Normal</option><option value="roomy">Amplio</option>
+        </select>
+        {density.warning && <small role="alert">{density.warning}</small>}
       </div>
       <div className="sheet-tools service-book-toolbar">
         <h2>Planeación por cliente</h2>
@@ -475,6 +490,7 @@ export default function ServiceWorkbook({
                 </p>
               )}
               <Planning
+                others={records.map(r=>r.data).filter(r=>r.core.id!==project.core.id)}
                 operations={operations}
                 data={project}
                 brief={brief}
@@ -931,6 +947,7 @@ function AssignmentProgress({ data, assignment, actor, operations, locked }: {
 }
 
 type PlanningProps = {
+  others:TechnicalWorkspace[];
   operations: Operations;
   actor: TechnicalActor;
   busy: boolean;
@@ -947,6 +964,9 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
   const tour = useSheetTour(sectionPrefix, finance, data.state === "closed");
   const locked = busy || data.state === "closed";
   const [creatingModule, setCreatingModule] = useState(false);
+  const [assistant,assist]=useState(false);
+  const [tool,openTool]=useState<"excel"|"rules"|"analysis">();
+  const closeTool=()=>openTool(undefined);
   const [historyOpen,setHistoryOpen] = useState(false);
   const modules = data.projectData?.modules || [];
   const drafts = useRef(new Map<string, LiveModuleDraft>()).current;
@@ -964,6 +984,7 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
     modules.map(m => ({ id: "module-" + m.id, label: m.title })),
     locked ? undefined : () => setCreatingModule(true),
   );
+  React.useImperativeHandle(props.operations.sheetNavigation,()=>board.navigate);
   const source = data.core.sourceTechnical;
   const [month, setMonth] = useState(data.core.startDate.slice(0, 7));
   const [selectedOrderId, setOrderId] = useState("");
@@ -1026,6 +1047,14 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
       : projectAvailable == null
         ? available
         : Math.min(available, projectAvailable);
+  const totals=React.useMemo(()=>technicalSummary(data),[data]);
+  const remaining=brief ? brief.hours-totalHours : null;
+  const pendingProjectRate=allocation.some(a=>a.hours>0 && a.assignment.hourlyPay==null);
+  const usable= pendingProjectRate ? null : assignmentLimit;
+  const caps=[order?.paymentCeiling,period?.approved?period.hourlyCeiling:null].filter((n):n is number=>n!=null);
+  const ceiling=caps.length?Math.min(...caps):null;
+  const maxRate=usable!=null && remaining!=null && remaining>0 ?
+    Math.min(ceiling??Infinity,Math.max(0,Math.floor(usable/remaining))) : null;
   const prior = data.projectData?.priorInformation;
   const findings = [
     [prior?.audInternaCom, prior?.audInternaAcc],
@@ -1064,10 +1093,27 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
           </span>
         )}
       </div>
-      <ModuleCellScope>
+      <ModuleCellScope project={modules.length?data.core.id:undefined}>
       <div className="service-section-header">
+      <div className="work-ledger" role="region" aria-label="Presupuesto en tiempo real" tabIndex={0}>
+        <span>Proyecto <b>{resource==null?"Por definir":money(resource)}</b></span>
+        <span>Comprometido <b>{pendingProjectRate?"Faltan tarifas":money(totals.committed+
+          data.periods.reduce((sum,p)=>sum+(p.approved?p.reserveAmount+p.fixedCosts:0),0))}</b></span>
+        <span>Pagado <b>{money(totals.expenses)}</b></span>
+        <span>Saldo de caja <b>{resource==null?"Pendiente":money(resource+totals.additional-totals.expenses)}</b></span>
+        <span>Horas libres <b>{remaining==null?"Sin ficha":remaining.toLocaleString("es-CO",{maximumFractionDigits:4})}</b></span>
+        <span>{month} · Reserva <b>{period?money(period.reserveAmount):"Sin definir"}</b></span>
+        <span>{period?.approved?"Disponible mes":"Proyección del mes"} <b>{available==null||pendingRate?"Pendiente":money(available)}</b></span>
+        <span title="Promedio posible si todas las horas restantes del equipo se asignan en el mes y la orden seleccionados.">Máx. medio / h <b>{maxRate==null?"Por calcular":money(maxRate)}</b></span>
+      </div>
       <nav className="service-section-nav" aria-label="Ir a una sección del servicio">
         {board.actions}
+        {!tour.active && <>
+          <button type="button" onClick={()=>openTool("excel")}>Excel</button>
+          <button type="button" onClick={()=>openTool("rules")}>Automatizaciones IA</button>
+          <button type="button" onClick={()=>openTool("analysis")}>Análisis y Gantt</button>
+        </>}
+        {!tour.active && <button type="button" onClick={()=>assist(true)}>Plantillas y asistente</button>}
         {!tour.active && data.state !== "closed" && (
           <button type="button" className="sheet-primary" disabled={locked}
             onClick={() => setCreatingModule(true)}>+ Módulo</button>
@@ -1083,6 +1129,7 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
               const target = document.getElementById(sectionPrefix + id);
               if (!target) return;
               event.preventDefault();
+              if (!tour.active) { board.navigate(id); return; }
               const step = serviceSections.find((section) => section.id === id);
               if (step) tour.jump(step.id);
               target.focus({ preventScroll: true });
@@ -1094,9 +1141,28 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
           </a>
         ))}
       </nav>
+      {!tour.active&&<RuleBar data={data} go={(id,targetMonth)=>{
+        if(id==="budget" && targetMonth && targetMonth!==month){
+          setEditing(undefined);
+          setMonth(targetMonth);
+        }
+        board.navigate(id);
+      }} open={()=>openTool("rules")}/>}
       {!!modules.length && <CellSelectionBar />}
       </div>
+      {tool==="rules"&&<AutomationEditor data={data} save={save} locked={locked} canBlock={finance||actor.id===data.core.directorId} close={closeTool}/>}
+      {tool==="analysis"&&<ProjectAnalysis data={data} others={props.others} month={month} available={usable} ceiling={ceiling} remaining={remaining} close={closeTool}
+        edit={id=>{closeTool();if(!locked)props.operations.edit("activity",{...data.activities.find(a=>a.id===id)});else board.navigate("pdt");}}/>}
+      {tool==="excel"&&<React.Suspense fallback={<p role="status">Abriendo Excel…</p>}>
+        <ExcelExchange data={data} finance={finance} orderId={orderId} month={month} locked={locked} save={save} close={closeTool} drafts={!!drafts.size}/>
+      </React.Suspense>}
       {creatingModule && <ProjectModule {...moduleProps} close={() => setCreatingModule(false)} />}
+      {assistant && <WorkbookAssistant data={data} save={save} finance={finance} locked={locked} close={()=>assist(false)}
+        month={month} available={usable} ceiling={ceiling} remaining={remaining} distribute={()=>{
+          assist(false);
+          board.navigate("activities");
+          requestAnimationFrame(()=>document.getElementById(sectionPrefix+"activities")?.querySelector<HTMLButtonElement>("[data-distribute]")?.click());
+        }}/>}
       {historyOpen && <ModuleHistory {...moduleProps} restoreNote={board.restoreNote} dismiss={() => setHistoryOpen(false)} />}
       {board.render(
         <>
@@ -1589,6 +1655,7 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
               )}
               <SheetDialog
                 trigger="+ Actividades y consultores"
+                distribute
                 title={month + " · " + (order?.reference || "Proyecto")}
                 busy={busy}
                 wide
@@ -1599,7 +1666,7 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
                   {...props}
                   month={month}
                   orderId={orderId}
-                  available={pendingRate ? null : assignmentLimit}
+                  available={usable}
                   remainingHours={brief ? brief.hours - totalHours : null}
                 />
               </SheetDialog>
@@ -1859,7 +1926,10 @@ function Budget({
     approved: period?.approved || false,
     basis: JSON.stringify(period || null),
   };
-  const { draft: edits, change, dirty, warning } = useSheetDraft("budget:" + data.core.id + ":" + month, initial);
+  const { draft: edits, change, dirty, warning, undo, redo, travel } = useSheetDraft("budget:" + data.core.id + ":" + month, initial,
+    saved=>typeof saved?.basis==="string" && typeof saved.resource==="string" && typeof saved.reserve==="string" &&
+      typeof saved.approved==="boolean" && Array.isArray(saved.lines) && saved.lines.every(line=>
+        typeof line?.label==="string" && Number.isFinite(line.amount) && Number.isFinite(line.quantity)));
   // The dialog stays mounted while the 009 or a sync can change this period.
   const draft = dirty ? edits : initial;
   const { resource, reserve, lines, approved } = draft;
@@ -1912,8 +1982,13 @@ function Budget({
     }
   }
   return (
-    <details className="sheet-block" open>
+    <details className="sheet-block" open onKeyDown={e=>{if(!locked&&!stale)sheetShortcut(e,travel);}}>
       <summary>Previsión de gastos e imprevistos · {month}</summary>
+      <div className="pm-bar">
+        <button type="button" disabled={locked || stale || !undo} onClick={()=>travel()}>Deshacer edición</button>
+        <button type="button" disabled={locked || stale || !redo} onClick={()=>travel(true)}>Rehacer edición</button>
+        <strong aria-live="polite">Proyección del mes · Reserva {money(Number(reserve))} · Comprometido {money(committed+totalExpenses(lines))} · Saldo {money(balance)}</strong>
+      </div>
       {!locked && <DailyHistory section={"budget:" + data.core.id + ":" + month}
         label="Previsión de gastos" snapshot={draft} title={month + " · " + lines.length + " gastos"}
         hint="Recupera los importes y las partidas del borrador. La aprobación se conserva por separado."
@@ -2074,13 +2149,24 @@ function EditAssignment({
   close: () => void;
   data: TechnicalWorkspace;
 }) {
-  const [draft, setDraft] = useState(item);
+  const initial={basis:JSON.stringify(item),notes:item.notes,hours:item.hours,hourlyPay:item.hourlyPay};
+  const {draft,change:setDraft,undo,redo,travel,warning}=useSheetDraft(
+    "assignment:"+data.core.id+":"+item.id, initial, value=>!!value && typeof value.notes==="string" &&
+    Number.isFinite(value.hours) && (value.hourlyPay===null || Number.isFinite(value.hourlyPay)) && typeof value.basis==="string");
+  const stale=draft.basis!==JSON.stringify(data.assignments.find(row=>row.id===item.id));
   const tracked =
     data.executions.some((e) => e.assignmentId === item.id) ||
     data.finance.some((f) => f.assignmentId === item.id);
   return (
-    <div className="sheet-fields sheet-edit">
+    <div className="sheet-fields sheet-edit" onKeyDown={e=>sheetShortcut(e,travel)}>
       <strong>{item.personName}</strong>
+      {stale && <p role="alert">La asignación cambió. Copia tus datos y cancela el borrador antes de volver a editar.</p>}
+      <div className="pm-bar">
+        <button type="button" disabled={!undo} onClick={()=>travel()}>Deshacer edición</button>
+        <button type="button" disabled={!redo} onClick={()=>travel(true)}>Rehacer edición</button>
+        <span>Honorarios · {draft.hourlyPay==null?"Falta tarifa":money(draft.hourlyPay*draft.hours)}</span>
+      </div>
+      {warning && <p role="alert">{warning}</p>}
       <DailyHistory section={"assignment:" + data.core.id + ":" + item.id} label="Asignación"
         title={item.personName + " · " + draft.hours + " h"}
         snapshot={{notes:draft.notes,hours:draft.hours,rate:draft.hourlyPay}}
@@ -2112,14 +2198,16 @@ function EditAssignment({
       </label>
       <button
         type="button"
-        disabled={draft.hours <= 0 || draft.hourlyPay === null || draft.hourlyPay < 0}
+          disabled={stale || draft.hours <= 0 || draft.hourlyPay === null || draft.hourlyPay < 0}
         onClick={async () => {
-          if (await save({ type: "assignment", item: draft })) close();
+          if (await save({ type: "assignment", item: {...item,notes:draft.notes,...(tracked?{}:{hours:draft.hours,hourlyPay:draft.hourlyPay})} })) {
+            setDraft(initial,true);close();
+          }
         }}
       >
         Guardar cambios
       </button>
-      <button type="button" onClick={close}>
+      <button type="button" onClick={()=>{setDraft(initial,true);close();}}>
         Cancelar
       </button>
     </div>
@@ -2161,12 +2249,20 @@ function NewActivities({
     category: "capacitacion" as NonNullable<TechnicalActivity["category"]>,
     location: data.core.sourceTechnical?.location || null,
   };
-  const { draft, change, dirty, warning } = useSheetDraft(
+  const { draft, change, dirty, warning, undo, redo, travel } = useSheetDraft(
     "work:" + data.core.id + ":" + month + ":" + orderId,
     initial,
+    saved=>Array.isArray(saved?.lines) && saved.lines.length>0 && saved.lines.length<=20 &&
+      typeof saved.standard==="string" && typeof saved.pnp==="string" &&
+      ["capacitacion","inspeccion","auditoria","reunion_coordinacion"].includes(saved.category) &&
+      (!saved.location || (Number.isFinite(saved.location.latitude) && Number.isFinite(saved.location.longitude))) &&
+      saved.lines.every(row=>row && typeof row.billable==="boolean" &&
+        [row.id,row.newActivityId,row.task,row.activity,row.person,row.day,row.time,row.rate,row.hours].every(v=>typeof v==="string") &&
+        (!row.source || typeof row.source.key==="string")),
   );
   const { lines, standard, pnp, category, location } = draft;
   const setLines = (next: WorkLine[]) => change({ ...draft, lines: next });
+  const [share,setShare]=useState("");
   const [error, setError] = useState("");
   const [showMap, setShowMap] = useState(false);
   const order = data.orders.find((o) => o.id === orderId);
@@ -2206,6 +2302,20 @@ function NewActivities({
     available != null && hours > 0 ? Math.floor(available / hours) : null,
   ].filter((value): value is number => value != null);
   const hourlyMax = ceilings.length ? Math.max(0, Math.min(...ceilings)) : null;
+  const quantity=Number(share);
+  const parts=quantity>0 && quantity<=1e8 && Number(quantity.toFixed(4))===quantity ? splitQuantity(quantity,lines.length,4) : [];
+  const cost=parts.reduce((sum,h,i)=>sum+h*Number(lines[i].rate),0);
+  function distributionWarning(values:number[]) {
+    return technicalDistributionWarning(data,month,orderId,lines.map((row,index)=>({
+      activity:row.activity,hours:values[index],
+    })));
+  }
+  const splitError= !parts.length || parts.some(h=>h<0.01) ? "Escribe al menos 0,01 h por fila, con hasta cuatro decimales en el total." :
+    remainingHours!=null && quantity>remainingHours+0.0001 ? "Supera las horas libres del proyecto." :
+    lines.some(l=>!l.person || !team.some(p=>p.facilitatorId===l.person) || !validNumber(l.rate))?"Selecciona un consultor activo y una tarifa por fila." :
+    lines.some(l=>l.source && !sourceMatches(l.source))?"El diagnóstico o la oferta cambió. Revisa la actividad de origen." :
+    lines.some(l=>Number(l.rate)>Math.min(order?.paymentCeiling??Infinity,period?.hourlyCeiling??Infinity))?"Una tarifa supera el tope." :
+    distributionWarning(parts) || (available==null?"Falta confirmar presupuesto o tarifas.":cost>available+0.01?"El reparto supera el saldo.":"");
   async function submit(planOnly: boolean) {
     setError("");
     try {
@@ -2220,10 +2330,12 @@ function NewActivities({
         throw new Error(
           "Completa actividad, fecha dentro de la vigencia y horas. Para asignar también se necesita la tarifa.",
         );
-      if (data.orders.some((o) => o.status === "active") && !order)
-        throw new Error("Selecciona la orden a la que cargarás estas horas.");
       if (remainingHours != null && hours > remainingHours + 0.0001)
         throw new Error("El reparto supera las horas disponibles del proyecto.");
+      const allocationError=distributionWarning(lines.map(row=>Number(row.hours)));
+      if(allocationError) throw new Error(allocationError);
+      if(!planOnly && lines.some(l=>Number(l.rate)>Math.min(order?.paymentCeiling??Infinity,period?.hourlyCeiling??Infinity)))
+        throw new Error("Una tarifa supera el tope de pago de la orden o del mes.");
       if (!planOnly && available != null && total > available + 0.01)
         throw new Error("El costo supera el saldo previsto del mes o del proyecto.");
       const steps: TechnicalPlanningStep[] = [];
@@ -2293,9 +2405,11 @@ function NewActivities({
     }
   }
   return (
-    <div className="sheet-block">
+    <div className="sheet-block" onKeyDown={e=>sheetShortcut(e,travel)}>
       <div className="sheet-tools">
         <h3>Distribuir actividades y horas</h3>
+        <button type="button" disabled={!undo} onClick={()=>travel()}>Deshacer edición</button>
+        <button type="button" disabled={!redo} onClick={()=>travel(true)}>Rehacer edición</button>
         <DailyHistory section={"work:" + data.core.id + ":" + month + ":" + orderId} label="Distribución de actividades"
           title={month + " · " + lines.length + " filas"} snapshot={dirty ? draft : null}
           hint="Revisa las fechas, las personas y las horas antes de guardar."
@@ -2338,6 +2452,19 @@ function NewActivities({
           Aplicar a estas filas
         </button>
       </div>
+      <div className="work-ledger" role="status">
+        <span>En borrador <b>{hours.toLocaleString("es-CO",{maximumFractionDigits:4})} h</b></span>
+        <span>Importe <b>{pending?"Por calcular":money(total)}</b></span>
+        <span>Tras asignar <b>{available!=null&&!pending?money(available-total):"Pendiente"}</b></span>
+        <span>Tope / h <b>{hourlyMax==null?"Pendiente":money(hourlyMax)}</b></span>
+      </div>
+      <details className="pm-assist">
+        <summary>Repartir horas entre estas filas</summary>
+        <label>Horas a distribuir<input type="number" min="0.01" step="0.0001" value={share} onChange={e=>setShare(e.target.value)}/></label>
+        {share && <p role="status">{splitError || "Costo "+money(cost)+" · Quedaría "+money(available!-cost)}</p>}
+        {parts.map((h,i)=><div key={lines[i].id}>{team.find(p=>p.facilitatorId===lines[i].person)?.name || "Fila "+(i+1)} · {h} h</div>)}
+        <button type="button" disabled={!!splitError} onClick={()=>{setLines(lines.map((l,i)=>({...l,hours:String(parts[i])})));setShare("");}}>Aplicar reparto al borrador</button>
+      </details>
       {warning && <p role="alert">{warning}</p>}
       <div className="sheet-tools">
         <button type="button" aria-expanded={showMap} onClick={() => setShowMap(!showMap)}>
@@ -2430,6 +2557,8 @@ function NewActivities({
                     }}
                   >
                     <option value="">Nueva actividad</option>
+                    {l.activity && !activities.some(a=>a.id===l.activity) &&
+                      <option disabled value={l.activity}>Actividad no disponible · vuelve a elegir</option>}
                     {l.source && !sourceMatches(l.source) && <option disabled value="stale">Origen modificado · vuelve a elegir</option>}
                     {activities.map((a) => (
                       <option key={a.id} value={a.id}>
@@ -2500,7 +2629,7 @@ function NewActivities({
                     aria-label="Horas"
                     type="number"
                     min="0.01"
-                    step="0.01"
+                    step="0.0001"
                     value={l.hours}
                     onChange={(e) => update(i, { hours: e.target.value })}
                   />

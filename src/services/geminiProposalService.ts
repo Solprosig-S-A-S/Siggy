@@ -4,8 +4,10 @@ import { z } from "zod";
 import { requestGemini, requestGeminiJson, GeminiRequestError, GeminiProgress } from "./geminiClient";
 import { generatedProposalSchema, normalizeProposalTimeline, proposalResponseSchema } from "./proposalStructure";
 import type { ProposalGenerationOptions, ProposalEditorTarget } from "../types/proposal";
+import { experienceGuidance } from "./experienceLibrary";
 import type { BudgetMarketReference } from "../../supabase/functions/_shared/budgetMarket.ts";
 import { assertQuoteFields } from "../../supabase/functions/_shared/inputConstraints.ts";
+import {proposalGuidance} from "./proposalStudio";
 
 export async function requestGeminiStructuredContent(systemPrompt: string, prompt: string, onProgress?: GeminiProgress): Promise<{ text: string; model: string }> {
   const result = await requestGemini({ system: systemPrompt, parts: [{ text: prompt }], schema: proposalResponseSchema }, onProgress);
@@ -88,6 +90,7 @@ export async function getBudgetMarketReferences(line: string, topic: string): Pr
 export type QuoteIdea = z.infer<typeof quoteIdeaResponse>["ideas"][number];
 
 export async function suggestQuoteIdeas(input: {
+  experienceIds?: string[];
   topic: string; participants: number; hours: number; space: string; line: string; instructions?: string; clientAmount: number | null; marketReferences?: BudgetMarketReference[];
 }): Promise<QuoteIdea[]> {
   const system = "Diseña hasta tres experiencias de SST originales, realmente distintas, adaptadas al aforo, la duración y el lugar. " +
@@ -102,12 +105,15 @@ export async function suggestQuoteIdeas(input: {
       },
     } },
   };
-  const result = quoteIdeaResponse.safeParse(await requestGeminiJson(system, [{ text: JSON.stringify(input) }], schema));
+  const { experienceIds, ...brief } = input;
+  const inspiration = experienceGuidance(input.line, experienceIds, input.topic, input.instructions);
+  const result = quoteIdeaResponse.safeParse(await requestGeminiJson(system + (inspiration ? " " + inspiration : ""), [{ text: JSON.stringify(brief) }], schema));
   if (!result.success) throw new Error("Gemini no devolvió ideas completas para revisar.");
   return result.data.ideas;
 }
 
 export async function suggestBudgetOptions(input: {
+  experienceIds?: string[];
   topic: string; participants: number; hours: number; space: string; line: string; channel: CanalCliente; clientAmount: number | null;
   examples: ReturnType<typeof budgetHistory>;
   marketReferences?: BudgetMarketReference[];
@@ -147,8 +153,10 @@ export async function suggestBudgetOptions(input: {
           tradeoff: text, assumptions: text, rows: { type: "array", minItems: 1, maxItems: 20, items: row } } },
     } },
   };
-  const suggested = readBudgetOptions(await requestGeminiJson(system, [{ text: JSON.stringify({
-    ...input, directCostLimit, optionCostLimit, markupPercent: financial.margenPorcentaje, vatPercent: financial.ivaPorcentaje,
+  const { experienceIds, ...brief } = input;
+  const inspiration = experienceGuidance(input.line, experienceIds, input.topic, input.instructions);
+  const suggested = readBudgetOptions(await requestGeminiJson(system + (inspiration ? " " + inspiration : ""), [{ text: JSON.stringify({
+    ...brief, directCostLimit, optionCostLimit, markupPercent: financial.margenPorcentaje, vatPercent: financial.ivaPorcentaje,
   }) }], schema));
   const options = input.personnelHourlyRate === undefined ? suggested : suggested.map(option => ({
     ...option, rows: option.rows.map(row => applyStaffEstimate(row, input.hours, input.personnelHourlyRate ?? null)),
@@ -222,7 +230,12 @@ export async function generateMethodologicalDraft(input: {
       ? `CONTROL ESTRICTO DE PARÁMETROS: Respeta exactamente los parámetros recibidos (temática "${input.topic || "definida en prompt"}", ${input.participants} personas, ${input.minutes} minutos exactos, espacio ${input.space}, línea ${input.line}).`
       : `MODO IA LIBRE: Si el responsable lo solicita o faltan datos (como la temática), puedes definir o ajustar 'tematica_sugerida', 'duracion_horas_sugerida', 'aforo_sugerido', 'espacio_sugerido' ("CERRADO"|"ABIERTO"|"CANCHA"|"AUDITORIO"|"MIXTO"), 'linea_sugerida' ("LUDICA"|"NO_LUDICA"|"MIXTA"), 'marco_normativo_sst' y 'requerimientos_empresa'.`;
   const system = `Redacta en español una propuesta metodológica SST formal y estructurada. ${modeGuidance} ${strictGuidance} Empieza con una propuesta de valor concreta para el cliente y explica por qué el formato responde a su contexto. Si hay una experiencia elegida, desarróllala con los recursos confirmados. Usa español natural y específico. Escribe una metodología narrativa con apertura, práctica central y cierre; describe cómo se prepara el espacio, cómo se forman los grupos, qué hace quien facilita y qué harán las personas. Da instrucciones, un ejemplo o situación realista y el resultado observable de cada fase; evita repetir el objetivo como si fuera la actividad. Ajusta la creatividad a la línea: en lúdica usa retos, estaciones o simulaciones seguras; en consultoría usa diagnósticos participativos, casos de decisión o ejercicios con entregables concretos. Indica condiciones, variantes para el espacio o participación y qué evidencias permiten evaluar el impacto. Sugiere también en 'materiales_sugeridos' los insumos y materiales pedagógicos o técnicos requeridos para la dinámica según el aforo. Aplica el enfoque y TODAS las instrucciones del responsable. Si se suministran recursos de una matriz revisada, respeta sus cantidades, grupos, turnos y perfiles. No agregues compromisos de personal, equipos ni compras sin avisar como recomendación. No inventes precios, tarifas ni costos en los textos. Los campos vacíos quedan por completar. No prometas resultados garantizados. Devuelve únicamente el JSON solicitado. Las fases deben comenzar en 0, ser consecutivas y terminar exactamente en la duración final.`;
-  const initial = await requestGeminiStructuredContent(system, JSON.stringify(input), onProgress).catch(error => {
+  const editorial=input.line==="NO_LUDICA"?"":proposalGuidance+
+    " Salvo que se solicite brevedad, desarrolla la metodología en 350 a 550 palabras y las fases con ejemplos detallados, consignas concretas y reflexión. No alargues el cronograma ni repitas la introducción.";
+  const references = experienceGuidance(input.line, input.options.experienceIds, input.topic, effectiveInstructions);
+  const request = { ...input, base: sourceMode === "catalogo_existente" ? input.base : undefined,
+    options: { ...input.options, experienceIds: undefined }, referencias: references || undefined };
+  const initial = await requestGeminiStructuredContent(system+" "+editorial, JSON.stringify(request), onProgress).catch(error => {
     if (error instanceof GeminiRequestError && error.reason === "incomplete") return null;
     throw error;
   });
@@ -244,7 +257,7 @@ export async function generateMethodologicalDraft(input: {
       : "Completando las secciones pendientes…");
     const repaired = await requestGemini({
       system: system + " Completa los campos solicitados de un borrador previo. Usa las secciones válidas como contexto y responde únicamente con los campos pendientes. Respeta el presupuesto y la duración. Sé conciso y conserva los pasos necesarios para ejecutar la actividad.",
-      parts: [{ text: JSON.stringify({ solicitud: input, seccionesValidas: preserved, camposPendientes: missing }) }],
+      parts: [{ text: JSON.stringify({ solicitud: request, seccionesValidas: preserved, camposPendientes: missing }) }],
       schema: repairSchema,
     }).catch(error => {
       if (error instanceof GeminiRequestError && error.reason === "incomplete") throw new IncompleteProposalError(missing);

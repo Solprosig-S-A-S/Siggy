@@ -31,6 +31,7 @@ export interface ProposalGenerationOptions {
   sourceMode?: ProposalSourceMode;
   strictness?: ProposalStrictness;
   baseDinamicaId?: string;
+  experienceIds?: string[];
   currentDraft?: {
     title: string;
     objective: string;

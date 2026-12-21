@@ -11,6 +11,7 @@ export interface TechnicalProjectDestination {
 }
 
 interface PendingItem extends TechnicalProjectDestination {
+  moduleId?: string;
   key: string;
   title: string;
   tone: "warning" | "danger";
@@ -52,10 +53,16 @@ function projectPending(data: TechnicalWorkspace, actor: TechnicalActor): Pendin
     }
   }
   for (const alert of technicalAlerts(data)) {
-    if (alert.section === "execution") continue;
+    const automation=alert.id.startsWith("automation-");
+    if (automation && !manage) continue;
+    if (alert.section === "execution" && !automation) continue;
+    if (automation && alert.section.startsWith("module-")) {
+      entries.set(alert.id,{key:alert.id,title:alert.title,tone:alert.tone,section:"overview",moduleId:alert.section});
+      continue;
+    }
     if (!manage && (["orders", "finance", "budget"].includes(alert.section) || alert.id === "rates-pending")) continue;
     const section = alert.section as TechnicalSection;
-    const recordId = ["documents", "issues", "orders", "reports"].includes(section) && !alert.id.startsWith("expected-") ? alert.id : undefined;
+    const recordId = !automation && ["documents", "issues", "orders", "reports"].includes(section) && !alert.id.startsWith("expected-") ? alert.id : undefined;
     const existing = entries.get(`${section}:${alert.id}`);
     if (existing) existing.tone = alert.tone;
     else add(section, alert.id, alert.title, recordId, alert.tone);
@@ -78,20 +85,22 @@ function projectPending(data: TechnicalWorkspace, actor: TechnicalActor): Pendin
   return [...entries.values()].sort((a, b) => Number(b.tone === "danger") - Number(a.tone === "danger"));
 }
 
-export function TechnicalProjectPending({ data, actor, busy, onOpen }: {
+export function TechnicalProjectPending({ data, actor, busy, onOpen, onModule }: {
   data: TechnicalWorkspace;
   actor: TechnicalActor;
   busy: boolean;
   onOpen: (destination: TechnicalProjectDestination) => void;
+  onModule?: (id:string) => void;
 }) {
   if (data.state === "closed") return null;
   const items = projectPending(data, actor);
   const renderItem = (item: PendingItem) => (
     <li key={item.key}>
-      <button type="button" className="technical-alert" data-tone={item.tone} disabled={busy} onClick={() => onOpen(item)}>
+      {item.moduleId && !onModule ? <span>{item.title} · Consulta el cuadro en Planeación por cliente.</span> :
+      <button type="button" className="technical-alert" data-tone={item.tone} disabled={busy} onClick={() => item.moduleId ? onModule?.(item.moduleId) : onOpen(item)}>
         {item.title}
-        <span>Ir {item.recordId ? "al registro" : "a la sección"} →</span>
-      </button>
+        <span>Ir {item.moduleId ? "al cuadro" : item.recordId ? "al registro" : "a la sección"} →</span>
+      </button>}
     </li>
   );
   return (

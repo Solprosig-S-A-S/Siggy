@@ -33,6 +33,11 @@ module.exports = async function checkProjectData({ load, data, apply, actor }) {
   assert.equal(input.horasMesOperativa, 2.75);
   assert.equal(input.utilidadPct, 0);
   const model = forms.calculateGpsFor009FinancialControl(input, pass);
+  const halfCent = { ...pass, base:100002.2, withholding_pct:2.5, resource:97502.14 };
+  assert.equal(forms.calculateGpsFor009FinancialControl(input,forms.authorizedBudget(halfCent)).valorRetencion,2500.06);
+  assert.throws(() => forms.authorizedBudget({...halfCent,resource:97502.15}),/ficha financiera/);
+  assert.equal(forms.calculateGpsFor009FinancialControl({...input,valorAntesIva:100002.2},null,2.5).valorIva,2500.06);
+  assert.equal(forms.calculateGpsFor009FinancialControl({...input,imprevistoPct:2.5},{...pass,resource:100002.2}).valorImprevisto,2500.06);
   assert.equal(model.valorIva, 62500);
   assert.equal(model.ivaPct, 5);
   assert.equal(model.valorRetencion, 50000);
@@ -185,6 +190,17 @@ module.exports = async function checkProjectData({ load, data, apply, actor }) {
     {...acceptedExecution,id:crypto.randomUUID(),assignmentId:creditorB.id,recognizedHours:3}],finance:[
     {id:crypto.randomUUID(),type:"consultant_payment",status:"paid",assignmentId:creditorA.id,amount:500}]};
   assert.equal(domain.technicalSummary(accounting).consultantPendingPay,300,"Overpaying one consultant does not settle another consultant's recognized work");
+  const samePerson = {...accounting,assignments:[{...creditorA,hours:2},{...creditorB,hours:3,facilitatorId:creditorA.facilitatorId}]};
+  const [balance] = domain.technicalConsultantEconomics(samePerson);
+  assert.equal(balance.paidAmount,500);
+  assert.equal(balance.pendingRecognizedPay,300,"A payment on one assignment cannot settle another assignment of the same person");
+  assert.equal(balance.pendingPlannedPay,300);
+  assert.equal(balance.paidAboveRecognized,300);
+  assert.equal(domain.technicalSummary(samePerson).paidAboveRecognized,300);
+  assert.equal(domain.technicalSummary(samePerson).consultantPendingPay,300);
+  const installment = {...samePerson.finance[0],id:crypto.randomUUID(),assignmentId:creditorB.id,amount:80};
+  assert.equal(domain.technicalSummary({...samePerson,finance:[...samePerson.finance,installment,
+    {...installment,id:crypto.randomUUID(),amount:30},{...installment,id:crypto.randomUUID(),status:"cancelled"}]}).consultantPendingPay,190);
   const legacyPayment = {...accounting.finance[0],id:crypto.randomUUID(),assignmentId:null,amount:400};
   const historicalPayments = {...accounting,finance:[...accounting.finance,legacyPayment]};
   assert.equal(domain.technicalSummary(historicalPayments).consultantPendingPay,300);

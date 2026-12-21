@@ -64,6 +64,7 @@ export {
   technicalMovementWarning,
   technicalActivityDateRange,
   technicalOrderControl,
+  technicalDistributionWarning,
   technicalAssignmentOrder,
   technicalReportTeam,
   weeklyVisits,
@@ -170,6 +171,24 @@ async function request<T>(body: Record<string, unknown>): Promise<T> {
   }
   if (data?.message) throw new Error(data.message);
   return data as T;
+}
+export type ActivePosition={name:string;module:string;row:string;field:string};
+export async function readActiveCells(workspaceId:string,cell:{moduleId:string;rowId:string;fieldId:string}|null){
+  if(technicalSimulation||!isLiveSupabaseConfigured())return [];
+  const guard=captureAccountGuard();
+  const result=await request<{cells:ActivePosition[]}>({action:"active_cells",workspaceId,
+    moduleId:cell?.moduleId,rowId:cell?.rowId,fieldId:cell?.fieldId});
+  guard();
+  return result.cells;
+}
+export async function readCellActivity(workspaceId:string,moduleId:string,rowId:string,fieldId:string) {
+  if (technicalSimulation) return [];
+  const guard=captureAccountGuard();
+  const result=await request<{entries:{actor:string;at:number;revision:number}[]}>({
+    action:"cell_activity",workspaceId,moduleId,rowId,fieldId,
+  });
+  guard();
+  return result.entries;
 }
 export async function readModuleHistory(workspaceId: string, entry?: string) {
   if (technicalSimulation) return [];

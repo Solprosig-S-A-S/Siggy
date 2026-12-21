@@ -7,7 +7,9 @@ export function SheetDialog({
   children,
   busy,
   onDismiss,
+  allowDismiss,
   trigger,
+  distribute,
   wide,
   showError,
   headerDetail,
@@ -16,7 +18,9 @@ export function SheetDialog({
   children: React.ReactNode;
   busy?: boolean;
   onDismiss?: () => void;
+  allowDismiss?: () => boolean;
   trigger?: string;
+  distribute?:boolean;
   wide?: boolean;
   showError?: boolean;
   headerDetail?: React.ReactNode;
@@ -32,7 +36,7 @@ export function SheetDialog({
   return (
     <>
       {trigger && (
-        <button type="button" aria-haspopup="dialog" onClick={() => ref.current?.showModal()}>
+        <button type="button" data-distribute={distribute||undefined} aria-haspopup="dialog" onClick={() => ref.current?.showModal()}>
           {trigger}
         </button>
       )}
@@ -45,7 +49,7 @@ export function SheetDialog({
         }}
         onCancel={(event) => {
           event.stopPropagation();
-          if (busy) event.preventDefault();
+          if (busy || allowDismiss?.()===false) event.preventDefault();
           else onDismiss?.();
         }}
       >
@@ -55,6 +59,7 @@ export function SheetDialog({
             type="button"
             disabled={busy}
             onClick={() => {
+              if (allowDismiss?.()===false) return;
               ref.current?.close();
               onDismiss?.();
             }}

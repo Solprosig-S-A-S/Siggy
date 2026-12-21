@@ -101,6 +101,9 @@ module.exports = async function checkTechnicalExports({ load, data, apply, actor
     fs.writeFileSync(path.join(output, "pass-009.xlsx"), passBytes);
     const zip = readStoredZip(passBytes);
     const xml = zip.get("xl/worksheets/sheet1.xml");
+    const consultants = zip.get("xl/worksheets/sheet2.xml");
+    assert.ok(consultants.includes("PAGADO SOBRE LO APROBADO POR ASIGNACIÓN"));
+    assert.match(consultants, /r="I3" s="0"><v>\d/);
     for (const [address, expected] of [["B3",1250000], ["B5",62500], ["B7",4], ["B14",1000000], ["B24",8]]) {
       assert.ok(xml.includes(`r="${address}" s="0"><v>${expected}</v>`));
     }

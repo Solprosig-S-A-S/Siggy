@@ -1,5 +1,7 @@
 import { requestGemini } from "./geminiClient";
+import { experienceGuidance } from "./experienceLibrary";
 import { requestGeminiStructuredContent } from "./geminiProposalService";
+import {proposalGuidance} from "./proposalStudio";
 // ========================================================================================
 // SIGGY SST ENTERPRISE v4.5 — MOTOR COGNITIVO MULTI-AGENTE REAL (GOOGLE GEMINI)
 // ========================================================================================
@@ -370,7 +372,7 @@ export async function runMultiAgentCognitivePipeline(params: {
     params.generationOptions?.sourceMode === "catalogo_existente" &&
     params.generationOptions.baseDinamicaId
       ? params.bancoRag.find(
-          (d) => d.id === params.generationOptions?.baseDinamicaId,
+          (d) => d.id === params.generationOptions?.baseDinamicaId && (lineaMisional === "MIXTA" || d.linea === lineaMisional),
         )
       : undefined;
 
@@ -498,7 +500,7 @@ export async function runMultiAgentCognitivePipeline(params: {
               .join("\n")
           : "";
 
-      const knowledgeDocs = getLocalKnowledgeBase();
+      const knowledgeDocs = params.tipoActividad === "NO_LUDICA" ? getLocalKnowledgeBase() : [];
       const knowledgeContext =
         knowledgeDocs.length > 0
           ? `\nARCHIVOS DE EJEMPLO DE LA EMPRESA (APRENDE ESTE VOCABULARIO Y ESTRUCTURA):\n` +
@@ -561,9 +563,12 @@ Responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
 - Modo de origen: ${sourceMode} · Control: ${strictness}
 - Instrucciones y preferencias del responsable: ${JSON.stringify(params.generationOptions?.instructions ?? "Sin instrucciones adicionales")}
 ${sourceMode === "catalogo_existente" ? `- Base RAG seleccionada: ${bestCandidate.titulo} (${bestCandidate.descripcion_metodologica})` : ""}
+${experienceGuidance(params.tipoActividad, params.generationOptions?.experienceIds, params.tematicaSst, params.generationOptions?.instructions)}
 ${fewShotContext}${knowledgeContext}`;
 
-      const { text: textOut, model } = await requestGeminiStructuredContent(systemPrompt, userPrompt, params.onGenerationProgress);
+      const editorial=params.tipoActividad==="NO_LUDICA"?"":proposalGuidance+
+        " Salvo petición de brevedad, desarrolla la metodología en 350 a 550 palabras, con consignas precisas y un ejemplo de decisión por actividad.";
+      const { text: textOut, model } = await requestGeminiStructuredContent(systemPrompt+" "+editorial, userPrompt, params.onGenerationProgress);
       liveModel = model;
 
       if (textOut) {

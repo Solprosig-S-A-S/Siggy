@@ -42,7 +42,7 @@ import {
   PaqueteAuditoriaSuraRecord,
   ZonaTransporte,
 } from "../types/enterprise";
-import { BANCO_RAG_SEED } from "../data/catalogSeed";
+import { BANCO_RAG_SEED, refreshCatalogReferences } from "../data/catalogSeed";
 import { generateRealOrDeterministicEmbedding768 } from "./geminiMultiAgentEngine";
 
 export type { CotizacionGuardadaRecord, OrdenLogisticaRecord, PaqueteAuditoriaSuraRecord };
@@ -280,7 +280,7 @@ export const SupabaseEnterpriseRepository = {
     const localState = {
       bancoRag: (() => {
         const stored = readLocal<DinamicaRagItem[]>(STORAGE_KEYS.BANCO_RAG, []);
-        return stored && stored.length > 0 ? stored : BANCO_RAG_SEED;
+        return stored && stored.length > 0 ? refreshCatalogReferences(stored) : BANCO_RAG_SEED;
       })(),
       facilitadores: readLocal<FacilitadorConPila[]>(STORAGE_KEYS.FACILITADORES, []),
       zonasTransporte: readLocal<ZonaTransporte[]>(STORAGE_KEYS.ZONAS, []).filter(row => !isDemoRecord(row)),
@@ -409,7 +409,7 @@ export const SupabaseEnterpriseRepository = {
       }
       const state = {
         ...localState,
-        bancoRag: merge(localState.bancoRag, [...dynamics, ...technical]),
+        bancoRag: merge(localState.bancoRag, [...refreshCatalogReferences(dynamics), ...technical]),
         facilitadores: merge(localState.facilitadores, people),
         zonasTransporte: merge(localState.zonasTransporte, actual(zonasRes)),
         catalogoInsumos: merge(localState.catalogoInsumos, actual(insumosRes)),
@@ -1073,7 +1073,11 @@ export const SupabaseEnterpriseRepository = {
     if (!catalogo.length) throw new Error("El catálogo está vacío. Añade una ficha antes de reindexar.");
     let confirmed = 0;
     let lastSource: "GEMINI_API_EMBEDDINGS" | "LOCAL_NGRAM_768" = "LOCAL_NGRAM_768";
-    for (const item of catalogo) {
+    // La biblioteca histórica no es una oferta operativa para publicar.
+    const indexable = catalogo.filter(item => !BANCO_RAG_SEED.some(seed => seed.id === item.id ||
+      (seed.codigo_dinamica === item.codigo_dinamica && !item.duracion_sugerida_min)));
+    if (!indexable.length) throw new Error("Solo hay referencias históricas. Crea una ficha operativa para indexarla.");
+    for (const item of indexable) {
       const emb = await generateRealOrDeterministicEmbedding768(
         `${item.titulo} | ${item.tematica_sst} | ${item.espacio_requerido} | ${item.descripcion_metodologica} | ${item.objetivo_pedagogico}`,
       );

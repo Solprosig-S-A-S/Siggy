@@ -44,6 +44,8 @@ const uuid = () => crypto.randomUUID();
         billingSql.indexOf("CREATE INDEX"),
       ),
     );
+    const startNotifications=billingSql.indexOf("CREATE TABLE IF NOT EXISTS public.notificaciones_facilitador");
+    await db.exec(billingSql.slice(startNotifications,billingSql.indexOf("CREATE INDEX",startNotifications)));
     const inventorySql = fs.readFileSync(
       "supabase/migrations/20261106000001_inventario_tecnologico_custodia.sql",
       "utf8",
@@ -96,6 +98,7 @@ const uuid = () => crypto.randomUUID();
     `);
     await db.exec(fs.readFileSync("supabase/migrations/20261130000002_quotation_versions.sql", "utf8"));
     await db.exec(fs.readFileSync("supabase/migrations/20261130000003_quotation_acceptance.sql", "utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261219000004_customer_inquiries.sql", "utf8"));
     await db.exec("CREATE TRIGGER sync_calendar_location_to_quotation AFTER INSERT OR UPDATE OF activity_location ON public.calendar_events FOR EACH ROW EXECUTE FUNCTION public.sync_calendar_location_to_quotation()");
     await db.exec(fs.readFileSync("supabase/migrations/20261201000001_quotation_logistics.sql", "utf8"));
     await db.exec(fs.readFileSync("supabase/migrations/20261201000003_quotation_logistics_mail.sql", "utf8"));
@@ -109,6 +112,7 @@ const uuid = () => crypto.randomUUID();
       $$;
     `);
     await db.exec(fs.readFileSync("supabase/migrations/20261201000008_delete_quotation_drafts.sql", "utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261219000006_commercial_followups.sql", "utf8"));
     await db.exec(fs.readFileSync("supabase/migrations/20261201000010_billing_scan.sql", "utf8"));
     await db.exec(`CREATE TABLE public.activity_scheduling_requests(
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), quote_code text UNIQUE NOT NULL,
@@ -151,12 +155,32 @@ const uuid = () => crypto.randomUUID();
     await db.exec("ALTER TABLE public.cuentas_cobro_facilitadores ADD COLUMN archivos_purgados boolean NOT NULL DEFAULT false, ADD COLUMN fecha_purga timestamptz");
     await db.exec(fs.readFileSync("supabase/migrations/20261218000002_billing_daily_recovery.sql","utf8"));
     await db.exec(fs.readFileSync("supabase/migrations/20261218000003_billing_calendar_overlap.sql","utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261219000001_billing_review_version.sql","utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261221000002_field_visits.sql","utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261221000003_transport_approval.sql","utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261221000005_field_coordination.sql","utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261221000006_field_control.sql","utf8"));
     await db.exec(`INSERT INTO public.cuentas_cobro_facilitadores(id,numero_consecutivo,facilitador_id,periodo_mes_anio,
       estado,total_liquidado,creado_en,soporte_cuenta_cobro_url,soporte_pila_url,archivos_adjuntos)
       VALUES ('daily','daily','demo','2025-01','PAGADA',350,now()-interval '100 days','ref','pila','["file"]'),
-        ('not-paid','not-paid','demo','2025-01','APROBADA',350,now()-interval '100 days','ref','pila','[]')`);
+        ('not-paid','not-paid','demo','2025-01','RADICADA',350,now()-interval '100 days','ref','pila','[]')`);
     const retention = (action,copy=null) => db.query("SELECT public.billing_retention_today($1,90,$2) result",[action,copy]).then(r=>r.rows[0].result);
     await session(admin,"authenticated");
+    const currentVersion = async () => (await db.query(
+      "SELECT actualizado_en::text AS stamp FROM public.cuentas_cobro_facilitadores WHERE id='not-paid'"
+    )).rows[0].stamp;
+    const seenVersion = await currentVersion();
+    await db.query("UPDATE public.cuentas_cobro_facilitadores SET soporte_pila_url='other',actualizado_en=$1 WHERE id='not-paid'",[seenVersion]);
+    const approveVersion = version => db.query(
+      "UPDATE public.cuentas_cobro_facilitadores SET estado='APROBADA' WHERE id='not-paid' AND actualizado_en=$1 RETURNING id",
+      [version]);
+    const staleReview = await approveVersion(seenVersion);
+    assert.equal(staleReview.rows.length,0,"A changed support invalidates a pending review even with the same total");
+    const newVersion = await currentVersion();
+    assert.notEqual(newVersion,seenVersion);
+    assert.equal((await approveVersion(newVersion)).rows.length,1,"The refreshed review succeeds");
+    assert.equal((await approveVersion(newVersion)).rows.length,0,"The same review cannot be committed twice");
+    console.log("OK: cambio de soporte, aprobación con versión actual y bloqueo del segundo intento.");
     assert.equal((await retention("simulate")).cuentas_afectadas,1);
     assert.deepEqual(await retention("list"),[]);
     assert.equal((await retention("purge")).cuentas_afectadas,1);
@@ -321,7 +345,36 @@ const uuid = () => crypto.randomUUID();
     assert.equal(restored[0].module.id,moduleId);
     assert.ok(!JSON.stringify(restored).includes("excluded"));
     assert.equal((await db.query("SELECT has_function_privilege('authenticated','public.technical_module_history(uuid,uuid,bigint,uuid)','EXECUTE') ok")).rows[0].ok,false);
+    const rowId=uuid(), fieldId=uuid();
+    const cellLog = user=>db.query("SELECT technical_cell_activity($1,$2,$3,$4,$5) as items",
+      [project,user,moduleId,rowId,fieldId]).then(r=>r.rows[0].items);
+    const cellPayload = (raw,restricted=false)=>JSON.stringify({...data,projectData:{modules:[
+      {id:moduleId,title:"Prueba",restricted,fields:[{id:fieldId}],rows:[{id:rowId,cells:{[fieldId]:raw}}]}]},
+      history:[{actorId:admin,itemId:moduleId,actor:"Autor de prueba"}]});
+    await db.query("UPDATE technical_workspaces SET payload=$2::jsonb WHERE id=$1",[project,cellPayload("Privado")]);
+    for(const [rev,raw,age] of [[120,"Previo",0],[121,"Privado",0],[122,"Anterior",24]])
+      await db.query("INSERT INTO technical_workflow_audit (workspace_id,revision,actor_id,actions,previous_payload,payload,recorded_at) VALUES ($1,$2,$3,'[]',$4::jsonb,$5::jsonb,statement_timestamp()-$6::interval)",
+        [project,rev,admin,cellPayload(raw),cellPayload("Privado"),age+" hours"]);
+    const events=await cellLog(tech);
+    const presence=user=>db.query("SELECT technical_active_cells($1,$2,$3,$4,$5) AS cells",[user,project,moduleId,rowId,fieldId]).then(r=>r.rows[0].cells);
+    assert.deepEqual(await presence(admin),[]);
+    const peers=await presence(tech);
+    assert.equal(peers.length,1);
+    assert.deepEqual(Object.keys(peers[0]).sort(),["field","module","name","row"]);
+    assert.equal(events.length,1);
+    assert.equal(events[0].actor,"Autor de prueba");
+    assert.deepEqual(Object.keys(events[0]).sort(),["actor","at","revision"]);
+    await db.query("UPDATE technical_workspaces SET payload=$2::jsonb WHERE id=$1",[project,cellPayload("Privado",true)]);
+    assert.deepEqual(await cellLog(tech),[]);
+    assert.deepEqual(await presence(tech),[]);
+    assert.deepEqual(await presence(admin),[]);
+    await db.exec("SAVEPOINT blocked_presence");
+    await assert.rejects(presence(worker),/Presencia no disponible/);
+    await db.exec("ROLLBACK TO blocked_presence");
+    assert.equal((await cellLog(admin))[0].actor,"Tú");
     await db.exec("SAVEPOINT blocked_history");
+    await assert.rejects(cellLog(worker),/Historial no disponible/);
+    await db.exec("ROLLBACK TO blocked_history");
     await assert.rejects(recovery(worker),/Historial no disponible/);
     await db.exec("ROLLBACK TO blocked_history; ROLLBACK");
     console.log("OK: historial diario por usuario, día, perfil y módulo sin exponer la auditoría.");
@@ -611,6 +664,12 @@ const uuid = () => crypto.randomUUID();
     const companyReview = await rpc("quotation_link_access", [links[0].hash, false]);
     const arlReview = await rpc("quotation_link_access", [links[1].hash, false]);
     assert.equal(companyReview.accepted, false);
+    const inquiry=[links[0].hash,"Consulta","Revisar la fecha de la actividad"];
+    const ticket=await rpc("submit_customer_inquiry",inquiry);
+    assert.ok(ticket);
+    assert.equal(await rpc("submit_customer_inquiry",inquiry),ticket);
+    assert.equal(await rpc("submit_customer_inquiry",[links[0].hash,"Otro","No permitido"]),null);
+    assert.equal((await db.query("select has_function_privilege('authenticated','public.submit_customer_inquiry(text,text,text)','execute') as allowed")).rows[0].allowed,false);
     assert.equal(companyReview.technical, originalPdfs.technical);
     assert.equal(companyReview.economic, null);
     assert.equal(arlReview.technical, null);
@@ -625,9 +684,26 @@ const uuid = () => crypto.randomUUID();
     assert.equal((await db.query("SELECT id FROM public.query_technical_collection($1,'entries') WHERE id=$2", [tech, dual])).rows.length, 0);
     await session(worker, "authenticated");
     await assert.rejects(rpc("record_quotation_acceptance", ["DUAL", "arl", "Orden 100"]), /Acceso denegado/);
+    assert.equal((await db.query("select * from public.list_customer_inquiries()")).rows.length,0);
+    await assert.rejects(rpc("resolve_customer_inquiry",[ticket,true]),/Acceso denegado/);
+    const contact=["DUAL",0,"En conversación","Nota de prueba","2026-12-19"];
+    await assert.rejects(rpc("add_commercial_followup",contact),/Acceso denegado/);
     await session(admin, "authenticated");
+    assert.equal((await db.query("select * from public.list_customer_inquiries()")).rows[0].recipient,"empresa");
+    assert.equal(await rpc("resolve_customer_inquiry",[ticket,true]),true);
+    assert.equal(await rpc("resolve_customer_inquiry",[ticket,true]),false);
+    assert.equal(await rpc("resolve_customer_inquiry",[ticket,false]),true);
+    assert.equal(await rpc("add_commercial_followup",contact),1);
+    await assert.rejects(rpc("add_commercial_followup",contact),/seguimiento cambió/);
+    assert.equal((await db.query("select * from public.commercial_activity()")).rows[0].note,contact[3]);
+    assert.equal((await db.query("select accepted from public.commercial_dispatch_state() where code='DUAL'")).rows[0].accepted,false);
+    await session(worker,"authenticated");
+    assert.equal((await db.query("select * from public.commercial_activity()")).rows.length,0);
+    assert.equal((await db.query("select * from public.commercial_dispatch_state()")).rows.length,0);
+    await session(admin,"authenticated");
     await assert.rejects(rpc("record_quotation_acceptance", ["DUAL", "arl", " "]), /referencia/);
     await rpc("record_quotation_acceptance", ["DUAL", "arl", "Orden 100"]);
+    assert.equal((await db.query("select accepted from public.commercial_dispatch_state() where code='DUAL'")).rows[0].accepted,true);
     assert.equal(await rpc("quotation_accepted", [dual]), true);
     const acceptedRequest = (await db.query("SELECT * FROM public.activity_scheduling_requests WHERE quote_code='DUAL'")).rows;
     assert.equal(acceptedRequest.length, 0, "An already scheduled quote must not reappear as pending");
@@ -646,6 +722,7 @@ const uuid = () => crypto.randomUUID();
     assert.deepEqual(recorded.responses.map(x => x.method).sort(), ["enlace", "interno"]);
     await assert.rejects(rpcVersion("DUAL"), /ya tiene una versión aceptada/);
     await db.query("UPDATE public.quotation_acceptance_links SET expires_at=now()-interval '1 minute' WHERE quote_id=$1", [dual]);
+    assert.equal(await rpc("submit_customer_inquiry",inquiry),null);
     assert.equal(await rpc("quotation_link_access", [links[0].hash, false]), null);
 
     await db.exec("BEGIN");

@@ -1,16 +1,19 @@
 import React, { useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { applyCellAction, cellActions, moduleCell, operations, type CellAction, type ModuleCell } from "../../services/moduleCells";
 import { isNumericField, type calculateModule, type ModuleRow, type TechnicalModule } from "../../../supabase/functions/_shared/technicalModules";
-import { address, displayFormula, linkedModules, writable } from "../../services/moduleCellFormula";
+import { address, displayFormula, linkedModules, writable,referenceName } from "../../services/moduleCellFormula";
 import { CellFormulaEditor } from "./CellFormulaEditor";
 import { SheetDialog } from "../SheetDialog";
 import "./ModuleCellMenu.css";
 import "./CellSelection.css";
+import { affectedResults } from "../../services/sheetTools";
+import {readActiveCells,type ActivePosition} from "../../services/technicalWorkflowService";
+import {technicalSimulation} from "../../lib/technicalSimulationMode";
 
 type Selection = { source: ModuleCell; target?: ModuleCell; dragging: boolean } | null;
 type ActiveCell = {
   moduleId: string; rowId: string; fieldId: string;
-  code: string; label: string; title: string; formula?: string;
+  code: string; label: string; title: string; formula?: string; inputs?:string;
 };
 
 function identify(model: TechnicalModule, i: number, j: number, modules: TechnicalModule[]): ActiveCell {
@@ -20,11 +23,14 @@ function identify(model: TechnicalModule, i: number, j: number, modules: Technic
     moduleId: model.id, rowId: row.id, fieldId: field.id,
     code: address(i,j), label: (field.name || "Columna " + (j+1)) + " · fila " + (i+1),
     title: model.title || "Módulo nuevo",
+    inputs:formula?.refs.map(ref=>referenceName(ref,linkedModules(model,modules))).join(", "),
     formula: formula ? displayFormula(formula, linkedModules(model,modules)) : field.formula,
   };
 }
 
 const CellContext = React.createContext<{
+  peers:ActivePosition[];unavailable:boolean;
+  picks:ActiveCell[];pick:React.Dispatch<React.SetStateAction<ActiveCell[]>>;editors:Map<string,()=>void>;
   selection: Selection;
   select: React.Dispatch<React.SetStateAction<Selection>>;
   current: ActiveCell | null;
@@ -32,9 +38,47 @@ const CellContext = React.createContext<{
 } | null>(null);
 
 // One scope per open project, and a separate one inside each modal editor.
-export function ModuleCellScope({ children }: { children: React.ReactNode }) {
+export function ModuleCellScope({ children,project }: { children: React.ReactNode;project?:string }) {
   const [selection, select] = useState<Selection>(null);
   const [current, setCurrent] = useState<ActiveCell | null>(null);
+  const [picks,pick]=useState<ActiveCell[]>([]);
+  const [editors]=useState(()=>new Map<string,()=>void>());
+  const [peers,positions]=useState<ActivePosition[]>([]);
+  const [unavailable,offline]=useState(false);
+  const pointer=React.useRef(current);
+  pointer.current=current;
+  useEffect(()=>{
+    if(!project)return;
+    let live=true,busy=false;
+    const channel=technicalSimulation&&typeof BroadcastChannel!=="undefined"?new BroadcastChannel("technical-simulator-"+project):null;
+    const tab=crypto.randomUUID();
+    const seen=new Map<string,{at:number;cell:ActivePosition}>();
+    if(channel)channel.onmessage=({data})=>{
+      if(data?.tab && data.tab!==tab && typeof data.cell?.module==="string"){
+        seen.set(data.tab,{at:Date.now(),cell:{...data.cell,name:"Otra pestaña"}});
+        positions([...seen.values()].map(v=>v.cell));
+      }
+    };
+    const beat=async()=>{
+      if(!live||busy||document.hidden)return;
+      busy=true;
+      try{
+        const cell=pointer.current;
+        if(channel){
+          if(cell)channel.postMessage({tab,cell:{module:cell.moduleId,row:cell.rowId,field:cell.fieldId}});
+          for(const [id,v] of seen)if(Date.now()-v.at>11000)seen.delete(id);
+          positions([...seen.values()].map(v=>v.cell));
+        }else{
+          const list=await readActiveCells(project,cell);
+          if(live){positions(list);offline(false);}
+        }
+      }catch{if(live){positions([]);offline(true);}}
+      finally{busy=false;}
+    };
+    void beat();
+    const timer=setInterval(beat,channel?2500:6000);
+    return ()=>{live=false;clearInterval(timer);channel?.close();};
+  },[project]);
   useEffect(() => {
     if (!selection || selection.target || selection.dragging) return;
     function escape(e: KeyboardEvent) {
@@ -47,11 +91,11 @@ export function ModuleCellScope({ children }: { children: React.ReactNode }) {
     document.addEventListener("keydown", escape, true);
     return () => document.removeEventListener("keydown", escape, true);
   }, [selection]);
-  return <CellContext.Provider value={{ selection, select, current, setCurrent }}>{children}</CellContext.Provider>;
+  return <CellContext.Provider value={{ selection, select, current, setCurrent,picks,pick,editors,peers,unavailable }}>{children}</CellContext.Provider>;
 }
 
 export function CellSelectionBar() {
-  const { current, selection } = useContext(CellContext)!;
+  const { current, selection,picks,pick,editors,peers,unavailable } = useContext(CellContext)!;
   const from = selection?.source;
   const isSource = from && current?.moduleId === from.model.id && current.code === address(from.row,from.column);
   return <div className="pm-active-bar" role="status" aria-label="Celda seleccionada" aria-atomic="true">
@@ -61,15 +105,24 @@ export function CellSelectionBar() {
       <strong title={current.label}>{current.label}</strong>
       <span className="pm-active-module" title={current.title}>{current.title}</span>
       {current.formula && <code title={current.formula}>ƒx {current.formula}</code>}
+      {current.inputs&&<small title={current.inputs}>{current.inputs.slice(0,34)}{current.inputs.length>34?"…":""} → {current.code}</small>}
+      <button type="button" title="Ctrl + clic para elegir entradas separadas" onClick={()=>editors.get(current.moduleId)?.()}>ƒx Editar operación</button>
+      {!!picks.length&&<button type="button" onClick={()=>pick([])}>Limpiar {picks.length} entradas</button>}
     </> : <small>Selecciona una celda para ver su referencia y su nombre.</small>}
+    {unavailable&&<small>Presencia sin conexión</small>}
+    {peers.map((p,i)=><span key={i} style={{borderBottom:"3px solid "+peerColor(i)}}>{p.name}{p.module===current?.moduleId&&p.row===current.rowId&&p.field===current.fieldId?" · misma celda":""}</span>)}
   </div>;
 }
-
+const peerColor=(index:number)=>["#ae4092","#c45b1d","#3254bc","#098570"][index%4];
 const transferType = "application/x-siggy-module-cell";
 
 export function useModuleCells(model: TechnicalModule, modules: TechnicalModule[], locked: boolean,
-  values: ReturnType<typeof calculateModule>["values"] | undefined, replace: (rows: ModuleRow[]) => void) {
-  const { selection, select, current, setCurrent } = useContext(CellContext)!;
+  values: ReturnType<typeof calculateModule>["values"] | undefined, replace: (rows: ModuleRow[]) => void,
+  distribute:(source:ModuleCell,dest:ModuleCell)=>void) {
+  const { selection, select, current, setCurrent,picks,pick:toggle,editors,peers } = useContext(CellContext)!;
+  const matches=(p:ActiveCell,i:number,j:number)=>p.moduleId===model.id&&p.rowId===model.rows[i].id&&p.fieldId===model.fields[j].id;
+  const tables=linkedModules(model,modules);
+  const names=picks.map(p=>referenceName({row:p.rowId,field:p.fieldId,module:p.moduleId===model.id?undefined:p.moduleId},tables));
   const source = selection?.source;
   const target = selection?.target;
   const enabled = !locked && !!values;
@@ -97,7 +150,9 @@ export function useModuleCells(model: TechnicalModule, modules: TechnicalModule[
 
   function cell(i: number, j: number, label: string) {
     const focus = () => activate(i,j);
-    const track = { onFocusCapture: focus, onPointerDownCapture: focus, onClick: focus };
+    const peer=peers.findIndex(p=>p.module===model.id&&p.row===model.rows[i].id&&p.field===model.fields[j].id);
+    const track = { onFocusCapture: focus, onPointerDownCapture: focus, onClick: focus,
+      "data-peer":peer>=0?peer%4:undefined };
     if (!enabled) return { attrs:track };
     const active = source?.model === model && source.row === i && source.column === j;
     const pick = () => moduleCell(model, i, j, values!);
@@ -108,6 +163,7 @@ export function useModuleCells(model: TechnicalModule, modules: TechnicalModule[
     }
     const attrs: React.TdHTMLAttributes<HTMLTableCellElement> = {
       ...track,
+      "aria-selected":picks.some(p=>matches(p,i,j)),
       onDragEnter() { if (selection?.dragging) focus(); },
       onDragOver(e) {
         if (!selection?.dragging || !e.dataTransfer.types.includes(transferType)) return;
@@ -128,6 +184,11 @@ export function useModuleCells(model: TechnicalModule, modules: TechnicalModule[
       },
       onMouseDown(e) { if (source && !target && !active) e.preventDefault(); },
       onClickCapture(e) {
+        if((e.ctrlKey||e.metaKey)&&isNumericField(model.fields[j])){
+          e.preventDefault();e.stopPropagation();
+          toggle(old=>old.some(p=>matches(p,i,j))?old.filter(p=>!matches(p,i,j)):[...old,identify(model,i,j,modules)].slice(-64));
+          return;
+        }
         if (source && !target && !selection.dragging) {
           e.stopPropagation();
           e.preventDefault();
@@ -153,12 +214,14 @@ export function useModuleCells(model: TechnicalModule, modules: TechnicalModule[
     return { attrs, grip };
   }
   return {
-    cell, row, column, activate,
+    cell, row, column, activate,names,
+    register(fn:()=>void){editors.set(model.id,fn);return ()=>{editors.delete(model.id);};},
     picking: !!source && !target,
     hint: source && !target && !selection.dragging && <small role="status">
       Elige el destino de {source.label}. <button type="button" onClick={() => select(null)}>Cancelar selección</button>
     </small>,
     menu: enabled && source && target?.model === model && <CellMenu source={source} target={target} modules={modules}
+      distribute={()=>{select(null);distribute(source,target);}}
       dismiss={() => select(null)} apply={(rows, i = target.row, j = target.column) => {
         select(null); replace(rows); activate(i,j,rows);
       }} />,
@@ -176,12 +239,13 @@ function labelValue(cell: ModuleCell, value = cell.raw) {
   return value;
 }
 
-function CellMenu({ source, target, dismiss, apply, modules }: {
+function CellMenu({ source, target, dismiss, apply, modules, distribute }: {
+  distribute:()=>void;
   modules: TechnicalModule[];
   source: ModuleCell; target: ModuleCell; dismiss: () => void; apply: (rows: ModuleRow[], i?:number, j?:number) => void;
 }) {
   const [action, setAction] = useState<CellAction>();
-  const [mode, setMode] = useState<"manual" | "ai">();
+  const [mode, setMode] = useState<"manual" | "ai" | "link">();
   const canLink = source.model.restricted === target.model.restricted &&
     isNumericField(source.field) && target.model.fields.some((_, i) => writable(target.model, i));
   const [reverse, setReverse] = useState(false);
@@ -191,11 +255,14 @@ function CellMenu({ source, target, dismiss, apply, modules }: {
     : "Esta celda se calcula con una fórmula. Elige una celda editable como destino.";
   const preview = useMemo(() => {
     if (!action) return;
-    try { return { ...applyCellAction(source, target, action, reverse, modules), error: "" }; }
+    try {
+      const result=applyCellAction(source,target,action,reverse,modules);
+      return {...result,impact:affectedResults(target.model,result.rows,modules),error:""};
+    }
     catch (e) { return { error: (e as Error).message, rows: undefined, result: "" }; }
   }, [source, target, action, reverse, modules]);
   if (mode) return <CellFormulaEditor model={target.model} modules={modules} source={source}
-    row={target.row} column={target.column} startAI={mode === "ai"} apply={apply} dismiss={dismiss}
+    row={target.row} column={target.column} startAI={mode === "ai"} link={mode==="link"} apply={apply} dismiss={dismiss}
     back={() => setMode(undefined)} />;
   const [left, right] = reverse ? [source, target] : [target, source];
   const transfer = action === "move" || action === "copy" || action === "swap";
@@ -217,6 +284,9 @@ function CellMenu({ source, target, dismiss, apply, modules }: {
         {card(target, "Destino")}
       </div>
       {canLink && <div className="pm-formula-modes">
+        {source.numeric!=null && writable(target.model,target.column) &&
+          <button type="button" onClick={distribute}>Distribuir entre celdas</button>}
+        {writable(target.model,target.column) && <button type="button" onClick={()=>setMode("link")}>Vincular celdas</button>}
         <button type="button" onClick={() => setMode("manual")}><span aria-hidden="true">ƒx</span> Hacer operación</button>
         <button type="button" onClick={() => setMode("ai")}><span aria-hidden="true">✦</span> Hacerlo con IA</button>
       </div>}
@@ -239,6 +309,9 @@ function CellMenu({ source, target, dismiss, apply, modules }: {
             </div>}
             {preview?.error ? <p role="alert">{preview.error}</p> : preview?.rows && <>
               <strong key={action + String(reverse)}>Destino · {labelValue(target, preview.result)}</strong>
+              {!!preview.impact?.length && <details><summary>Resultados afectados ({preview.impact.length})</summary>
+                <div className="pm-impact">{preview.impact.map((item,i)=><div key={i}>{item}</div>)}</div>
+              </details>}
               <small>{action === "move" ? "El origen quedará vacío." :
                 action === "swap" ? "El origen recibirá el valor del destino." :
                 "Se conserva el origen. El resultado se guarda como valor fijo."}</small>

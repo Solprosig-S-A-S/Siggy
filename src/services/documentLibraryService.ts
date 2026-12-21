@@ -8,7 +8,7 @@ import { parseProposalDocument } from "./proposalDocumentService";
 interface StoredImage extends Omit<DocumentImage,"src"> { assetKey:string; }
 interface StoredVersion { version:1;id:string;reference:string;createdAt:string;label:string;kind:"manual"|"automatic";fingerprint:string;draft:Omit<StructuredProposalDraft,"images">;images:StoredImage[]; }
 export type DocumentVersionSummary=Pick<StoredVersion,"id"|"reference"|"createdAt"|"label"|"kind">;
-export interface DocumentTemplate { version:1;id:string;name:string;variant:DocumentVariant;orientation:"portrait"|"landscape";blocks:Record<string,DocumentTextStyle>;createdAt:string;archivedAt?:string; }
+export interface DocumentTemplate { version:1;id:string;name:string;variant:DocumentVariant;orientation:"portrait"|"landscape";accent?:string;blocks:Record<string,DocumentTextStyle>;createdAt:string;archivedAt?:string; }
 const queues=new Map<string,Promise<unknown>>();
 const prefix=(reference:string)=>`document-version:${encodeURIComponent(reference||"borrador-actual")}:`;
 async function digest(text:string) { const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text));return Array.from(new Uint8Array(bytes),byte=>byte.toString(16).padStart(2,"0")).join(""); }
@@ -69,7 +69,10 @@ export async function saveDocumentTemplate(name:string,layout:DocumentLayout,var
     const clean=normalizeDocumentLayout(layout),templates=await listDocumentTemplates(variant);guard();
     if(templates.length>=30)throw new Error("Puedes conservar hasta 30 plantillas por versión documental.");
     const trimmed=name.trim();if(!trimmed||trimmed.length>80)throw new Error("Escribe un nombre de plantilla de hasta 80 caracteres.");
-    const row:DocumentTemplate={version:1,id:crypto.randomUUID(),name:trimmed,variant,orientation:clean.orientation,blocks:clean[variant].blocks,createdAt:new Date().toISOString()};
+    const {blocks,accent}=clean[variant];
+    // A selection belongs to the original words, not to the template.
+    for(const style of Object.values(blocks)){delete style.marks;delete style.emphasis;}
+    const row:DocumentTemplate={version:1,id:crypto.randomUUID(),name:trimmed,variant,orientation:clean.orientation,blocks,accent,createdAt:new Date().toISOString()};
     await writeLocalRecord(`document-template:${row.id}`,row);guard();return row;
   });
 }
@@ -79,8 +82,16 @@ export async function archiveDocumentTemplate(id:string):Promise<void> {
 }
 export function applyDocumentTemplate(layout:DocumentLayout,template:DocumentTemplate,variant:DocumentVariant):DocumentLayout {
   if(template.variant!==variant)throw new Error("Esta plantilla corresponde a otra versión del documento.");
-  const clean=normalizeDocumentLayout({version:1,orientation:template.orientation,[variant]:{blocks:template.blocks,images:{},customTexts:[]}});
-  const next=normalizeDocumentLayout(layout);next.orientation=clean.orientation;next[variant].blocks=clean[variant].blocks;
+  const clean=normalizeDocumentLayout({version:1,orientation:template.orientation,[variant]:{blocks:template.blocks,accent:template.accent,images:{},customTexts:[]}});
+  const next=normalizeDocumentLayout(layout);next.orientation=clean.orientation;
+  const incoming=clean[variant].blocks;
+  for(const style of Object.values(incoming)){delete style.marks;delete style.emphasis;}
+  for(const [id,style] of Object.entries(next[variant].blocks)){
+    if(style.locked)incoming[id]=style;
+    else if(style.marks||style.emphasis)incoming[id]={...incoming[id],marks:style.marks,emphasis:style.emphasis};
+  }
+  next[variant].blocks=incoming;
+  if(clean[variant].accent)next[variant].accent=clean[variant].accent;
   // Layout-only templates never replace client content, free text or photographs.
   return next;
 }

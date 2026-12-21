@@ -1,4 +1,4 @@
-/** Shared between the workbook and the Edge Function. Expressions can only read a numeric cell in their own row. */
+/** Shared column and linked-cell expressions for the workbook and the Edge Function. */
 export type ModuleFieldKind = "text" | "number" | "money" | "date" | "select" | "check" | "formula";
 export type ModuleSummary = "none" | "sum" | "avg" | "min" | "max" | "count";
 export interface ModuleField {
@@ -10,10 +10,11 @@ export interface ModuleField {
   choices?: string;
   currency?: boolean;
 }
-export interface CellReference { module?: string; row: string; field: string }
+export interface CellReference { module?: string; row: string; field: string; fixedRow?:boolean; fixedColumn?:boolean }
 export interface CellFormula { expression: string; refs: CellReference[] }
 export interface ModuleRow { id: string; cells: Record<string, string>; formulas?: Record<string, CellFormula> }
 export interface TechnicalModule {
+  annotations?: Record<string,{note?:string;alias?:string;protected?:boolean}>;
   id: string;
   version: number;
   title: string;
@@ -38,6 +39,20 @@ type Read = (id: string) => Value;
 type Expr = (read: Read) => Value;
 type Compiled = { dependencies: Set<string>; evaluate: Expr };
 
+// Round the decimal representation, including negative ties, without multiplying
+// a binary fraction by a power of ten (10.075 * 100 falls just below 1007.5).
+const decimalFormats = new Map<number, Intl.NumberFormat>();
+export function formatModuleDecimal(value: number, places: number) {
+  check(Number.isInteger(places) && places >= 0 && places <= 8, "Usa entre 0 y 8 decimales.");
+  let format = decimalFormats.get(places);
+  if (!format) {
+    format = new Intl.NumberFormat("en-US", { useGrouping: false, maximumFractionDigits: places });
+    decimalFormats.set(places, format);
+  }
+  const text = format.format(finite(value));
+  return text === "-0" ? "0" : text;
+}
+
 function arithmetic(op: string, a: number, b: number) {
   switch (op) {
     case "+": return a + b;
@@ -55,15 +70,15 @@ function arithmetic(op: string, a: number, b: number) {
 }
 const precedence = new Map([["=", 1], ["<>", 1], ["<", 1], [">", 1], ["<=", 1], [">=", 1],
   ["+", 2], ["-", 2], ["*", 3], ["/", 3]]);
-function compile(source: string, fields: ModuleField[]): Compiled {
-  check(source.length <= moduleLimits.expression, "La fórmula es demasiado larga.");
+function compile(source: string, fields: ModuleField[], cell=false): Compiled {
+  check(source.length <= (cell?6500:moduleLimits.expression), "La fórmula es demasiado larga.");
   const input = source.trim().replace(/^=/, "");
-  const token = /\s*(\[[^\[\]\r\n]+\]|\d+(?:[.,]\d+)?|[a-zA-Z]+|<=|>=|<>|[-+*/()%;=<>])/y;
+  const token = /\s*(\[[^\[\]\r\n]+\]|\d+(?:[.,]\d+)?|[a-zA-Z]+(?:\.SI)?|"(?:<=|>=|<>|[<>=])?-?\d+(?:[.,]\d+)?"|<=|>=|<>|[-+*/()%;=<>])/iy;
   const tokens: string[] = [];
   for (let pos = 0; pos < input.length;) {
     token.lastIndex = pos;
     const match = token.exec(input);
-    check(match && tokens.length < 160, "Símbolo no permitido o fórmula demasiado compleja.");
+    check(match && tokens.length < (cell?2300:160), "Símbolo no permitido o fórmula demasiado compleja.");
     tokens.push(match[1]);
     pos = token.lastIndex;
   }
@@ -73,6 +88,15 @@ function compile(source: string, fields: ModuleField[]): Compiled {
     if (tokens[i] !== t) return false;
     i++;
     return true;
+  }
+  function vector(): Expr[] {
+    if(tokens[i]?.toUpperCase()!=="RANGO") return [parse()];
+    i++;
+    check(accept("("),"Revisa el rango.");
+    const group = [parse()];
+    while(accept(";"))group.push(parse());
+    check(accept(")"),"Cierra el rango.");
+    return group;
   }
   function primary(): Expr {
     if (accept("-")) {
@@ -97,10 +121,40 @@ function compile(source: string, fields: ModuleField[]): Compiled {
       return read => read(field.id);
     }
     const fn = t.toUpperCase();
+    if (["SUMAR.SI","CONTAR.SI","BUSCARX"].includes(fn)) {
+      check(accept("("),"Falta abrir la función.");
+      const search=fn==="BUSCARX";
+      const key=search ? parse() : undefined;
+      if(search)check(accept(";"),"Indica la columna de búsqueda.");
+      const range=vector();
+      check(accept(";"),"Falta el criterio o el resultado.");
+      let op="=", criterion=key;
+      if(!search){
+        const literal=/^"(<=|>=|<>|[<>=])?(-?\d+(?:[.,]\d+)?)"$/.exec(tokens[i]);
+        if(literal){i++;op=literal[1]||"=";const n=finite(Number(literal[2].replace(",",".")));criterion=()=>n;}
+        else criterion=parse();
+      }
+      const result=search || (fn==="SUMAR.SI" && accept(";")) ? vector() : range;
+      check(result.length===range.length && accept(")"),"Usa rangos de la misma longitud.");
+      return read=>{
+        const n=criterion!(read);
+        if(n==null)return null;
+        let sum=0;
+        for(let k=0;k<range.length;k++) {
+          const v=range[k](read);
+          if(v==null || !arithmetic(op,v,n))continue;
+          if(search)return result[k](read);
+          sum+=fn==="CONTAR.SI"?1:result[k](read)??0;
+        }
+        if(search)throw new Error("BUSCARX no encontró el valor.");
+        return finite(sum);
+      };
+    }
     check(["SUMA", "PROMEDIO", "MIN", "MAX", "ABS", "REDONDEAR", "SI"].includes(fn) && accept("("),
       "Usa [Nombre de columna] o una función admitida.");
-    const args = [parse()];
-    while (accept(";")) args.push(parse());
+    const aggregate=["SUMA","PROMEDIO","MIN","MAX"].includes(fn);
+    const args = aggregate?vector():[parse()];
+    while (accept(";")) args.push(...(aggregate?vector():[parse()]));
     check(accept(")"), "Separa argumentos con ; y cierra los paréntesis.");
     if (fn === "SI") {
       check(args.length === 3, "SI requiere condición, valor verdadero y valor falso.");
@@ -115,18 +169,15 @@ function compile(source: string, fields: ModuleField[]): Compiled {
       const values: number[] = [];
       for (const arg of args) {
         const value = arg(read);
+        if(value==null && aggregate && source.includes("RANGO(")) continue;
         if (value == null) return null;
         values.push(value);
       }
+      if(!values.length)return fn==="SUMA"?0:null;
       if (fn === "MIN") return Math.min(...values);
       if (fn === "MAX") return Math.max(...values);
       if (fn === "ABS") return Math.abs(values[0]);
-      if (fn === "REDONDEAR") {
-        const places = values[1] ?? 0;
-        check(Number.isInteger(places) && places >= 0 && places <= 8, "Usa entre 0 y 8 decimales.");
-        const factor = 10 ** places;
-        return Math.sign(values[0]) * Math.round((Math.abs(values[0]) + Number.EPSILON) * factor) / factor;
-      }
+      if (fn === "REDONDEAR") return Number(formatModuleDecimal(values[0], values[1] ?? 0));
       return finite(values.reduce((a, b) => a + b, 0) / (fn === "PROMEDIO" ? values.length : 1));
     };
   }
@@ -235,7 +286,7 @@ function calculator(modules: CalculationInput[]) {
           check(input && isNumericField(input) && from, "Falta una celda vinculada. Revisa la operación antes de quitar filas o columnas.");
           return { ...input, id: String(i), name: String(i), linked, from, input };
         });
-        const expression = compile(cell.expression, inputs);
+        const expression = compile(cell.expression, inputs, true);
         check(inputs.length > 0 && expression.dependencies.size === inputs.length, "Revisa las celdas de la operación.");
         // Visit even inactive SI branches so a later edit cannot reveal a hidden cycle.
         const values = inputs.map(ref => read(ref.linked, ref.from, ref.input.id));
@@ -270,6 +321,43 @@ export function calculateModule(fields: ModuleField[], rows: ModuleRow[], scope?
   return calculator([model, ...modules])(model);
 }
 
+export function referencingModule(modules: TechnicalModule[], id: string, cell: Partial<Pick<CellReference, "row" | "field">> = {}) {
+  return modules.find(m => m.id !== id && m.rows.some(row => Object.values(row.formulas ?? {}).some(
+    formula => formula.refs.some(ref => ref.module === id && (!cell.row || cell.row === ref.row) &&
+      (!cell.field || cell.field === ref.field)))));
+}
+
+// Preview the entire effect of one edit, including indirect dependants. Use the
+// proposed rows everywhere, even when the saved version is still in modules.
+export function calculateModuleChange(model: TechnicalModule, modules: TechnicalModule[]) {
+  const others = modules.filter(m => m.id !== model.id);
+  const evaluate = calculator([model, ...others]);
+  const result = evaluate(model);
+  const dependants = new Map<string, Set<TechnicalModule>>();
+  for (const table of others) {
+    for (const row of table.rows) {
+      if (!row.formulas) continue;
+      for (const formula of Object.values(row.formulas)) {
+        for (const ref of formula.refs) {
+          if (!ref.module) continue;
+          if (!dependants.has(ref.module)) dependants.set(ref.module, new Set());
+          dependants.get(ref.module)!.add(table);
+        }
+      }
+    }
+  }
+  const affected = new Set([model]);
+  for (const table of affected) {
+    for (const next of dependants.get(table.id) ?? []) {
+      if (affected.has(next)) continue;
+      affected.add(next);
+      try { evaluate(next); }
+      catch (error) { throw new Error("Módulo «" + next.title + "» · " + (error as Error).message); }
+    }
+  }
+  return result;
+}
+
 function summarize(fields: ModuleField[], rows: ModuleRow[], values: Map<string, Value>[]) {
   const totals = new Map<string, Value>();
   fields.forEach(f => {
@@ -290,7 +378,7 @@ const validId = (id: string) => typeof id === "string" && /^[a-f0-9]{8}-(?:[a-f0
 const only = (obj: object, keys: string[]) => obj && typeof obj === "object" && !Array.isArray(obj) &&
   Object.keys(obj).every(k => keys.includes(k));
 function validateShape(m: TechnicalModule) {
-  check(only(m, ["id", "version", "title", "description", "restricted", "fields", "rows"]) && validId(m.id) &&
+  check(only(m, ["id", "version", "title", "description", "restricted", "fields", "rows","annotations"]) && validId(m.id) &&
     Number.isSafeInteger(m.version) && m.version >= 1 && typeof m.restricted === "boolean", "Revisa la identidad del módulo.");
   check(typeof m.title === "string" && !!m.title.trim() && m.title.length <= 100, "Escribe el nombre del módulo.");
   check(typeof m.description === "string" && m.description.length <= 2000, "Revisa la descripción del módulo.");
@@ -328,17 +416,34 @@ function validateShape(m: TechnicalModule) {
       check(only(row.formulas, [...editable]), "Destino de fórmula inválido.");
       for (const [field, cell] of Object.entries(row.formulas)) {
         check(!(field in row.cells) && only(cell, ["expression", "refs"]) && typeof cell.expression === "string" &&
-          Array.isArray(cell.refs) && cell.refs.length > 0 && cell.refs.length <= 64 &&
-          cell.refs.every(ref => only(ref, ["module", "row", "field"]) && validId(ref.row) && validId(ref.field) &&
+          Array.isArray(cell.refs) && cell.refs.length > 0 && cell.refs.length <= 1024 &&
+          cell.refs.every(ref => only(ref, ["module", "row", "field","fixedRow","fixedColumn"]) &&
+            (ref.fixedRow===undefined || typeof ref.fixedRow==="boolean") && (ref.fixedColumn===undefined || typeof ref.fixedColumn==="boolean") &&
+            validId(ref.row) && validId(ref.field) &&
             (ref.module === undefined || (validId(ref.module) && ref.module !== m.id))),
           "Revisa las referencias y el destino de la operación.");
       }
     }
   }
+  if(m.annotations!==undefined){
+    check(m.annotations && typeof m.annotations==="object" && !Array.isArray(m.annotations),"Revisa los comentarios.");
+    const used=new Set<string>();
+    for(const [key,value] of Object.entries(m.annotations)){
+      const [row,field]=key.split("/");
+      check(key===row+"/"+field && rowIds.has(row) && ids.has(field) && only(value,["note","alias","protected"]) &&
+        (value.note===undefined || typeof value.note==="string" && value.note.length<=1000) &&
+        (value.protected===undefined || typeof value.protected==="boolean"),"Revisa las notas o la protección de la celda.");
+      if(value.alias){
+        check(typeof value.alias==="string" && /^[a-z][a-z0-9_]{0,39}$/i.test(value.alias) && !used.has(normalize(value.alias)),
+          "Usa nombres únicos de hasta 40 letras, números o guiones bajos.");
+        used.add(normalize(value.alias));
+      }else check(value.alias==null || value.alias==="","Nombre de celda no válido.");
+    }
+  }
 }
 export function validateModule(m: TechnicalModule, modules: TechnicalModule[] = []) {
   validateShape(m);
-  calculateModule(m.fields, m.rows, m, modules);
+  calculateModuleChange(m, modules);
 }
 export function validateModules(modules: TechnicalModule[]) {
   check(Array.isArray(modules) && modules.length <= moduleLimits.modules, "Se alcanzó el límite de módulos del proyecto.");
@@ -358,6 +463,20 @@ export function updateModules(modules: TechnicalModule[], command: ModuleChange,
   check(finance || (!previous?.restricted && !next?.restricted), "Este módulo corresponde a Dirección y Operaciones.");
   check(validId(command.id) && command.expectedVersion === (previous?.version ?? 0),
     "El módulo cambió en otra sesión. Actualiza la hoja y revisa tu borrador.");
+  if(!finance) {
+    for(const [key,info] of Object.entries(next?.annotations??{}))
+      if(info.protected)check(previous?.annotations?.[key]?.protected,"Solo Dirección u Operaciones pueden proteger celdas para el equipo.");
+    for(const [key,info] of Object.entries(previous?.annotations??{}))if(info.protected) {
+      const [row,field]=key.split("/");
+      const snapshot=(m?:TechnicalModule|null)=>{
+        const r=m?.rows.find(x=>x.id===row),f=m?.fields.find(x=>x.id===field);
+        const fx=r?.formulas?.[field];
+        return r && f && JSON.stringify([f.kind,f.formula,r.cells[field]??"",m?.annotations?.[key]?.alias,fx?.expression,
+          fx?.refs.map(ref=>[ref.module,ref.row,ref.field,ref.fixedRow,ref.fixedColumn])]);
+      };
+      check(next?.annotations?.[key]?.protected && snapshot(previous)===snapshot(next),"La celda está protegida por Dirección u Operaciones.");
+    }
+  }
   if (next === null) {
     check(previous, "El módulo ya no está disponible.");
     return modules.filter(m => m.id !== command.id);

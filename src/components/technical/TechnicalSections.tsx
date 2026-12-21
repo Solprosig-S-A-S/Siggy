@@ -13,7 +13,6 @@ import React, { useMemo, useState } from "react";
 import { TechnicalExportMenu } from "./TechnicalExportMenu";
 import { TechnicalClientReviewLink } from "./TechnicalClientReviewLink";
 import { TechnicalOperationalRecordView } from "./TechnicalOperationalRecordEditor";
-import { formatCOPCurrency } from "../../lib/supabase";
 import { formatPersonnelDuration } from "../../services/quoteBudget";
 import { bogotaDate, getActualLocalEvents } from "../../services/ludicaCalendarService";
 import { resolveStoredFileUrl } from "../../services/fileUploadService";
@@ -70,8 +69,10 @@ export function TechnicalStatus({ value }: { value: string }) {
     </span>
   );
 }
-const money = (value: number | null) =>
-  value === null ? "Por registrar" : formatCOPCurrency(value);
+const cop = new Intl.NumberFormat("es-CO", {
+  style: "currency", currency: "COP", minimumFractionDigits: 0, maximumFractionDigits: 2,
+});
+const money = (value: number | null) => value === null ? "Por registrar" : cop.format(value);
 function Detail({
   label,
   children,
@@ -1313,6 +1314,10 @@ export function TechnicalSections({
             <small>Pendiente por pagar (aprobado)</small>
             <strong>{money(summary.consultantPendingPay)}</strong>
           </div>
+          {summary.paidAboveRecognized >= 0.01 && <div>
+            <small>Pagado por encima de lo aprobado por asignación</small>
+            <strong>{money(summary.paidAboveRecognized)}</strong>
+          </div>}
           {summary.unallocatedConsultantPayments > 0 && <div>
             <small>Pagos históricos por vincular a un consultor</small>
             <strong>{money(summary.unallocatedConsultantPayments)}</strong>
@@ -1392,6 +1397,9 @@ export function TechnicalSections({
                       {money(row.recognizedPay)}
                     </Detail>
                     <Detail label="Pagado">{money(row.paidAmount)}</Detail>
+                    {row.paidAboveRecognized >= 0.01 && <Detail label="Pagado por encima de lo aprobado por asignación">
+                      {money(row.paidAboveRecognized)}
+                    </Detail>}
                     <Detail label="Pendiente por pagar (aprobado)">
                       {money(row.pendingRecognizedPay)}
                     </Detail>

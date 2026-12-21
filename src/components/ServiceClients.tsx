@@ -5,6 +5,7 @@ import { practiceServices, technicalSimulation } from "../lib/technicalSimulatio
 import { captureAccountGuard } from "../lib/accountStorage";
 import type { CotizacionGuardadaRecord } from "../types/enterprise";
 import type { TechnicalCore } from "../services/technicalWorkflowService";
+import { roundServiceAmount as round, servicePercentage } from "../services/serviceAmounts";
 import "./ServiceSheet.css";
 import { SheetDialog } from "./SheetDialog";
 
@@ -50,7 +51,6 @@ const kinds = ["Empresa", "ARL", "Aseguradora", "Caja de compensación", "Interm
 export const serviceTypes = ["Auditoría", "Capacitación", "Formación", "Diagnóstico", "Consultoría"];
 export const money = (value: number) =>
   value.toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 });
-const round = (value: number) => Math.round(value * 100) / 100;
 const bucket = "service-company-files";
 function client() {
   const db = getSupabaseClient();
@@ -100,8 +100,9 @@ export const getCompanyDetails = (id: string) =>
 export const saveCompanyDetails = (id: string | null, fields: CompanyInput) =>
   rpc<Company>("save_technical_company", { p_id: id, p_fields: fields });
 
-function Documents({ company }: { company: Company }) {
+export function Documents({ company }: { company: Company }) {
   const [files, setFiles] = useState<string[]>([]);
+  const [filter,search]=useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   async function refresh() {
@@ -207,7 +208,8 @@ function Documents({ company }: { company: Company }) {
           }}
         />
       </label>
-      {files.map((file) => (
+      <label>Buscar por nombre o extensión<input type="search" value={filter} onChange={e=>search(e.target.value)}/></label>
+      {files.filter(f=>f.slice(37).toLowerCase().includes(filter.toLowerCase().trim())).map((file) => (
         <button key={file} type="button" onClick={() => void open(file)}>
           {file.slice(37)}
         </button>
@@ -307,13 +309,13 @@ export function ClientSheet({
   const vat =
     saved?.vat ??
     (direct
-      ? round((base * Number(taxInput)) / 100)
+      ? servicePercentage(base, Number(taxInput))
       : Number(synced?.valor_iva ?? financial?.valor_iva ?? round((quote?.total_propuesta || 0) - base)));
-  const withheld = round((base * Number(saved?.withholding_pct ?? retention)) / 100);
+  const withheld = servicePercentage(base, Number(saved?.withholding_pct ?? retention));
   const limit = direct
-    ? base - withheld
+    ? round(base - withheld)
     : Math.min(
-        base - withheld,
+        round(base - withheld),
         quote ? quote.subtotal_honorarios + quote.subtotal_insumos + quote.costo_transporte : 0,
       );
   const filter = search.trim().toLowerCase();
@@ -454,6 +456,10 @@ export function ClientSheet({
   async function authorize() {
     if (!user || !customer || user.nit !== nit || (indirect && customer.id === user.id))
       throw new Error("Verifica el pagador y el NIT de la empresa usuaria.");
+    if (![base, vat, withheld, Number(amount), Number(hours)].every(Number.isFinite) ||
+      (direct && round(base) !== base) || round(Number(amount)) !== Number(amount) ||
+      Number(Number(retention).toFixed(3)) !== Number(retention) || Number(Number(hours).toFixed(4)) !== Number(hours))
+      throw new Error("Usa hasta dos decimales en los importes, tres en la retención y cuatro en las horas.");
     if (
       !service.trim() ||
       !description.trim() ||
@@ -820,6 +826,7 @@ export function ClientSheet({
                               <input
                                 type="number"
                                 min="0"
+                                step="0.01"
                                 value={baseInput}
                                 onChange={(e) => setBaseInput(e.target.value)}
                               />
@@ -828,6 +835,7 @@ export function ClientSheet({
                               IVA (%)
                               <input
                                 type="number"
+                                step="any"
                                 min="0"
                                 max="100"
                                 value={taxInput}
@@ -866,7 +874,7 @@ export function ClientSheet({
                               <input
                                 type="number"
                                 min="0"
-                                step="0.01"
+                                step="0.0001"
                                 value={hours}
                                 onChange={(e) => setHours(e.target.value)}
                               />
@@ -876,6 +884,7 @@ export function ClientSheet({
                               <input
                                 type="number"
                                 min="0"
+                                step="0.01"
                                 max={limit}
                                 value={amount}
                                 onChange={(e) => setAmount(e.target.value)}

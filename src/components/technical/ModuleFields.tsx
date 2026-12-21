@@ -2,8 +2,8 @@ import React, { useState } from "react";
 import { captureAccountGuard } from "../../lib/accountStorage";
 import { technicalSimulation } from "../../lib/technicalSimulationMode";
 import { requestGeminiJson } from "../../services/geminiClient";
-import { suggestModuleFormula } from "../../services/moduleFormula";
-import { isNumericField, moduleLimits, type ModuleField, type ModuleFieldKind, type TechnicalModule } from "../../../supabase/functions/_shared/technicalModules";
+import { columnKey as keyForName, suggestModuleFormula, usesColumn } from "../../services/moduleFormula";
+import { isNumericField, moduleLimits, referencingModule, type ModuleField, type ModuleFieldKind, type TechnicalModule } from "../../../supabase/functions/_shared/technicalModules";
 
 const kinds: Record<ModuleFieldKind, string> = {
   text: "Texto", number: "Número", money: "Moneda · COP", date: "Fecha",
@@ -15,7 +15,6 @@ export const blankField = (): ModuleField => ({ id: crypto.randomUUID(), name: "
 // Keep the last unambiguous reference while the user types a longer name.
 // This property only exists in a local draft. It must be resolved before saving.
 type EditingField = ModuleField & { pendingName?: string };
-const keyForName = (value: string) => value.trim().toLocaleLowerCase("es");
 export function checkPendingNames(fields: EditingField[]) {
   const index = fields.findIndex(f => f.pendingName !== undefined);
   if (index >= 0) throw new Error("Revisa la columna " + (index + 1) + ". Escribe un nombre único sin corchetes.");
@@ -83,7 +82,7 @@ function FormulaEditor({ field, fields, edit }: {
   );
 }
 
-export function ModuleFields({ model, change }: { model: TechnicalModule; change: (m: TechnicalModule) => void }) {
+export function ModuleFields({ model, modules, change }: { model: TechnicalModule; modules: TechnicalModule[]; change: (m: TechnicalModule) => void }) {
   const fields: EditingField[] = model.fields;
   const { rows } = model;
   const [moving, setMoving] = useState(-1);
@@ -104,13 +103,20 @@ export function ModuleFields({ model, change }: { model: TechnicalModule; change
   }
   function update(index: number, field?: EditingField) {
     const old = fields[index];
+    const linked = (!field || !isNumericField(field)) && referencingModule(modules, model.id, { field: old.id });
+    if (linked) {
+      window.alert("El módulo «" + linked.title + "» utiliza esta columna. Modifica su fórmula antes de quitarla o cambiar su tipo.");
+      return;
+    }
     if (field && field.kind !== old.kind && !["number","money"].includes(field.kind) &&
       rows.some(r => r.formulas?.[old.id])) {
       window.alert("Quita las fórmulas de las celdas antes de cambiar esta columna a un tipo no numérico.");
       return;
     }
-    if ((!field || !isNumericField(field)) && rows.some(row => Object.values(row.formulas || {}).some(
-      formula => formula.refs.some(ref => !ref.module && ref.field === old.id)))) {
+    if ((!field || !isNumericField(field)) && (
+      fields.some(f => f.id !== old.id && f.formula && usesColumn(f.formula, old)) ||
+      rows.some(row => Object.values(row.formulas || {}).some(
+        formula => formula.refs.some(ref => !ref.module && ref.field === old.id))))) {
       window.alert("Esta columna se utiliza en una operación. Modifica la fórmula antes de quitarla o cambiar su tipo.");
       return;
     }

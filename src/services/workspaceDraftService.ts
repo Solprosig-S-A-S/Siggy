@@ -10,7 +10,14 @@ const parameters = z.object({
   activityLocation: z.unknown().transform(value => normalizeMapLocation(value)), costoTransporteCustom: finite.nullable(), duracionHoras: finite, requiereInsumos: z.boolean(),
   quoteBudget: z.unknown().transform(readQuoteBudget),
   requestedQuoteRows: z.unknown().transform(readRequestedQuoteRows),
-  selectedFacilitadorId: text, consecutivoActual: text, generationOptions: z.object({ approach: z.enum(["operativo", "liderazgo", "gamificacion", "normativo", "personalizado"]).optional(), instructions: text.optional() }),
+  selectedFacilitadorId: text, consecutivoActual: text, generationOptions: z.object({
+    approach: z.enum(["operativo", "liderazgo", "gamificacion", "normativo", "personalizado"]).optional(),
+    instructions: text.optional(),
+    sourceMode: z.enum(["nuevo", "catalogo_existente", "mejorar_actual"]).optional(),
+    strictness: z.enum(["strict_params", "ai_flexible"]).optional(),
+    baseDinamicaId: text.optional(),
+    experienceIds: z.array(text).optional(),
+  }),
 });
 const phase = z.object({ minuto_inicio: finite, minuto_fin: finite, fase: text, objetivo_momento: text, descripcion_vivencial: text });
 const image = z.object({ id: text, name: text, src: text, pixelWidth: finite.positive(), pixelHeight: finite.positive(), anchor: z.enum(["header", "objective", "methodology", "timeline", "logistics", "compliance", "appendix"]), x: finite, y: finite, width: finite.positive() });

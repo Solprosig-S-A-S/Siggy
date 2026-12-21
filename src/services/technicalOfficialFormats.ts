@@ -1,4 +1,5 @@
 import type { TechnicalDocument, TechnicalWorkspace } from "./technicalWorkflowService";
+import { roundServiceAmount as cents, servicePercentage } from "./serviceAmounts";
 
 export interface OfficialFormatSpec {
   code: string;
@@ -262,15 +263,13 @@ export interface AuthorizedBudget {
   hours: number;
 }
 
-const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
-
 export function authorizedBudget(brief: Partial<AuthorizedBudget> | null): AuthorizedBudget | null {
   if (!brief) return null;
   const { base, vat, withholding_pct, resource, hours } = brief;
   if (base == null || vat == null || withholding_pct == null || resource == null || hours == null ||
       ![base, vat, withholding_pct, resource, hours].every(Number.isFinite) ||
       base <= 0 || vat < 0 || withholding_pct < 0 || withholding_pct > 100 || hours <= 0 ||
-      resource < 0 || resource > cents(base - cents(base * withholding_pct / 100))) {
+      resource < 0 || resource > cents(base - servicePercentage(base, withholding_pct))) {
     throw new Error("No se pudo validar la ficha financiera del proyecto. Revisa los permisos y el pase comercial.");
   }
   return { base, vat, withholding_pct, resource, hours };
@@ -404,10 +403,11 @@ export function calculateGpsFor009FinancialControl(
 ): GpsFor009Breakdown {
   const valorAntesIva = pass?.base ?? Math.max(0, Number(input.valorAntesIva) || 0);
   const ivaPct = pass ? Math.round(pass.vat / pass.base * 1e8) / 1e6 : quotedVatPct ?? (input.aplicaIva19 ? 19 : 0);
-  const valorIva = pass?.vat ?? (quotedVatPct != null ? cents : Math.round)(valorAntesIva * ivaPct / 100);
+  const valorIva = pass?.vat ?? (quotedVatPct != null
+    ? servicePercentage(valorAntesIva, ivaPct) : Math.round(valorAntesIva * ivaPct / 100));
   const valorTotalContrato = cents(valorAntesIva + valorIva);
   const retencionPct = pass?.withholding_pct ?? Math.max(0, input.retencionPct ?? 11.8);
-  const valorRetencion = (pass ? cents : Math.round)(valorAntesIva * retencionPct / 100);
+  const valorRetencion = pass ? servicePercentage(valorAntesIva, retencionPct) : Math.round(valorAntesIva * retencionPct / 100);
   const totalIvaRetencion = Math.max(0, cents(valorAntesIva - valorRetencion));
   const utilidadPct = pass ? 0 : Math.max(0, input.utilidadPct ?? 20);
   const gastoAdminPct = pass ? 0 : Math.max(0, input.gastoAdminPct ?? 20);
@@ -415,7 +415,7 @@ export function calculateGpsFor009FinancialControl(
   const valorGastoAdmin = Math.round(totalIvaRetencion * gastoAdminPct / 100);
   const recursoIntervencion = pass?.resource ?? Math.max(0, cents(totalIvaRetencion - valorUtilidad - valorGastoAdmin));
   const imprevistoPct = Math.max(0, input.imprevistoPct ?? (pass ? 0 : 10));
-  const valorImprevisto = (pass ? cents : Math.round)(recursoIntervencion * imprevistoPct / 100);
+  const valorImprevisto = pass ? servicePercentage(recursoIntervencion, imprevistoPct) : Math.round(recursoIntervencion * imprevistoPct / 100);
   const suveniresComisiones = Math.max(0, (pass ? cents : Math.round)(Number(input.suveniresComisiones) || 0));
   const disponible = Math.max(0, cents(recursoIntervencion - valorImprevisto - suveniresComisiones));
 

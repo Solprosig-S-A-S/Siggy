@@ -794,6 +794,7 @@ export function TechnicalWorkspace({
     if (!busy) setPanel(false);
   };
   const panelRef = useTechnicalDialog(closePanel, Boolean(sheetEnabled && panel && !form && !review && !comparing));
+  const sheetNavigation = useRef<((id:string)=>void)|null>(null);
   const selectSheet = async (id: string) => {
     if (busy || busyRef.current) return;
     setBusy(true);
@@ -830,6 +831,7 @@ export function TechnicalWorkspace({
         onMore={error && projects.nextCursor && !projects.loadingMore ? projects.loadMore : undefined}
         onManage={() => setPanel(true)}
         operations={{
+          sheetNavigation,
           open: (next, recordId) => openSection({ section: next, recordId }),
           edit: openForm,
           review: openReview,
@@ -1261,7 +1263,8 @@ export function TechnicalWorkspace({
                   </div>
                 </details>
               )}
-              {section === "overview" && <TechnicalProjectPending data={data} actor={actor} busy={busy} onOpen={openSection} />}
+              {section === "overview" && <TechnicalProjectPending data={data} actor={actor} busy={busy} onOpen={openSection}
+                onModule={sheetEnabled ? id=>{closePanel();sheetNavigation.current?.(id);} : undefined} />}
               {!sheetEnabled && <nav
                 aria-label="Conexiones del flujo del proyecto"
                 style={{

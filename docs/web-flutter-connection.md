@@ -1,5 +1,31 @@
 # Conexión entre SIGGY y Flutter
 
+## Planes de campo
+
+La migración posterior `20261221000006_field_control.sql` añade `field_control()` para los totales por visita de Gerencia y Operaciones y `field_alerts()` para avisos individuales. El segundo devuelve hasta 100 referencias recientes sin datos comerciales. Incluye planes por leer de visitas abiertas, decisiones de las últimas 24 horas y solicitudes pendientes para encargados designados distintos del solicitante.
+
+Flutter consulta los avisos al iniciar o reanudar el panel de campo y cada dos minutos mientras esté montado. El aviso local del dispositivo depende de los permisos. La bandeja permite abrir el plan o consultar las autorizaciones de la visita y resolverlas con los permisos vigentes. Se vuelve a verificar la versión del plan al abrir y al confirmar. No hay entrega remota garantizada con la aplicación cerrada.
+
+Consulta [el procedimiento de campo y transporte](campo-y-transportes.md) para la activación conjunta. La migración `20261221000005_field_coordination.sql` añade `field_plan(p_action,p_data)`. Operaciones y Gerencia consultan una visita con `list` y publican por persona con `publish`, enviando la versión de la agenda y la revisión individual. Flutter consulta `mine` en lotes de hasta 200 identificadores y usa `ack` con la revisión leída. Solo se devuelve el plan vigente de la sesión. Las copias de lectura se aíslan por cuenta y perfil, y se filtran por horario y destino.
+
+La app adjunta `visit` con inicio, fin, dirección y coordenadas a los informes y solicitudes. Si existe un plan, `save_field_visit` exige `planRevision`. La solicitud de transporte envía el nuevo total en `amount` y la diferencia en `increase`. El servidor contrasta ambos valores con el tope vigente. Las copias antiguas sin instantánea de ruta no permiten comprobar el recorrido de un primer envío pendiente.
+
+Para la revisión local, `node scripts/check-field-coordination.mjs` usa Chrome, Playwright Core de `tmp/siggy-browser-test` y respuestas simuladas. `node scripts/check-technical-db.cjs` verifica reglas de acceso, versiones, cobros, cambios de pin y recuperación de solicitudes en PostgreSQL aislado.
+
+## Inventario y etiquetas QR
+
+En SIGGY, abre **Bodega** o **Inventario tecnológico** y usa **Etiqueta QR → Descargar QR**. En Flutter, abre una actividad y entra en **Materiales de la actividad**, el carrito de insumos o la pantalla de inventario tecnológico. Toca el lector de QR. Puedes fotografiar una etiqueta con el teléfono, seleccionar una foto o escribir el código. Usa **Ver QR** en la ficha de un equipo o en el carrito para mostrar la etiqueta a SIGGY. El lector web acepta una foto del código.
+
+- Para materiales, la etiqueta usa `codigo_barras_qr` o, si falta, el SKU. Para un equipo usa `codigo_qr` o el código del activo. Se compara el código completo sin distinguir mayúsculas y tras quitar espacios exteriores. Las coincidencias ambiguas se rechazan. Usa una sola etiqueta por foto. El lector Flutter procesa la imagen localmente, admite JPG, PNG y WebP y limita la imagen procesada a 12 MB y 16 megapíxeles.
+- En la actividad, la coincidencia se muestra arriba y se resalta. **Quitar** devuelve la presentación anterior. En el carrito y en inventario tecnológico la lectura filtra la lista. Es necesario confirmar por separado solicitudes, entregas, devoluciones y cambios de custodia. No se ejecutan enlaces contenidos en los QR.
+- En el carrito de los perfiles internos, el filtro **En el mínimo o por debajo** compara el stock actual con el mínimo configurado en SIGGY. Se consulta al abrir la actividad. Los facilitadores conservan el catálogo limitado, sin precios ni existencias.
+
+Para activar las etiquetas personalizadas en las cuentas de campo, aplicar en el backend de SIGGY la migración `20261221000001_material_catalog_qr.sql` después de la de movimientos de bodega. La nueva función `get_facilitator_material_catalog_qr` amplía la proyección anterior. Si el servidor todavía no la conoce, Flutter consulta el catálogo anterior y permite localizar por SKU. Las etiquetas personalizadas requieren que el catálogo esté actualizado.
+
+Para reproducir la verificación local con los dos repositorios hermanos y Chrome, ejecutar `node scripts/check-inventory-qr.mjs` en SIGGY. En Flutter ejecutar `$env:SIGGY_QR_BRIDGE='1'; flutter test --no-pub test/inventory_qr_test.dart` desde PowerShell. Volver a SIGGY y ejecutar `node scripts/check-inventory-qr.mjs --verify-flutter`. Se usan etiquetas ficticias en `tmp/verification/qr`. Este intercambio comprueba la compatibilidad de las imágenes. Queda por probar la captura con una cámara física y el acceso al catálogo desplegado.
+
+## Agenda y expediente técnico
+
 Flutter muestra las partidas de transporte y su subtotal en el expediente técnico para los perfiles de coordinación autorizados por el servidor. El facilitador consulta el lugar y las indicaciones de su visita. Los importes se proyectan desde el presupuesto operativo recibido por Técnica y quedan fuera de `calendar_events`.
 
 Al volver a Flutter, la agenda vuelve a consultar los cambios compartidos. Cuando está abierta la vista del expediente o de una cuenta de cobro, se recupera su estado vigente de SIGGY. Las partidas técnicas conservan la referencia al proyecto, la asignación y la ejecución reconocida para abrir el registro exacto desde la cuenta. El detalle de la visita y los períodos del cobro usan la hora de Cartagena.

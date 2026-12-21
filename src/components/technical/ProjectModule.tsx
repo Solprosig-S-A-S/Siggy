@@ -1,16 +1,20 @@
 import React, { useRef, useState } from "react";
-import { validateModule, type TechnicalModule } from "../../../supabase/functions/_shared/technicalModules";
+import { referencingModule, validateModule, type TechnicalModule } from "../../../supabase/functions/_shared/technicalModules";
 import type { TechnicalCommand } from "../../services/technicalWorkflowService";
 import { historyWarning, moduleChange, protectChange } from "../../services/moduleHistory";
 import { captureAccountGuard } from "../../lib/accountStorage";
 import { SheetDialog } from "../SheetDialog";
-import { useSheetDraft } from "../useSheetDraft";
+import { sheetShortcut, useSheetDraft } from "../useSheetDraft";
+import { technicalSimulation } from "../../lib/technicalSimulationMode";
+import { checkLocks } from "../../services/sheetTools";
+import { gridChecks, gridDefaults, useSheetPreferences } from "./useSheetPreferences";
 import { blankField, checkPendingNames, ModuleFields } from "./ModuleFields";
 import { blankRow, ModuleTable } from "./ModuleTable";
 import { CellSelectionBar, ModuleCellScope } from "./ModuleCellMenu";
 import "./ProjectModule.css";
 
 export type LiveModuleDraft = { model:TechnicalModule; restore:(next:TechnicalModule) => void };
+const pendingAutoSave = new WeakSet<Map<string,LiveModuleDraft>>();
 export interface ProjectModuleProps {
   recovery?: TechnicalModule;
   recoveryKey?: string;
@@ -52,20 +56,95 @@ export function ProjectModule({ project, prefix, locked, finance, source, save, 
   const [historyError,setHistoryError] = useState("");
   const editingInput = useRef<Element | null>(null);
   locked = locked || protecting;
-  const { draft, change, dirty, warning } = useSheetDraft(
+  const { draft, change, dirty, warning, travel, undo, redo, clearHistory } = useSheetDraft(
     "module:" + project + ":" + (source?.id || recoveryKey || "new"), initial,
     m => readableDraft(m) && (source ? m.id === source.id : m.version === 0),
   );
   const model = dirty ? draft : source || initial;
+  const prefs = useSheetPreferences("grid:"+project+":"+model.id,gridDefaults,gridChecks);
+  const autoEnabled = !prefs.damaged && prefs.value.auto;
+  const [automatic,setAutomatic] = useState(false);
+  const [offline,setOffline] = useState(!technicalSimulation && !navigator.onLine);
+  const historyVersion = useRef(model.version);
+  const active = useRef(true);
+  React.useEffect(()=>{
+    active.current = true;
+    function network() { setOffline(!technicalSimulation && !navigator.onLine); }
+    window.addEventListener("online",network);
+    window.addEventListener("offline",network);
+    return ()=>{
+      active.current = false;
+      window.removeEventListener("online",network);
+      window.removeEventListener("offline",network);
+    };
+  },[]);
   React.useLayoutEffect(() => {
     if (!source || !dirty) return;
-    drafts.set(source.id, { model, restore:next => { setError(""); change(next); } });
+    drafts.set(source.id, { model, restore:next => {
+      checkLocks(model,next,prefs.value.locks);
+      setError(""); setAutomatic(false); change(next,false,model);
+    } });
     return () => { drafts.delete(source.id); };
   },[source,dirty,model,drafts,change]);
   const stale = dirty && (model.version !== (source?.version ?? 0) || (source && source.id !== model.id));
   const sectionId = prefix + "module-" + model.id;
-  function edit(next: TechnicalModule) {
-    if (saving.current) return;
+  const resumeInput = useRef<{input:HTMLInputElement; start:number|null; end:number|null}>();
+  // The temporary save lock disables the field, which blurs it in Chrome.
+  // Only restore its caret if the user hasn't moved on to another control.
+  React.useLayoutEffect(()=>{
+    if (locked || saving.current || !resumeInput.current) return;
+    const {input,start,end}=resumeInput.current;
+    resumeInput.current=undefined;
+    if (!input.isConnected || input.disabled || document.hidden || document.activeElement!==document.body ||
+        document.querySelector("dialog[open]") || !document.getElementById(sectionId)?.contains(input)) return;
+    input.focus({preventScroll:true});
+    if (start!==null && end!==null) input.setSelectionRange(start,end);
+  },[locked,sectionId]);
+  // Never publish an abandoned/recovered draft on mount or a design/access change.
+  React.useEffect(()=>{
+    if (!source || !dirty || !automatic || !autoEnabled || stale || locked || editing || offline || error || historyError) return;
+    let timer = window.setTimeout(function attempt() {
+      if (!active.current || saving.current) return;
+      if (pendingAutoSave.has(drafts) || document.querySelector("dialog[open]") || document.hidden) {
+        timer = window.setTimeout(attempt,1200);
+        return;
+      }
+      pendingAutoSave.add(drafts);
+      const input=document.activeElement;
+      if (input instanceof HTMLInputElement && input.closest(".pm-grid") && document.getElementById(sectionId)?.contains(input))
+        resumeInput.current={input,start:input.selectionStart,end:input.selectionEnd};
+      void commit("save").finally(()=>pendingAutoSave.delete(drafts));
+    },4000);
+    return () => window.clearTimeout(timer);
+  },[model,modules,dirty,automatic,autoEnabled,stale,locked,editing,offline,error,historyError]);
+  function step(forward:boolean) {
+    if (locked || stale || saving.current || historyVersion.current !== model.version) return;
+    try {
+      travel(forward,previous=>{
+        const next={...previous,version:model.version};
+        checkLocks(model,next,prefs.value.locks);
+        void protectChange(project,forward?"Antes de rehacer":"Antes de deshacer",model).catch(()=>setHistoryError(historyWarning));
+        setAutomatic(false);
+        setError("");
+        return next;
+      },model);
+    } catch (e) { setError((e as Error).message); }
+  }
+  function keyboard(e:React.KeyboardEvent) {
+    if ((e.target as HTMLElement).closest("dialog") !== e.currentTarget.closest("dialog")) return;
+    sheetShortcut(e,step);
+  }
+  function edit(next: TechnicalModule, intent?: "restore") {
+    if (saving.current || locked) return;
+    const shared=Object.keys(model.annotations??{}).filter(k=>model.annotations?.[k]?.protected);
+    try { checkLocks(model,next,[...prefs.value.locks,...shared]); }
+    catch (cause) { setError((cause as Error).message); return; }
+    if(next.annotations && (next.rows.length<model.rows.length || next.fields.length<model.fields.length)){
+      const rows=new Set(next.rows.map(r=>r.id)),fields=new Set(next.fields.map(f=>f.id));
+      next={...next,annotations:Object.fromEntries(Object.entries(next.annotations).filter(([key])=>{
+        const [row,field]=key.split("/");return rows.has(row)&&fields.has(field);
+      }))};
+    }
     const reason = moduleChange(model,next);
     const input = document.activeElement;
     const typing = input instanceof HTMLTextAreaElement ||
@@ -76,7 +155,14 @@ export function ProjectModule({ project, prefix, locked, finance, source, save, 
       void protectChange(project, reason, model).catch(() => { editingInput.current = null; setHistoryError(historyWarning); });
     }
     setError("");
-    change(next);
+    const sameDesign = source && next.restricted===source.restricted && next.title===source.title &&
+      JSON.stringify(next.annotations)===JSON.stringify(source.annotations) &&
+      next.rows.length===source.rows.length && next.rows.every((row,i)=>row.id===source.rows[i].id) &&
+      next.description===source.description && JSON.stringify(next.fields)===JSON.stringify(source.fields);
+    setAutomatic(!!sameDesign && intent!=="restore" && !editing && (!dirty || automatic));
+    if (historyVersion.current!==model.version) clearHistory();
+    historyVersion.current=model.version;
+    change(next,false,model);
   }
   function dismiss() {
     setEditing(false);
@@ -101,6 +187,13 @@ export function ProjectModule({ project, prefix, locked, finance, source, save, 
     const id = copy ? crypto.randomUUID() : model.id;
     const expectedVersion = copy ? 0 : model.version;
     const title = model.title.trim();
+    const linked = mode === "delete" && referencingModule(modules, id);
+    if(mode==="delete" && Object.values(source?.annotations??{}).some(item=>item.protected))
+      return setError("Quita la protección del equipo y guarda antes de eliminar el módulo.");
+    if (mode === "delete" && prefs.value.locks.some(key=>model.rows.some(row=>key.startsWith(row.id+"/")) &&
+      model.fields.some(f=>key.endsWith("/"+f.id))))
+      return setError("Desbloquea las celdas protegidas antes de eliminar el módulo.");
+    if (linked) return setError("El módulo «" + linked.title + "» utiliza estos datos. Modifica su fórmula antes de eliminar este módulo.");
     if (mode === "delete" && !window.confirm("¿Eliminar «" + source?.title +
       "» y todas sus filas del proyecto para todos los usuarios? Podrás recuperarlo en Historial de hoy hasta medianoche en Cartagena.")) return;
     setError("");
@@ -122,13 +215,17 @@ export function ProjectModule({ project, prefix, locked, finance, source, save, 
           if (dirty && mode === "delete") await protectChange(project,"Borrador antes de eliminar",model);
           await protectChange(project,mode === "delete" ? "Módulo eliminado" : "Antes de guardar cambios",source);
           guard();
+          if (!active.current) return;
         } catch { setHistoryError(historyWarning); return; }
       }
       if (!await save({ type: "project_data", field: "modules", value, id, expectedVersion })) {
         setError("No se pudo guardar. Tu borrador sigue disponible.");
         return;
       }
-      change(initial, true);
+      if (value) historyVersion.current=value.version;
+      change(value || initial, true, model, !!source && mode==="save");
+      setAutomatic(false);
+      setHistoryError("");
       dismiss();
       if (value && (!source || copy)) requestAnimationFrame(() => {
         const panel = document.getElementById(prefix + "module-" + id);
@@ -142,13 +239,20 @@ export function ProjectModule({ project, prefix, locked, finance, source, save, 
     finally { saving.current = false; setProtecting(false); }
   }
   const status = <>
-    {dirty && <small className="pm-dirty">Borrador en esta pestaña · falta guardar</small>}
+    {prefs.warning && <p role="alert">{prefs.warning}</p>}
+    <small role="status" className={dirty ? "pm-dirty" : ""}>{dirty ? "Borrador en esta pestaña · "+
+      (saving.current ? "guardando…" : offline ? "sin conexión" : automatic && autoEnabled && !error && !historyError && !stale && !editing ? "guardado automático pendiente" : "falta guardar") :
+      source ? (technicalSimulation ? "Guardado en el simulador" : "Versión guardada del proyecto") : "Sin crear"}</small>
     {warning && <p role="alert">{warning}</p>}
     {historyError && <p role="alert">{historyError} Los cambios ya guardados se conservan.</p>}
     {stale && <p role="alert">El módulo cambió. Conserva tu trabajo como copia o descarta el borrador para ver la versión actual.</p>}
     {error && <p role="alert">{error}</p>}
   </>;
   const actions = <>
+    <button type="button" disabled={locked || !!stale || !undo || historyVersion.current!==model.version} onClick={()=>step(false)} title="Ctrl + Z">Deshacer edición</button>
+    <button type="button" disabled={locked || !!stale || !redo || historyVersion.current!==model.version} onClick={()=>step(true)} title="Ctrl + Y">Rehacer edición</button>
+    {source && <label className="pm-auto"><input type="checkbox" checked={autoEnabled} disabled={prefs.damaged}
+      onChange={e=>prefs.update({auto:e.target.checked})} /> Autoguardar datos</label>}
     <button type="button" className="sheet-primary" disabled={locked || !!stale || (!dirty && !!source)}
       onClick={() => commit("save")}>{source ? "Guardar cambios del módulo" : recovery ? "Guardar copia recuperada" : "Crear módulo"}</button>
     {dirty && <button type="button" disabled={locked} onClick={discard}>Descartar borrador</button>}
@@ -157,7 +261,7 @@ export function ProjectModule({ project, prefix, locked, finance, source, save, 
     </button>}
   </>;
   return <>
-    {source && <section id={sectionId} tabIndex={-1} aria-label={source.title} className="client-sheet-panel project-module"
+    {source && <section id={sectionId} onKeyDown={keyboard} tabIndex={-1} aria-label={source.title} className="client-sheet-panel project-module"
       onBlurCapture={() => { editingInput.current = null; }}>
       <div className="sheet-tools service-period-bar">
         <h3>{model.title || source.title}</h3>
@@ -166,14 +270,14 @@ export function ProjectModule({ project, prefix, locked, finance, source, save, 
       </div>
       {model.description && <p className="pm-description">{model.description}</p>}
       {!editing && <>
-        <ModuleTable model={model} modules={modules} change={edit} locked={locked} />
+        <ModuleTable model={model} modules={modules} finance={finance} change={edit} locked={locked} prefs={prefs} project={project} />
         <div className="pm-bar pm-footer">{status}{actions}</div>
       </>}
     </section>}
     {editing && <ModuleCellScope><SheetDialog title={source ? "Configurar módulo" : recovery ? "Revisar copia recuperada" : "Nuevo módulo personalizado"}
       headerDetail={<CellSelectionBar />}
       busy={saving.current} onDismiss={dismiss} wide showError>
-      <div className="project-module pm-editor" onBlurCapture={() => { editingInput.current = null; }}>
+      <div className="project-module pm-editor" onKeyDown={keyboard} onBlurCapture={() => { editingInput.current = null; }}>
         {recovery && <p>Esta copia se guardará como un módulo nuevo. Tus cambios más recientes se conservarán.</p>}
         <fieldset disabled={locked}>
           <div hidden={dataOnly}>
@@ -197,12 +301,12 @@ export function ProjectModule({ project, prefix, locked, finance, source, save, 
               </select>
             </label> : <small>Compartido con el equipo técnico interno</small>}
           </div>
-          <ModuleFields model={model} change={edit} />
+          <ModuleFields model={model} modules={modules} change={edit} />
           </div>
           <div className="pm-preview"><strong>{dataOnly && model.title ? model.title : "Datos y resultados"}</strong>
             <small>Puedes pegar filas de Excel en las columnas editables. Los cálculos pertenecen a este módulo y no registran pagos.</small>
           </div>
-          <ModuleTable model={model} modules={modules} change={edit} locked={locked} />
+          <ModuleTable model={model} modules={modules} finance={finance} change={edit} locked={locked} prefs={prefs} project={project} />
         </fieldset>
         <div className="pm-bar pm-footer">
           <button type="button" aria-pressed={dataOnly} onClick={() => setDataOnly(!dataOnly)}>
