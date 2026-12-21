@@ -1,5 +1,6 @@
 import type {Dispatch,Follow,Item,Area} from "./workCenter";
 import type {FieldControl} from "./fieldReview";
+import type {Change,SettlementSource} from "./serviceSettlement";
 import { captureAccountGuard } from "../lib/accountStorage";
 import { getSupabaseClient, isLiveSupabaseConfigured } from "../lib/supabase";
 import { companies } from "../components/ServiceClients";
@@ -20,6 +21,13 @@ async function readPages<T>(rpc:string,guard:()=>void){
     rows.push(...data);
     if(data.length<500)return rows;
   }
+}
+export async function recordMovement(quote:string,revision:number,change:Change){
+  const guard=captureAccountGuard(),db=getSupabaseClient();
+  if(!db)throw new Error("Conecta SIGGY para registrar el movimiento.");
+  const {data,error}=await db.rpc("record_service_movement",{p_quote:quote,p_version:revision,p_change:change});
+  guard();
+  if(error||data!==revision+1)throw new Error(error?.code==="P0001"?error.message:"No se confirmó el movimiento. Actualiza y revisa el historial antes de repetirlo.");
 }
 export async function logContact(item:Item,stage:Follow["stage"],note:string,due:string){
   const guard=captureAccountGuard(),db=getSupabaseClient();
@@ -48,6 +56,7 @@ export async function loadSupplement(identity:WorkSource["identity"],active:()=>
   if(!isLiveSupabaseConfigured())warnings.push("Sin conexión configurada. Solo datos locales");
   const operations=identity.role==="gerencia_general"||identity.role==="admin_operaciones";
   if(operations)read("Conciliación de campo",async()=>{result.field=await readPages<FieldControl>("field_control",check);});
+  if(operations&&!home)read("Cierres de servicio",async()=>{result.settlements=await readPages<SettlementSource>("service_settlements",check);});
   if(allowed.includes("quote")){
     read("Seguimiento comercial",async()=>{result.contacts=await readPages<Follow>("commercial_activity",check);});
     if(!home||home.has("quote")||operations){
@@ -82,5 +91,6 @@ export async function loadSupplement(identity:WorkSource["identity"],active:()=>
   });
   await Promise.all(tasks);
   check();
+  result.partial=warnings.length>0;
   return {result,warnings:[...new Set(warnings)]};
 }

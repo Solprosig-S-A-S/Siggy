@@ -12,13 +12,15 @@ const {outputFiles}=await build({
     setAccountScope("local","admin_operaciones");
     const visit={id:"event",title:"Visita de prueba",start_time:"2026-12-21T13:00:00Z",end_time:"2026-12-21T14:00:00Z"};
     window.calls=[];
+    const budget={quote:"q",fees:90,travel:20000,minutes:65,other_fee_minutes:1200,other_minutes:12,other_travel:5000,
+      current_fee_minutes:600,current_travel:0,current_minutes:6};
     window.rpc=async(name,{p_action,p_data})=>{
       window.calls.push([name,p_action,p_data]);
-      if(p_action==="list")return {data:{...visit,version:"version",guide:"Preparar materiales",team:[
+      if(p_action==="list")return {data:{...visit,budget,version:"version",guide:"Preparar materiales",team:[
         {worker:"first",primary:true,name:"Titular",revision:0,allowed:0},
-        {worker:"second",name:"Apoyo",revision:0,allowed:0}]}};
+        {worker:"second",name:"Apoyo",revision:1,minutes:6,hourly_rate:100,travel_estimate:0,reported:true,report_revision:3,spent:100,allowed:0}]}};
       if(p_data.worker==="second")return {error:{code:"P0001",message:"Plan desactualizado"}};
-      return {data:{revision:1}};
+      return {data:{revision:1,budget:{...budget,current_fee_minutes:3000,current_minutes:30}}};
     };
     createRoot(document.getElementById("root")).render(<FieldCoordination events={[visit,
       {...visit,id:"tech",technical_workspace_id:"workspace"},{...visit,id:"cancelled",status:"cancelled"}]} focusDate="2026-12-21"/>);
@@ -51,14 +53,41 @@ try{
     await row.locator('[name=hourly_rate]').fill("100");
     await row.locator('[name=travel_estimate]').fill("0");
   }
+  await forms.first().getByText("Sin publicar · Honorarios y transporte 40").waitFor();
+  const panel=page.locator(".field-budget");
+  await panel.getByText("Exceso 10",{exact:true}).waitFor();
+  await panel.getByText("Disponible 5 min").waitFor();
+  await forms.first().locator('[name=travel_estimate]').fill("16000");
+  await panel.getByText("Exceso 1000",{exact:true}).waitFor();
+  let refused="";
+  page.once("dialog",async d=>{refused=d.message();await d.dismiss();});
+  await forms.first().locator('[type=submit]').click();
+  assert.match(refused,/Transporte · Exceso/);
+  assert.doesNotMatch(refused,/Honorarios · Exceso/);
+  assert.equal(await page.evaluate(()=>window.calls.length),1);
+  await forms.first().locator('[name=travel_estimate]').fill("0");
   await forms.first().locator('[type=submit]').click();
   await page.getByText("Plan publicado para Titular.").waitFor();
   assert.equal(await forms.last().locator("textarea").inputValue(),"Preparar materiales");
   assert.deepEqual(await page.evaluate(()=>window.calls.at(-1)),["field_plan","publish",{
-    event:"event",worker:"first",version:"version",revision:0,instructions:"Preparar materiales",minutes:24,hourly_rate:100,travel_estimate:0
+    event:"event",worker:"first",version:"version",revision:0,report_revision:null,instructions:"Preparar materiales",minutes:24,hourly_rate:100,travel_estimate:0,
+    budget:{quote:"q",fees:90,travel:20000,minutes:65,other_fee_minutes:1200,other_minutes:12,other_travel:5000,
+      current_fee_minutes:600,current_travel:0,current_minutes:6},confirm_overrun:false
   }]);
+  await forms.first().locator('[type=submit]').click();
+  await page.getByText(/Este plan ya está publicado/).waitFor();
+  assert.equal(await page.evaluate(()=>window.calls.length),2);
+  let warning="";
+  page.once("dialog",async d=>{warning=d.message();await d.dismiss();});
+  await forms.last().locator('[type=submit]').click();
+  assert.match(warning,/informe de Apoyo/);
+  assert.match(warning,/Honorarios · Exceso/);
+  assert.equal(await page.evaluate(()=>window.calls.length),2);
+  page.once("dialog",d=>d.accept());
   await forms.last().locator('[type=submit]').click();
   await page.getByText("Plan desactualizado").waitFor();
+  assert.equal(await page.evaluate(()=>window.calls.at(-1)[2].report_revision),3);
+  assert.equal(await page.evaluate(()=>window.calls.at(-1)[2].confirm_overrun),true);
   assert.equal(await forms.last().locator("[name=minutes]").inputValue(),"24");
   await page.setViewportSize({width:360,height:780});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=360),true);

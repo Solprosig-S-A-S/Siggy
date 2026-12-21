@@ -3,6 +3,7 @@ import type { CuentaCobroFacilitador, ItemCuentaCobro } from "../types/enterpris
 import type { LudicaCalendarEvent } from "../services/ludicaCalendarService";
 import type { PedidoBodegaRecord } from "../services/pedidosBodegaService";
 import { getSupabaseClient } from "../lib/supabase";
+import { billingTime } from "../lib/billingTime";
 
 const money = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 type ServiceClaim = Pick<CuentaCobroFacilitador, "id" | "numero_consecutivo" | "estado" | "items">;
@@ -56,7 +57,7 @@ export function ServiceWarehouseAndBilling({ code, visits }: { code: string; vis
     <h4>Cuentas de cobro</h4>
     {!claims ? <p>No fue posible consultar las cuentas.</p> : claims.length ? <ul>{claims.map(claim => (
       <li key={claim.id}>{claim.numero_consecutivo} · {claim.estado.replaceAll("_", " ")}
-        <ul>{claim.items.map(item => <li key={item.id}>{item.actividad_titulo} · {item.horas} h × {money.format(item.tarifa_hora)} = {money.format(item.subtotal)}</li>)}</ul>
+        <ul>{claim.items.map((item,index) => <li key={item.id||item.technical_execution_id||item.evento_id||index}>{item.actividad_titulo} · {billingTime(item)} · {money.format(item.tarifa_hora)}/hora · {money.format(item.subtotal)}</li>)}</ul>
       </li>
     ))}</ul> : <p>Sin cuentas vinculadas.</p>}
   </>;

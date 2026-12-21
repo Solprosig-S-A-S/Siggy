@@ -1,5 +1,5 @@
 import type { Brief, Company, CompanyInput } from "../../components/ServiceClients";
-import { roundServiceAmount, servicePercentage } from "../../services/serviceAmounts";
+import { roundServiceAmount, servicePercentage, teamAllocation } from "../../services/serviceAmounts";
 import type {
   TechnicalEnvelope,
   TechnicalQuotationEntry,
@@ -104,11 +104,7 @@ export async function prepareEntry(brief: Brief, user: Company, duration: number
 function quoteBrief(q?: SimulationEntry): Brief | null {
   if (q?.simulatedBrief) return q.simulatedBrief;
   if (!q?.subtotal_operativo) return null;
-  const hours = (q.matriz_operativa?.rows ?? []).reduce(
-    (total, row) =>
-      total + (row.kind === "personal" && row.staff ? (row.quantity * row.staff.minutes) / 60 : 0),
-    0,
-  );
+  const hours = teamAllocation(q.matriz_operativa?.rows)?.hours;
   if (!hours) return null;
   const indirect = q.codigo_consecutivo.startsWith("SIM-CAJA-");
   // These are illustrative commercial inputs only. Never derive tax rates for live quotations.

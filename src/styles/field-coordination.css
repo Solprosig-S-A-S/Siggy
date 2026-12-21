@@ -1,5 +1,12 @@
 .field-coordination { padding: 14px; margin-block: 12px; min-width: 0; }
 .field-coordination summary { cursor: pointer; font-weight: 700; }
+.field-budget { padding-block:8px; }
+.field-budget h4 { margin:0 0 10px; }
+.field-budget > div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:10px; margin-bottom:6px; }
+.field-balance { display:grid; gap:4px; font-variant-numeric:tabular-nums; font-size:.88rem; padding:12px; border:1px solid var(--border); border-radius:8px; overflow-wrap:anywhere; }
+.field-balance[data-over=true] { background:#fff3df; border-color:#bd6420; color:#803900; }
+.field-balance meter { width:100%; }
+.field-coordination output { display:block; margin:8px 0; }
 .field-coordination :is(.field-selector, .field-summary, .field-amounts) { display:flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-block: 12px; }
 .field-coordination label { display:grid; gap: 5px; min-width:0; flex:1 1 105px; font-size: .85rem; }
 .field-coordination :is(input, select, textarea) { min-width:0; width:100%; border:1px solid var(--border); padding:8px; border-radius:6px; font: inherit; }

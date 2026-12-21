@@ -274,6 +274,8 @@ Puedes asignar profesionales desde dos lugares según te resulte más cómodo:
 
 ## Paso 8: Cierre Financiero, Pagos y Cuentas de Cobro (`Facturación y cierre` y Operaciones)
 
+Al conciliar en Mi centro, la referencia de factura o gasto se distingue por proyecto, orden y tipo de documento. Una referencia que coincide con un movimiento complementario sin orden exige revisión. Los pagos de consultoría se contrastan con la identidad de la asignación, la ejecución reconocida y su tarifa.
+
 1. **En `Administración → Control del proyecto · 009 → Ver Sábanas GPS-FOR-009 → Matriz Consultor × Mes`**:
    - Revisa la tabla cruzada con lo devengado por cada consultor en cada mes, el **`RECURSO SIN USAR`**, el **`TOTAL SIN USAR`** y las **`HORAS SIN USAR`**.
    - Haz clic en **`Exportar GPS-FOR-009`** para descargar la sábana financiera completa del proyecto.
@@ -283,3 +285,11 @@ Puedes asignar profesionales desde dos lugares según te resulte más cómodo:
    - Al generar una cuenta de cobro desde el calendario del facilitador en conexión compartida, el sistema incorpora las ejecuciones técnicas con horas reconocidas por el director y conserva la tarifa pactada de cada asignación. El servidor excluye las ejecuciones ya radicadas en otra cuenta. Registrar un pago dentro del proyecto y tramitar una cuenta de cobro siguen siendo operaciones distintas.
 3. **Cierre del proyecto**:
    - Cuando todas las actividades, documentos e informes están cumplidos, en el encabezado superior del proyecto pulsa **`Activar proyecto`** (al iniciar ejecución) y **`Cerrar proyecto`** al finalizar el contrato para conservar todo el expediente técnico de forma auditable.
+
+## Horas del pase de Lúdica a Técnica
+
+En **Cotizador → Clientes y alcance del servicio**, la matriz revisada propone las horas de equipo al confirmar el pase. Se suma la cantidad de personas por los minutos de cada partida de personal y se convierte el total a horas con cuatro decimales. La duración de la actividad se conserva por separado. Por ejemplo, dos personas durante cuatro horas consumen ocho horas del equipo.
+
+Puedes autorizar menos horas y comprobar la diferencia antes de confirmar. **Usar horas de la matriz** restaura el cálculo. Si necesitas superar el tiempo cotizado, revisa el alcance y el presupuesto comercial. Las partidas sin minutos o las cotizaciones antiguas sin una matriz revisada requieren que la persona responsable indique el total. Los pases existentes conservan las horas autorizadas.
+
+El control del servidor requiere la migración 20261221000009_service_team_hours.sql. La verificación local en Chrome se incluye en npm run test:field.

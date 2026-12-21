@@ -104,3 +104,11 @@ Las comprobaciones adicionales de tipos, calendario, dominio técnico, cobros y 
 Aplicar el historial de migraciones, incluida **`20261111000001_calendar_bridge_integrity.sql`**, y actualizar las dos aplicaciones. La migración añade el RPC compartido, protege solicitudes ya agendadas y publica sus cambios en tiempo real. Depende de las tablas, roles y reglas de los módulos anteriores; no debe aplicarse como un esquema independiente.
 
 Después, comprobar con cuentas autorizadas una propuesta enviada desde SIGGY, su agendamiento en Flutter, una modificación de fecha o coordenadas, un conflicto entre ambos dispositivos y su cancelación. Esta activación remota sigue pendiente según la decisión de configurar Supabase posteriormente. Los cambios y las comprobaciones actuales son locales.
+
+## Control de versiones de campo
+
+Al publicar un plan desde Agenda, la web devuelve la revisión del informe que vio Operaciones en `report_revision`. Si el facilitador lo envió o lo editó después de esa consulta, la publicación se detiene hasta actualizar y revisar. Una web anterior deberá actualizarse para cambiar planes con informe vigente. Publicar una revisión deliberada invalida la lectura y el informe anteriores.
+
+Las cuentas nuevas basadas en un plan individual envían plan_revision además de field_revision cuando hay informe. La migración 20261221000007_field_revision_checks.sql comprueba la versión del plan antes de completar los datos de la cuenta. Los clientes anteriores que omiten la versión siguen sujetos a las validaciones previas. Las referencias event_id y evento_id deben coincidir cuando llegan juntas. El servidor rechaza la republicación de un plan vigente idéntico y conserva sus lecturas e informes.
+
+En Flutter, una lectura solo se confirma tras la respuesta de SIGGY. Un conflicto de versión detiene el reenvío automático y permite contrastar la copia local con el informe remoto cuando hay conexión. Verifica el flujo con dos dispositivos antes de activar la actualización para el equipo.

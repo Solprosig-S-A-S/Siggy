@@ -28,6 +28,8 @@ async function check() {
     );
     await db.exec(fs.readFileSync("supabase/migrations/20261216000001_technical_company_details.sql", "utf8"));
     await db.exec(fs.readFileSync("supabase/migrations/20261219000005_work_center_links.sql", "utf8"));
+    await db.exec("ALTER TABLE public.cotizaciones ADD COLUMN propuesta_economica_payload jsonb");
+    await db.exec(fs.readFileSync("supabase/migrations/20261221000009_service_team_hours.sql","utf8"));
     const companyData = { name: "Ficha técnica de prueba", nit: "901001", email: "contacto@example.test", kind: "Empresa",
       municipality: "Cartagena", address: "Dirección ficticia", contactName: "Contacto ficticio",
       contactPosition: "Coordinación", contactPhone: "5550100", billingEmail: "facturas@example.test" };
@@ -82,6 +84,14 @@ async function check() {
     await assert.rejects(authorize({ ...input, resource: 1000001 }), /supera/);
     await assert.rejects(authorize({ ...input, beneficiary: payer }), /usuaria/);
     await assert.rejects(authorize({ ...input, base: 1 }), /cambiaron/);
+    const crew=(quantity,minutes)=>({kind:"personal",quantity,staff:{minutes}});
+    const matrix=rows=>({reviewed:true,rows});
+    const minutes=rows=>value("select public.service_team_minutes($1::jsonb)::int as result",[JSON.stringify(matrix(rows))]);
+    assert.equal(await minutes([crew(2,91),crew(1,9),{kind:"material"}]),191);
+    assert.equal(await minutes([crew(1,20),{kind:"personal",quantity:1}]),null);
+    await db.query("update cotizaciones set propuesta_economica_payload=$1::jsonb where id=$2",
+      [JSON.stringify({matriz_presupuesto:matrix([crew(2,240)])}),quoteId]);
+    await assert.rejects(authorize({...input,hours:8.0001}),/horas de personal/);
     const approved = await authorize(input);
     assert.equal(approved.payer, payer);
     assert.equal(await value("select count(*)::int as result from service_work_links() where beneficiary=$1",[beneficiary]),1);

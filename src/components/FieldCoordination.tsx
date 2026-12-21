@@ -7,11 +7,17 @@ import "../styles/field-coordination.css";
 type Member = {
   worker:string; name:string; primary:boolean; revision:number; instructions:string|null;
   hourly_rate:number|null; minutes:number|null; travel_estimate:number|null;
-  invalid:boolean; acknowledged:boolean; reported:boolean; pending:boolean;
+  invalid:boolean; acknowledged:boolean; reported:boolean; report_revision?:number|null; pending:boolean;
   allowed:number; spent:number|null; incident?:string; inventory?:string;
   feedback?:Partial<Record<"worked"|"improve"|"resources"|"minutes",string>>;
 };
+type Budget={
+  quote:string;fees:number;travel:number;minutes:number|null;
+  other_fee_minutes:number;other_travel:number;other_minutes:number;
+  current_fee_minutes:number;current_travel:number;current_minutes:number;
+};
 type Visit = {
+  budget?:Budget|null;
   version:string|null; team:Member[]; start_time:string; end_time:string;
   guide?:string; description?:string; address?:string;
   history?:{count:number; minutes:number|null; resources:number; improve:number};
@@ -23,6 +29,53 @@ function status(p:Member){
   return p.acknowledged ? "Lectura confirmada" : "Por leer";
 }
 
+function planValues(form:HTMLFormElement){
+  const fields=new FormData(form);
+  return {
+    instructions:String(fields.get("instructions")).trim(), minutes:Number(fields.get("minutes")),
+    hourly_rate:Number(fields.get("hourly_rate")), travel_estimate:Number(fields.get("travel_estimate")),
+  };
+}
+function samePlan(p:Member,v:ReturnType<typeof planValues>){
+  return p.revision>0 && !p.invalid && p.instructions===v.instructions && p.minutes===v.minutes &&
+    p.hourly_rate===v.hourly_rate && p.travel_estimate===v.travel_estimate;
+}
+
+type Drafts=Record<string,ReturnType<typeof planValues>|undefined>;
+const preciseMoney=(n:number)=>Number.isInteger(n)?money(n):n.toLocaleString("es-CO",{style:"currency",currency:"COP",maximumFractionDigits:2});
+function forecast(b:Budget,team:Member[],drafts:Drafts){
+  let weighted=b.other_fee_minutes+b.current_fee_minutes;
+  let travel=b.other_travel+b.current_travel;
+  let minutes=b.other_minutes+b.current_minutes;
+  for(const person of team){
+    const draft=drafts[person.worker];
+    if(!draft)continue;
+    const replace=person.revision>0&&!person.invalid;
+    weighted+=draft.minutes*draft.hourly_rate-(replace?Number(person.minutes)*Number(person.hourly_rate):0);
+    travel+=draft.travel_estimate-(replace?Number(person.travel_estimate):0);
+    minutes+=draft.minutes-(replace?Number(person.minutes):0);
+  }
+  return [
+    {name:"Honorarios",used:weighted/60,limit:b.fees,format:preciseMoney},
+    {name:"Transporte",used:travel,limit:b.travel,format:preciseMoney},
+    ...(b.minutes==null?[]:[{name:"Tiempo del equipo",used:minutes,limit:b.minutes,format:(n:number)=>n+" min"}]),
+  ];
+}
+function BudgetPreview({budget,team,drafts}:{budget:Budget;team:Member[];drafts:Drafts}){
+  const rows=forecast(budget,team,drafts);
+  return <section className="field-budget" aria-label="Presupuesto de campo">
+    <h4>Presupuesto de campo · Todas las visitas de la cotización</h4>
+    <div aria-live="polite">{rows.map(({name,used,limit,format})=>
+      <div key={name} className="field-balance" data-over={used>limit}>
+        <strong>{name}</strong>
+        <span>{format(used)} de {format(limit)}</span>
+        <meter aria-label={name} min={0} max={Math.max(limit,1)} value={Math.min(used,Math.max(limit,1))}/>
+        <b>{used>limit?"Exceso ":"Disponible "}{format(Math.abs(limit-used))}</b>
+      </div>)}</div>
+    <small>Incluye los planes de campo vigentes y las ediciones completas de esta visita. Cada botón publica solo el plan de esa persona. Los gastos de Técnica y los pagos se consultan en el cierre.</small>
+  </section>;
+}
+
 export function FieldCoordination({events,focusDate}:{events:LudicaCalendarEvent[];focusDate:string}){
   const [id,select] = useState("");
   const [visit,show] = useState<Visit>();
@@ -30,6 +83,16 @@ export function FieldCoordination({events,focusDate}:{events:LudicaCalendarEvent
   const [message,notify] = useState("");
   const [error,warn] = useState("");
   const dirty = useRef(new Set<string>());
+  const running = useRef(false);
+  const [previews,preview]=useState<Drafts>({});
+  function change(p:Member,form:HTMLFormElement){
+    const values=planValues(form);
+    const changed=!samePlan(p,values);
+    if(changed)dirty.current.add(p.worker);
+    else dirty.current.delete(p.worker);
+    const valid=!form.querySelector("input:invalid");
+    preview(prev=>({...prev,[p.worker]:changed && valid ? values : undefined}));
+  }
   const options = events.filter(e=>!e.technical_workspace_id && e.status!=="cancelled")
     .sort((a,b)=>a.start_time.localeCompare(b.start_time));
   const current = options.find(e=>e.id===id);
@@ -39,34 +102,45 @@ export function FieldCoordination({events,focusDate}:{events:LudicaCalendarEvent
   const fees = active.reduce((sum,p)=>sum+Number(p.minutes)*Number(p.hourly_rate)/60,0);
 
   async function run(event:string,person?:Member,form?:HTMLFormElement){
-    if(busy) return;
+    if(running.current) return;
     if(!person){
       if(dirty.current.size && !window.confirm("Hay planes sin publicar. ¿Descartar esas ediciones?")) return;
       dirty.current.clear();
+      preview({});
       select(event);
       show(undefined);
     }
     warn(""); notify("");
     if(!event) return;
+    running.current=true;
     wait(true);
     const guard=captureAccountGuard();
     try{
       const client=getSupabaseClient();
       if(!client) throw new Error("Conecta SIGGY para coordinar la visita.");
       if(person && form && visit){
-        const fields=new FormData(form);
+        const values=planValues(form);
+        if(samePlan(person,values)){
+          dirty.current.delete(person.worker);
+          notify("Este plan ya está publicado. Se conservan la lectura y el informe.");
+          return;
+        }
+        const excess=visit.budget?forecast(visit.budget,team,{[person.worker]:values}).filter(r=>r.used>r.limit):[];
+        const warnings=excess.map(r=>r.name+" · Exceso de "+r.format(r.used-r.limit)+".");
+        if(person.reported)warnings.push("El cambio dejará sin vigencia el informe de "+person.name+". Deberá revisar el nuevo plan y enviar otro informe.");
+        if(excess.length)warnings.push("Publicar no aumenta el presupuesto ni autoriza viáticos.");
+        if(warnings.length&&!window.confirm(warnings.join("\n")+"\n¿Publicar el plan de "+person.name+"?"))return;
         const {data,error}=await client.rpc("field_plan",{p_action:"publish",p_data:{
-          event,worker:person.worker,revision:person.revision,version:visit.version,
-          instructions:String(fields.get("instructions")).trim(),minutes:Number(fields.get("minutes")),
-          hourly_rate:Number(fields.get("hourly_rate")),travel_estimate:Number(fields.get("travel_estimate")),
+          ...(visit.budget?{budget:visit.budget,confirm_overrun:excess.length>0}:{}),
+          event,worker:person.worker,revision:person.revision,report_revision:person.report_revision??null,version:visit.version,...values,
         }});
         guard();
         if(error || !data?.revision) throw new Error(error?.code==="P0001"?error.message:"No se confirmó la publicación. Actualiza para comprobarla.");
         dirty.current.delete(person.worker);
+        preview(prev=>({...prev,[person.worker]:undefined}));
         notify("Plan publicado para "+person.name+".");
-        show({...visit,team:team.map(p=>p===person ? {...p,revision:data.revision,invalid:false,
-          acknowledged:false,instructions:String(fields.get("instructions")).trim(),minutes:Number(fields.get("minutes")),
-          hourly_rate:Number(fields.get("hourly_rate")),travel_estimate:Number(fields.get("travel_estimate"))}:p)});
+        show({...visit,budget:data.budget,team:team.map(p=>p===person ? {...p,revision:data.revision,invalid:false,
+          acknowledged:false,reported:false,report_revision:null,spent:null,incident:undefined,inventory:undefined,feedback:undefined,...values}:p)});
       }else{
         const {data,error}=await client.rpc("field_plan",{p_action:"list",p_data:{event}});
         guard();
@@ -74,7 +148,7 @@ export function FieldCoordination({events,focusDate}:{events:LudicaCalendarEvent
         show(data);
       }
     }catch(e){warn(e instanceof Error?e.message:"Actualiza la agenda.");}
-    finally{wait(false);}
+    finally{running.current=false;wait(false);}
   }
 
   return <details className="premium-card field-coordination">
@@ -111,8 +185,10 @@ export function FieldCoordination({events,focusDate}:{events:LudicaCalendarEvent
           <span>Honorarios {money(fees)}</span><span>Traslados previstos {money(estimate)}</span>
         </div>
         <p>Publica solo las instrucciones de cada persona. El transporte previsto es una referencia. El encargado autoriza el tope en Cuentas de cobro.</p>
+        {visit.budget?<BudgetPreview budget={visit.budget} team={team} drafts={previews}/>:
+          <p>Sin presupuesto aceptado disponible para comparar los planes de esta visita.</p>}
         <div className="field-grid">
-          {team.map(p=><form key={id+p.worker+p.revision} onChange={()=>dirty.current.add(p.worker)}
+          {team.map(p=><form key={id+p.worker+p.revision} onChange={e=>change(p,e.currentTarget)}
             onSubmit={e=>{e.preventDefault();void run(id,p,e.currentTarget);}}>
             <h4>{p.name} · {p.primary?"Responsable":"Apoyo"}</h4>
             <strong>{status(p)}</strong>
@@ -125,13 +201,14 @@ export function FieldCoordination({events,focusDate}:{events:LudicaCalendarEvent
                 const box=e.currentTarget.form?.elements.namedItem("instructions") as HTMLTextAreaElement;
                 if(box.value && !window.confirm("¿Reemplazar estas indicaciones con el texto de referencia?"))return;
                 box.value=(visit.guide||visit.description||"").slice(0,6000);
-                dirty.current.add(p.worker);box.focus();
+                change(p,box.form!);box.focus();
               }}>{visit.guide?"Revisar metodología de la propuesta aceptada":"Usar descripción de agenda"}</button>}
             <div className="field-amounts">
               <label>Minutos<input name="minutes" required type="number" min={1} max={Math.min(1440,Math.floor((Date.parse(visit.end_time)-Date.parse(visit.start_time))/60000))} defaultValue={p.minutes??""} disabled={busy}/></label>
               <label>COP por hora<input name="hourly_rate" required type="number" min={1} max={1e9} defaultValue={p.hourly_rate??""} disabled={busy}/></label>
               <label>Transporte COP<input name="travel_estimate" required type="number" min={0} max={1e9} defaultValue={p.travel_estimate??""} disabled={busy}/></label>
             </div>
+            {previews[p.worker]&&<output>Sin publicar · Honorarios y transporte {money(previews[p.worker]!.minutes*previews[p.worker]!.hourly_rate/60+previews[p.worker]!.travel_estimate)}</output>}
             <button type="submit" className="action-btn-primary" disabled={busy}>Publicar plan individual</button>
             <p>Tope {money(p.allowed)} · {p.spent==null?"Sin informe":"Declarado "+money(p.spent)}{p.pending?" · En revisión":""}</p>
             {p.incident && <p>Novedad · {p.incident}</p>}

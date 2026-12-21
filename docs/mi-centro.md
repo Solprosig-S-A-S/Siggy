@@ -48,3 +48,28 @@ Dirección y Operaciones pueden consultar **Registros → Solicitudes**, marcar 
 Con las migraciones anteriores del repositorio ya verificadas, aplica en orden las migraciones `20261219000004_customer_inquiries.sql`, `20261219000005_work_center_links.sql` y `20261219000006_commercial_followups.sql` antes de desplegar la función `quote-acceptance` y la web. Para el resto de cambios locales de Técnica y cobros revisa también las migraciones previas del mismo día y la función `technical-workflow`. El asistente usa `gemini-gateway` y el cálculo de trayectos usa `transport-route`. Los secretos permanecen en el servidor.
 
 Ejecuta `npm.cmd test` y `npm.cmd run build`. Con Chrome y la instalación aislada de Playwright del README, `node scripts/check-work-center.mjs` prueba la interfaz con datos ficticios y solicitudes externas bloqueadas. La activación compartida requiere verificar permisos y sincronización en Supabase, correo real, rutas, archivos, Gemini y navegación en dispositivos reales con las cuentas autorizadas.
+
+## Cierre de servicio y proyección técnica
+
+Con acceso económico, abre una propuesta con conciliación y pulsa **Descargar informe del servicio**. El Excel incluye resumen, conciliación, visitas de la agenda consultada y referencias de las cuentas relacionadas. Las diferencias se calculan restando el presupuesto aceptado a cada importe disponible. Una diferencia positiva indica exceso. El archivo omite los totales completos de las cuentas porque pueden cubrir otros servicios. Cada visita se contabiliza una sola vez, incluso cuando su vínculo con la propuesta pasa por el proyecto técnico.
+
+En **Informe** o **Gerencia**, el mes de corte fija el inicio de tres meses de proyección. Los filtros de empresa y proyecto afectan la facturación técnica. Cada proyecto vinculado a pagadora y usuaria cuenta una vez. La diferencia pendiente resta gastos y pagos a consultores pendientes de las facturas pendientes del mes registrado. Se excluyen movimientos cancelados y recursos adicionales. El resultado operativo reutiliza el cálculo de Técnica sobre facturas y gastos netos y honorarios por horas reconocidas. Si ningún proyecto tiene información suficiente, el resultado queda en blanco. Consulta las advertencias de sincronización antes de usar estas cifras.
+
+### Conciliación automática de cada servicio aceptado
+
+En la proyección mensual, **Parcial** indica cuántos proyectos aportan al resultado operativo. Los cobros y pagos pendientes abarcan todos los proyectos del mes. El cierre individual queda pendiente si el bruto facturado difiere en cualquier sentido de la cotización aceptada, incluso si la factura ya se pagó. Revisa la versión comercial y los documentos. También se contrastan las personas de las cuentas con las asignadas a cada visita.
+
+
+En **Mi centro → Informe** o **Gerencia → Cierre por servicio**, busca por código, empresa o asunto. El filtro permite ver pendientes, conciliados y pérdidas. La fila abre el detalle del servicio. Se incluyen las cotizaciones con aceptación vigente confirmada por el servidor, también después de la auditoría. El acumulado de cada servicio abarca todos sus meses.
+
+1. Revisa la diferencia entre lo facturado y lo cotizado. En **Facturas y gastos** aparecen los movimientos técnicos vigentes y los complementarios. Los recursos adicionales autorizados son presupuesto y no cuentan como ventas.
+2. Registra en Técnica los movimientos propios del proyecto. En **Registrar factura, gasto o abono** agrega únicamente documentos que falten en los demás módulos. Incluye la referencia del soporte, la fecha, el importe bruto y el importe antes de impuestos. El documento inicialmente queda pendiente.
+3. Para un documento complementario, elige **Cobro o pago total o parcial**, selecciona la factura o el gasto e indica el comprobante. Usa **Usar saldo completo** o escribe la cantidad parcial. Cada registro disminuye el saldo. Esta acción documenta una operación ya realizada y no transfiere dinero. Los pagos de documentos de Técnica se actualizan desde su proyecto.
+4. Para corregir una entrada complementaria equivocada, anula el documento con un motivo y registra de nuevo la información correcta. Anular excluye el documento y sus abonos del cálculo y conserva el historial. Si otra persona modificó el servicio, actualiza y revisa el historial antes de reenviar.
+5. Resuelve los avisos y pulsa **Actualizar fuentes**. Descarga el informe del servicio para consultar las hojas **Cierre**, **Movimientos** e **Historial complementario** junto con los controles de campo.
+
+**Caja registrada** resta de los cobros brutos los gastos pagados y los pagos al personal, con transporte y otros viáticos identificados. **Utilidad operativa** resta a las facturas netas los gastos netos, horas técnicas reconocidas por su tarifa, honorarios de campo y viáticos. El margen divide la utilidad por la venta neta. Si Técnica y una cuenta registran el mismo pago, se concilian por asignación. Los trayectos se asignan por visita. Si una cuenta incluye otros viáticos sin distribuir entre servicios, el resultado queda pendiente hasta aclarar la distribución. No se prorratea el importe.
+
+La conciliación se recalcula con las fuentes consultadas. La utilidad se oculta cuando faltan datos, hay diferencias sin resolver o siguen abiertos proyectos, visitas, cuentas o pagos. No sustituye el cierre formal del proyecto, la aprobación de cuentas ni la contabilidad. Confirma que estén registrados todos los costos reales de materiales, proveedores y logística. Una orden o un presupuesto por sí solos no acreditan un gasto.
+
+La activación requiere la migración 20261221000008_service_settlement.sql después de 20261221000007_field_revision_checks.sql y actualizar la web.

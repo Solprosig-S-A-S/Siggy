@@ -6,7 +6,7 @@ import { practiceServices, technicalSimulation } from "../lib/technicalSimulatio
 import { captureAccountGuard } from "../lib/accountStorage";
 import type { CotizacionGuardadaRecord } from "../types/enterprise";
 import type { TechnicalCore } from "../services/technicalWorkflowService";
-import { roundServiceAmount as round, servicePercentage } from "../services/serviceAmounts";
+import { roundServiceAmount as round, servicePercentage, teamAllocation } from "../services/serviceAmounts";
 import "./ServiceSheet.css";
 import { SheetDialog } from "./SheetDialog";
 
@@ -276,7 +276,11 @@ export function ClientSheet({
   const [kind, setKind] = useState(core?.kind || "single");
   const [service, setService] = useState(core?.title || "");
   const [description, setDescription] = useState(core?.scope || quote?.tematica || "");
-  const [hours, setHours] = useState("");
+  const matrix=quote?.propuesta_economica_payload?.matriz_presupuesto as {reviewed?:boolean;rows?:unknown}|undefined;
+  const allocation=finance&&!preparing&&!core&&matrix?.reviewed===true&&quote?.requires_financial_review===false
+    ?teamAllocation(matrix.rows):null;
+  const [hoursInput, setHours] = useState<string>();
+  const hours=hoursInput??(allocation?String(allocation.hours):"");
   const [amount, setAmount] = useState("");
   const [baseInput, setBaseInput] = useState("");
   const [taxInput, setTaxInput] = useState("");
@@ -454,6 +458,8 @@ export function ClientSheet({
     setMessage("Clientes y alcance guardados en la cotización. Pendiente de autorización comercial.");
   }
   async function authorize() {
+    if(allocation&&Number(hours)>allocation.hours)
+      throw new Error("Las horas del pase superan las horas de personal de la matriz aprobada. Revisa el alcance antes de confirmar.");
     if (!user || !customer || user.nit !== nit || (indirect && customer.id === user.id))
       throw new Error("Verifica el pagador y el NIT de la empresa usuaria.");
     if (![base, vat, withheld, Number(amount), Number(hours)].every(Number.isFinite) ||
@@ -480,7 +486,7 @@ export function ClientSheet({
           money(Number(amount)) +
           " para " +
           hours +
-          " h del equipo. Paga " +
+          " h del equipo"+(allocation&&Number(hours)<allocation.hours?" de "+allocation.hours+" h presupuestadas":"")+". Paga " +
           customer.name +
           " y recibe " +
           user.name +
@@ -817,10 +823,18 @@ export function ClientSheet({
                                 type="number"
                                 min="0"
                                 step="0.0001"
+                                max={allocation?.hours}
                                 value={hours}
                                 onChange={(e) => setHours(e.target.value)}
                               />
                             </label>
+                            {allocation&&<div className="sheet-summary" role="status">
+                              <span>Personal de la matriz · {allocation.positions} plazas · {allocation.minutes} min en total</span>
+                              <strong>{allocation.hours} h de equipo presupuestadas</strong>
+                              {Number(hours)>allocation.hours&&<span role="alert">Supera el tiempo presupuestado.</span>}
+                              {hours!==String(allocation.hours)&&<button type="button" onClick={()=>setHours(undefined)}>Usar horas de la matriz</button>}
+                            </div>}
+                            {!direct&&!allocation&&quote&&<small>Confirma las horas del equipo. Falta una matriz revisada con minutos para todo el personal.</small>}
                             <label>
                               Recurso para Técnica (COP)
                               <input

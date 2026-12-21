@@ -18,6 +18,7 @@
     "test:connection": "node scripts/check-calendar-connection.cjs",
     "test:technical": "node scripts/check-technical-workflow.cjs",
     "test:billing": "node scripts/check-cuentas-cobro-logic.cjs",
+    "test:field": "node scripts/check-commercial-handoff.mjs && node scripts/check-field-coordination.mjs && node scripts/check-field-review.mjs",
     "test:images": "node scripts/check-document-images.cjs",
     "test:security": "node scripts/check-security.cjs",
     "preview": "vite preview",

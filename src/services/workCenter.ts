@@ -8,6 +8,8 @@ import type { TechnicalWorkspace } from "./technicalWorkflowService";
 import { canAccessModule, canManageCalendarCategory, canSeeEconomics, canUseLine } from "../../supabase/functions/_shared/accessControl";
 import { serviceVisitProgress } from "../lib/serviceProgress";
 import {fieldIssues,fieldTotals,type FieldControl,type FieldTotals} from "./fieldReview";
+import {technicalMonthlyBalance} from "../../supabase/functions/_shared/technicalWorkflow";
+import {settleService,type LinkedBill,type Settlement,type SettlementSource} from "./serviceSettlement";
 
 export type WorkSource = {
   identity: AuthenticatedIdentity; quotes:CotizacionGuardadaRecord[]; events:LudicaCalendarEvent[];
@@ -24,6 +26,7 @@ export type Supplement={
   projects:TechnicalWorkspace[]; messages:Inquiry[]; links:Relationship[];contacts:Follow[];
   dispatch:Dispatch[];
   field?:FieldControl[];
+  settlements?:SettlementSource[];partial?:boolean;
 };
 export const emptySupplement:Supplement={directory:[],bills:[],backlog:[],projects:[],messages:[],links:[],contacts:[],dispatch:[]};
 export const sections = {quote:"Comercial",visit:"Agenda",request:"Por agendar",project:"Proyectos",order:"Bodega",bill:"Cobros",person:"Equipo",message:"Solicitudes"};
@@ -35,7 +38,40 @@ export type Item={
   history?:Follow[];workers?:string[];
   serviceIds?:string[]; fieldTotals?:FieldTotals; control?:FieldControl;
   stock?:{name:string;qty:number}[]; balance?:number; received?:number;
+  financialMonths?:FinancialMonth[];
+  settlement?:Settlement;
 };
+type FinancialMonth={month:string; receivable:number; payable:number; result:number|null};
+
+function projectMonths(project:TechnicalWorkspace):FinancialMonth[]{
+  const pending=new Map<string,{receivable:number;payable:number}>();
+  const invoiced=new Set<string>();
+  for(const f of project.finance){
+    if(f.status==="cancelled")continue;
+    if(f.type==="client_invoice")invoiced.add(f.month);
+    if(f.status!=="pending"||f.type==="additional_resource")continue;
+    const values=pending.get(f.month)??{receivable:0,payable:0};
+    if(f.type==="client_invoice")values.receivable+=f.amount;
+    else if(f.type==="expense"||f.type==="consultant_payment")values.payable+=f.amount;
+    pending.set(f.month,values);
+  }
+  return technicalMonthlyBalance(project).map(({month,operatingResult})=>({
+    month,receivable:pending.get(month)?.receivable??0,payable:pending.get(month)?.payable??0,
+    result:invoiced.has(month)&&Number.isFinite(operatingResult)?operatingResult:null,
+  }));
+}
+export function monthlyProjection(projects:Item[],from:string){
+  const [year,month]=from.split("-").map(Number);
+  return Array.from({length:Math.min(3,(9999-year)*12+13-month)},(_,i)=>{
+    const key=new Date(Date.UTC(year,month-1+i,1)).toISOString().slice(0,7);
+    const entries=projects.flatMap(p=>p.financialMonths?.filter(m=>m.month===key)??[]);
+    const sum=(field:"receivable"|"payable"|"result")=>entries.reduce((n,r)=>n+Math.round((r[field]??0)*100),0)/100;
+    const receivable=sum("receivable"),payable=sum("payable");
+    const included=entries.filter(r=>r.result!=null).length;
+    return {month:key,count:entries.length,included,receivable,payable,difference:Math.round((receivable-payable)*100)/100,
+      result:included?sum("result"):null};
+  });
+}
 export type Client={key:string; name:string; nit:string; directory?:Company};
 export const fold=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().trim();
 export const nitKey=(s:string)=>s?.replace(/\D/g,"")||"";
@@ -85,14 +121,13 @@ export function buildWork(source:WorkSource, extra:Supplement, today:string, now
   const fromQuote=(q?:typeof quotes[number]|null)=>q?quoteClients.get(q.id)??[]:[];
   const field=finance?extra.field??[]:[];
   const controls=new Map(field.map(row=>[row.event_id,row]));
+  const settlements=new Map((finance?extra.settlements??[]:[]).map(s=>[s.quote_id,s]));
   const serviceCosts=new Map<string,FieldControl[]>();
   const eventQuotes=new Map<string,string>();
   const projectQuotes=new Map<string,string>();
+  const serviceProjects=new Map<string,TechnicalWorkspace[]>();
   for(const row of field){
     if(!row.quote_id||!byId.has(row.quote_id))continue;
-    const list=serviceCosts.get(row.quote_id)??[];
-    list.push(row);
-    serviceCosts.set(row.quote_id,list);
     eventQuotes.set(row.event_id,row.quote_id);
   }
   const result:Item[]=[];
@@ -111,7 +146,11 @@ export function buildWork(source:WorkSource, extra:Supplement, today:string, now
   if(tech)for(const p of extra.projects){
     const c=p.core;
     const projectQuote=c.quoteId?byId.get(c.quoteId):byCode.get(c.quoteReference||"");
-    if(projectQuote)projectQuotes.set(c.id,projectQuote.id);
+    if(projectQuote){
+      projectQuotes.set(c.id,projectQuote.id);
+      const list=serviceProjects.get(projectQuote.id)??[];
+      list.push(p);serviceProjects.set(projectQuote.id,list);
+    }
     const linked=projectQuote?quoteClients.get(projectQuote.id):undefined;
     const projectKey="p:"+c.id;
     const keys=linked?.length?linked:connections(projectKey,()=>client(c.company,c.companyNit,projectKey));
@@ -134,7 +173,8 @@ export function buildWork(source:WorkSource, extra:Supplement, today:string, now
     if(balance>0)issues.push("Factura por cobrar");
     add({area:"project",id:c.id,title:c.title,subtitle:c.company,code:c.quoteReference,day:c.endDate,serviceIds:projectQuote?[projectQuote.id]:[],
       state:finished?"Cerrado":p.state==="active"?"En ejecución":"Planeación",companies:keys,issues,finished,
-      balance:finance?balance:undefined,received:finance?received:undefined});
+      balance:finance?balance:undefined,received:finance?received:undefined,
+      financialMonths:finance?projectMonths(p):undefined});
   }
   for(const e of events){
     const ref=e.cotizacion_id||controls.get(e.id)?.quote_id||projectQuotes.get(e.technical_workspace_id||"");
@@ -144,6 +184,15 @@ export function buildWork(source:WorkSource, extra:Supplement, today:string, now
     const keys=fromQuote(quote);
     eventClients.set(e.id,keys.length?keys:projectClients.get(e.technical_workspace_id||"")??[]);
     for(const person of workers(e))calendars.set(person,[...calendars.get(person)??[],e]);
+  }
+  // A technical visit may carry only the workspace id. Resolve that link before
+  // summing costs and count a visit just once, even across two loaded pages.
+  for(const [id,control] of controls){
+    const service=eventQuotes.get(id);
+    if(!service)continue;
+    const list=serviceCosts.get(service)??[];
+    list.push(control);
+    serviceCosts.set(service,list);
   }
   for(const rows of calendars.values()){
     let last:LudicaCalendarEvent|undefined;
@@ -195,7 +244,7 @@ export function buildWork(source:WorkSource, extra:Supplement, today:string, now
     const code=q.codigo_consecutivo, unique=byCode.get(code)===q;
     const mail=unique?sent.get(code):undefined;
     const confirmed=dispatched.get(q.id);
-    const accepted=confirmed?.accepted??(q.canal==="PARTICULAR"&&mail?.estado_aprobacion_cliente==="APROBADO_POR_CLIENTE");
+    const accepted=settlements.has(q.id)||(confirmed?.accepted??(q.canal==="PARTICULAR"&&mail?.estado_aprobacion_cliente==="APROBADO_POR_CLIENTE"));
     const dateSent=confirmed?.dispatched_at||mail?.fecha_despacho;
     const linked=visits.get(q.id)??[];
     const audit=q.estado==="EJECUTADO_AUDITADO" || (unique&&audited.has(code));
@@ -210,7 +259,7 @@ export function buildWork(source:WorkSource, extra:Supplement, today:string, now
     if(state==="Por agendar"&&!waiting.has(q.id))issues.push("Por agendar");
     if(state==="Enviada"&&!dateSent)issues.push("Verificar despacho");
     const costs=serviceCosts.get(q.id);
-    const review=costs?fieldTotals(costs,confirmed?.accepted&&!q.requires_financial_review?q:undefined):undefined;
+    const review=costs||settlements.has(q.id)?fieldTotals(costs??[],(settlements.has(q.id)||confirmed?.accepted)&&!q.requires_financial_review?q:undefined):undefined;
     if(review)issues.push(...review.issues);
     add({area:"quote",id:q.id,title:q.tematica||code,code,subtitle:q.empresa_nombre,day:localDay(dateSent||q.actualizado_en||q.creado_en),
       serviceIds:[q.id],fieldTotals:review?.totals,
@@ -232,15 +281,18 @@ export function buildWork(source:WorkSource, extra:Supplement, today:string, now
 
   const bills=extra.bills.filter(b=>finance||(external&&((facilitatorId&&b.facilitador_id===facilitatorId)||b.facilitador_id===id||b.assigned_worker_id===id)));
   const billed=new Map<string,Set<string>>();
+  const serviceBills=new Map<string,LinkedBill[]>();
   for(const b of bills){
     const services=new Set<string>();
+    const lineServices:(string|undefined)[]=[];
     const companies:string[]=[],issues:string[]=[];
     if(["DEVUELTA","REQUIERE_DETALLES"].includes(b.estado))issues.push("Corregir cuenta");
     if(finance&&["EN_REVISION","RADICADA"].includes(b.estado))issues.push("Revisar cuenta");
     if(finance&&b.estado==="APROBADA")issues.push("Por pagar");
     for(const item of b.items??[]){
-      const service=item.evento_id?eventQuotes.get(item.evento_id):item.technical_workspace_id?
-        projectQuotes.get(item.technical_workspace_id):byCode.get(item.consecutivo_siggy||"")?.id;
+      const service=eventQuotes.get(item.evento_id??"")??(item.technical_workspace_id?
+        projectQuotes.get(item.technical_workspace_id):!item.evento_id?byCode.get(item.consecutivo_siggy||"")?.id:undefined);
+      lineServices.push(service);
       if(service)services.add(service);
       if(item.evento_id && controls.get(item.evento_id)?.duplicates && !["RECHAZADA","BORRADOR"].includes(b.estado)
         && !issues.includes("Campo · Posible transporte repetido"))issues.push("Campo · Posible transporte repetido");
@@ -254,10 +306,28 @@ export function buildWork(source:WorkSource, extra:Supplement, today:string, now
       if(bucket.has(b.id)&&!issues.includes("Posible duplicado"))issues.push("Posible duplicado");
       bucket.add(b.id);billed.set(key,bucket);
     }
+    for(const id of services){
+      const list=serviceBills.get(id)??[];
+      list.push({bill:b,services:lineServices});serviceBills.set(id,list);
+    }
     add({area:"bill",id:b.id,title:b.numero_consecutivo||b.consecutivo||"Cuenta",day:localDay(b.fecha_radicacion),issues,
       serviceIds:[...services],
       companies:distinct(companies),state:b.estado.replaceAll("_"," "),subtitle:b.facilitador_nombre+" · "+b.periodo_mes_anio,
       amount:finite(b.total_liquidado),hours:b.total_horas,finished:b.estado==="PAGADA"||b.estado==="RECHAZADA"});
+  }
+  if(settlements.size){
+    const visitRows=new Map(result.filter(r=>r.area==="visit").map(r=>[r.id,r]));
+    const pendingOrders=new Set(result.filter(r=>r.area==="order"&&!r.finished).map(r=>r.quoteId));
+    for(const quote of result){
+      if(quote.area!=="quote")continue;
+      const id=quote.id, source=settlements.get(id);
+      if(!source)continue;
+      quote.settlement=settleService({quote,source,workerIds:ids,partial:!!extra.partial||!!byId.get(id)?.requires_financial_review,
+        visits:(visits.get(id)??[]).map(v=>visitRows.get(v.id)!),projects:serviceProjects.get(id)??[],
+        controls:serviceCosts.get(id)??[],bills:serviceBills.get(id)??[],
+        pendingOrder:pendingOrders.has(id),pendingSchedule:waiting.has(id)});
+      if(quote.settlement.blockers.length&&quote.finished)quote.issues.push("Cierre pendiente");
+    }
   }
   const repeated=new Set([...billed.values()].filter(v=>v.size>1).flatMap(v=>[...v]));
   for(const row of result)if(row.area==="bill"&&repeated.has(row.id)&&!row.issues.includes("Posible duplicado"))row.issues.push("Posible duplicado");
