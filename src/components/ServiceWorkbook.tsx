@@ -1,3 +1,5 @@
+import { ActionMenu } from "./ActionMenu";
+import { ApprovedCompanies } from "./CompanyPair";
 import { DailyHistory } from "./DailyHistory";
 import React, { useEffect, useRef, useState } from "react";
 import { emptyTechnicalItem, TECHNICAL_LABELS, type TechnicalFormKind, type TechnicalSection } from "./technical/forms/formModel";
@@ -274,7 +276,7 @@ export default function ServiceWorkbook({
       onPointerCancel={endPan}
       onLostPointerCapture={endPan}
     >
-      <div className="service-view-controls" role="group" aria-label="Vista de la hoja">
+      {project && <div className="service-view-controls" role="group" aria-label="Vista de la hoja">
         <button
           type="button"
           aria-label="Alejar hoja"
@@ -337,7 +339,7 @@ export default function ServiceWorkbook({
           <option value="compact">Compacto</option><option value="normal">Normal</option><option value="roomy">Amplio</option>
         </select>
         {density.warning && <small role="alert">{density.warning}</small>}
-      </div>
+      </div>}
       <div className="sheet-tools service-book-toolbar">
         <h2>Planeación por cliente</h2>
         {!project && (
@@ -356,6 +358,7 @@ export default function ServiceWorkbook({
         <button
           type="button"
           disabled={busy}
+          className="sheet-primary"
           onClick={() => {
             onClearError();
             setCreating(true);
@@ -365,6 +368,7 @@ export default function ServiceWorkbook({
         </button>
       </div>
       <IncomingServices
+        directory={directory}
         busy={busy}
         save={save}
         key={initialEntry?.id ?? "incoming"}
@@ -450,23 +454,20 @@ export default function ServiceWorkbook({
               <strong>{TECHNICAL_LABELS[project.state]}</strong>
             </div>
             <nav className="sheet-operation-bar" aria-label="Operación del proyecto">
-              {([
-                ["overview", "Resumen técnico"],
-                ["plan", "Plan 003 / 011"],
-                ["orders", "Órdenes de servicio"],
-                ["budget", "Control 009"],
-                ["assignments", "Equipo y agenda"],
-                ["execution", "Ejecución"],
-                ["documents", "Actas y soportes"],
-                ["issues", "Riesgos y compromisos"],
-                ["reports", "Informes 005"],
-                ["finance", "Facturación y cierre"],
-                ["history", "Historial"],
-              ] as const).map(([section, label]) => (
-                <button type="button" key={section} disabled={busy} onClick={() => operations.open(section)}>
-                  {label}
-                </button>
-              ))}
+              <button type="button" disabled={busy} onClick={() => operations.open("overview")}>Resumen técnico</button>
+              <button type="button" disabled={busy} onClick={() => operations.open("plan")}>Plan 003 / 011</button>
+              <button type="button" disabled={busy} onClick={() => operations.open("orders")}>Órdenes de servicio</button>
+              <button type="button" disabled={busy} onClick={() => operations.open("budget")}>Control 009</button>
+              <ActionMenu label="Seguimiento">
+                {([
+                  ["assignments", "Equipo y agenda"], ["execution", "Ejecución"],
+                  ["documents", "Actas y soportes"], ["issues", "Riesgos y compromisos"],
+                  ["reports", "Informes 005"], ["history", "Historial"],
+                ] as const).map(([section, label]) => (
+                  <button type="button" key={section} disabled={busy} onClick={() => operations.open(section)}>{label}</button>
+                ))}
+              </ActionMenu>
+              <button type="button" disabled={busy} onClick={() => operations.open("finance")}>Facturación y cierre</button>
             </nav>
             {blocked && (
               <p role="alert">
@@ -536,11 +537,13 @@ function DirectorField({ directors }: Pick<ProjectFormProps, "directors">) {
   );
 }
 function IncomingServices({
+  directory,
   busy,
   save,
   directors,
   initialEntry,
-}: ProjectFormProps & { initialEntry?: TechnicalQuotationEntry }) {
+}: ProjectFormProps & { directory: Company[]; initialEntry?: TechnicalQuotationEntry }) {
+  const intake = React.useRef<HTMLDetailsElement>(null);
   const [records, setRecords] = useState<TechnicalQuotationEntry[]>(initialEntry ? [initialEntry] : []);
   const [entry, setEntry] = useState<TechnicalQuotationEntry>();
   const [brief, setBrief] = useState<Brief | null>(null);
@@ -590,7 +593,7 @@ function IncomingServices({
     if (initialEntry) void choose(initialEntry.id);
   }, []);
   return (
-    <details className="sheet-block" open={initialEntry ? true : undefined}>
+    <details ref={intake} className="sheet-block" open={initialEntry ? true : undefined}>
       <summary>Recibir un pase autorizado de Línea A</summary>
       <form
         className="sheet-tools"
@@ -643,6 +646,7 @@ function IncomingServices({
                 kind: brief.kind,
                 company: entry.empresa_nombre,
                 companyNit: entry.empresa_nit,
+                servicePayerId: brief.payer,
                 contactEmail: entry.contacto_email,
                 title: brief.service_type,
                 scope: brief.description,
@@ -654,11 +658,18 @@ function IncomingServices({
               },
             });
             if (ok) {
+              if (intake.current) intake.current.open = false;
               setRecords((list) => list.filter((row) => row.id !== entry.id));
               setEntry(undefined);
             }
           }}
         >
+          <ApprovedCompanies
+            user={{ name: entry.empresa_nombre, nit: entry.empresa_nit }}
+            payer={brief.payer === brief.beneficiary
+              ? { name: entry.empresa_nombre, nit: entry.empresa_nit }
+              : directory.find(c => c.id === brief.payer)}
+          />
           <p>
             {brief.description} · {brief.hours} h · {money(brief.resource)}
           </p>
@@ -688,7 +699,7 @@ function NewProject({
   const [company, setCompany] = useState<Company>();
   const [payer, setPayer] = useState<Company>();
   return (
-    <div className="sheet-body">
+    <div className="sheet-body project-intake">
       <ClientSheet
         code=""
         nit={company?.nit || ""}
@@ -753,7 +764,7 @@ function NewProject({
           Descripción y alcance
           <textarea name="scope" required />
         </label>
-        <button type="submit" disabled={!company || !payer || busy}>
+        <button type="submit" className="sheet-primary" disabled={!company || !payer || busy}>
           Crear para {company?.name || "la empresa usuaria"}
         </button>
       </form>
@@ -1049,6 +1060,9 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
         : Math.min(available, projectAvailable);
   const totals=React.useMemo(()=>technicalSummary(data),[data]);
   const remaining=brief ? brief.hours-totalHours : null;
+  const hoursUsed = brief && brief.hours > 0 ? totalHours / brief.hours : null;
+  const unallocatedShare = resource != null && resource > 0 && rest != null ? rest / resource : null;
+  const percent = (ratio: number) => ratio.toLocaleString("es-CO", {style:"percent", maximumFractionDigits:1});
   const pendingProjectRate=allocation.some(a=>a.hours>0 && a.assignment.hourlyPay==null);
   const usable= pendingProjectRate ? null : assignmentLimit;
   const caps=[order?.paymentCeiling,period?.approved?period.hourlyCeiling:null].filter((n):n is number=>n!=null);
@@ -1073,18 +1087,19 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
   }
   return (
     <>
-      <div className="sheet-summary">
+      <div className="sheet-summary project-indicators">
         <span>
           Recurso del proyecto <strong>{resource == null ? "Por definir" : money(resource)}</strong>
         </span>
         <span>
-          Por distribuir entre meses <strong>{rest == null ? "Pendiente" : money(rest)}</strong>
+          Por distribuir entre meses <strong>{rest == null ? "Pendiente" : money(rest)}{unallocatedShare != null && <small> · {percent(unallocatedShare)}</small>}</strong>
         </span>
         <span>
           Horas comprometidas{" "}
           <strong>
             {totalHours.toFixed(2)}
             {brief ? " de " + brief.hours : ""}
+            {hoursUsed != null && <small> · {percent(hoursUsed)}</small>}
           </strong>
         </span>
         {source?.hours != null && (
@@ -1110,15 +1125,17 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
         {board.actions}
         {!tour.active && <>
           <button type="button" onClick={()=>openTool("excel")}>Excel</button>
-          <button type="button" onClick={()=>openTool("rules")}>Automatizaciones IA</button>
-          <button type="button" onClick={()=>openTool("analysis")}>Análisis y Gantt</button>
+          <ActionMenu label="Herramientas de la hoja">
+            <button type="button" onClick={()=>openTool("rules")}>Automatizaciones IA</button>
+            <button type="button" onClick={()=>openTool("analysis")}>Análisis y Gantt</button>
+            <button type="button" onClick={()=>assist(true)}>Plantillas y asistente</button>
+            <button type="button" aria-haspopup="dialog" onClick={() => setHistoryOpen(true)}>Historial de hoy</button>
+          </ActionMenu>
         </>}
-        {!tour.active && <button type="button" onClick={()=>assist(true)}>Plantillas y asistente</button>}
         {!tour.active && data.state !== "closed" && (
           <button type="button" className="sheet-primary" disabled={locked}
             onClick={() => setCreatingModule(true)}>+ Módulo</button>
         )}
-        {!tour.active && <button type="button" aria-haspopup="dialog" onClick={() => setHistoryOpen(true)}>Historial de hoy</button>}
         {tour.button}
         {board.sections.map(({ id, label }, position) => (
           <a
@@ -1184,7 +1201,7 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
                 {directory.find(
                   (c) =>
                     c.id ===
-                    (brief?.payer || ("servicePayerId" in data.core ? data.core.servicePayerId : undefined)),
+                    (brief?.payer || data.core.servicePayerId),
                 )?.name || "Por confirmar"}
               </dd>
               <dt>Servicio</dt>

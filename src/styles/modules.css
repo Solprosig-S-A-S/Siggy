@@ -736,3 +736,21 @@
   line-height: 1.35;
   color: var(--ink-secondary);
 }
+
+/* Controles de navegación y acciones de paneles */
+.module-workspace :is(.quote-actions,.quote-prompt-actions,.quote-budget-actions,.panel-header,.quote-section-links,.quote-history-bar,.cotizador-mode-bar,.panel-footer) > :is(button.action-btn-outline, button.action-btn-primary) {
+  min-height:44px;
+  padding:9px 15px;
+  font-size:14px;
+  line-height:1.35;
+  white-space:normal;
+  border-radius:8px;
+}
+.module-workspace :is(.quote-actions,.quote-budget-actions,.panel-footer) { flex-wrap:wrap; gap:10px; }
+.module-workspace :is(.panel-header,.panel-footer,.quote-budget-actions,.quote-actions,.quote-toolbar,.service-book,.pdf-layout-editor) :is(button,summary):focus-visible {
+  outline:3px solid var(--area-color,#187797);
+  outline-offset:2px;
+}
+@media (pointer:coarse) {
+  .module-workspace :is(.quote-toolbar,.panel-header,.panel-footer,.quote-actions,.quote-budget-actions) button { min-height:44px; }
+}

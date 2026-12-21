@@ -34,7 +34,7 @@ export async function checkIntegratedTechnicalViews({ page, work, button, field,
   await work.locator("details input[name=end]").fill("2027-02-28");
   await work.locator("select[name=director]").selectOption({ index: 1 });
   await button("Recibir y planificar").click();
-  await work.getByText("0.00 de 8", { exact: true }).waitFor();
+  await work.getByText("0.00 de 8 · 0%", { exact: true }).waitFor();
   const company = await work.locator(".service-book-project-name h3").innerText();
   const reopen = async () => {
     await page.reload();

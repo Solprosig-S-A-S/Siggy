@@ -23,9 +23,13 @@ Antes de asignar horas en un proyecto, entra a **Línea B · Técnica → `Consu
 
 En **Línea B · Técnica → Operación y proyectos**, la vista interna compartida abre **Planeación por cliente**. La hoja y los detalles técnicos usan el mismo proyecto. En el área externa los consultores conservan su vista de trabajo asignado.
 
-1. **Pase de Línea A.** Abre **Recibir un pase autorizado de Línea A**, consulta las entradas y selecciona la cotización. Comprueba la empresa usuaria, los recursos y las horas antes de indicar la vigencia y el director. Pulsa **Recibir y planificar**. Para consultar otras entradas comerciales usa **Bandeja y gestión**.
-2. **Orden ARL.** En **Bandeja y gestión** pulsa **+ Crear proyecto o servicio**. Selecciona el origen de la orden, la empresa usuaria, la ARL, el período y el director.
-3. **Servicio directo.** Pulsa **+ Proyecto o servicio directo** para crear o elegir la empresa y definir el alcance. Si aún falta formalizar una orden, el formulario de gestión admite el origen provisional.
+**Empresa usuaria** recibe el servicio y **Empresa cliente** lo paga. Si coinciden, elige solo la usuaria y deja **Misma empresa usuaria**. Si paga una ARL, una caja u otra empresa, selecciónala en el segundo campo. Puedes crear cualquiera de las dos desde su botón sin salir del formulario.
+
+1. **Pase de Línea A.** Abre **Recibir un pase autorizado de Línea A**, consulta las entradas y selecciona la cotización. Revisa las dos empresas, los recursos y las horas antes de indicar la vigencia y el director. Las empresas del pase aprobado aparecen en modo de lectura. Pulsa **Recibir y planificar**.
+2. **Orden ARL.** En **Bandeja y gestión** pulsa **+ Crear proyecto o servicio**. Elige las empresas y revisa la ARL, el período y el director. **Completar datos de la empresa** abre la ficha de la usuaria.
+3. **Servicio directo.** Pulsa **+ Proyecto o servicio directo**. Elige las empresas y define el alcance en la misma ventana. Si aún falta formalizar una orden, el formulario de gestión admite el origen provisional.
+
+**Seguimiento** reúne equipo y agenda, ejecución, actas, riesgos, informes e historial del proyecto. **Herramientas de la hoja** contiene las automatizaciones, análisis y Gantt, plantillas e historial del día. Junto al saldo por distribuir aparece su porcentaje del recurso total. Las horas comprometidas se comparan con las horas de equipo autorizadas.
 
 Elige la empresa y, si tiene varios servicios, usa el selector **Servicio**. La barra del proyecto abre sus detalles sobre la hoja. **Cerrar detalle** regresa a la posición de trabajo. Para volver a la bandeja desde un proyecto abre **Resumen técnico → Todos los proyectos**. Los formularios conservan los campos complementarios en **Datos adicionales**.
 

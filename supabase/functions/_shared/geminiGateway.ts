@@ -30,9 +30,8 @@ export async function executeGemini(
   const embedding = input.operation === "embed";
   if (embedding ? !input.text?.trim() || input.text.length > 100000 : !Array.isArray(input.parts) || !input.parts.length) throw new GeminiGatewayError("La solicitud de IA no tiene contenido válido.", 400);
   const supportScan = !embedding && profile === "support-scan";
-  const models = embedding ? ["gemini-embedding-001"] : supportScan
-    ? ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
-    : ["gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"];
+  const models = embedding ? ["gemini-embedding-001"] : ["gemini-3.5-flash-lite", "gemini-3.8-flash"];
+  let firstFailure: GeminiGatewayError | undefined;
   const timeoutMs = embedding ? 8000 : supportScan ? 15000 : 45000;
   for (const [index, model] of models.entries()) {
     const controller = new AbortController();
@@ -55,14 +54,20 @@ export async function executeGemini(
       });
       const data = await response.json().catch(() => null);
       if (!response.ok) {
-        if ([404, 429, 502, 503, 504].includes(response.status) && index < models.length - 1) continue;
+        if ([404, 429, 502, 503, 504].includes(response.status)) {
+          const failure = new GeminiGatewayError(response.status === 404
+            ? "El modelo solicitado no está disponible para este proyecto de Google. Revisa el acceso a los modelos de Gemini."
+            : response.status === 429
+              ? "Gemini alcanzó la cuota disponible. Revisa la cuota del proyecto de Google."
+              : "El servicio de IA tiene alta demanda temporal. Intenta nuevamente en unos segundos.", response.status);
+          if (index < models.length - 1) {
+            firstFailure = failure;
+            continue;
+          }
+          if (firstFailure && (response.status === 404 || firstFailure.status === 429)) throw firstFailure;
+          throw failure;
+        }
         const detail = String(data?.error?.message ?? "").replaceAll(key, "[clave protegida]").slice(0, 300);
-        if (response.status === 429) {
-          throw new GeminiGatewayError("Gemini alcanzó la cuota disponible. Revisa la cuota del proyecto de Google.", 429);
-        }
-        if ([502, 503, 504].includes(response.status)) {
-          throw new GeminiGatewayError("El servicio de IA tiene alta demanda temporal en este momento. Intenta nuevamente en unos segundos.", response.status);
-        }
         throw new GeminiGatewayError(`No se pudo procesar la solicitud con IA (HTTP ${response.status}). ${detail}`, response.status);
       }
       if (embedding) {
@@ -79,7 +84,10 @@ export async function executeGemini(
     } catch (error) {
       if (parentSignal?.aborted) throw new GeminiGatewayError("La solicitud fue cancelada.", 499);
       if (controller.signal.aborted) {
-        if (index < models.length - 1) continue;
+        if (index < models.length - 1) {
+          firstFailure = new GeminiGatewayError("Google no respondió dentro del tiempo de espera.", 504);
+          continue;
+        }
         throw new GeminiGatewayError("Google no respondió dentro del tiempo de espera. El documento anterior se conserva.", 504);
       }
       if (error instanceof TypeError) throw new GeminiGatewayError("El servidor no pudo conectar con Google.", 502, "connection");

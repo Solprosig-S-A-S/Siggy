@@ -37,6 +37,7 @@ const checks = [
   ["TypeScript web", process.execPath, ["node_modules/typescript/bin/tsc", "--noEmit"]],
   ["TypeScript funciones", process.execPath, ["node_modules/typescript/bin/tsc", "--project", "supabase/functions/tsconfig.json", "--noEmit"]],
   ["Secretos en fuentes", "python", ["scripts/check-source-secrets.py"]],
+  ["Modelos y respaldo Gemini", process.execPath, ["scripts/check-gemini-gateway.mjs"]],
   ["Propuestas", process.execPath, ["scripts/check-proposal-flow.cjs"]],
   ["Biblioteca de experiencias", process.execPath, ["scripts/check-experience-library.mjs"]],
   ["Revisión compartida de propuestas", process.execPath, ["scripts/check-proposal-review.cjs"]],

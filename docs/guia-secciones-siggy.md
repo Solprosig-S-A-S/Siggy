@@ -71,7 +71,7 @@ Funciona como tablero ejecutivo de entrada (`MapaProcesosSolprosig`) bajo enfoqu
 
 ### Clientes y alcance del servicio
 
-1. Abre el directorio. Selecciona **Cliente directo** si quien paga también recibe el servicio. Para una caja de compensación, ARL, aseguradora u otro intermediario, selecciona **A través de otra empresa** y elige pagador y usuaria por separado. Puedes crear empresas por NIT y escribir otros tipos.
+1. Abre el directorio y elige **Empresa usuaria**. Si también paga, deja **Misma empresa usuaria** en **Empresa cliente**. Si paga una caja de compensación, ARL, aseguradora u otro intermediario, elígelo como cliente. Puedes crear empresas por NIT y escribir otros tipos.
 2. Al seleccionar la usuaria se completan sus datos de contacto. Revisa el tratamiento tributario de la propuesta por separado. El tipo de empresa no fija la tarifa de IVA.
 3. Guarda la cotización y usa **Guardar clientes y alcance** para registrar la modalidad, el tipo de servicio y la descripción. Dirección u Operaciones puede aprobar la empresa y solicitar sus datos por correo. La solicitud se dirige al correo aprobado. Los documentos privados se gestionan por empresa.
 4. En una versión aprobada y sincronizada, Dirección u Operaciones indica la retención sobre la base antes de IVA, las horas totales del equipo y el recurso operativo. El límite es el menor valor entre el presupuesto operativo y la base menos la retención. El IVA se muestra por separado. El pase confirmado queda asociado a esa versión. La aceptación del cliente sigue su curso habitual.
@@ -178,7 +178,7 @@ Los botones de creación y edición abren ventanas sobre la hoja. Guarda antes d
 
 La barra de atajos lleva a cada sección. En **Ficha y alcance** se consultan las empresas, documentos e insumos de origen. En **Diagnóstico y oferta** se editan auditorías, accidentalidad, hallazgos y partidas. **Órdenes** reúne las vigencias y el seguimiento de horas. **Presupuesto y cobros** y **Actividades y cronograma** comparten los filtros de mes y orden. Los cambios alimentan también los formatos GPS-FOR-003 y GPS-FOR-009.
 
-En **Crear proyecto o servicio**, usa **Seleccionar o crear empresa** para registrar la ficha desde el mismo formulario. Si el proyecto viene de una cotización aprobada, **Completar datos de la empresa** permite agregar la dirección, el municipio, los datos del contacto y el correo de facturación de la empresa vinculada. El formulario toma el contacto guardado y el directorio conserva el resto de la ficha. En la web conectada se requiere la migración `20261216000001_technical_company_details.sql`.
+En **Crear proyecto o servicio**, selecciona **Empresa usuaria** y **Empresa cliente** o crea cada una desde el mismo formulario. Si coinciden, basta con elegir la usuaria. Si el proyecto viene de una cotización aprobada, **Completar datos de la empresa** permite agregar la dirección, el municipio, los datos del contacto y el correo de facturación de la empresa vinculada. El formulario toma el contacto guardado y el directorio conserva el resto de la ficha. En la web conectada se requiere la migración `20261216000001_technical_company_details.sql`.
 
 Los botones **−** y **+** ajustan el tamaño de la hoja. Pulsa el porcentaje para volver al 100 %. **Ampliar vista** ocupa la ventana y se cierra con **Esc** o con el mismo botón. Activa **Mover tablas** para arrastrar desde una celda o un encabezado con el ratón. Los campos siguen disponibles para editar y las pantallas táctiles conservan el desplazamiento con el dedo.
 

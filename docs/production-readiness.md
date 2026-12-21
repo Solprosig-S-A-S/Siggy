@@ -6,7 +6,7 @@ La portada mantiene su diseño. El acceso ahora requiere una cuenta real habilit
 
 Todas las llamadas de generación, análisis de archivos y embeddings usan el mismo gateway. En desarrollo, Vite atiende `/api/gemini` y lee `GEMINI_API_KEY` desde `.env.local`. El navegador no recibe la clave. Tanto el gateway local como `gemini-gateway` comprueban la sesión de Supabase y el registro de accesos activo antes de procesar la petición.
 
-El modelo principal es `gemini-3.1-flash-lite`. Si no está disponible o agota su tiempo, se intenta `gemini-3.8-flash`. Los errores de permisos y cuota se muestran sin fingir una generación local. El tiempo máximo por modelo es 45 segundos.
+El modelo principal es `gemini-3.5-flash-lite`. Si no está disponible, agota la cuota o supera el tiempo de espera, se intenta `gemini-3.8-flash`. Si el respaldo no existe, se conserva el error original. La generación admite 45 segundos por modelo y la revisión de soportes 15 segundos. En producción hay que publicar las funciones que importan el gateway para activar los cambios.
 
 ## Conservación y sincronización
 

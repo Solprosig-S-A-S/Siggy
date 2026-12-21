@@ -1041,3 +1041,48 @@ body:has(.sheet-dialog[open]) {
     border-bottom: 2px solid var(--grid);
   }
 }
+
+/* Planeación y alta de servicios */
+.service-book .service-view-controls { gap: 6px; }
+.service-book .service-view-controls button { min-width: 40px; border: 0; font-size: 14px; border-radius: 7px; }
+.service-book .service-view-controls button:nth-child(-n+3) { background: var(--tint); font-weight: 700; }
+.service-book .service-view-controls button:nth-child(3) { margin-right: 8px; }
+.service-book .service-view-controls button:is(:hover,[aria-pressed=true]) { background: var(--worksheet-heading); }
+.service-book .service-book-toolbar { gap: 10px; margin-block: 12px; }
+.service-book :is(.service-book-toolbar,.service-book-project,.sheet-tabs,.sheet-operation-bar,.service-section-nav,.project-intake) button {
+  border-radius: 7px;
+  min-height: 42px;
+  font-size: 14px;
+  padding: 9px 13px;
+}
+.service-book .sheet-operation-bar { background: var(--tint); border: 0; border-radius: 9px; padding: 5px; gap: 6px; }
+.service-book .sheet-operation-bar > button { border-color: transparent; background: transparent; }
+.service-book .sheet-operation-bar > button:hover { background: var(--paper); border-color: var(--grid); }
+.service-book .service-book-project > strong { padding: 6px 12px; background:var(--worksheet-heading); border-radius: 32px; }
+.service-book .service-section-nav { gap: 6px; padding-block: 6px; }
+.service-book .service-section-nav > button:not(.sheet-primary) { border-color:var(--grid); }
+.service-book .service-section-nav > button:hover { border-color:#16847a; }
+.service-book .project-indicators { border-radius: 8px; overflow: hidden; }
+.service-book .project-indicators strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.service-book .project-indicators small { font-size: 14px; font-weight: 600; color: var(--ink-secondary); }
+.service-book .service-matrix .board-tile .tile-controls { top: 5px; right: 6px; gap: 4px; }
+.service-book .service-matrix .board-tile .tile-controls button {
+  min-width: 36px; min-height: 36px; padding: 3px 7px; font-size: 17px; border-radius: 7px;
+}
+.service-book .board-tile:has(.tile-controls) > .client-sheet-panel > :is(h3,.service-period-bar,.sheet-tools):first-child,
+.service-book .board-tile:has(.tile-controls) > .client-sheet-panel > fieldset > .sheet-tools:first-child {
+  padding-right: 94px; min-height: 46px; box-sizing: border-box;
+}
+.service-book .board-tile:has(.tile-controls) > .client-sheet-panel > h3:first-child { display:flex; align-items:center; }
+.service-book:not([data-density=compact]) .board-tile .sheet-tools > button { min-height: 38px; padding-inline: 10px; font-size:14px; border-radius:6px; }
+.service-book .sheet-dialog .project-intake { padding: 12px 22px 18px; }
+.project-intake .service-sheet { background:var(--tint); margin:4px 0 16px; }
+.project-intake .sheet-fields { grid-template-columns:repeat(6,minmax(0,1fr)); gap:14px; }
+.project-intake .sheet-fields > label { grid-column:span 2; min-width:0; }
+.project-intake .sheet-fields > label:has(input[type=date]) { grid-column:span 3; }
+.project-intake .sheet-fields > .sheet-wide { grid-column:1/-1; }
+.project-intake .sheet-fields > button { grid-column:1/-1; justify-self:end; }
+@media (max-width:680px){
+  .project-intake .sheet-fields > label { grid-column:1/-1; }
+  .service-book .sheet-dialog .project-intake { padding:10px 12px; }
+}

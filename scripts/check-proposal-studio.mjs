@@ -76,7 +76,10 @@ try{
   for(const file of result.outputFiles)await (file.path.endsWith(".css")?page.addStyleTag({content:file.text}):page.addScriptTag({content:file.text}));
   const dialog=page.locator(".pdf-layout-editor");
   const btn=name=>dialog.getByRole("button",{name,exact:true});
-  const click=name=>btn(name).click();
+  const click=async name=>{
+    if(["Referencias","Importar","Revisión en equipo","Word y PowerPoint"].includes(name)) await btn("Más herramientas").click();
+    await btn(name).click();
+  };
   await click("Ampliar editor");
   await click("Creatividad con IA");
   const selector=dialog.getByLabel("Seleccionar texto o imagen, incluso si está cubierto");

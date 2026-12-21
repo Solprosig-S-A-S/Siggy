@@ -4,6 +4,8 @@ En el paso **Revisa tu propuesta**, la salida metodológica y la económica disp
 
 ## Controles
 
+**Insertar** añade texto, página o imagen. **Más herramientas** reúne referencias, importación, revisión en equipo y Word y PowerPoint. **Opciones de diseño** muestra los textos ocultos o restaura el diseño. Selecciona un objeto para bloquearlo, eliminarlo o deseleccionarlo. Con dos o más objetos aparecen las opciones de alineación.
+
 ### Herramientas integradas de Línea A
 
 En el cotizador, abre **3. Documento**, selecciona la salida metodológica sin precios y deja **Detalle del documento** en **Completo**. Usa **Ampliar editor** si quieres más espacio. Estas herramientas aparecen en la barra del mismo documento y utilizan su panel de propiedades, sus versiones y sus controles de deshacer y rehacer.

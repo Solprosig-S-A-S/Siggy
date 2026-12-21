@@ -40,18 +40,14 @@
 .simulation-intake button:focus-visible { outline: 3px solid #377e97; outline-offset: 2px; }
 .simulation-intake button:disabled { opacity: .6; cursor: wait; }
 .simulation-notice, .simulation-error { margin: 12px 0 0; }
-.simulation-sheet-actions { margin-bottom: 12px; }
-.simulation-sheet-actions button {
-  min-height: 44px;
-  padding: 10px 14px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 8px;
-  background: var(--bg-surface);
-  color: var(--ink-primary);
-  cursor: pointer;
-  font-weight: 650;
-}
 
+@media (min-width: 900px) {
+  .simulation-header { display:flex; align-items:center; gap:20px; padding-block:16px; }
+  .simulation-header h1 { font-size:22px; margin:0; }
+  .simulation-header p { margin-left:auto; font-size:13px; max-width:58ch; }
+  .simulation-actions { grid-template-columns:repeat(5,minmax(0,1fr)); }
+  .simulation-actions button { text-align:center; line-height:1.35; }
+}
 .simulation-intake .simulation-case { background: #166959; color: #fff; border-color: #166959; }
 .simulation-intake .simulation-case:hover { background: #115447; }
 .simulation-error { color: var(--state-danger-ink, #a5252c); }

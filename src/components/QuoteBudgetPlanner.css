@@ -172,3 +172,20 @@
   align-items: center;
   gap: .65rem;
 }
+
+.transport-estimate :is(.route-choice,.route-warning,.route-breakdown,.transport-total) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px;
+}
+.transport-estimate .route-choice { gap:4px; padding:4px; border-radius:11px; width:fit-content; background:var(--bg-surface-subtle,#eff5fa); }
+.transport-estimate .route-choice button { background:transparent; border:0; border-radius:8px; padding:10px 20px; color:inherit; font:inherit; cursor:pointer; }
+.transport-estimate .route-choice button[aria-pressed=true] { background:#14695f; color:#fff; font-weight:650; }
+.transport-estimate :is(.route-breakdown,.route-warning,.transport-total) { padding:14px; border-radius:10px; background:var(--bg-surface-subtle,#eff5fa); }
+.transport-estimate .route-warning { border-left:4px solid #cf8c23; }
+.transport-estimate :is(.route-breakdown,.transport-total) > div, .transport-estimate .route-warning span { flex:1 1 235px; }
+.transport-estimate :is(.route-breakdown,.transport-total) strong { display:block; margin-bottom:4px; font-size:16px; }
+.transport-estimate .transport-total { background:color-mix(in srgb,#12a288 9%,var(--bg-surface,#fff)); }
+.transport-estimate .transport-total strong { font-size:20px; }
+.transport-estimate .route-leg-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr)); gap:12px; }
+.transport-estimate .route-leg-grid .transport-estimate-leg { align-content:start; padding:12px; border:1px solid var(--border-hairline,#dae3ef); background:var(--bg-surface,#fff); border-radius:9px; min-width:0; }
+.transport-estimate .route-leg-grid .transport-estimate-fields { grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr)); }
+.transport-estimate :is(button,.input-clean) { min-height:44px; font-size:14px; }

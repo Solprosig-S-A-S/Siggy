@@ -51,6 +51,7 @@ export interface TechnicalDirectoryPerson {
   paymentProfile?: TechnicalConsultantPaymentProfile;
 }
 export interface TechnicalCore {
+  servicePayerId?: string;
   contactName?: string;
   contactPosition?: string;
   contactPhone?: string;
@@ -580,6 +581,7 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
         "Ubicación de propuesta inválida.",
       );
   }
+  if (core.servicePayerId !== undefined) id(core.servicePayerId);
   if (core.quoteId !== null) id(core.quoteId);
   if (core.directorId) id(core.directorId);
   requireCondition(

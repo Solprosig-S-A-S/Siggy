@@ -1973,3 +1973,22 @@ fieldset.technical-record-table > legend {
 .technical-distribution thead th { position: sticky; top: 0; z-index: 1; }
 .technical-distribution th:first-child { position: sticky; left: 0; background: var(--bg-surface, white); color: var(--ink, #142d4c); }
 .technical-distribution thead th:first-child { z-index: 2; }
+
+.technical-form[data-intake] { max-width: 900px; }
+.technical-form[data-intake] > header { padding-block: 14px; }
+.technical-form[data-intake] .technical-form-draft { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; padding:8px 12px; }
+.technical-form[data-intake] .technical-form-draft p { margin:0; }
+.technical-form[data-intake] :is(button,select,input) { min-height:42px; font-size:14px; }
+.technical-form[data-intake] label { font-size:14px; }
+.technical-form[data-intake] .technical-field-wide > button { margin-top:6px; }
+.technical-form[data-intake] > form { gap:14px; }
+@media (min-width: 990px) {
+  .technical-tutorial-banner { display:grid; grid-template-columns:minmax(190px, 1fr) minmax(0,3fr) auto; align-items:center; gap:16px; padding:12px 14px; }
+  .technical-tutorial-banner .technical-tutorial-header, .technical-tutorial-banner .technical-tutorial-steps { margin:0; }
+  .technical-tutorial-banner .technical-tutorial-actions { flex-direction:column; align-items:stretch; gap:6px; }
+  .technical-tutorial-banner .technical-tutorial-step-body { display:flex; gap:14px; align-items:center; }
+  .technical-tutorial-banner .technical-tutorial-step-body button { flex-shrink:0; max-width:35%; margin:0; }
+  .technical-tutorial-banner .technical-tutorial-step-body p { line-height:1.4; margin:5px 0; }
+  .technical-tutorial-banner .technical-tutorial-steps h4 { border:none; padding:0; }
+  .technical-tutorial-banner .technical-tutorial-steps li { padding:8px 12px; }
+}

@@ -1,3 +1,4 @@
+import { CompanyPair } from "./CompanyPair";
 import React, { useEffect, useState } from "react";
 import { DailyHistory } from "./DailyHistory";
 import { getSupabaseClient } from "../lib/supabase";
@@ -244,7 +245,7 @@ export function ClientSheet({
 }: {
   quote?: CotizacionGuardadaRecord;
   code: string;
-  core?: TechnicalCore & { servicePayerId?: string };
+  core?: TechnicalCore;
   finance: boolean;
   nit: string;
   onUse?: (company: Company) => void;
@@ -254,7 +255,8 @@ export function ClientSheet({
   onSimulate?: (brief: Brief, user: Company, duration: number) => Promise<void>;
 }) {
   const preparing = technicalSimulation && Boolean(onSimulate);
-  const [open, setOpen] = useState(preparing);
+  const intake = preparing || Boolean(onPayer);
+  const [open, setOpen] = useState(intake);
   const [list, setList] = useState<Company[]>([]);
   const [saved, setSaved] = useState<Brief | null>(null);
   const [revision, setRevision] = useState(0);
@@ -264,7 +266,6 @@ export function ClientSheet({
   const [message, setMessage] = useState("");
   const [payer, setPayer] = useState("");
   const [indirect, setIndirect] = useState(false);
-  const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<"payer" | "user" | Company>();
   const [name, setName] = useState("");
   const [contact, setContact] = useState<Company>();
@@ -318,12 +319,6 @@ export function ClientSheet({
         round(base - withheld),
         quote ? quote.subtotal_honorarios + quote.subtotal_insumos + quote.costo_transporte : 0,
       );
-  const filter = search.trim().toLowerCase();
-  const options = list.filter(
-    (c) =>
-      [payer, user?.id].includes(c.id) ||
-      (c.name + " " + c.nit + " " + c.kind).toLowerCase().includes(filter),
-  );
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setMessage("");
@@ -336,14 +331,14 @@ export function ClientSheet({
     }
   }
   useEffect(() => {
-    if (preparing) void run(load);
-  }, [preparing]);
+    if (intake) void run(load);
+  }, [intake]);
   async function load() {
     const [rows, record, scope, options] = await Promise.all([
       companies(),
-      getBrief(code, workspace),
+      intake ? null : getBrief(code, workspace),
       code && !core ? rpc<Scope | null>("quotation_service_scope", { p_code: code }) : null,
-      rpc<string[]>("service_type_options"),
+      onPayer ? [] : rpc<string[]>("service_type_options"),
     ]);
     setTypes(Array.from(new Set([...serviceTypes, ...options])));
     setList(rows);
@@ -364,7 +359,13 @@ export function ClientSheet({
     setReady(true);
   }
   function choose(c?: Company) {
-    if (c && !frozen) onUse?.(c);
+    if (!c || frozen) return;
+    if (c.id === payer) choosePayer("");
+    onUse?.(c);
+  }
+  function choosePayer(id: string) {
+    setPayer(id);
+    setIndirect(Boolean(id) && id !== user?.id);
   }
   function edit(value: typeof editing) {
     setMessage("");
@@ -422,12 +423,11 @@ export function ClientSheet({
     const rows = await companies();
     setList(rows);
     onDirectory?.(rows);
-    if (editing === "payer") setPayer(id);
+    if (editing === "payer") choosePayer(id);
     if (editing === "user") choose(rows.find((c) => c.id === id));
     if (contact) setMessage("Datos de la empresa actualizados.");
     setContact(undefined);
     setEditing(undefined);
-    setSearch("");
   }
   async function saveScope() {
     if (
@@ -539,7 +539,7 @@ export function ClientSheet({
   const Directory = core ? SheetDialog : InlineDirectory;
   return (
     <section className="service-sheet">
-      <button
+      {!intake && <button
         type="button"
         className="sheet-toggle"
         aria-expanded={open}
@@ -549,80 +549,22 @@ export function ClientSheet({
         }}
       >
         Clientes y alcance del servicio <span>{open ? "Cerrar" : "Abrir directorio"}</span>
-      </button>
+      </button>}
       {open && (
         <Directory title="Clientes y alcance del servicio" busy={busy} onDismiss={() => setOpen(false)}>
           <div className="sheet-body">
             {ready && (
               <fieldset disabled={busy}>
-                <div className="sheet-fields">
-                  <label>
-                    Buscar empresa
-                    <input
-                      type="search"
-                      placeholder="Razón social, NIT o tipo"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    Origen
-                    <select
-                      disabled={Boolean(saved)}
-                      value={indirect ? "other" : "own"}
-                      onChange={(e) => setIndirect(e.target.value === "other")}
-                    >
-                      <option value="own">Cliente directo</option>
-                      <option value="other">A través de otra empresa</option>
-                    </select>
-                  </label>
-                  {indirect && (
-                    <label>
-                      Empresa cliente · paga
-                      <select
-                        disabled={Boolean(saved)}
-                        value={payer}
-                        onChange={(e) => setPayer(e.target.value)}
-                      >
-                        <option value="">Elegir pagador</option>
-                        {options.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name} · {c.kind} · {c.nit}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  <label>
-                    Empresa usuaria · recibe
-                    <select
-                      disabled={frozen}
-                      value={user?.id || ""}
-                      onChange={(e) => choose(list.find((c) => c.id === e.target.value))}
-                    >
-                      <option value="">Seleccionar empresa</option>
-                      {options.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name} · {c.nit}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-                {!saved && (
-                  <div className="sheet-tools">
-                    {indirect && (
-                      <button type="button" onClick={() => edit("payer")}>
-                        + Crear pagador
-                      </button>
-                    )}
-                    {(!frozen || !user) && (
-                      <button type="button" onClick={() => edit("user")}>
-                        + Crear empresa usuaria
-                      </button>
-                    )}
-                  </div>
-                )}
+                <CompanyPair
+                  rows={list}
+                  user={user}
+                  payerId={indirect ? payer : ""}
+                  lockUser={frozen}
+                  locked={Boolean(saved)}
+                  onUser={choose}
+                  onPayer={choosePayer}
+                  onCreate={edit}
+                />
                 {(editing || contact) && (
                   <SheetDialog
                     title={
@@ -631,7 +573,7 @@ export function ClientSheet({
                         : editing === "user"
                           ? "Crear empresa usuaria"
                           : editing === "payer"
-                            ? "Crear pagador"
+                            ? "Crear empresa cliente"
                             : "Editar tipo de empresa"
                     }
                     busy={busy}
@@ -725,7 +667,7 @@ export function ClientSheet({
                     {message && <p role="alert">{message}</p>}
                   </SheetDialog>
                 )}
-                {list
+                {!onPayer && list
                   .filter((c) => c.id === user?.id || c.id === customer?.id)
                   .map((c) => (
                     <div className="sheet-party" key={c.id}>
