@@ -1,3 +1,4 @@
+import { SavedInput } from "./SavedOptions";
 // ========================================================================================
 // LÍNEA MISIONAL A: ESTUDIO PEDAGÓGICO Y VECTORIZADOR RAG DE DINÁMICAS LÚDICAS (LÍNEA LÚDICA VIVENCIAL)
 // ========================================================================================
@@ -563,24 +564,12 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
                   <div className="grid-two-columns" style={{ gap: 10 }}>
                     <div className="field-group">
                       <label className="field-label">Temática SST</label>
-                      <select
-                        className="select-box"
-                        value={tematica}
-                        onChange={(e) => setTematica(e.target.value)}
-                      >
-                        <option value="Trabajo en Equipo y Prevención de Accidentes">
-                          Trabajo en Equipo y Prevención
-                        </option>
-                        <option value="Riesgo Psicosocial y Clima Laboral Seguro">
-                          Riesgo Psicosocial y Clima Laboral
-                        </option>
-                        <option value="Ergonomía, Higiene Postural y Seguridad Vial">
-                          Ergonomía y Posturas Seguras
-                        </option>
-                        <option value="Trabajo Seguro en Alturas">
-                          Trabajo Seguro en Alturas
-                        </option>
-                      </select>
+                      <SavedInput catalog="topic" aria-label="Temática SST" className="select-box" maxLength={100}
+                        options={["Trabajo en Equipo y Prevención de Accidentes", "Riesgo Psicosocial y Clima Laboral Seguro",
+                          "Ergonomía, Higiene Postural y Seguridad Vial", "Trabajo Seguro en Alturas",
+                          ...ludicasOnly.map(d => d.tematica_sst || d.tematica || "")]}
+                        value={tematica} onChange={e => setTematica(e.target.value)} required />
+                      <small>Elige una temática o escribe una nueva para reutilizarla.</small>
                     </div>
 
                     <div className="field-group">

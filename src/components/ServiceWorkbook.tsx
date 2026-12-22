@@ -1,3 +1,4 @@
+import { SavedInput } from "./SavedOptions";
 import { ActionMenu } from "./ActionMenu";
 import { ApprovedCompanies } from "./CompanyPair";
 import { DailyHistory } from "./DailyHistory";
@@ -265,8 +266,23 @@ export default function ServiceWorkbook({
     );
   const blocked =
     !technicalSimulation && current && (current.pending.length > 0 || current.source !== "cloud");
+  const searchTools = (
+    <>
+      <input
+        type="search"
+        aria-label="Buscar proyecto"
+        placeholder="Empresa, NIT, orden o proyecto"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <button type="button" disabled={busy} onClick={() => { setReload((n) => n + 1); void onRefresh(); }}>
+        Actualizar
+      </button>
+    </>
+  );
   return (
     <section
+      data-start={!project || undefined}
       className={`service-sheet service-book${compact ? " is-compact" : ""}${stacked ? " is-stacked" : ""}${expanded ? " is-expanded" : ""}${pan ? " can-pan" : ""}${dragging ? " is-panning" : ""}`}
       style={{ "--service-view-scale": zoom / 100 } as React.CSSProperties}
       data-density={density.value.size}
@@ -345,16 +361,7 @@ export default function ServiceWorkbook({
         {!project && (
           <button type="button" disabled={busy} onClick={onManage}>Bandeja y gestión</button>
         )}
-        <input
-          type="search"
-          aria-label="Buscar proyecto"
-          placeholder="Empresa, NIT, orden o proyecto"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <button type="button" disabled={busy} onClick={() => { setReload((n) => n + 1); void onRefresh(); }}>
-          Actualizar
-        </button>
+        {project && searchTools}
         <button
           type="button"
           disabled={busy}
@@ -367,14 +374,17 @@ export default function ServiceWorkbook({
           + Proyecto o servicio directo
         </button>
       </div>
-      <IncomingServices
-        directory={directory}
-        busy={busy}
-        save={save}
-        key={initialEntry?.id ?? "incoming"}
-        directors={directors}
-        initialEntry={initialEntry}
-      />
+      <div className="service-intake">
+        {!project && searchTools}
+        <IncomingServices
+          directory={directory}
+          busy={busy}
+          save={save}
+          key={initialEntry?.id ?? "incoming"}
+          directors={directors}
+          initialEntry={initialEntry}
+        />
+      </div>
       <nav className="sheet-tabs" aria-label="Proyectos por empresa usuaria">
         {Array.from(groups, ([key, group]) => (
           <button
@@ -403,13 +413,8 @@ export default function ServiceWorkbook({
           {notice}
         </p>
       )}
-      {!project && !creating && !busy && (
-        <p>
-          {matches.length
-            ? "Selecciona una empresa y pulsa Recorrido guiado para conocer los ocho cuadros del proyecto."
-            : "No hay proyectos para esta búsqueda."}{" "}
-          También puedes recibir un pase autorizado de Línea A o crear un proyecto o servicio directo.
-        </p>
+      {!project && !creating && !busy && !matches.length && (
+        <p role="status">{query.trim() ? "No hay proyectos para esta búsqueda." : "Recibe un pase o crea el primer servicio."}</p>
       )}
       <SheetError.Provider value={saveError}>
         {creating && (
@@ -594,7 +599,7 @@ function IncomingServices({
   }, []);
   return (
     <details ref={intake} className="sheet-block" open={initialEntry ? true : undefined}>
-      <summary>Recibir un pase autorizado de Línea A</summary>
+      <summary>Recibir pase de Línea A</summary>
       <form
         className="sheet-tools"
         onSubmit={(e) => {
@@ -744,14 +749,9 @@ function NewProject({
         </label>
         <label>
           Servicio
-          <input name="title" required maxLength={200} list="direct-services" />
+          <SavedInput catalog="service-type" name="title" required maxLength={200} options={serviceTypes} />
         </label>
         <DirectorField directors={directors} />
-        <datalist id="direct-services">
-          {serviceTypes.map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </datalist>
         <label>
           Desde
           <input type="date" name="start" required />
@@ -1871,13 +1871,9 @@ function OrderForm({
       </label>
       <label>
         Tipo de servicio
-        <input required name="service" list="order-types" defaultValue={brief?.service_type} />
+        <SavedInput catalog="service-type" required name="service" maxLength={200} defaultValue={brief?.service_type}
+          options={[...serviceTypes, ...data.orders.map(o => o.serviceType || "")]} />
       </label>
-      <datalist id="order-types">
-        {Array.from(new Set([...serviceTypes, ...data.orders.map((o) => o.serviceType)])).map(
-          (t) => t && <option key={t}>{t}</option>,
-        )}
-      </datalist>
       <label>
         Desde
         <input
@@ -2069,11 +2065,6 @@ function Budget({
               </button>
             )}
         </div>
-        <datalist id="expense-kinds">
-          {["Capacitación incluida", "Obsequio", "Transporte", "Materiales", "Alquiler"].map((label) => (
-            <option key={label}>{label}</option>
-          ))}
-        </datalist>
         <div className="sheet-scroll" tabIndex={0} role="region" aria-label="Tabla de gastos previstos">
           <table>
             <thead>
@@ -2090,9 +2081,8 @@ function Budget({
               {lines.map((line, i) => (
                 <tr key={i}>
                   <td>
-                    <input
-                      aria-label="Concepto"
-                      list="expense-kinds"
+                    <SavedInput catalog="expense-concept" aria-label="Concepto" maxLength={200}
+                      options={["Capacitación incluida", "Obsequio", "Transporte", "Materiales", "Alquiler"]}
                       value={line.label}
                       onChange={(e) => patch(i, { label: e.target.value })}
                     />

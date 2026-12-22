@@ -22,6 +22,27 @@ export function ModuleTable({ model, change, locked, modules, project, prefs,fin
   model: TechnicalModule; change: (m: TechnicalModule, intent?: "restore") => void; locked: boolean;
 }) {
   const { fields, rows } = model;
+  const [option, setOption] = useState<{rowId:string; fieldId:string; text:string}>();
+  const choices = useMemo(() => fields.map(f => moduleChoices(f)), [fields]);
+  function addOption() {
+    if (!option || locked) return;
+    const i = rows.findIndex(r => r.id === option.rowId);
+    const j = fields.findIndex(f => f.id === option.fieldId && f.kind === "select");
+    const name = option.text.trim();
+    if (i < 0 || j < 0 || rows[i].formulas?.[option.fieldId]) {
+      setOption(undefined);
+      return setNotice("La celda cambió. Vuelve a seleccionarla.");
+    }
+    if (!name || name.includes("|")) return setNotice("Escribe una opción sin el separador |.");
+    const exists = choices[j].find(s => s.toLocaleLowerCase("es") === name.toLocaleLowerCase("es"));
+    const list = [...choices[j],name].join("|");
+    if (!exists && list.length > moduleLimits.choices) return setNotice("La lista supera el tamaño admitido por el módulo.");
+    const nextRows = [...rows];
+    nextRows[i] = { ...rows[i], cells: {...rows[i].cells, [option.fieldId]:exists || name} };
+    change({...model, rows:nextRows, fields: exists ? fields : fields.map((f,k) => k === j ? {...f,choices:list} : f)});
+    setOption(undefined);
+    setNotice("");
+  }
   const [moving, setMoving] = useState(-1);
   const [notice, setNotice] = useState("");
   const [query,filter]=useState(""),[by,choose]=useState(""),[sort,order]=useState(0);
@@ -110,6 +131,20 @@ export function ModuleTable({ model, change, locked, modules, project, prefs,fin
       <small>{rows.length} {rows.length === 1 ? "fila" : "filas"} · {fields.length} columnas</small>
       {cells.hint || (!locked && !result.error && <small>Arrastra ⠿ de una celda a otra o toca ambos controles.</small>)}
     </div>
+    {option && !locked && <div className="pm-bar" role="group" aria-label="Nueva opción de columna">
+      <label>Nueva opción para {fields.find(f => f.id === option.fieldId)?.name}
+        <input autoFocus maxLength={moduleLimits.cell} value={option.text}
+          onChange={e => setOption({...option,text:e.target.value})}
+          onKeyDown={e => {
+            if (e.key === "Enter" || e.key === "Escape") {
+              e.preventDefault(); e.stopPropagation();
+              if (e.key === "Enter") addOption(); else setOption(undefined);
+            }
+          }} />
+      </label>
+      <button type="button" onClick={addOption}>Añadir y usar</button>
+      <button type="button" onClick={() => {setOption(undefined); setNotice("");}}>Cancelar</button>
+    </div>}
     {notice && <p role="alert">{notice}</p>}
     {result.error && <p role="alert">{result.error}</p>}
     <div {...range.gridProps} onKeyDown={e=>{
@@ -173,10 +208,16 @@ export function ModuleTable({ model, change, locked, modules, project, prefs,fin
                       <input type="checkbox" aria-label={label} checked={raw === "1"} disabled={locked}
                         onChange={e => fill(i,j,e.target.checked ? "1" : "0")} /> :
                     f.kind === "select" ?
-                      <select value={raw} disabled={locked} aria-label={label} onChange={e => fill(i,j,e.target.value)}>
+                      <select value={raw} disabled={locked} aria-label={label} onChange={e => {
+                        if (e.target.selectedOptions[0]?.hasAttribute("data-create")) {
+                          setNotice("");
+                          setOption({rowId:row.id,fieldId:f.id,text:""});
+                        } else fill(i,j,e.target.value);
+                      }}>
                         <option value="">—</option>
-                        {raw && !moduleChoices(f).includes(raw) && <option value={raw} disabled>{raw} · revisar</option>}
-                        {moduleChoices(f).map((opt,n) => <option key={n} value={opt}>{opt}</option>)}
+                        <option data-create value="|">+ Crear opción…</option>
+                        {raw && !choices[j].includes(raw) && <option value={raw} disabled>{raw} · revisar</option>}
+                        {choices[j].map((opt,n) => <option key={n} value={opt}>{opt}</option>)}
                       </select> :
                       <input type={f.kind === "date" ? "date" : "text"} aria-label={label} disabled={locked}
                         inputMode={["number","money"].includes(f.kind) ? "decimal" : undefined}

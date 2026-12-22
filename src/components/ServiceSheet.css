@@ -1086,3 +1086,63 @@ body:has(.sheet-dialog[open]) {
   .project-intake .sheet-fields > label { grid-column:1/-1; }
   .service-book .sheet-dialog .project-intake { padding:10px 12px; }
 }
+
+/* La entrada reúne las acciones. La hoja abierta conserva el ancho de trabajo. */
+.technical-line-module:has(> div:not([hidden]) > .service-book[data-start]) > .technical-line-nav,
+.service-book[data-start] {
+  max-width: 900px;
+  margin-inline: auto;
+}
+.technical-line-module:has(> div:not([hidden]) > .service-book[data-start]) > .technical-line-nav {
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+}
+.service-sheet.service-book[data-start] {
+  padding: clamp(12px, 2vw, 20px);
+  border-radius: 12px;
+}
+.service-book[data-start] .service-book-toolbar { margin: 0 0 12px; }
+.service-book[data-start] .service-intake {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.service-book[data-start] .service-intake > input {
+  flex: 1 1 240px;
+  min-width: 0;
+  min-height: 42px;
+}
+.service-book[data-start] .service-intake > button,
+.service-book[data-start] .service-intake > details {
+  margin: 0;
+  border-radius: 7px;
+  font-size: 14px;
+  min-height: 42px;
+}
+.service-book[data-start] .service-intake > details:not([open]) {
+  padding: 0;
+  background: var(--tint);
+}
+.service-book[data-start] .service-intake > details:not([open]) summary { padding: 11px 14px; }
+.service-book[data-start] .service-intake > details[open] { flex: 1 1 100%; min-width: 0; }
+.service-book[data-start] .sheet-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(245px, 100%), 1fr));
+  gap: 10px;
+  border: none;
+  max-height: 45vh;
+}
+.service-book[data-start] .sheet-tabs:not(:empty) { margin-top: 16px; padding: 3px; }
+.service-book[data-start] .sheet-tabs button {
+  max-width: none;
+  border: 1px solid var(--grid);
+  border-left: 3px solid #16786d;
+}
+.service-book[data-start] .sheet-tabs button:hover { background: var(--tint); }
+.service-book[data-start] .sheet-tabs small { font-size: 13px; }
+@media (max-width: 680px) {
+  .service-book[data-start] .service-book-toolbar h2 { flex-basis: 100%; }
+  .service-book[data-start] .service-book-toolbar button,
+  .service-book[data-start] .service-intake > details { flex-grow: 1; }
+}

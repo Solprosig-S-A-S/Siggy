@@ -1,8 +1,9 @@
-import React, { useId, useState } from "react";
+import { SavedInput } from "./SavedOptions";
+import React, { useState } from "react";
 import { FIELD_LIMITS } from "../../supabase/functions/_shared/inputConstraints.ts";
 import { maxPersonnelMinutes } from "../../supabase/functions/_shared/quotationBudgetGate.ts";
 import type { CanalCliente } from "../types/enterprise";
-import { applyStaffEstimate, budgetCosts, budgetRowHasPendingPrice, budgetRowsWithPersonnel, evaluateBudgetOption, budgetKinds, budgetNumber, budgetSuggestions, formatPersonnelDuration, newBudgetRow, newBudgetStaff, repriceStaffRow, type BudgetOption, type BudgetRow, type QuoteBudget } from "../services/quoteBudget";
+import { applyStaffEstimate, budgetCosts, budgetRowReview, budgetRowsWithPersonnel, evaluateBudgetOption, budgetKinds, budgetNumber, budgetSuggestions, formatPersonnelDuration, newBudgetRow, newBudgetStaff, repriceStaffRow, type BudgetOption, type BudgetRow, type QuoteBudget } from "../services/quoteBudget";
 import type { QuoteIdea } from "../services/geminiProposalService";
 import { budgetMarketSource, type BudgetMarketReference } from "../../supabase/functions/_shared/budgetMarket.ts";
 import "./QuoteBudgetPlanner.css";
@@ -10,6 +11,18 @@ import "./QuoteBudgetPlanner.css";
 const emptyBudget: QuoteBudget = { clientAmount: null, rows: [], reviewed: false };
 const kindLabels: Record<BudgetRow["kind"], string> = { material: "Insumo", personal: "Personal", transporte: "Transporte", otro: "Otro gasto" };
 const cop = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", minimumFractionDigits: 0, maximumFractionDigits: 2 });
+
+function reviewInstruction(missing: string[]) {
+  if (!missing.length) return "Confirma el costo estimado.";
+  if (missing[0] === "destino del transporte") return "Selecciona el destino en el mapa.";
+  if (missing.length === 1 && missing[0] === "cantidad de personas") return "Indica cuántas personas se necesitan.";
+  const fields = missing.map(field => {
+    if (field === "minutos por persona") return "los " + field;
+    if (["tipo", "nivel", "costo unitario"].includes(field)) return "el " + field;
+    return "la " + field;
+  });
+  return "Completa " + new Intl.ListFormat("es").format(fields) + ".";
+}
 
 interface Props {
   plan: QuoteBudget | null;
@@ -29,7 +42,6 @@ interface Props {
 }
 
 export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, historyCount, brief, onBriefChange, getMarketReferences, suggestOptions, readOnly, onChange, suggest, suggestIdeas, chooseIdea }: Props) {
-  const categoriesId = useId();
   const [suggestions, setSuggestions] = useState<BudgetRow[]>([]);
   const [ideas, setIdeas] = useState<QuoteIdea[]>([]);
   const [chosenIdea, setChosenIdea] = useState<QuoteIdea | null>(null);
@@ -52,8 +64,22 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
   });
   const completePrices = comparisons.filter(entry => !entry.incomplete).map(entry => entry.financial.totalPropuesta);
   const lacksFit = current.clientAmount !== null && comparisons.length > 0 && !comparisons.some(entry => entry.balance !== null && entry.balance >= 0);
-  const incompleteMatrix = current.rows.some(budgetRowHasPendingPrice);
-  const priceLabel = incompleteMatrix ? "Precio parcial estimado" : current.reviewed ? "Precio de la propuesta" : "Precio aproximado";
+  const reviewedRows = current.rows.map((row, index) => ({ row, index, ...budgetRowReview(row) }));
+  const outstanding = reviewedRows.filter(item => item.pending);
+  const incompleteMatrix = outstanding.length > 0;
+  const priceLabel = !valid ? "Precio provisional" : current.reviewed ? "Precio confirmado" : "Precio al cliente";
+  const matrix = React.useRef<HTMLTableElement>(null);
+  const standardRateInput = React.useRef<HTMLInputElement>(null);
+  const focusMissing = (index: number, field: string) => {
+    const tr = matrix.current?.tBodies[0].rows[index];
+    const target = field === "destino del transporte" ? document.getElementById("ubicacion-cotizacion")
+      : field === "tarifa estándar" ? standardRateInput.current
+      : field === "duración de la cotización" ? document.querySelector<HTMLElement>('[aria-describedby="quote-duration-hint"]')
+      : tr?.querySelector<HTMLElement>('[data-budget-field="' + field + '"]');
+    const control = target || tr?.querySelector<HTMLElement>("input");
+    control?.scrollIntoView({block:"center", inline:"center"});
+    control?.focus({preventScroll:true});
+  };
   const remaining = current.clientAmount === null ? null : current.clientAmount - financial.totalPropuesta;
   const update = (patch: Partial<QuoteBudget>) => onChange({ ...current, ...patch, reviewed: false });
   const updateRow = (id: string, patch: Partial<BudgetRow>) => update({
@@ -125,7 +151,6 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
         {current.reviewed && valid && <span className="quote-budget-reviewed">Presupuesto revisado</span>}
       </header>
       <fieldset disabled={readOnly}>
-        <datalist id={categoriesId}>{categories.map(category => <option key={category} value={category} />)}</datalist>
         <div className="quote-budget-setup">
           <label className="quote-budget-brief">
             Qué quieres que viva o aprenda el grupo
@@ -149,7 +174,7 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
           <div>
             <h3>Facilitadores y personal</h3>
             <label>Tarifa estándar por hora (COP)
-              <input className="input-clean" type="number" min="1" step="1" placeholder="Por definir"
+              <input ref={standardRateInput} className="input-clean" type="number" min="1" step="1" placeholder="Por definir"
                 value={standardRate ?? ""} onChange={event => update({ personnelHourlyRate: budgetNumber(event.target.value) || null })} />
             </label>
           </div>
@@ -257,7 +282,7 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
           })}
         </div>}
         <div className="quote-budget-resource-heading">
-          <h3>Recursos</h3>
+          <div><h3>Recursos</h3><small>Escribe una descripción o categoría nueva para reutilizarla en otras cotizaciones.</small></div>
           <div className="quote-budget-actions">
             <button type="button" className="action-btn-outline" disabled={current.rows.length >= 100}
               onClick={() => addRow(newBudgetRow())}>Agregar recurso</button>
@@ -268,29 +293,29 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
         </div>
         {current.rows.length === 0 && <p className="quote-budget-empty">Agrega un recurso o carga una propuesta de la IA para empezar.</p>}
         {current.rows.length > 0 && <div className="quote-budget-scroll" role="region" aria-label="Editar partidas del presupuesto" tabIndex={0}>
-          <table className="quote-budget-table">
+          <table ref={matrix} className="quote-budget-table">
             <thead><tr>{["Tipo", "Descripción", "Categoría", "Cantidad", "Costo unitario (COP)", "Grupo", "Nivel", "Turno", "Subtotal", "Acciones"].map(header =>
               <th key={header} scope="col">{header}</th>)}</tr></thead>
             <tbody>{current.rows.map((row, index) => {
               const label = (field: string) => field + ", partida " + (index + 1);
               const staff = row.kind === "personal" ? row.staff : undefined;
               return <tr key={row.id}>
-                <td><select aria-label={label("Tipo")} className="input-clean" value={row.kind}
+                <td><select data-budget-field="tipo" aria-label={label("Tipo")} className="input-clean" value={row.kind}
                   onChange={event => updateRow(row.id, { kind: event.target.value as BudgetRow["kind"] })}>
                   {budgetKinds.map(kind => <option key={kind} value={kind}>{kindLabels[kind]}</option>)}
                 </select></td>
-                <td><input aria-label={label("Descripción")} className="input-clean" maxLength={180} value={row.description}
+                <td><SavedInput catalog="resource" data-budget-field="descripción" aria-label={label("Descripción")} className="input-clean" maxLength={180} value={row.description}
                   onChange={event => updateRow(row.id, { description: event.target.value })} /></td>
-                <td><input aria-label={label("Categoría")} className="input-clean" list={categoriesId} maxLength={100} value={row.category}
+                <td><SavedInput catalog="budget-category" aria-label={label("Categoría")} className="input-clean" options={categories} maxLength={100} value={row.category}
                   onChange={event => updateRow(row.id, { category: event.target.value })} /></td>
-                <td><input aria-label={label(row.kind === "personal" ? "Cantidad de personas" : "Cantidad")} className="input-clean" type="number" min="1" step="1" value={row.quantity ?? ""}
+                <td><input data-budget-field={row.kind === "personal" ? "cantidad de personas" : "cantidad"} aria-label={label(row.kind === "personal" ? "Cantidad de personas" : "Cantidad")} className="input-clean" type="number" min="1" step="1" value={row.quantity ?? ""}
                   onChange={event => updateRow(row.id, { quantity: budgetNumber(event.target.value, true) })} /></td>
                 <td>{staff ? <div className="quote-budget-personnel-fields">
                   <label><input type="checkbox" checked={staff.useQuoteDuration} aria-label={label("Usar duración de la cotización")}
                     onChange={event => updateRow(row.id, { staff: { ...staff, useQuoteDuration: event.target.checked } })} /> Usar duración de la cotización</label>
                   {staff.useQuoteDuration ? <small>{staff.minutes === null ? "Duración pendiente" : formatPersonnelDuration(staff.minutes) + " por persona"}</small>
                     : <label>Minutos por persona<input className="input-clean" type="number" min="1" max={maxPersonnelMinutes} step="1"
-                      aria-label={label("Minutos por persona")} value={staff.minutes ?? ""}
+                      data-budget-field="minutos por persona" aria-label={label("Minutos por persona")} value={staff.minutes ?? ""}
                       onChange={event => {
                         const minutes = budgetNumber(event.target.value, true);
                         updateRow(row.id, { staff: { ...staff, minutes: minutes !== null && minutes <= maxPersonnelMinutes ? minutes : null } });
@@ -299,27 +324,27 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
                     onChange={event => updateRow(row.id, { staff: { ...staff, useStandardRate: event.target.checked } })} /> Usar tarifa estándar</label>
                   {staff.useStandardRate ? <small>{staff.hourlyRate ? cop.format(staff.hourlyRate) + "/h" : "Tarifa pendiente"}</small>
                     : <label>Tarifa por hora (COP)<input className="input-clean" type="number" min="1" step="1"
-                      aria-label={label("Tarifa por hora")} value={staff.hourlyRate ?? ""}
+                      data-budget-field="tarifa por hora" aria-label={label("Tarifa por hora")} value={staff.hourlyRate ?? ""}
                       onChange={event => updateRow(row.id, { staff: { ...staff, hourlyRate: budgetNumber(event.target.value) || null } })} /></label>}
                   <output aria-label={label("Costo por persona")}>{row.unitCost === null ? "Costo por persona pendiente" : cop.format(row.unitCost) + " por persona"}</output>
                 </div> : <>
-                  <input aria-label={label("Costo unitario")} className="input-clean" type="number" min="0" step="1" value={row.unitCost ?? ""}
+                  <input data-budget-field="costo unitario" aria-label={label("Costo unitario")} className="input-clean" type="number" min="0" step="1" value={row.unitCost ?? ""}
                     onChange={event => updateRow(row.id, { unitCost: budgetNumber(event.target.value) })} />
                   {row.kind === "personal" && <button type="button" className="action-btn-outline"
                     onClick={() => updateRow(row.id, { staff: newBudgetStaff(), estimate: true })}>Desglosar por hora</button>}
                 </>}</td>
-                <td><input aria-label={label("Grupo")} className="input-clean" maxLength={100} value={row.group}
+                <td><SavedInput catalog="group" aria-label={label("Grupo")} className="input-clean" maxLength={100} value={row.group}
                   onChange={event => updateRow(row.id, { group: event.target.value })} /></td>
                 {row.kind === "personal" ? <>
-                  <td><input aria-label={label("Nivel")} className="input-clean" maxLength={100} value={row.level}
+                  <td><SavedInput catalog="level" data-budget-field="nivel" aria-label={label("Nivel")} className="input-clean" maxLength={100} value={row.level}
                     onChange={event => updateRow(row.id, { level: event.target.value })} /></td>
-                  <td><input aria-label={label("Turno")} className="input-clean" maxLength={100} value={row.shift}
+                  <td><SavedInput catalog="shift" aria-label={label("Turno")} className="input-clean" maxLength={100} value={row.shift}
                     onChange={event => updateRow(row.id, { shift: event.target.value })} /></td>
                 </> : <><td>—</td><td>—</td></>}
                 <td>{row.quantity !== null && row.unitCost !== null ? cop.format(row.quantity * row.unitCost) : "Pendiente"}</td>
                 <td><div className="quote-budget-actions">
                   {row.transportProvisional && <small>Define el destino para revisar esta partida.</small>}
-                  {row.estimate && <button type="button" className="action-btn-outline" disabled={row.unitCost === null || row.transportProvisional}
+                  {row.estimate && <button type="button" className="action-btn-outline" disabled={reviewedRows[index].missing.length > 0}
                     aria-label={label("Confirmar costo estimado")} onClick={() => updateRow(row.id, { estimate: false })}>Confirmar costo</button>}
                   <button type="button" className="action-btn-outline" aria-label={label("Quitar")}
                     onClick={() => update({ rows: current.rows.filter(item => item.id !== row.id) })}>Quitar</button>
@@ -339,33 +364,52 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
           })}
         </ul>}
         {message && <p role="status">{message}</p>}
-        {(personnelRows.length > 0 || transportRows.length > 0) && <details className="surface-card panel-body" open={!current.reviewed}>
-          <summary>Confirmar cantidades y costos de personal y transporte</summary>
-          <ul>{[...personnelRows, ...transportRows].map(row => (
-            <li key={row.id}>
-              <strong>{row.description || kindLabels[row.kind]}</strong> · {
-                budgetRowHasPendingPrice(row) ? "Pendiente de completar o confirmar"
-                  : row.kind === "personal" && row.staff?.minutes && row.staff.hourlyRate !== null
-                    ? `${row.quantity} persona(s) × ${formatPersonnelDuration(row.staff.minutes)} × ${cop.format(row.staff.hourlyRate)}/h = ${cop.format((row.quantity ?? 0) * (row.unitCost ?? 0))}`
-                    : `${row.quantity} unidad(es) × ${cop.format(row.unitCost ?? 0)} = ${cop.format((row.quantity ?? 0) * (row.unitCost ?? 0))}`
-              }
-            </li>
-          ))}</ul>
-        </details>}
-        <footer className="quote-budget-summary">
-          <dl>
-            {current.rows.some(row => row.kind === "personal") && <div><dt>Personal</dt><dd>{current.rows.some(row => row.kind === "personal" && row.quantity !== null && row.unitCost !== null) ? cop.format(financial.subtotalHonorarios) : "Por estimar"}</dd></div>}
-            <div><dt>Costos directos</dt><dd>{cop.format(financial.subtotalOperativo)}</dd></div>
-            {current.rows.length > 0 && <div><dt>{priceLabel}</dt><dd>{cop.format(financial.totalPropuesta)}</dd></div>}
-            {remaining !== null && current.rows.length > 0 && !incompleteMatrix && <div data-over={remaining < 0 ? "true" : undefined}>
-              <dt>{remaining < 0 ? "Saldo faltante" : "Saldo disponible"}</dt><dd>{cop.format(Math.abs(remaining))}</dd>
-            </div>}
-          </dl>
-          <button type="button" className="action-btn-primary" disabled={!valid || current.reviewed}
-            onClick={() => onChange({ ...current, reviewed: true })}>{current.reviewed && valid ? "Presupuesto revisado" : "Confirmar presupuesto"}</button>
-        </footer>
-        {current.rows.length > 0 && rowsPending === 0 && !valid && <p role="status">El precio de la propuesta debe ser mayor que cero y estar dentro del importe admitido.</p>}
-        {rowsPending > 0 && <p role="status">Recursos pendientes de completar o confirmar: {rowsPending}.</p>}
+        {current.rows.length > 0 && <footer className="budget-review">
+          {incompleteMatrix && <section aria-label="Recursos pendientes">
+            <h3 role="status">{rowsPending === 1 ? "1 recurso por revisar" : rowsPending + " recursos por revisar"}</h3>
+            <ul>{outstanding.map(({row,index,missing,priced}) => (
+              <li key={row.id}>
+                <div>
+                  <strong>{index + 1}. {row.description.trim() || kindLabels[row.kind]}</strong>
+                  <p>{reviewInstruction(missing)}
+                    {!priced && " Aún no se suma al precio."}</p>
+                </div>
+                {priced && <b>{cop.format(row.quantity! * row.unitCost!)}</b>}
+                {!readOnly && (missing.length
+                  ? <button type="button" className="action-btn-outline" onClick={() => focusMissing(index, missing[0])}>
+                      {row.transportProvisional ? "Ir al mapa" : "Completar"}
+                    </button>
+                  : <button type="button" className="action-btn-outline" onClick={() => updateRow(row.id,{estimate:false})}>Confirmar costo</button>)}
+              </li>
+            ))}</ul>
+          </section>}
+          <div className="quote-budget-summary">
+            <dl>
+              <div><dt>Costos de recursos</dt><dd>{cop.format(financial.subtotalOperativo)}</dd></div>
+              <div><dt>Margen ({financial.margenPorcentaje} %)</dt><dd>+ {cop.format(financial.valorMargen)}</dd></div>
+              {financial.ivaPorcentaje > 0 && <div><dt>IVA ({financial.ivaPorcentaje} %)</dt><dd>+ {cop.format(financial.valorIva)}</dd></div>}
+              <div className="budget-price"><dt>{priceLabel}</dt><dd>{cop.format(financial.totalPropuesta)}</dd></div>
+              {remaining !== null && !incompleteMatrix && valid && <div data-over={remaining < 0 ? "true" : undefined}>
+                <dt>{remaining < 0 ? "Saldo faltante" : "Saldo disponible"}</dt><dd>{cop.format(Math.abs(remaining))}</dd>
+              </div>}
+            </dl>
+            {valid && !current.reviewed && !readOnly && <button type="button" className="action-btn-primary"
+              onClick={() => onChange({ ...current, reviewed: true })}>Confirmar presupuesto</button>}
+          </div>
+          {!incompleteMatrix && !valid && <p role="status">Revisa los importes. El total debe ser positivo y estar dentro del límite permitido.</p>}
+          <details>
+            <summary>Ver desglose de costos</summary>
+            <ul>{reviewedRows.map(({row,index,priced}) => (
+              <li key={row.id}>
+                <span>{index + 1}. {row.description || kindLabels[row.kind]}</span>
+                {priced && <span>{row.quantity} × {row.kind === "personal" && row.staff?.minutes && row.staff.hourlyRate
+                  ? formatPersonnelDuration(row.staff.minutes) + " × " + cop.format(row.staff.hourlyRate) + "/h"
+                  : cop.format(row.unitCost!)}</span>}
+                <b>{priced ? cop.format(row.quantity! * row.unitCost!) : "Sin calcular"}</b>
+              </li>
+            ))}</ul>
+          </details>
+        </footer>}
       </fieldset>
     </section>
   );

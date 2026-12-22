@@ -1,3 +1,4 @@
+import { SavedInput } from "./SavedOptions";
 import React from "react";
 import { budgetKinds, budgetNumber, type RequestedQuoteRow } from "../services/quoteBudget";
 import "./QuoteBudgetPlanner.css";
@@ -27,7 +28,7 @@ export function LudicaQuoteQuantities({ rows, disabled, onChange, onSave }: Prop
           value={row.kind} onChange={event => update(row.id, { kind: event.target.value as RequestedQuoteRow["kind"] })}>
           {budgetKinds.map(kind => <option key={kind} value={kind}>{labels[kind]}</option>)}
         </select></td>
-        <td><input aria-label={`Descripción ${index + 1}`} className="input-clean" disabled={disabled}
+        <td><SavedInput catalog="resource" aria-label={`Descripción ${index + 1}`} className="input-clean" disabled={disabled}
           maxLength={180} value={row.description} onChange={event => update(row.id, { description: event.target.value })} /></td>
         <td><input aria-label={`Cantidad ${index + 1}`} className="input-clean" disabled={disabled}
           type="number" min="1" max="100000" step="1" value={row.quantity ?? ""}

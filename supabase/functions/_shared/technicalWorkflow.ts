@@ -1011,7 +1011,7 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
       "final_report",
       "arl_attachment",
     ]);
-    if (row.arlFormat) oneOf(row.arlFormat, ["Acta SURA", "Formato Colmena", "Informe tipo A", "Informe tipo B", "AT28", "Otro formato ARL"]);
+    if (row.arlFormat) string(row.arlFormat, "Formato de la aseguradora", 200, true);
     string(row.title, "Documento", 200, true);
     if (row.type === "visit_record" || row.type === "weekly_report") validateTechnicalRecordData(row.type, row.recordData, row.recordRows, new Set(data.activities.map((a) => a.id)));
     for (const field of [

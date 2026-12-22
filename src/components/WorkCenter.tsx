@@ -1,3 +1,4 @@
+import { SavedInput, companyKinds } from "./SavedOptions";
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import {buildWork,availableAreas,emptySupplement,sections,cop,localDay,fold,permittedTriggers,matchWatch,triggers,validWatch,
  type Item,type WorkSource,type Area,type Client,type Trigger,type Watch,type Inquiry,type Supplement} from "../services/workCenter";
@@ -50,8 +51,8 @@ function NewCompany({saved,types}:{saved:(c:Company)=>void;types:string[]}){
             <label>Razón social<input name="name" maxLength={150} required/></label>
             <label>NIT<input name="nit" maxLength={20} required/></label>
             <label>Correo principal<input name="email" type="email" maxLength={150} required/></label>
-            <label>Tipo de empresa<input name="kind" list="wc-company-kinds" maxLength={100} required/></label>
-            <datalist id="wc-company-kinds">{[...new Set(["Empresa","ARL","Aseguradora","Caja de compensación","Intermediario",...types])].filter(s=>s&&s!=="Sin clasificar").map(s=><option key={s} value={s}/>)}</datalist>
+            <label>Tipo de empresa<SavedInput catalog="company-kind" name="kind" maxLength={100} required
+              options={[...companyKinds,...types].filter(s=>s!=="Sin clasificar")} /></label>
             {companyDetailFields.map(([key,label,max])=><label key={key}>{label}<input name={key} type={key==="billingEmail"?"email":"text"} maxLength={max}/></label>)}
           </div>
           <small>La ficha quedará en el directorio compartido, pendiente de aprobación. No se enviará ningún correo.</small>

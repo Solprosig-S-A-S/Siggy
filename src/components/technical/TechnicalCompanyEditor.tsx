@@ -1,3 +1,4 @@
+import { SavedInput, companyKinds } from "../SavedOptions";
 import { DailyHistory } from "../DailyHistory";
 import React, { useEffect, useState } from "react";
 import {
@@ -178,10 +179,13 @@ function TechnicalCompanyEditor({ initial, existing, linked, disabled, onUse, on
           ...companyDetailFields,
         ] as const).map(([key, label, maxLength]) => (
           <label key={key}>{label}
+            {key === "kind" ? <SavedInput catalog="company-kind" options={companyKinds} maxLength={maxLength}
+              readOnly={Boolean(id)} value={draft.kind || ""}
+              onChange={event => setDraft(previous => ({...previous,kind:event.target.value}))} /> :
             <input type={key === "email" || key === "billingEmail" ? "email" : key === "contactPhone" ? "tel" : "text"}
               maxLength={maxLength} value={draft[key] || ""}
               readOnly={(linked && (key === "name" || key === "nit")) || (Boolean(id) && ["name", "nit", "kind", "email"].includes(key))}
-              onChange={event => setDraft(previous => ({ ...previous, [key]: event.target.value }))} />
+              onChange={event => setDraft(previous => ({ ...previous, [key]: event.target.value }))} />}
           </label>
         ))}
       </div>}

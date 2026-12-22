@@ -176,7 +176,7 @@ export function ModuleFields({ model, modules, change }: { model: TechnicalModul
         </div>
         {f.pendingName !== undefined && <small role="alert">Elige un nombre único sin corchetes. Las fórmulas conservan la referencia anterior.</small>}
         {f.kind === "select" && <label>Opciones separadas con |
-          <input value={f.choices || ""} maxLength={2000} placeholder="Pendiente | En proceso | Listo"
+          <input value={f.choices || ""} maxLength={moduleLimits.choices} placeholder="Pendiente | En proceso | Listo"
             onChange={e => update(i, { ...f, choices: e.target.value })} /></label>}
         {f.kind === "formula" && <FormulaEditor field={f} fields={fields} edit={v => update(i,v)} />}
       </div>

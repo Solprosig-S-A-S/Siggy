@@ -160,14 +160,32 @@ export function maximumDirectCost(clientAmount: number, channel: CanalCliente): 
   return low;
 }
 
+export function budgetRowReview(row: BudgetRow) {
+  const staff = row.kind === "personal" ? row.staff : undefined;
+  const consistent = !row.staff || Boolean(staff && personnelUnitCost(staff.minutes, staff.hourlyRate) === row.unitCost);
+  const priced = consistent && row.quantity !== null && row.unitCost !== null;
+  const missing: string[] = [];
+  if (row.staff && !staff) missing.push("tipo");
+  if (row.transportProvisional) missing.push("destino del transporte");
+  if (!row.description.trim()) missing.push("descripción");
+  if (row.quantity === null) missing.push(row.kind === "personal" ? "cantidad de personas" : "cantidad");
+  if (row.kind === "personal" && !row.level.trim()) missing.push("nivel");
+  if (staff) {
+    if (!staff.minutes) missing.push(staff.useQuoteDuration ? "duración de la cotización" : "minutos por persona");
+    if (!staff.hourlyRate) missing.push(staff.useStandardRate ? "tarifa estándar" : "tarifa por hora");
+    if (staff.minutes && staff.hourlyRate && (!consistent || row.unitCost === null)) missing.push(staff.useStandardRate ? "tarifa estándar" : "tarifa por hora");
+  } else if (row.unitCost === null && !row.transportProvisional) missing.push("costo unitario");
+  return { missing, priced, pending: Boolean(missing.length || row.estimate || !consistent) };
+}
+
 export function budgetCosts(plan: QuoteBudget, channel: CanalCliente) {
   const costs = { material: 0, personal: 0, transporte: 0, otro: 0 };
   let pending = 0;
   let overflow = false;
   for (const row of plan.rows) {
-    const consistentStaff = !row.staff || row.kind === "personal" && personnelUnitCost(row.staff.minutes, row.staff.hourlyRate) === row.unitCost;
-    if (!row.description.trim() || row.estimate || !consistentStaff || budgetRowHasPendingPrice(row)) pending++;
-    if (row.quantity !== null && row.unitCost !== null && consistentStaff) {
+    const review = budgetRowReview(row);
+    if (review.pending) pending++;
+    if (review.priced && row.quantity !== null && row.unitCost !== null) {
       const lineTotal = row.quantity * row.unitCost;
       if (!Number.isSafeInteger(lineTotal) || lineTotal > maxPersistedQuoteTotal) overflow = true;
       costs[row.kind] += lineTotal;

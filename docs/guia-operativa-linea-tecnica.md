@@ -25,7 +25,7 @@ En **Línea B · Técnica → Operación y proyectos**, la vista interna compart
 
 **Empresa usuaria** recibe el servicio y **Empresa cliente** lo paga. Si coinciden, elige solo la usuaria y deja **Misma empresa usuaria**. Si paga una ARL, una caja u otra empresa, selecciónala en el segundo campo. Puedes crear cualquiera de las dos desde su botón sin salir del formulario.
 
-1. **Pase de Línea A.** Abre **Recibir un pase autorizado de Línea A**, consulta las entradas y selecciona la cotización. Revisa las dos empresas, los recursos y las horas antes de indicar la vigencia y el director. Las empresas del pase aprobado aparecen en modo de lectura. Pulsa **Recibir y planificar**.
+1. **Pase de Línea A.** Abre **Recibir pase de Línea A**, consulta las entradas y selecciona la cotización. Revisa las dos empresas, los recursos y las horas antes de indicar la vigencia y el director. Las empresas del pase aprobado aparecen en modo de lectura. Pulsa **Recibir y planificar**.
 2. **Orden ARL.** En **Bandeja y gestión** pulsa **+ Crear proyecto o servicio**. Elige las empresas y revisa la ARL, el período y el director. **Completar datos de la empresa** abre la ficha de la usuaria.
 3. **Servicio directo.** Pulsa **+ Proyecto o servicio directo**. Elige las empresas y define el alcance en la misma ventana. Si aún falta formalizar una orden, el formulario de gestión admite el origen provisional.
 

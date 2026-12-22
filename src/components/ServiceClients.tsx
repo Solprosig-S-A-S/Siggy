@@ -1,3 +1,4 @@
+import { SavedInput, companyKinds } from "./SavedOptions";
 import { CompanyPair } from "./CompanyPair";
 import React, { useEffect, useState } from "react";
 import { DailyHistory } from "./DailyHistory";
@@ -48,7 +49,6 @@ export type Brief = {
 type Scope = Pick<Brief, "payer" | "beneficiary" | "service_type" | "kind" | "description"> & {
   revision: number;
 };
-const kinds = ["Empresa", "ARL", "Aseguradora", "Caja de compensación", "Intermediario"];
 export const serviceTypes = ["Auditoría", "Capacitación", "Formación", "Diagnóstico", "Consultoría"];
 export const money = (value: number) =>
   value.toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 });
@@ -636,20 +636,13 @@ export function ClientSheet({
                           )}
                           <label>
                             Tipo de empresa
-                            <input
-                              list="company-kinds"
+                            <SavedInput catalog="company-kind" maxLength={100}
+                              options={[...companyKinds, ...list.map(c => c.kind)].filter(k => k !== "Sin clasificar")}
                               placeholder="Elige o escribe otro"
                               value={type}
                               onChange={(e) => setType(e.target.value)}
                             />
                           </label>
-                          <datalist id="company-kinds">
-                            {Array.from(new Set([...kinds, ...list.map((c) => c.kind)]))
-                              .filter((k) => k !== "Sin clasificar")
-                              .map((k) => (
-                                <option key={k}>{k}</option>
-                              ))}
-                          </datalist>
                         </>
                       )}
                       {typeof editing !== "object" &&
@@ -751,18 +744,12 @@ export function ClientSheet({
                         </label>
                         <label>
                           Tipo de servicio
-                          <input
-                            list="service-types"
+                          <SavedInput catalog="service-type" maxLength={160} options={types}
                             value={service}
                             onChange={(e) => setService(e.target.value)}
                             placeholder="Selecciona o escribe otro"
                           />
                         </label>
-                        <datalist id="service-types">
-                          {types.map((t) => (
-                            <option key={t}>{t}</option>
-                          ))}
-                        </datalist>
                         <label className="sheet-wide">
                           Descripción y alcance
                           <textarea value={description} onChange={(e) => setDescription(e.target.value)} />
