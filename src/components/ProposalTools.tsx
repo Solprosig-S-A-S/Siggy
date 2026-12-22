@@ -235,7 +235,7 @@ export function ProposalTools({draft,context,onChange,blocked,readOnly,tool,edit
           {selected.length===suggestion.items.length?"Desmarcar todo":"Seleccionar todo"}</button>}
         {suggestion.items.map((item,i)=>{
           const label=item.target==="phase"?(item.index+1)+". "+(draft.phases[item.index]?.fase??"Actividad"):targets[item.target];
-          return <div className="ps-option" key={i}>
+          return <div className="ps-option" key={i} data-selected={item.selected||undefined}>
             {suggestion.alternatives?<label><input type="radio" name="proposal-option" checked={item.selected}
               onChange={()=>offer({...suggestion,items:suggestion.items.map((v,j)=>({...v,selected:i===j}))})}/>Opción {i+1} · {label}</label>:suggestion.items.length===1?<strong>{label}</strong>:<label><input type="checkbox" checked={item.selected}
               onChange={e=>revise(i,{selected:e.target.checked})}/>{label}</label>}
@@ -243,6 +243,7 @@ export function ProposalTools({draft,context,onChange,blocked,readOnly,tool,edit
             <label>Propuesta editable · {words(item.text)} palabras<textarea rows={suggestion.items.length===1?13:5} value={item.text} onChange={e=>revise(i,{text:e.target.value})}/></label>
           </div>;
         })}
+        {suggestion.alternatives&&!selected.length&&<small>Elige una de las alternativas de arriba para aplicarla.</small>}
         <label><input type="checkbox" checked={design} onChange={e=>setDesign(e.target.checked)}/> Ajustar diseño a la extensión del texto</label>
         {suggestion.base!==version&&<p>El original cambió. Genera una nueva sugerencia.</p>}
         <div className="ps-row ps-apply">

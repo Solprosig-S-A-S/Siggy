@@ -88,9 +88,42 @@
 .quote-budget-summary dt { color: var(--ink-muted, #51647b); font-size: .8rem; }
 .quote-budget-summary dd { margin: .2rem 0 0; font-weight: 700; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 .quote-budget-summary [data-over="true"] dd { color: var(--state-danger-ink, #a13332); }
+.quote-budget-ideas-block, .quote-budget-options-block { display: grid; gap: .65rem; }
 .quote-budget-ideas { display: grid; gap: .65rem; list-style: none; margin: 0; padding: 0; }
 .quote-budget-ideas > li { padding: .8rem; border: 1px solid var(--border-hairline, #dae3ef); border-radius: .5rem; }
+.quote-budget-ideas > li.is-selected, .quote-budget-options article.is-selected {
+  border-color: var(--area-color, #315ca2);
+  background: var(--bg-surface-subtle, #f0f5fb);
+}
 .quote-budget-ideas button { margin-top: .45rem; }
+.quote-budget-option-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .4rem .75rem;
+}
+.quote-budget-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: .15rem .55rem;
+  border-radius: 999px;
+  background: var(--area-color, #315ca2);
+  color: #fff;
+  font-size: .75rem;
+  font-weight: 650;
+}
+.quote-budget-experience-editor {
+  display: grid;
+  gap: .75rem;
+  padding: 1rem;
+  border: 1px solid var(--area-color, #315ca2);
+  border-radius: .6rem;
+  background: var(--bg-surface-subtle, #f0f5fb);
+}
+.quote-budget-experience-editor label { display: grid; gap: .35rem; font-weight: 600; }
+.quote-budget-experience-editor .input-clean { width: 100%; max-width: none; font-weight: 400; }
+.quote-budget-error { color: var(--state-danger-ink, #a13332); font-size: .875rem; font-weight: 600; }
 
 .transport-estimate { display:grid; gap:12px; min-width:0; }
 .transport-estimate .coordinate-picker { padding:0; border:0; }

@@ -46,6 +46,11 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
   const [ideas, setIdeas] = useState<QuoteIdea[]>([]);
   const [chosenIdea, setChosenIdea] = useState<QuoteIdea | null>(null);
   const [options, setOptions] = useState<BudgetOption[]>([]);
+  const [editingExperience, setEditingExperience] = useState(false);
+  const [expTitle, setExpTitle] = useState("");
+  const [expDescription, setExpDescription] = useState("");
+  const [expSteps, setExpSteps] = useState("");
+  const [expError, setExpError] = useState("");
   const [pending, setPending] = useState<"resources" | "ideas" | "options" | null>(null);
   const [message, setMessage] = useState("");
   const [useMarket, setUseMarket] = useState(false);
@@ -82,6 +87,41 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
   };
   const remaining = current.clientAmount === null ? null : current.clientAmount - financial.totalPropuesta;
   const update = (patch: Partial<QuoteBudget>) => onChange({ ...current, ...patch, reviewed: false });
+  const openExperienceEditor = (blank = false) => {
+    setExpError("");
+    if (blank || !current.experience) {
+      setExpTitle("");
+      setExpDescription("");
+      setExpSteps("");
+    } else {
+      setExpTitle(current.experience.title);
+      setExpDescription(current.experience.description);
+      setExpSteps(current.experience.steps.join("\n"));
+    }
+    setEditingExperience(true);
+  };
+  const saveManualExperience = () => {
+    const title = expTitle.trim();
+    const description = expDescription.trim();
+    const steps = expSteps.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    if (!title || title.length > 100) {
+      setExpError("Escribe un nombre de experiencia (máximo 100 caracteres).");
+      return;
+    }
+    if (!description || description.length > 1200) {
+      setExpError("Describe brevemente la experiencia (máximo 1.200 caracteres).");
+      return;
+    }
+    if (steps.length < 2 || steps.length > 7 || steps.some(step => step.length > 360)) {
+      setExpError("Escribe entre 2 y 7 pasos (uno por línea, máximo 360 caracteres cada uno).");
+      return;
+    }
+    update({ experience: { title, description, steps } });
+    setChosenIdea(null);
+    setEditingExperience(false);
+    setExpError("");
+    setMessage("Experiencia actualizada en la matriz.");
+  };
   const updateRow = (id: string, patch: Partial<BudgetRow>) => update({
     rows: current.rows.map(row => {
       if (row.id !== id) return row;
@@ -201,6 +241,10 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
             onClick={() => void requestOptions()}>{pending === "options" ? "Preparando presupuestos…" : "Proponer presupuestos con IA"}</button>
           <button type="button" className="action-btn-outline" disabled={pending !== null}
             onClick={() => void requestIdeas()}>{pending === "ideas" ? "Consultando IA…" : "Sugerir ideas con IA"}</button>
+          {!readOnly && !editingExperience && <button type="button" className="action-btn-outline" disabled={pending !== null}
+            onClick={() => openExperienceEditor(!current.experience)}>
+            {current.experience ? "Cambiar experiencia" : "Escribir experiencia propia"}
+          </button>}
           {historyCount > 0 && <small>{historyCount === 1 ? "1 matriz anterior comparable" : `${historyCount} matrices anteriores comparables`}</small>}
           {chosenIdea && <span>Idea elegida <strong>{chosenIdea.title}</strong></span>}
         </div>
@@ -214,28 +258,87 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
             <a href={budgetMarketSource} target="_blank" rel="noreferrer">Ver datos de la Tienda Virtual del Estado Colombiano</a>
           </details>
           : <small role="status">Sin referencias en línea. La IA puede sugerir ideas y usar estimaciones.</small>)}
-        {ideas.length > 0 && <ul className="quote-budget-ideas">
-          {ideas.map((idea, index) => <li key={index}>
-            <strong>{idea.title}</strong> <p>{idea.description}</p>
-            <button type="button" className="action-btn-outline"
-              onClick={() => {
-                try {
-                  chooseIdea(idea);
-                  setChosenIdea(idea);
-                  setIdeas([]);
-                  setMessage("");
-                } catch (error) {
-                  setMessage(error instanceof Error ? error.message : "La idea quedó pendiente de aplicar.");
-                }
-              }}>Usar como base</button>
-          </li>)}
-        </ul>}
-        {current.experience && <details className="quote-budget-experience">
+        {ideas.length > 0 && <div className="quote-budget-ideas-block">
+          <div className="quote-budget-actions">
+            <strong>Ideas sugeridas ({ideas.length})</strong>
+            <button type="button" className="action-btn-outline" onClick={() => setIdeas([])}>Ocultar ideas</button>
+          </div>
+          <ul className="quote-budget-ideas">
+          {ideas.map((idea, index) => {
+            const activeIdea = chosenIdea?.title === idea.title && chosenIdea?.description === idea.description;
+            return <li key={index} className={activeIdea ? "is-selected" : undefined}>
+              <div className="quote-budget-option-head">
+                <strong>{idea.title}</strong>
+                {activeIdea && <span className="quote-budget-badge">Elegida como base</span>}
+              </div>
+              <p>{idea.description}</p>
+              <button type="button" className="action-btn-outline" disabled={activeIdea}
+                onClick={() => {
+                  try {
+                    const prevBase = chosenIdea ? [chosenIdea.title, chosenIdea.description].join(". ") : "";
+                    const nextBase = [idea.title, idea.description].join(". ");
+                    if (prevBase && brief.includes(prevBase)) {
+                      const replaced = brief.replace(prevBase, nextBase);
+                      if (replaced.length > FIELD_LIMITS.instructions) throw new Error("Acorta las instrucciones actuales para añadir la idea.");
+                      onBriefChange(replaced);
+                    } else {
+                      chooseIdea(idea);
+                    }
+                    if (current.experience) update({ experience: undefined });
+                    setChosenIdea(idea);
+                    setEditingExperience(false);
+                    setMessage(current.experience
+                      ? "Idea aplicada como base y se retiró la experiencia anterior. Ahora puedes proponer presupuestos o escribir los pasos."
+                      : "Idea aplicada como base en las instrucciones.");
+                  } catch (error) {
+                    setMessage(error instanceof Error ? error.message : "La idea quedó pendiente de aplicar.");
+                  }
+                }}>{activeIdea ? "Idea seleccionada" : chosenIdea || current.experience ? "Cambiar a esta idea" : "Usar como base"}</button>
+            </li>;
+          })}
+          </ul>
+        </div>}
+        {editingExperience && !readOnly && <div className="quote-budget-experience-editor" role="region" aria-label="Definir o cambiar experiencia">
+          <div className="quote-budget-actions">
+            <strong>{current.experience ? "Cambiar experiencia elegida" : "Escribir experiencia propia"}</strong>
+            {current.experience && <button type="button" className="action-btn-outline" onClick={() => openExperienceEditor(true)}>Empezar en blanco</button>}
+          </div>
+          <label>
+            Nombre de la experiencia
+            <input className="input-clean" type="text" maxLength={100} value={expTitle}
+              placeholder="Ej. Circuito práctico de prevención de riesgos"
+              onChange={event => { setExpTitle(event.target.value); setExpError(""); }} />
+          </label>
+          <label>
+            Descripción
+            <textarea className="input-clean" rows={2} maxLength={1200} value={expDescription}
+              placeholder="Explica de qué trata la experiencia y cómo participa el grupo."
+              onChange={event => { setExpDescription(event.target.value); setExpError(""); }} />
+          </label>
+          <label>
+            Pasos de desarrollo (entre 2 y 7 pasos, uno por línea)
+            <textarea className="input-clean" rows={4} value={expSteps}
+              placeholder={"1. Apertura y organización de equipos (10 min).\n2. Desarrollo del reto principal (40 min).\n3. Cierre y compromisos de seguridad (10 min)."}
+              onChange={event => { setExpSteps(event.target.value); setExpError(""); }} />
+          </label>
+          {expError && <p role="alert" className="quote-budget-error">{expError}</p>}
+          <div className="quote-budget-actions">
+            <button type="button" className="action-btn-primary" onClick={saveManualExperience}>Guardar experiencia</button>
+            <button type="button" className="action-btn-outline" onClick={() => { setEditingExperience(false); setExpError(""); }}>Cancelar</button>
+          </div>
+        </div>}
+        {current.experience && !editingExperience && <details className="quote-budget-experience" open>
           <summary>Experiencia elegida · {current.experience.title}</summary>
           <p>{current.experience.description}</p>
           <ol>{current.experience.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>
-          {!readOnly && <button type="button" className="action-btn-outline"
-            onClick={() => update({ experience: undefined })}>Quitar idea de la matriz</button>}
+          {!readOnly && <div className="quote-budget-actions">
+            <button type="button" className="action-btn-outline"
+              onClick={() => openExperienceEditor(true)}>Poner otra experiencia</button>
+            <button type="button" className="action-btn-outline"
+              onClick={() => openExperienceEditor(false)}>Editar esta experiencia</button>
+            <button type="button" className="action-btn-outline"
+              onClick={() => { update({ experience: undefined }); setChosenIdea(null); }}>Quitar idea de la matriz</button>
+          </div>}
         </details>}
         {current.clientAmount === null && completePrices.length > 0 && <p>
           {completePrices.length > 1 ? "Rango orientativo para esta actividad" : "Referencia para esta actividad"}{" "}
@@ -246,10 +349,19 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
           <span>{comparisons.some(entry => entry.incomplete && entry.knownOverage === 0) ? "Faltan datos para comprobar si las alternativas caben en el monto." : "Ninguna alternativa con precio completo cabe en el monto ingresado."}</span>
           <button type="button" className="action-btn-outline" disabled={pending !== null} onClick={() => void requestOptions(true)}>Replantear para este monto</button>
         </div>}
-        {comparisons.length > 0 && <div className="quote-budget-options">
+        {comparisons.length > 0 && <div className="quote-budget-options-block">
+          <div className="quote-budget-actions">
+            <strong>Alternativas propuestas por IA ({comparisons.length})</strong>
+            <button type="button" className="action-btn-outline" onClick={() => setOptions([])}>Ocultar alternativas</button>
+          </div>
+          <div className="quote-budget-options">
           {comparisons.map(({ option, financial, incomplete, balance, knownOverage }, index) => {
-            return <article key={index}>
-              <h3>{option.title}</h3>
+            const isSelected = current.experience?.title === option.title && current.experience?.description === option.description;
+            return <article key={index} className={isSelected ? "is-selected" : undefined}>
+              <div className="quote-budget-option-head">
+                <h3>{option.title}</h3>
+                {isSelected && <span className="quote-budget-badge">Seleccionada</span>}
+              </div>
               <p>{option.description}</p>
               <h4>Cómo se desarrolla</h4>
               <ol>{option.steps.map((step, number) => <li key={number}>{step}</li>)}</ol>
@@ -274,12 +386,14 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
               {option.rows.length > 100 && <p>Reduce las partidas de transporte para cargar esta opción en la matriz.</p>}
               <button type="button" className="action-btn-outline" disabled={pending !== null || option.rows.length > 100} onClick={() => {
                 update({ rows: option.rows, experience: { title: option.title, description: option.description, steps: option.steps } });
-                setOptions([]);
+                setChosenIdea(null);
+                setEditingExperience(false);
                 setSuggestions([]);
-                setMessage("Opción cargada. Revisa cantidades y confirma los costos estimados.");
-              }}>{current.rows.length ? "Reemplazar matriz con esta opción" : "Cargar esta opción"}</button>
+                setMessage("Opción cargada. Puedes elegir otra alternativa arriba o confirmar los costos estimados.");
+              }}>{isSelected ? "Recargar esta opción" : current.experience ? "Cambiar a esta opción" : current.rows.length ? "Reemplazar matriz con esta opción" : "Cargar esta opción"}</button>
             </article>;
           })}
+          </div>
         </div>}
         <div className="quote-budget-resource-heading">
           <div><h3>Recursos</h3><small>Escribe una descripción o categoría nueva para reutilizarla en otras cotizaciones.</small></div>
@@ -353,7 +467,19 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
             })}</tbody>
           </table>
         </div>}
-        {suggestions.length > 0 && <ul>
+        {suggestions.length > 0 && <div className="quote-budget-ideas-block">
+          <div className="quote-budget-actions">
+            <strong>Recursos sugeridos por IA ({suggestions.length})</strong>
+            <button type="button" className="action-btn-outline" disabled={current.rows.length >= 100}
+              onClick={() => {
+                const room = Math.max(0, 100 - current.rows.length);
+                const toAdd = suggestions.slice(0, room).map(s => repriceStaffRow(s, durationHours, standardRate));
+                if (toAdd.length) update({ rows: [...current.rows, ...toAdd] });
+                setSuggestions(previous => previous.slice(toAdd.length));
+              }}>Agregar todos</button>
+            <button type="button" className="action-btn-outline" onClick={() => setSuggestions([])}>Ocultar sugerencias</button>
+          </div>
+          <ul>
           {suggestions.map(suggestion => {
             const row = repriceStaffRow(suggestion, durationHours, standardRate);
             return <li key={row.id}>
@@ -362,7 +488,8 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
                 onClick={() => { addRow(row); setSuggestions(previous => previous.filter(item => item.id !== row.id)); }}>Agregar</button>
             </li>;
           })}
-        </ul>}
+          </ul>
+        </div>}
         {message && <p role="status">{message}</p>}
         {current.rows.length > 0 && <footer className="budget-review">
           {incompleteMatrix && <section aria-label="Recursos pendientes">
