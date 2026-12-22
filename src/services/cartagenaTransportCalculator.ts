@@ -193,6 +193,15 @@ export function matchAltoBosqueDestination(text: string): AltoBosqueTariffEntry 
 
 const ROAD_FACTOR = 1.32;
 
+export function approximateRoadKm(from: Pick<MapLocation, "latitude" | "longitude">, to: Pick<MapLocation, "latitude" | "longitude">) {
+  const km = haversineKm(from.latitude, from.longitude, to.latitude, to.longitude);
+  return Math.max(0.8, Number((km * ROAD_FACTOR).toFixed(1)));
+}
+
+export function estimatedCarPrice(km: number, factor = 1) {
+  return roundTo500((12250 + Math.max(0, km - 3) * 2700) * factor);
+}
+
 function roundTo500(value: number): number {
   return Math.round(value / 500) * 500;
 }
@@ -228,13 +237,7 @@ export function calculateCartagenaRoundTripTransport(
 
   let distanceOneWayKm = 0;
   if (hasCoords) {
-    const straightKm = haversineKm(
-      CARTAGENA_BASE_COORDS.latitude,
-      CARTAGENA_BASE_COORDS.longitude,
-      location.latitude,
-      location.longitude,
-    );
-    distanceOneWayKm = Math.max(0.8, Number((straightKm * ROAD_FACTOR).toFixed(1)));
+    distanceOneWayKm = approximateRoadKm(CARTAGENA_BASE_COORDS, location);
   }
   const distanceRoundTripKm = Number((distanceOneWayKm * 2).toFixed(1));
 
@@ -274,7 +277,7 @@ export function calculateCartagenaRoundTripTransport(
       nightPerTrip = nightSurcharge ? 2500 : 0;
     } else {
       modeLabel = "Taxi / App (Auxiliar / Facilitador)";
-      baseIda = roundTo500((distanceOneWayKm <= 3 ? 12250 : 12250 + extraKm * 2700) * surchargeFactor);
+      baseIda = estimatedCarPrice(distanceOneWayKm, surchargeFactor);
       nightPerTrip = nightSurcharge ? cartagenaTaxiNightCop : 0;
     }
     baseVuelta = baseIda;

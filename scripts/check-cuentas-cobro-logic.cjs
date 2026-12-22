@@ -99,6 +99,17 @@ const assert = require("node:assert/strict"),
     filename,
   );
   const service = mod.exports.CuentasCobroService;
+  const { scheduledHours, previewFees } = mod.exports;
+  const start_time = "2026-12-01T08:00:00-05:00";
+  assert.equal(scheduledHours({start_time,end_time:"2026-12-01T08:45:00-05:00"}),.75);
+  assert.equal(scheduledHours({start_time,end_time:"2026-12-01T08:15:00-05:00"}),.25);
+  assert.equal(scheduledHours({start_time,end_time:start_time}),null);
+  const visit = { event_id:"v",eligible:true,horas:.75 };
+  const technical = {...visit,rate_source:"technical_assignment",tarifa_hora:80};
+  assert.deepEqual(previewFees([technical,{...technical,horas:1,tarifa_hora:100}],999).get("v"),{hours:1.75,fees:160,assigned:true});
+  assert.equal(previewFees([technical,{...technical,eligible:false}],999).get("v"),null);
+  assert.equal(previewFees([visit],100).get("v").fees,75);
+  assert.equal(previewFees([{...visit,rate_source:"field_plan",plan_revision:1,tarifa_hora:40}],999).get("v").fees,30);
   const sourceFrom = client.from;
   const periods = ["2026-12","2026-11","2026-10"].map((periodo_mes_anio,i) => ({
     id: crypto.randomUUID(), facilitador_id:person.id, periodo_mes_anio, total_liquidado:100+i,

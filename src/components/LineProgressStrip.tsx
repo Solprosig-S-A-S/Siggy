@@ -113,7 +113,6 @@ export const LineProgressStrip: React.FC<LineProgressStripProps> = ({
                   <button
                     type="button"
                     className="action-btn-outline"
-                    style={{ fontSize: 11.5, padding: "5px 10px" }}
                     onClick={() => onNavigateModule("LUDICA_ESTUDIO_PEDAGOGICO")}
                   >
                     Abrir Agenda →
@@ -124,7 +123,7 @@ export const LineProgressStrip: React.FC<LineProgressStripProps> = ({
                 <button
                   type="button"
                   className="action-btn-outline"
-                  style={{ flex: "1 1 90px", flexDirection: "column", alignItems: "flex-start", padding: "8px 10px" }}
+                  style={{ flex: "1 1 90px", flexDirection: "column", alignItems: "flex-start" }}
                   onClick={() => canAccessModule(role, "COTIZADOR_TRI_PANEL") && onNavigateModule("COTIZADOR_TRI_PANEL")}
                 >
                   <span style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--ink-secondary)" }}>Cotizadas</span>
@@ -133,7 +132,7 @@ export const LineProgressStrip: React.FC<LineProgressStripProps> = ({
                 <button
                   type="button"
                   className="action-btn-outline"
-                  style={{ flex: "1 1 90px", flexDirection: "column", alignItems: "flex-start", padding: "8px 10px" }}
+                  style={{ flex: "1 1 90px", flexDirection: "column", alignItems: "flex-start" }}
                   onClick={() => canAccessModule(role, "LUDICA_ESTUDIO_PEDAGOGICO") && onNavigateModule("LUDICA_ESTUDIO_PEDAGOGICO")}
                 >
                   <span style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--ink-secondary)" }}>Próximas</span>
@@ -142,7 +141,7 @@ export const LineProgressStrip: React.FC<LineProgressStripProps> = ({
                 <button
                   type="button"
                   className="action-btn-outline"
-                  style={{ flex: "1 1 90px", flexDirection: "column", alignItems: "flex-start", padding: "8px 10px" }}
+                  style={{ flex: "1 1 90px", flexDirection: "column", alignItems: "flex-start" }}
                   onClick={() => canAccessModule(role, "LUDICA_ESTUDIO_PEDAGOGICO") && onNavigateModule("LUDICA_ESTUDIO_PEDAGOGICO")}
                 >
                   <span style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--ink-secondary)" }}>Completadas</span>
@@ -152,7 +151,7 @@ export const LineProgressStrip: React.FC<LineProgressStripProps> = ({
                   <button
                     type="button"
                     className="action-btn-outline"
-                    style={{ flex: "1 1 90px", flexDirection: "column", alignItems: "flex-start", padding: "8px 10px" }}
+                    style={{ flex: "1 1 90px", flexDirection: "column", alignItems: "flex-start" }}
                     onClick={() => onNavigateModule("LOGISTICA_TRANSPORTE")}
                   >
                     <span style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--ink-secondary)" }}>Despachos</span>
@@ -179,7 +178,6 @@ export const LineProgressStrip: React.FC<LineProgressStripProps> = ({
                   <button
                     type="button"
                     className="action-btn-outline"
-                    style={{ fontSize: 11.5, padding: "5px 10px" }}
                     onClick={() => onNavigateModule("TECNICA_CONSULTORIA_SST")}
                   >
                     Abrir Técnica →
@@ -190,7 +188,7 @@ export const LineProgressStrip: React.FC<LineProgressStripProps> = ({
                 <button
                   type="button"
                   className="action-btn-outline"
-                  style={{ flex: "1 1 90px", flexDirection: "column", alignItems: "flex-start", padding: "8px 10px" }}
+                  style={{ flex: "1 1 90px", flexDirection: "column", alignItems: "flex-start" }}
                   onClick={() => canAccessModule(role, "COTIZADOR_TRI_PANEL") && onNavigateModule("COTIZADOR_TRI_PANEL")}
                 >
                   <span style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--ink-secondary)" }}>Propuestas</span>
@@ -199,7 +197,7 @@ export const LineProgressStrip: React.FC<LineProgressStripProps> = ({
                 <button
                   type="button"
                   className="action-btn-outline"
-                  style={{ flex: "1 1 90px", flexDirection: "column", alignItems: "flex-start", padding: "8px 10px" }}
+                  style={{ flex: "1 1 90px", flexDirection: "column", alignItems: "flex-start" }}
                   onClick={() => canAccessModule(role, "TECNICA_CONSULTORIA_SST") && onNavigateModule("TECNICA_CONSULTORIA_SST")}
                 >
                   <span style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--ink-secondary)" }}>Visitas próx.</span>
@@ -208,7 +206,7 @@ export const LineProgressStrip: React.FC<LineProgressStripProps> = ({
                 <button
                   type="button"
                   className="action-btn-outline"
-                  style={{ flex: "1 1 90px", flexDirection: "column", alignItems: "flex-start", padding: "8px 10px" }}
+                  style={{ flex: "1 1 90px", flexDirection: "column", alignItems: "flex-start" }}
                   onClick={() => canAccessModule(role, "TECNICA_CONSULTORIA_SST") && onNavigateModule("TECNICA_CONSULTORIA_SST")}
                 >
                   <span style={{ fontSize: 10.5, textTransform: "uppercase", color: "var(--ink-secondary)" }}>Ejecutadas</span>
@@ -234,8 +232,6 @@ export const LineProgressStrip: React.FC<LineProgressStripProps> = ({
               type="button"
               className="action-btn-outline"
               style={{
-                fontSize: 12,
-                padding: "4px 10px",
                 borderRadius: 999,
                 display: "inline-flex",
                 alignItems: "center",

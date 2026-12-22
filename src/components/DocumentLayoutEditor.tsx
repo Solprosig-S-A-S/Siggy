@@ -1,3 +1,4 @@
+import { WorkspaceIcon } from "./WorkspaceIcon";
 import { ActionMenu } from "./ActionMenu";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { StructuredProposalDraft } from "../types/proposal";
@@ -76,6 +77,31 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange,proposalT
     measure(); const observer = new ResizeObserver(measure); observer.observe(viewport.current);
     return () => observer.disconnect();
   }, [scene?.width, expanded]);
+  useEffect(() => {
+    const pages = viewport.current;
+    if (!pages || expanded) return;
+    // Native scroll chaining can discard the part of a wheel tick that crosses
+    // an edge. Hand just that distance to the page without moving the pointer.
+    function continueOnPage(event: WheelEvent) {
+      if (!pages || !event.cancelable || event.defaultPrevented || event.ctrlKey ||
+          event.metaKey || event.shiftKey || event.altKey) return;
+      const mode = event.deltaMode;
+      if (!event.deltaY || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      const unit = mode === WheelEvent.DOM_DELTA_PAGE ? pages.clientHeight :
+        mode === WheelEvent.DOM_DELTA_LINE ? parseFloat(getComputedStyle(pages).lineHeight) || 16 : 1;
+      const delta = event.deltaY * unit;
+      const max = Math.max(0, pages.scrollHeight - pages.clientHeight);
+      const top = Math.min(max, Math.max(0, pages.scrollTop));
+      const next = top + delta;
+      if (next >= 0 && next <= max) return;
+      event.preventDefault();
+      const edge = next < 0 ? 0 : max;
+      pages.scrollTop = edge;
+      window.scrollBy({ top: next - edge, behavior: "instant" });
+    }
+    pages.addEventListener("wheel", continueOnPage, { passive: false });
+    return () => pages.removeEventListener("wheel", continueOnPage);
+  }, [expanded]);
   useEffect(() => { if (scene && currentPage >= scene.pageCount) setCurrentPage(scene.pageCount - 1); }, [scene?.pageCount]);
   useEffect(() => { if (!expanded) return; const previous = document.body.style.overflow; document.body.style.overflow = "hidden"; return () => { document.body.style.overflow = previous; }; }, [expanded]);
   useEffect(() => { setSelection(null); undo.current = []; redo.current = []; setWorking(null); setEditing(null); setTool(null); }, [input.consecutivo, variant]);
@@ -305,32 +331,45 @@ export function DocumentLayoutEditor({ input, variant, draft, onChange,proposalT
   const summaryOnly = layout[variant].detail === "summary";
   const tools=variant==="technical"?proposalTools:undefined;
   const activeTool=tools&&!summaryOnly?tool:null;
+  const toolButton = (id:ProposalTool, label:string) => tools && (
+    <button type="button" aria-pressed={activeTool===id}
+      className={id==="proof" ? "ribbon-primary" : undefined}
+      disabled={summaryOnly||editing!==null||uploading||(id!=="proof"&&id!=="team"&&tools.readOnly)}
+      onClick={()=>setTool(activeTool===id?null:id)}><WorkspaceIcon name={id} />{label}</button>
+  );
   return <div ref={container} tabIndex={-1} className={`pdf-layout-editor ${expanded ? "is-expanded" : ""}`} onKeyDown={keyboard} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
     onLostPointerCapture={() => { if (drag.current) { drag.current = null; setWorking(null); } }}>
     <div className="pdf-editor-topbar">
-      <div><strong>Diseño del documento</strong><span>Doble clic para editar · Mayús + clic para seleccionar varios</span></div>
-      <div className="pdf-editor-tools">
-        {tools&&<button type="button" aria-pressed={pagesVisible} disabled={summaryOnly} onClick={()=>showPages(v=>!v)}>Páginas</button>}
-        {tools&&([["ideas","Creatividad con IA"],["design","Diseño y tablas"]] as const).map(([id,label])=>
-          <button type="button" key={id} aria-pressed={activeTool===id}
-            disabled={summaryOnly||editing!==null||uploading||(!["proof","team"].includes(id)&&tools.readOnly)}
-            onClick={()=>setTool(activeTool===id?null:id)}>{label}</button>)}
-        <ActionMenu label="Insertar">
-        <button type="button" disabled={summaryOnly || editing !== null} onClick={() => addText()}>+ Texto</button><button type="button" disabled={summaryOnly || editing !== null} onClick={() => addText(true)}>+ Página</button>
-        <button type="button" disabled={summaryOnly || uploading || editing !== null} onClick={() => fileInput.current?.click()}>{uploading ? "Preparando…" : "+ Imagen"}</button>
-        </ActionMenu>
-        {tools && <ActionMenu label="Más herramientas" active={["photos","import","team","proof"].includes(activeTool || "")}>
-          {([["photos","Referencias"],["import","Importar"],["team","Revisión en equipo"],["proof","Word y PowerPoint"]] as const).map(([id,label])=>
-          <button type="button" key={id} aria-pressed={activeTool===id}
-            disabled={summaryOnly||editing!==null||uploading||(!["proof","team"].includes(id)&&tools.readOnly)}
-            onClick={()=>setTool(activeTool===id?null:id)}>{label}</button>)}
-        </ActionMenu>}
+      <div className="editor-heading">
+        <strong>Diseño del documento</strong>
         <span className="editor-history">
-        <button type="button" disabled={!undo.current.length} onClick={() => history(true)} title="Deshacer (Ctrl+Z)">↶ Deshacer</button><button type="button" disabled={!redo.current.length} onClick={() => history(false)} title="Rehacer (Ctrl+Mayús+Z)">↷ Rehacer</button>
+          <button type="button" disabled={!undo.current.length} onClick={() => history(true)} title="Deshacer (Ctrl+Z)">↶ Deshacer</button>
+          <button type="button" disabled={!redo.current.length} onClick={() => history(false)} title="Rehacer (Ctrl+Mayús+Z)">↷ Rehacer</button>
+          <button type="button" onClick={() => setExpanded(value => !value)}><WorkspaceIcon name={expanded ? "shrink" : "expand"} />{expanded ? "Cerrar vista amplia" : "Ampliar editor"}</button>
         </span>
-        <button type="button" onClick={() => setExpanded(value => !value)}>{expanded ? "Cerrar vista amplia" : "Ampliar editor"}</button>
+      </div>
+      <div className="pdf-editor-tools workspace-ribbon" role="group" aria-label="Herramientas del documento">
+        <div role="group" aria-label="Añadir contenido">
+          <button type="button" disabled={summaryOnly || editing !== null} onClick={() => addText()}><WorkspaceIcon name="text" />+ Texto</button>
+          <button type="button" disabled={summaryOnly || uploading || editing !== null} onClick={() => fileInput.current?.click()}><WorkspaceIcon name="image" />{uploading ? "Preparando…" : "+ Imagen"}</button>
+          <button type="button" disabled={summaryOnly || editing !== null} onClick={() => addText(true)}><WorkspaceIcon name="page" />+ Página</button>
+        </div>
+        {tools && <>
+          <div role="group" aria-label="Editar la propuesta">
+            <button type="button" aria-pressed={pagesVisible} disabled={summaryOnly} onClick={()=>showPages(v=>!v)}><WorkspaceIcon name="pages" />Páginas</button>
+            {toolButton("design","Diseño y tablas")}
+            {toolButton("ideas","Creatividad con IA")}
+            {toolButton("photos","Referencias")}
+          </div>
+          <div role="group" aria-label="Archivos y revisión">
+            {toolButton("import","Importar")}
+            {toolButton("team","Revisión en equipo")}
+            {toolButton("proof","Revisar y exportar"+(tools.context.reviewHints?.length?" · "+tools.context.reviewHints.length:""))}
+          </div>
+        </>}
         <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={upload} aria-label="Agregar imagen al documento" />
       </div>
+      {summaryOnly && <small>Elige «Completo» en Detalle para añadir contenido o usar las herramientas de edición.</small>}
     </div>
     <div className="pdf-editor-viewbar">
       <label>Detalle <select aria-label="Detalle del documento" disabled={editing!==null} value={summaryOnly ? "summary" : "detailed"} onChange={event => {

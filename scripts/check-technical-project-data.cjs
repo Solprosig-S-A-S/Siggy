@@ -4,6 +4,18 @@ module.exports = async function checkProjectData({ load, data, apply, actor }) {
   await require("./check-technical-modules.cjs")({ load, data, apply, actor });
   const forms = load("src/services/technicalOfficialFormats.ts");
   const domain = load("supabase/functions/_shared/technicalWorkflow.ts");
+  const handoff = { ...data, activities: [], core: { ...data.core, sourceTechnical: {
+    title:"Taller",hours:.75,requirements:["Sala","Proyector"],objective:"Objetivo",methodology:"Taller práctico",
+    deliverables:["Informe"],operatingItems:[{kind:"personal",description:"Facilitador",quantity:1,unitCost:1200},
+      {kind:"transporte",description:"Viaje",quantity:2,unitCost:15000},{kind:"material",description:"Guía",quantity:4,unitCost:1000}]
+  }}, periods:[{month:"2026-11",expenseLines:[{label:"Viaje",quantity:1,amount:15000}]}]};
+  assert.deepEqual(forms.firstActivityFromQuote(handoff),{task:"Taller",hours:"0.75",requirement:"Sala · Proyector",
+    action:"Taller práctico",deliverables:"Informe"});
+  assert.equal(forms.firstActivityFromQuote({...handoff,activities:[{}]}),null);
+  const recorded = [{label:"Guía",quantity:4,amount:1200}];
+  const missingFromQuote = forms.pendingQuoteExpenses(handoff,"2026-12",recorded);
+  assert.deepEqual(missingFromQuote,[{label:"Viaje",quantity:1,amount:15000}]);
+  assert.deepEqual(forms.pendingQuoteExpenses(handoff,"2026-12",[...recorded,...missingFromQuote]),[]);
   const initialDocuments = data.documents.length;
   const values = Object.fromEntries(Object.keys(forms.defaultGps003PreviaState()).map((key) => [key, `Dato real ${key}`]));
   const offer = [{ description: "Acompañamiento pactado", monthlyQuantity: 3, totalQuantity: 18, evidence: "Resultados del proyecto", observation: "Alcance acordado" }];
@@ -43,6 +55,12 @@ module.exports = async function checkProjectData({ load, data, apply, actor }) {
   assert.equal(model.valorRetencion, 50000);
   assert.equal(model.totalHorasOperativas, 8.25);
   assert.equal(model.disponible, 950000.01);
+  assert.equal(model.mesOperativo,316666.67);
+  assert.equal(forms.travelBudget([{quantity:2,rate:0},{quantity:1.25,rate:100,fractional:true}]),125);
+  assert.equal(forms.travelBudget([{quantity:1,rate:null}]),null);
+  assert.equal(forms.travelBudget([{quantity:0,rate:null},{quantity:1,rate:43500}]),43500);
+  assert.equal(forms.travelBudget([{quantity:1.5,rate:5000}]),null);
+  assert.equal(forms.travelBudget([{quantity:1,rate:-1}]),null);
   assert.equal(model.valorMaximoHora, Math.floor(950000.01 / 8.25));
   const preview = forms.gps009Distribution({ ...saved, assignments: [], periods: [] }, model, domain.technicalAllocationHours);
   assert.equal(preview.length, 3);

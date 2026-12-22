@@ -1,8 +1,8 @@
-.pdf-editor-tools button[aria-pressed=true],.proposal-tools .ps-main{background:#174970;color:white;border-color:#174970}
-.pdf-editor-tools button[aria-pressed=true]:hover:not(:disabled),.proposal-tools .ps-main:hover:not(:disabled){background:#113959}
+.proposal-tools .ps-main{background:#174970;color:white;border-color:#174970}
+.proposal-tools .ps-main:hover:not(:disabled){background:#113959}
 .pdf-layout-editor .pdf-editor-workspace.has-proposal-tools{grid-template-columns:minmax(0,1fr) clamp(310px,36%,440px)}
 .pdf-layout-editor.is-expanded .pdf-editor-workspace.has-proposal-tools{grid-template-columns:minmax(0,1fr) clamp(320px,33%,470px)}
-.has-proposal-tools .pdf-editor-inspector{min-width:0;overscroll-behavior:contain}
+.has-proposal-tools .pdf-editor-inspector{min-width:0;overscroll-behavior-x:contain}
 .proposal-tools{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
 .proposal-tools .ps-row,.proposal-tools .ps-head{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .proposal-tools .ps-experience{padding:13px 15px;background:#eef7fa;border-left:3px solid #087f82;border-radius:5px;margin:12px 0;color:#113852}
@@ -31,11 +31,6 @@
 .pdf-layout-editor .ps-pages>button[aria-pressed=true]{border:2px solid #165597}
 .ps-pages>div{display:grid;gap:2px}
 .pdf-layout-editor .ps-pages>div button{height:26px;min-height:26px}
-.pdf-layout-editor:has(.proposal-tools) .pdf-editor-topbar{padding:10px 14px;gap:8px}
-.pdf-layout-editor:has(.proposal-tools) .pdf-editor-topbar>div:first-child{flex-direction:row;align-items:center;gap:14px;flex-basis:100%}
-.pdf-layout-editor:has(.proposal-tools) .pdf-editor-tools{gap:5px}
-.pdf-layout-editor:has(.proposal-tools) .pdf-editor-tools button{height:31px;min-height:31px;padding:0 9px}
-.pdf-layout-editor:has(.proposal-tools) .pdf-editor-tools button[aria-pressed=false]{background:#eff6ff;color:#193d66;border-color:#d2e1f2}
 .pdf-layout-editor:has(.proposal-tools) .pdf-editor-viewbar,.pdf-layout-editor:has(.proposal-tools) .pdf-editor-selection-tools{padding:6px 14px;min-height:40px}
 .pdf-layout-editor.is-expanded:has(.proposal-tools){overflow:auto}
 .pdf-layout-editor.is-expanded:has(.proposal-tools) .pdf-editor-workspace{min-height:310px}
@@ -96,3 +91,9 @@
  .pdf-layout-editor.is-expanded .has-proposal-tools .pdf-editor-inspector{max-height:38vh}
 }
 @media print{.pdf-layout-editor .pdf-editor-workspace.has-proposal-tools{display:block}}
+
+.ps-album,.ps-album article,.ps-album label{display:grid;gap:8px;min-width:0;overflow-wrap:anywhere}
+.ps-album{padding:12px;border:1px solid var(--border,#c8dae4);border-radius:10px}
+.ps-album-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));max-height:320px;overflow:auto;gap:10px}
+.ps-album .ps-album-grid img{width:100%;height:100px;object-fit:cover;border-radius:6px}
+.ps-album input{max-width:100%;min-width:0}

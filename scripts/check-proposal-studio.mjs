@@ -75,11 +75,37 @@ try{
   png=Buffer.from(await page.evaluate(()=>document.createElement("canvas").toDataURL().split(",")[1]),"base64");
   for(const file of result.outputFiles)await (file.path.endsWith(".css")?page.addStyleTag({content:file.text}):page.addScriptTag({content:file.text}));
   const dialog=page.locator(".pdf-layout-editor");
-  const btn=name=>dialog.getByRole("button",{name,exact:true});
-  const click=async name=>{
-    if(["Referencias","Importar","Revisión en equipo","Word y PowerPoint"].includes(name)) await btn("Más herramientas").click();
-    await btn(name).click();
+  // The wheel stays inside the document until its first or last page.
+  const viewport=dialog.locator(".pdf-editor-viewport");
+  await viewport.locator(".pdf-editor-paper").first().waitFor();
+  const padding=await page.addStyleTag({content:"#root{padding-block:100vh} .pdf-editor-viewport{max-height:460px}"});
+  await viewport.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  const initialY=await page.evaluate(()=>window.scrollY);
+  assert.ok(initialY>0);
+  const wheel=async delta=>{
+    const box=await viewport.boundingBox();
+    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+    await page.mouse.wheel(0,delta);
   };
+  await viewport.evaluate(el=>{el.scrollTop=0;});
+  await wheel(120);
+  await page.waitForFunction(()=>document.querySelector(".pdf-editor-viewport").scrollTop>0);
+  assert.equal(await page.evaluate(()=>window.scrollY),initialY);
+  await viewport.evaluate(el=>{el.scrollTop=0;});
+  await wheel(-120);
+  await page.waitForFunction(y=>window.scrollY<y,initialY,{timeout:3000});
+  await viewport.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+  const atBottom=await page.evaluate(()=>window.scrollY);
+  await wheel(120);
+  await page.waitForFunction(y=>window.scrollY>y,atBottom,{timeout:3000});
+  await padding.evaluate(el=>el.remove());
+  await viewport.evaluate(el=>{el.scrollTop=0;});
+  console.log("OK: rueda dentro del documento y continuación en ambos extremos.");
+  const btn=name=>dialog.getByRole("button",{name,exact:true});
+  const click=name=>btn(name).click();
+  for (const label of ["+ Texto","+ Imagen","+ Página","Importar","Revisar y exportar","Referencias","Revisión en equipo"]) {
+    assert.ok(await btn(label).isVisible(),label);
+  }
   await click("Ampliar editor");
   await click("Creatividad con IA");
   const selector=dialog.getByLabel("Seleccionar texto o imagen, incluso si está cubierto");
@@ -167,10 +193,10 @@ try{
   await click("Diseño y tablas");
   await dialog.getByLabel("Elemento visual").selectOption("flow");
   await click("Insertar elemento");
-  await click("Word y PowerPoint");
+  await click("Revisar y exportar");
   await method.fill("COP $ 450.000");
-  assert.ok(await btn("Descargar Word").isDisabled());
-  assert.ok(await btn("Descargar PowerPoint").isDisabled());
+  assert.ok(await btn("Descargar documento (.docx)").isDisabled());
+  assert.ok(await btn("Descargar presentación (.pptx)").isDisabled());
   await method.fill(edited.methodology);
   await click("Siguiente");
   await click("Anterior");
@@ -187,13 +213,13 @@ try{
   assert.match(await stage.innerText(),/Resultados esperados/);
   await page.keyboard.press("Escape");
   await dialog.locator("dialog").waitFor({state:"hidden"});
-  const [file]=await Promise.all([page.waitForEvent("download"),click("Descargar Word")]);
+  const [file]=await Promise.all([page.waitForEvent("download"),click("Descargar documento (.docx)")]);
   await file.saveAs(dir+"/prueba.docx");
-  const [ppt]=await Promise.all([page.waitForEvent("download"),click("Descargar PowerPoint")]);
+  const [ppt]=await Promise.all([page.waitForEvent("download"),click("Descargar presentación (.pptx)")]);
   await ppt.saveAs(dir+"/prueba.pptx");
   for(const ext of ["docx","pptx"]){
     await click("Importar");
-    await dialog.getByLabel("Archivo Office").setInputFiles(dir+"/prueba."+ext);
+    await dialog.getByLabel("Archivo DOCX o PPTX").setInputFiles(dir+"/prueba."+ext);
     await dialog.getByText("Crédito o procedencia").first().waitFor();
     assert.ok(await dialog.locator(".ps-cell-row").count()>=3);
     assert.equal(await dialog.locator(".proposal-tools img").count(),1);
@@ -236,9 +262,9 @@ try{
   await click("↶ Deshacer");
   assert.equal(await page.evaluate(()=>window.documentData().phases[12].descripcion_vivencial),"Dialogar en parejas");
   await click("Importar");
-  await dialog.getByLabel("Archivo Office").setInputFiles(dir+"/prueba.docx");
+  await dialog.getByLabel("Archivo DOCX o PPTX").setInputFiles(dir+"/prueba.docx");
   await click("Desmarcar textos y tablas");
-  await dialog.getByRole("checkbox",{name:/Word · imagen/}).first().check();
+  await dialog.getByRole("checkbox",{name:/Documento · imagen/}).first().check();
   await dialog.getByLabel("Crédito o procedencia").first().fill("Imagen de prueba local");
   await click("Importar selección");
   assert.match(await page.evaluate(()=>window.documentData().images[0].name),/Imagen de prueba local/);

@@ -12,6 +12,7 @@ import "../../src/styles/modules.css";
 import "../../src/styles/calendar.css";
 import "../../src/styles/workflow-finish.css";
 import "../../src/styles/access-control.css";
+import "../../src/styles/site.css";
 const root=createRoot(document.getElementById("root"));
 const day=localDay();
 const event={id:"ev",category:"capacitacion",facilitador_id:"a",assigned_worker_id:"one",title:"Capacitación ficticia",status:"scheduled",latitude:10.39,longitude:-75.51,

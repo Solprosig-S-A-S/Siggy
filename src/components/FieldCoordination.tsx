@@ -1,3 +1,5 @@
+import type { FacilitadorConPila } from "../types/enterprise";
+import type { QuoteBudget } from "../services/quoteBudget";
 import React, { useRef, useState } from "react";
 import { captureAccountGuard } from "../lib/accountStorage";
 import { getSupabaseClient, formatCOPCurrency as money } from "../lib/supabase";
@@ -76,7 +78,63 @@ function BudgetPreview({budget,team,drafts}:{budget:Budget;team:Member[];drafts:
   </section>;
 }
 
-export function FieldCoordination({events,focusDate}:{events:LudicaCalendarEvent[];focusDate:string}){
+interface FieldProps {
+  events: LudicaCalendarEvent[];
+  focusDate: string;
+  facilitadores?: readonly Pick<FacilitadorConPila, "user_id" | "tarifa_hora">[];
+  getFieldBudget?: (quoteId: string) => QuoteBudget | null;
+}
+
+type Suggestion = {
+  minutes?: number;
+  hourly_rate?: number;
+  travel_estimate?: number;
+  sources: string[];
+};
+
+function suggestPlan(visit: Visit, plan: QuoteBudget | null, facilitadores: FieldProps["facilitadores"]) {
+  const result: Record<string, Suggestion> = {};
+  const duration = (Date.parse(visit.end_time) - Date.parse(visit.start_time)) / 60000;
+  const limit = visit.budget;
+  const rows = plan?.reviewed ? plan.rows : [];
+  const staff = rows.filter(row => row.kind === "personal");
+  const travel = rows.filter(row => row.kind === "transporte");
+  const singleVisit = limit && limit.other_minutes === 0 && limit.other_fee_minutes === 0 && limit.other_travel === 0;
+  const match = singleVisit && staff.length && staff.every(row => row.staff?.minutes && row.staff.hourlyRate && row.quantity && !row.estimate)
+    && staff.reduce((n, row) => n + row.quantity!, 0) === visit.team.length
+    && staff.reduce((n, row) => n + row.quantity! * row.staff!.minutes!, 0) === limit.minutes
+    && staff.reduce((n, row) => n + row.quantity! * row.unitCost!, 0) === limit.fees;
+  const standard = match ? staff[0].staff : null;
+  const minutes = standard?.minutes && staff.every(row => row.staff?.minutes === standard.minutes) ? standard.minutes : null;
+  const rate = standard?.hourlyRate && staff.every(row => row.staff?.hourlyRate === standard.hourlyRate) ? standard.hourlyRate : null;
+  for (const member of visit.team) {
+    if (member.revision || member.invalid) continue;
+    const values: Suggestion = { sources: [] };
+    const profiles = facilitadores?.filter(f => f.user_id === member.worker);
+    const personal = profiles?.length === 1 ? profiles[0].tarifa_hora : null;
+    const time = minutes ?? (member.primary && !limit?.minutes ? duration : null);
+    if (member.minutes == null && time && Number.isInteger(time) && time > 0 && time <= Math.min(1440, duration)) {
+      values.minutes = time;
+      values.sources.push(minutes ? "minutos de la cotización" : "duración de la visita");
+    }
+    const hourly = personal && personal > 0 ? personal : rate;
+    if (member.hourly_rate == null && hourly && Number.isSafeInteger(hourly) && hourly > 0 && hourly <= 1e9) {
+      values.hourly_rate = hourly;
+      values.sources.push(personal && personal > 0 ? "tarifa de la ficha" : "tarifa de la cotización");
+    }
+    if (member.travel_estimate == null && limit && (limit.travel === 0 ||
+      (singleVisit && visit.team.length === 1 && travel.length === 1 && !travel[0].estimate &&
+       travel[0].quantity === 1 && travel[0].unitCost === limit.travel && limit.travel > 0 && limit.travel <= 1e9))) {
+      values.travel_estimate = limit.travel;
+      values.sources.push("transporte de la cotización");
+    }
+    if (values.sources.length) result[member.worker] = values;
+  }
+  return result;
+}
+
+export function FieldCoordination({events,focusDate,facilitadores,getFieldBudget}:FieldProps){
+  const [suggestions, suggest] = useState<Record<string,Suggestion>>({});
   const [id,select] = useState("");
   const [visit,show] = useState<Visit>();
   const [busy,wait] = useState(false);
@@ -145,6 +203,21 @@ export function FieldCoordination({events,focusDate}:{events:LudicaCalendarEvent
         const {data,error}=await client.rpc("field_plan",{p_action:"list",p_data:{event}});
         guard();
         if(error || !Array.isArray(data?.team)) throw new Error(error?.code==="P0001"?error.message:"No se pudo consultar el plan. Comprueba la conexión y la activación del servicio.");
+        const plan = data.budget?.quote ? getFieldBudget?.(data.budget.quote) ?? null : null;
+        const defaults = suggestPlan(data, plan, facilitadores);
+        const proposed: Drafts = {};
+        for (const member of data.team as Member[]) {
+          const draft = defaults[member.worker];
+          if (!draft) continue;
+          const minutes = member.minutes ?? draft.minutes;
+          const hourly_rate = member.hourly_rate ?? draft.hourly_rate;
+          const travel_estimate = member.travel_estimate ?? draft.travel_estimate;
+          if (minutes && hourly_rate && travel_estimate != null) {
+            proposed[member.worker] = { minutes, hourly_rate, travel_estimate, instructions: member.instructions ?? "" };
+          }
+        }
+        suggest(defaults);
+        preview(proposed);
         show(data);
       }
     }catch(e){warn(e instanceof Error?e.message:"Actualiza la agenda.");}
@@ -203,10 +276,13 @@ export function FieldCoordination({events,focusDate}:{events:LudicaCalendarEvent
                 box.value=(visit.guide||visit.description||"").slice(0,6000);
                 change(p,box.form!);box.focus();
               }}>{visit.guide?"Revisar metodología de la propuesta aceptada":"Usar descripción de agenda"}</button>}
+            {!p.revision && suggestions[p.worker] && <small>
+              Datos sugeridos · {suggestions[p.worker].sources.join(", ")}. Revisa antes de publicar.
+            </small>}
             <div className="field-amounts">
-              <label>Minutos<input name="minutes" required type="number" min={1} max={Math.min(1440,Math.floor((Date.parse(visit.end_time)-Date.parse(visit.start_time))/60000))} defaultValue={p.minutes??""} disabled={busy}/></label>
-              <label>COP por hora<input name="hourly_rate" required type="number" min={1} max={1e9} defaultValue={p.hourly_rate??""} disabled={busy}/></label>
-              <label>Transporte COP<input name="travel_estimate" required type="number" min={0} max={1e9} defaultValue={p.travel_estimate??""} disabled={busy}/></label>
+              <label>Minutos<input name="minutes" required type="number" min={1} max={Math.min(1440,Math.floor((Date.parse(visit.end_time)-Date.parse(visit.start_time))/60000))} defaultValue={p.minutes ?? suggestions[p.worker]?.minutes ?? ""} disabled={busy}/></label>
+              <label>COP por hora<input name="hourly_rate" required type="number" min={1} max={1e9} defaultValue={p.hourly_rate ?? suggestions[p.worker]?.hourly_rate ?? ""} disabled={busy}/></label>
+              <label>Transporte COP<input name="travel_estimate" required type="number" min={0} max={1e9} defaultValue={p.travel_estimate ?? suggestions[p.worker]?.travel_estimate ?? ""} disabled={busy}/></label>
             </div>
             {previews[p.worker]&&<output>Sin publicar · Honorarios y transporte {money(previews[p.worker]!.minutes*previews[p.worker]!.hourly_rate/60+previews[p.worker]!.travel_estimate)}</output>}
             <button type="submit" className="action-btn-primary" disabled={busy}>Publicar plan individual</button>

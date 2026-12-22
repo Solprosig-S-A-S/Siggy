@@ -24,7 +24,13 @@ Los formularios nativos conservan un borrador separado por cuenta y perfil y ofr
 
 La planificación pendiente permite registrar una visita aún sin PILA. Confirmarla o informar ejecución exige la ficha activa y la PILA verificada del período de esa visita. El servidor también valida la PILA del período de una ejecución técnica presentada. Las fechas anteriores no sirven para crear o reprogramar visitas; se conserva la consulta y documentación del trabajo histórico.
 
+## Planes individuales
+
+En una visita sin plan publicado, Operaciones y Dirección pueden revisar sugerencias antes de guardar. La ficha vinculada aporta la tarifa personal. Para usar los minutos o la tarifa común del presupuesto, la composición y los totales deben coincidir con la cotización aceptada. Cuando hay varias personas no se copia el importe completo del transporte a cada una. Estas sugerencias no autorizan pagos.
+
 ## Horas y cobros
+
+En cuentas de cobro, la agenda y el CSV conservan la duración programada sin redondearla a décimas ni imponer una media hora mínima. La columna de honorarios consulta el trabajo disponible del período y muestra por separado las horas asignadas o reconocidas. La creación del borrador vuelve a consultar los datos vigentes.
 
 `get_my_calendar_work_items(periodo)` consulta el período completo del usuario. `get_calendar_facilitator_work_items(periodo, facilitador)` permite a Operaciones y Gerencia consultar a otra persona; los demás consultan sus propios registros.
 

@@ -176,7 +176,7 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
             <span className="panel-step-badge">
               GESTIÓN DE ACTIVOS · SAMUEL HENRÍQUEZ
             </span>
-            <h2 style={{ fontSize: 17, marginTop: 4 }}>
+            <h2 style={{ marginTop: 4 }}>
               Inventario Tecnológico &amp; Custodia Móvil (Flutter App)
             </h2>
             <p className="text-muted" style={{ margin: "4px 0 0 0", fontSize: 12.5 }}>
@@ -219,7 +219,6 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
                   className="action-btn-outline"
                   onClick={loadData}
                   title="Refrescar datos desde Supabase"
-                  style={{ fontSize: 12, padding: "6px 12px" }}
                 >
                   Actualizar
                 </button>
@@ -227,7 +226,6 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
                   type="button"
                   className="action-btn-primary"
                   onClick={() => setShowModalCrear(true)}
-                  style={{ fontSize: 12, padding: "6px 12px" }}
                 >
                   + Registrar Dispositivo
                 </button>
@@ -389,7 +387,6 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
                               <button
                                 type="button"
                                 className="action-btn-outline"
-                                style={{ fontSize: 11, padding: "4px 8px" }}
                                 onClick={() => handleRetornarBodega(d)}
                               >
                                 Check-in a Bodega
@@ -398,7 +395,6 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
                               <button
                                 type="button"
                                 className="action-btn-outline"
-                                style={{ fontSize: 11, padding: "4px 8px" }}
                                 onClick={() => {
                                   setCustodyModalDevice(d);
                                   setCustodyFacilitatorId("");
@@ -437,7 +433,7 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
             <div className="panel-header">
               <div>
                 <span className="panel-step-badge">CUSTODIA DE EQUIPO · {custodyModalDevice.codigo_activo}</span>
-                <h3 style={{ margin: "4px 0 0", fontSize: 15 }}>
+                <h3 style={{ margin: "4px 0 0" }}>
                   {custodyModalDevice.nombre_dispositivo}
                 </h3>
               </div>

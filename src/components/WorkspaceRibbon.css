@@ -1,0 +1,106 @@
+/* Cada barra responde al ancho de su panel, incluso en la vista ampliada. */
+.workspace-ribbon[role="group"] {
+  container: ribbon / inline-size;
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  --ribbon-ink: var(--ink-primary, #172e46);
+  --ribbon-accent: color-mix(in srgb, #008379 78%, var(--ribbon-ink));
+  --ribbon-line: var(--border-hairline, #dbe5ed);
+}
+.workspace-ribbon > [role="group"] {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--ribbon-line);
+  border-radius: 11px;
+  background: var(--bg-surface-subtle, #f4f7fa);
+}
+.workspace-ribbon > [role="group"]:only-of-type { flex: 0 1 390px; }
+.workspace-ribbon > [role="group"]:first-child:not(:only-of-type) { flex-grow: .84; }
+.workspace-ribbon > [role="group"]:nth-child(2) { flex-grow: 1.46; }
+.workspace-ribbon > [role="group"]:nth-child(3) { flex-grow: 1.18; }
+
+:is(.pdf-layout-editor, .service-book) .workspace-ribbon > [role="group"] button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  gap: 7px;
+  min-width: min-content;
+  min-height: 42px;
+  height: auto;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ribbon-ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.22;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: normal;
+  transition: background-color .14s, color .14s, border-color .14s;
+}
+.workspace-ribbon button svg { flex: none; color: var(--ribbon-accent); }
+.workspace-ribbon button:is([aria-pressed="true"],.ribbon-primary) svg { color: inherit; }
+.workspace-ribbon > [role="group"] button:enabled:hover {
+  border-color: var(--ribbon-line);
+  background: var(--bg-surface, white);
+}
+.workspace-ribbon > [role="group"] button[aria-pressed="true"] {
+  background: #164862;
+  color: white;
+}
+.workspace-ribbon > [role="group"] button.ribbon-primary {
+  background: #106d64;
+  color: white;
+}
+.workspace-ribbon > [role="group"] button:is([aria-pressed="true"],.ribbon-primary):enabled:hover,
+.workspace-ribbon > [role="group"] button.ribbon-primary[aria-pressed="true"] {
+  background: #103f51;
+  color: white;
+}
+.workspace-ribbon > [role="group"] button:focus-visible {
+  outline: 2px solid #2673c5;
+  outline-offset: 1px;
+}
+@container ribbon (max-width: 1420px) {
+  .pdf-editor-tools.workspace-ribbon > [role="group"] button {
+    flex-direction: column;
+    justify-content: flex-start;
+    padding-inline: 4px;
+    gap: 4px;
+  }
+}
+@container ribbon (max-width: 855px) {
+  .workspace-ribbon > [role="group"] { flex-basis: 100%; }
+  :is(.pdf-layout-editor, .service-book) .workspace-ribbon > [role="group"] button {
+    flex-direction: row;
+    justify-content: center;
+    padding-inline: 4px;
+    gap: 5px;
+  }
+}
+@container ribbon (max-width: 530px) {
+  :is(.pdf-layout-editor, .service-book) .workspace-ribbon > [role="group"] button {
+    flex-direction: column;
+    font-size: 13px;
+    gap: 4px;
+  }
+  .pdf-editor-tools.workspace-ribbon > [role="group"]:nth-child(2) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pdf-editor-tools.workspace-ribbon > [role="group"]:nth-child(2) button { flex-direction: row; }
+}
+@container ribbon (max-width: 325px) {
+  .workspace-ribbon > [role="group"] { flex-wrap: wrap; }
+  .pdf-editor-tools.workspace-ribbon > [role="group"]:nth-child(2) button { flex-direction: column; }
+}

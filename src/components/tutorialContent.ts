@@ -1,3 +1,9 @@
+import { assistantHelp } from "../services/assistantHelp";
+import { availableAreas } from "../services/workAreas";
+import { localDay } from "../services/workCenter";
+import type { AppRole } from "../../supabase/functions/_shared/accessControl";
+import { ASSISTANT_LIMIT } from "../../supabase/functions/_shared/assistantLimit";
+
 export interface TutorialChapter {
   id: string;
   title: string;
@@ -5,11 +11,12 @@ export interface TutorialChapter {
   audience: string;
   introduction: string;
   steps: Array<[string, string]>;
+  cards?: {title:string;answer:string}[];
   verification: string;
   help: string;
 }
 
-export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
+const baseChapters: TutorialChapter[] = [
   {
     id: "inicio", title: "Primer ingreso y navegación", audience: "Todos los perfiles",
     introduction: "SIGGY conecta la solicitud del cliente, la propuesta, la planificación, la ejecución, los soportes y el seguimiento económico. Empieza confirmando la cuenta con la que vas a trabajar.",
@@ -17,21 +24,23 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
       ["Confirma tu acceso", "Inicia sesión con el correo invitado por Dirección. Si recibiste una invitación o recuperación, abre su enlace y completa la contraseña. Si necesitas acceso, usa Solicitar acceso a Dirección e indica tu nombre, correo, perfil solicitado y motivo."],
       ["Comprueba tu perfil", "Abre Mi cuenta en la barra superior. Revisa el correo y el perfil operativo. Un facilitador debe tener su ficha vinculada. Dirección administra perfiles y fichas en Usuarios y accesos."],
       ["Abre el módulo", "Usa la barra superior o el menú de navegación en el teléfono. Los módulos disponibles corresponden a tu perfil. En Mapa de procesos puedes abrir los procesos y sus pantallas relacionadas."],
-      ["Regresa al tutorial", "Abre Mi cuenta y pulsa Abrir Tutorial completo. Busca una palabra, como presupuesto, acta o cobro, y selecciona un capítulo del índice. Desactiva Mostrar guías de mi perfil para consultar el recorrido de las otras áreas."],
+      ["Consulta tu trabajo", "Abre Mi centro para buscar registros o pulsa la burbuja de chat para ver recomendaciones y tarjetas de ayuda. Usa Ctrl + K para buscar en SIGGY."],
+      ["Regresa al tutorial", "Abre Mi cuenta y pulsa Abrir tutorial. Busca una palabra, como presupuesto, acta o cobro, y selecciona un capítulo del índice. Desactiva Mostrar guías de mi perfil para consultar el recorrido de las otras áreas."],
       ["Lee las confirmaciones", "Después de guardar, revisa el mensaje y el estado del registro. El asterisco rojo identifica campos obligatorios. Algunos se vuelven obligatorios al elegir un tipo de operación, por ejemplo la asignación de un pago a consultor."],
     ],
     verification: "Tu correo y perfil son los esperados y puedes abrir el módulo de tu trabajo.",
     help: "Si una pantalla aparece restringida, pide a Dirección revisar el perfil de tu cuenta. Para cerrar tu sesión usa Mi cuenta o el menú móvil.",
   },
   {
-    id: "flutter-calendario", title: "SIGGY y la app Flutter de calendario", audience: "Todos los perfiles, coordinación y equipo de campo",
+    id: "flutter-calendario", title: "Agenda compartida y calendario móvil", audience: "Todos los perfiles, coordinación y equipo de campo",
     introduction: "SIGGY funciona junto con la app Flutter de calendario de SOLPROSIG. La planificación de la web y el trabajo de campo se relacionan mediante la misma agenda compartida. Cada persona entra con su cuenta y consulta las actividades que le corresponden.",
     steps: [
       ["Comprueba el entorno y tu cuenta", "El administrador debe mantener SIGGY y la app Flutter actualizados y conectados al mismo entorno de Supabase. Inicia sesión en la app con tu cuenta autorizada. Coordinación revisa que esa cuenta tenga la ficha correcta del facilitador o consultor."],
       ["Prepara el servicio en SIGGY", "El responsable revisa la propuesta y la envía a planificación. Para Línea B crea o recibe el proyecto, completa presupuesto y PDT y asigna actividad, consultor, horas y precio pactado. Los campos detallados de los formatos oficiales se diligencian en el expediente de SIGGY."],
       ["Agenda desde la web o Flutter", "Coordinación puede tomar una solicitud en Por agendar desde SIGGY o la app Flutter. Selecciona fecha, horario, persona y punto del mapa. En una visita técnica, conserva la relación con el proyecto y su actividad. Espera la confirmación del guardado y consulta la agenda actualizada."],
       ["Consulta la visita en el teléfono", "El consultor abre su agenda en Flutter y selecciona la actividad asignada. Comprueba cliente, fecha, horario, dirección, coordenadas, observaciones y responsable. La agenda web usa la hora de Cartagena. Confirma esa hora acordada antes de desplazarte."],
-      ["Abre el trabajo técnico de la visita", "Cuando la actividad tiene proyecto técnico relacionado, usa Abrir trabajo de esta visita en Flutter. Revisa alcance, horas y entregables. También puedes entrar al mismo expediente desde Mis proyectos técnicos en el portal web con tu cuenta."],
+      ["Consulta tu plan de campo", "En Campo y cobros abre las instrucciones de la visita y confirma la lectura de la versión vigente con conexión. Comprueba tu tarea, el tiempo y el transporte previsto. Si la visita cambió, revisa la nueva versión antes de presentar el informe."],
+      ["Revisa el trabajo técnico", "Para una asignación de Línea B, consulta Mis proyectos técnicos en el portal web. Revisa alcance, horas y entregables. La ejecución técnica mantiene su propia revisión."],
       ["Registra ejecución y soportes", "Desde las pantallas de trabajo de Flutter registra lo realizado y presenta los documentos disponibles para tu asignación. Completa en SIGGY los datos del acta, semanal o informe que corresponda. Comprueba la confirmación de subida de cada archivo. Operaciones verifica la PILA aplicable antes de compartir una ejecución."],
       ["Continúa la revisión y el cobro", "El director consulta las ejecuciones y soportes del expediente y revisa horas y resultados. Las horas reconocidas y la tarifa pactada respaldan el trabajo cobrable que el consultor consulta en su cuenta. Revisa el período y las unidades incluidas antes de radicar."],
       ["Comprueba cambios entre dispositivos", "Después de una reprogramación, actualiza la agenda de SIGGY y Flutter y compara fecha, lugar y persona. Si otro dispositivo modificó el registro, recupera la versión vigente y concilia el borrador antes de guardar de nuevo. Conserva los cambios pendientes si se pierde la conexión."],
@@ -45,8 +54,9 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
     steps: [
       ["Identifica dónde guardaste", "Lee los avisos de borrador local, pendiente de sincronización o registro compartido. En Línea B, Trabajar en este navegador permite preparar el expediente localmente. Usa ese modo cuando el responsable de pruebas lo indique."],
       ["Conserva los archivos", "Adjunta los soportes desde el formulario correspondiente y espera la confirmación de carga. Un enlace de archivo local solo está disponible en ese navegador hasta sincronizarse."],
+      ["Consulta Historial de hoy", "Cuando retires un soporte o canceles un borrador recuperable, abre el historial del área correspondiente con la misma cuenta, perfil y navegador. Revisa la copia antes de recuperarla. El historial del día se vacía a medianoche en Cartagena."],
       ["Recupera una edición", "Si al abrir un formulario aparece un borrador recuperable, revisa su contenido y elige recuperarlo o comenzar con el registro actual. Comprueba proyecto, actividad y versión antes de enviarlo."],
-      ["Sincroniza", "Dirección dispone de Conexiones, Comprobar conexiones y Sincronizar pendientes. Los demás perfiles deben comunicar los pendientes a su responsable cuando necesiten ayuda. El expediente técnico dispone además de sus acciones de sincronización."],
+      ["Sincroniza", "Abre Sincronización para ver el estado y las acciones disponibles para tu cuenta. Los demás perfiles deben comunicar los pendientes a su responsable cuando necesiten ayuda. El expediente técnico dispone además de sus acciones de sincronización."],
       ["Resuelve un conflicto", "Cuando otro dispositivo cambió el expediente, actualiza y abre la comparación. Lee Antes de editar, Versión compartida y Tu propuesta. Selecciona los cambios que corresponde conservar. Después de preparar la conciliación, sincroniza y vuelve a comprobar el expediente."],
       ["Verifica con el destinatario", "Para un trabajo compartido, pide al siguiente responsable que abra el proyecto con su propia cuenta. Debe ver la asignación o versión confirmada. Guarda el mensaje de error si la operación sigue pendiente."],
     ],
@@ -71,6 +81,8 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
     steps: [
       ["Encuentra la experiencia", "Abre Línea A · Lúdica y consulta el banco de experiencias. Busca por el tema o servicio que requiere el cliente y revisa su ficha."],
       ["Comprueba las condiciones", "Lee objetivo, descripción metodológica, duración, aforo, espacio, materiales y requisitos. Valora si corresponde a las condiciones de la solicitud."],
+      ["Reutiliza una propuesta", "En Crea una dinámica elige una propuesta aprobada o empieza desde cero. Revisa los textos y elimina datos privados antes de compartir la experiencia."],
+      ["Organiza las etapas", "Añade pasos con objetivos, materiales y minutos. Puedes cambiar el orden o repartir el tiempo. Guarda y usa Cargar en Cotizador para recuperar el cronograma."],
       ["Registra contenido autorizado", "Con el perfil responsable de Línea A utiliza el formulario para añadir una dinámica. Completa sus datos reales y guarda. Comprueba la confirmación y su disponibilidad en el catálogo."],
       ["Lleva la experiencia al Cotizador", "Selecciona la dinámica para cotizar. Revisa los datos trasladados y completa empresa, municipio, participantes y duración del servicio. Ajusta la propuesta al caso y continúa su revisión comercial."],
     ],
@@ -81,7 +93,8 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
     id: "cotizar", title: "Crear y revisar una cotización", module: "COTIZADOR_TRI_PANEL", audience: "Dirección, Operaciones y responsables de línea",
     introduction: "El Cotizador reúne la configuración del servicio, el contenido metodológico y la revisión de documentos. La propuesta aprobada puede originar la planificación operativa.",
     steps: [
-      ["Completa la solicitud", "Elige la línea de servicio y el canal comercial. Indica la ARL o cliente particular que corresponda, empresa, NIT, correos, municipio, ubicación, tema, espacio, participantes y duración. Revisa las unidades de horas y minutos."],
+      ["Completa la solicitud", "Elige la línea de servicio y el canal comercial. Selecciona las empresas desde el directorio o crea la que falta. Distingue la empresa cliente que paga y la usuaria que recibe el servicio. Revisa NIT, contacto, municipio, tema, espacio, participantes y duración. Revisa las unidades de horas y minutos."],
+      ["Revisa ubicación, transporte y personal", "Comprueba los puntos de salida y llegada, el regreso si aplica y el importe que pasa al presupuesto. Revisa las cantidades de facilitadores, su tiempo y las tarifas disponibles."],
       ["Selecciona cómo generar", "En las opciones de IA elige una propuesta nueva, un servicio del catálogo o mejorar el documento actual. Describe el objetivo, condiciones y entregables. El modo de parámetros estrictos conserva las condiciones solicitadas. El flexible permite sugerencias que debes revisar."],
       ["Genera y revisa", "Pulsa la acción de generación y espera su resultado. Comprueba título, objetivo general, objetivos específicos, metodología, normativa, requerimientos y fases. Revisa los valores sugeridos de duración, aforo, espacio y línea antes de continuar."],
       ["Edita el documento", "Ajusta el contenido en el editor. Comprueba que las fases sean consecutivas y sumen la duración del servicio. Revisa imágenes, textos y distribución en la vista previa. Las modificaciones deben aparecer en el documento descargado."],
@@ -121,9 +134,9 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
     id: "entrada-tecnica", title: "Línea B · Crear o recibir un proyecto", module: "TECNICA_CONSULTORIA_SST", audience: "Coordinación técnica, Operaciones y Dirección",
     introduction: "Los datos de los formatos oficiales forman parte del expediente. El recorrido empieza identificando la entrada, el cliente, la vigencia y quién dirigirá el proyecto.",
     steps: [
-      ["Recibe una cotización aprobada", "Abre Línea B · Técnica y su bandeja de recepción. Selecciona la cotización. Revisa empresa, NIT, contacto, alcance, entregables, horas, ubicación y recurso operativo de origen. Confirma las fechas reales y el director antes de guardar."],
-      ["Crea desde una orden o entrada provisional", "Si el servicio viene de una ARL, crea el expediente con ese origen. Indica si se manejará como proyecto o servicio puntual. Completa título, empresa, contacto, alcance, inicio y fin. Una entrada provisional debe identificarse y formalizarse durante el seguimiento."],
-      ["Relaciona las órdenes", "En Órdenes ARL registra referencia, aseguradora o convenio, programa, contacto, observaciones, vigencia, horas, valor autorizado por hora y máximo de pago cuando esté pactado. Una orden puede respaldar varios meses y el proyecto puede tener varias órdenes."],
+      ["Recibe una cotización aprobada", "En Planeación por cliente abre Recibir pase de Línea A. Elige la cotización aprobada. Si estás en la bandeja de gestión, revisa las entradas comerciales. Revisa empresa, NIT, contacto, alcance, entregables, horas, ubicación y recurso operativo de origen. Confirma las fechas reales y el director antes de pulsar Recibir y planificar."],
+      ["Crea desde una orden o entrada provisional", "Pulsa + Proyecto o servicio directo. En la bandeja usa + Crear proyecto o servicio. Selecciona o crea ahí mismo la empresa usuaria y la empresa cliente. Identifica quién solicita el servicio y quién paga. Indica si se manejará como proyecto o servicio puntual. Completa título, empresa, contacto, alcance, inicio y fin. Una entrada provisional debe identificarse y formalizarse durante el seguimiento."],
+      ["Relaciona las órdenes", "En Proyecto → Órdenes de servicio registra referencia, aseguradora o convenio, programa, contacto, observaciones, vigencia, horas, valor autorizado por hora y máximo de pago cuando esté pactado. Una orden puede respaldar varios meses y el proyecto puede tener varias órdenes."],
       ["Identifica los estados", "Registra el estado operativo de SIGGY y, cuando se conozca, el estado de la plataforma ARL. Para cancelar o retirar una orden indica el motivo. El historial conserva sus registros y sus horas aceptadas."],
       ["Asigna dirección y activa", "Confirma la cuenta interna que dirige el proyecto. Revisa el resumen y activa el servicio cuando cumpla sus condiciones. Continúa con Control del proyecto y Plan de trabajo."],
     ],
@@ -132,7 +145,7 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
   },
   {
     id: "presupuesto", title: "Línea B · Presupuesto y control 009", module: "TECNICA_CONSULTORIA_SST", audience: "Dirección y Operaciones autorizan, Técnica consulta el recurso operativo",
-    introduction: "Control del proyecto · 009 reúne el modelo económico, la oferta y los recursos de cada mes. La disponibilidad mensual limita los compromisos que puedes asumir.",
+    introduction: "En la cuadrícula, abre Proyecto → Control 009. Allí se reúne el modelo económico, la oferta y los recursos de cada mes. La disponibilidad mensual limita los compromisos que puedes asumir.",
     steps: [
       ["Diligencia el cálculo", "Con Dirección u Operaciones, registra valor antes de IVA, tratamiento de IVA, retención, utilidad, administración, imprevistos, meses, horas operativas mensuales y horas administrativas. Revisa suvenires o comisiones si corresponden al contrato."],
       ["Comprueba cada resultado", "Lee retención, recurso de intervención, reserva, disponible, recurso por mes y máximo por hora. Usa las condiciones autorizadas del contrato. Las tablas de referencia del original son una ayuda para revisar el cálculo."],
@@ -235,7 +248,7 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
       ["Comprueba el equipo", "Revisa los aportantes obtenidos de las asignaciones y ejecuciones del corte. El servidor incorpora a las personas que deben participar. Cada consultor debe presentar su aporte con su propia cuenta."],
       ["Diligencia el análisis", "Completa número y total de seguimientos, avance esperado, resultados con horas presenciales y virtuales, atrasos, problemas, riesgos, recomendaciones, optimización y conclusiones."],
       ["Recibe los aportes", "Cada persona guarda su avance y pulsa la acción para presentarlo. Comprueba cuáles están pendientes. Un corte con aportes presentados conserva sus fechas. Para otro período crea otro informe."],
-      ["Finaliza con el director", "El director comprueba resultados, alcance y aportes y finaliza el informe. La aprobación conserva una copia del contenido y las métricas de ese momento. Exporta HTML imprimible, Excel o Word según el destino."],
+      ["Finaliza con el director", "El director comprueba resultados, alcance y aportes y finaliza el informe. La aprobación conserva una copia del contenido y las métricas de ese momento. Elige entre una versión para imprimir, una hoja de cálculo o un documento editable."],
       ["Prepara el informe final", "Para la entrega gerencial crea un corte con periodicidad Final. Revisa el alcance completo, resultados y entregas aprobadas del proyecto. Después de la revisión del director puedes compartir el informe con el cliente."],
     ],
     verification: "El informe aprobado contiene todos los aportes y el corte esperado. Su exportación conserva la información revisada aunque después cambie el PDT.",
@@ -279,7 +292,8 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
       ["Trabaja en proyectos técnicos", "Abre Mis proyectos técnicos, selecciona el expediente y tu asignación. Registra fecha real, horas, resultado, ejecución completa o parcial y justificación de diferencias."],
       ["Completa actas o semanales", "Desde la visita o ejecución abre el documento requerido. Diligencia los campos, filas y compromisos. Guarda como borrador mientras lo completas. Adjunta evidencias, presenta a revisión y corrige lo devuelto por el director."],
       ["Presenta tu aporte al informe", "En el corte donde apareces como aportante describe trabajo realizado, resultados y obstáculos. Guarda avance si aún estás completándolo y preséntalo al terminar. El director necesita los aportes del equipo para finalizar."],
-      ["Gestiona el cobro", "Abre el apartado de cuentas de cobro disponible. Revisa el período y las actividades cobrables con horas reconocidas. Comprueba importe y soportes antes de radicar. Consulta las observaciones de devolución y el estado de revisión o pago."],
+      ["Verifica el transporte", "Si el traslado requiere un valor mayor, envía la solicitud con su justificación desde la aplicación de campo. Espera la decisión del responsable y comprueba el importe autorizado antes de radicar."],
+      ["Gestiona el cobro", "Abre el apartado de cuentas de cobro disponible. Revisa el período y las actividades cobrables con horas reconocidas. Comprueba el importe y los soportes antes de radicar. Si el transporte registrado en campo ya aparece en viáticos y movilidad, evita sumarlo otra vez. Consulta las observaciones de devolución y el estado de revisión o pago."],
       ["Comprueba lo compartido", "Después de enviar, revisa la confirmación y el estado. Si estás trabajando con pendientes locales, coordina su sincronización. Avisa al responsable si la asignación o documento esperado no aparece."],
     ],
     verification: "Tus ejecuciones y aportes conservan tu autoría y el director puede revisarlos. Tus cobros corresponden a trabajo reconocido y al período correcto.",
@@ -292,6 +306,8 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
       ["Revisa la persona y el período", "Selecciona al facilitador y comprueba documento de identidad, período PILA, planilla, EPS, ARL y soporte disponible. Abre el archivo para verificar los datos."],
       ["Comprueba el análisis", "Cuando haya análisis OCR, compara sus resultados con el archivo y los datos registrados. Si hay diferencias de pago o período, corrige o devuelve para aclaración antes de habilitar."],
       ["Aprueba o bloquea", "Registra la verificación cuando la documentación corresponda. Para bloquear o revocar usa la acción de Operaciones y explica el motivo. Comprueba la confirmación del servidor y el estado resultante."],
+      ["Publica el plan de campo", "En Planes de campo y seguimiento por persona selecciona una visita fuera de Línea B. Revisa la tarea, los minutos, la tarifa por hora y el transporte previsto de cada integrante. Pulsa Publicar plan individual. El importe previsto es una referencia."],
+      ["Revisa el transporte solicitado", "En Cuentas de cobro → Transporte y otros viáticos, Dirección designa a los encargados de aprobar. Solo un encargado distinto del solicitante puede decidir. Comprueba la visita vigente y el tope autorizado. Si cambió el horario, el punto o el equipo, revisa las autorizaciones de nuevo."],
       ["Revisa evidencias", "Consulta los paquetes o soportes del servicio por consecutivo y responsable. Comprueba que correspondan al trabajo realizado y registra observaciones de corrección cuando haga falta."],
       ["Revisa la cuenta de cobro", "Abre la cuenta radicada, comprueba actividades, período, horas, importes y soportes. Aprueba o devuelve con explicación. Registra el pago con su referencia cuando se haya realizado."],
     ],
@@ -305,6 +321,7 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
       ["Identifica el servicio", "Abre la orden logística por consecutivo. Comprueba cliente, dirección, fecha, responsable y necesidades provenientes de la propuesta."],
       ["Revisa transporte e insumos", "Selecciona la zona o condición de transporte aplicable. Confirma cantidades de materiales y existencias disponibles. Comprueba precios y costos con la autorización que corresponda."],
       ["Prepara y entrega", "Organiza los materiales de la actividad, registra el despacho y su responsable. Conserva las observaciones necesarias para recepción y devolución."],
+      ["Identifica el artículo por QR", "En el inventario, usa Etiqueta QR para descargar el código del artículo. Con Leer foto de QR carga una imagen y comprueba el artículo filtrado antes de registrar el movimiento."],
       ["Registra custodia de equipos", "Comprueba disponibilidad y estado de equipos tecnológicos. Registra quién recibe, cantidad, estado de entrega y devolución. Atiende incidencias y mantenimiento antes de otra asignación."],
       ["Cierra el movimiento", "Confirma devoluciones, estado físico y diferencias de inventario. Relaciona sus soportes y revisa el estado final de la orden."],
     ],
@@ -342,10 +359,12 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
     introduction: "El responsable de pruebas debe indicar el entorno y las cuentas que se utilizarán. Registra el proyecto o consecutivo y el resultado de cada paso para poder reproducir un error.",
     steps: [
       ["Comprueba los perfiles", "Entra con las cuentas preparadas de Dirección, Operaciones, Técnica y consultor. Revisa módulos disponibles, director del proyecto y ficha del consultor. Confirma la configuración del entorno y qué operaciones externas se van a probar."],
+      ["Prueba la ayuda", "Abre el chat con cada perfil y usa una tarjeta de Ayuda rápida. Comprueba que los resultados estén permitidos y que las respuestas automáticas no consuman cupo."],
       ["Prueba la entrada", "Crea o recibe una cotización técnica aprobada. Revisa datos de origen. En otro expediente prueba una entrada por orden ARL y relaciona una segunda orden. Confirma que ambos aparecen por su búsqueda y filtros."],
+      ["Prueba la cuadrícula", "Desde Ir a cuadro revisa el resumen, las órdenes y el presupuesto. Crea un módulo de prueba, guarda el cálculo y vuelve a abrirlo. Usa Archivo para descargar el proyecto y confirma los valores."],
       ["Prueba la planificación", "Diligencia el 009, distribuye meses, registra oferta y diagnóstico y crea actividades del PDT. Asigna horas y un precio escrito manualmente. Intenta superar un tope para comprobar el mensaje y corrige el valor antes de guardar."],
       ["Prueba el trabajo de campo", "Desde la app Flutter de calendario y la cuenta del consultor abre la visita creada en SIGGY. Compara horario, ubicación y proyecto. Registra ejecución parcial y comprueba que se pueda revisar en SIGGY. Completa el acta y adjunta evidencia. Devuelve una versión con el director, corrígela y apruébala. Prueba también un semanal con varias visitas."],
-      ["Prueba informes y respuesta", "Abre un corte con varias personas, presenta sus aportes desde sus cuentas y aprueba con el director. Descarga HTML, Excel y Word. Prueba el enlace externo y sus adjuntos con el destinatario preparado para pruebas."],
+      ["Prueba informes y respuesta", "Abre un corte con varias personas, presenta sus aportes desde sus cuentas y aprueba con el director. Descarga el informe en HTML, XLSX y DOCX. Prueba el enlace externo y sus adjuntos con el destinatario preparado para pruebas."],
       ["Prueba conciliación y cierre", "Registra los movimientos de prueba, revisa deudas por persona, saldo mensual y acumulado. Comprueba una reasignación y una cancelación con historial. Resuelve pendientes y cierra con nota del director."],
       ["Registra cada incidencia", "Anota perfil, expediente, paso, valor ingresado, resultado esperado, resultado observado y mensaje mostrado. Para un fallo compartido comprueba también la versión guardada y el estado de conexión."],
     ],
@@ -353,3 +372,102 @@ export const TUTORIAL_CHAPTERS: TutorialChapter[] = [
     help: "Los formatos externos SURA, Colmena, tipos A/B y AT28 se pueden adjuntar y clasificar. La generación propia de esos documentos requiere sus plantillas. La revisión del entorno debe confirmar servidor, correo y dispositivos antes de comprobar esas integraciones.",
   },
 ];
+
+function assistantGuide(role: AppRole): TutorialChapter {
+  const local = role === "facilitador_externo";
+  return {
+    cards: assistantHelp(availableAreas(role),localDay()),
+    id: "asistente", title: "Asistente personal y ayuda rápida", audience: "Todos los perfiles",
+    introduction: "Abre la burbuja de chat de la esquina inferior derecha. Las sugerencias usan tu perfil, el área actual y los pendientes que puedes consultar.",
+    steps: [
+      ["Elige por dónde empezar", "Escribe «¿Qué hago hoy?» o «Mis pendientes». Pulsa una recomendación para revisar los registros en Mi centro. Si ves Vista parcial, comprueba qué fuentes faltan antes de sacar conclusiones."],
+      ["Despliega una tarjeta", "En Ayuda rápida pulsa una pregunta. Usa Más respuestas para ver el resto. Cuando aparezca Ver registros, púlsalo para abrir la lista filtrada. Estas tarjetas y las Consultas directas son ilimitadas."],
+      ["Ajusta tus recomendaciones", "En Mis preferencias selecciona el área que quieres priorizar. Mi frase resume esa prioridad y el área que más utilizas. Solo esa frase viaja entre dispositivos de la misma cuenta y perfil. Puedes pausar el aprendizaje o borrar los hábitos sin perder tu prioridad."],
+      local
+        ? ["Consulta sin gastar IA", "Tu perfil usa ayuda automática ilimitada. Prueba «¿Qué tengo mañana?» o «¿Cómo corrijo una cuenta?». Abre el registro para confirmar sus datos."]
+        : ["Consulta el cupo de IA", `Tienes ${ASSISTANT_LIMIT} consultas libres con IA al día por cuenta, entre todos tus dispositivos. Mira el contador bajo la pregunta. El cupo se renueva a medianoche en Cartagena. Después del límite siguen disponibles las respuestas automáticas. El cupo del chat es independiente de las herramientas de otros módulos.`],
+      ...(local ? [] : [["Protege la información", "Usa una pregunta breve, por ejemplo «¿Qué actividades hay mañana en Mamonal?». Gemini recibe la consulta libre, la fecha, las áreas permitidas y tu frase. Evita datos sensibles. Una consulta reservada cuenta aunque falle el proveedor."] as [string,string]]),
+    ],
+    verification: "Al abrir una recomendación, los filtros de Mi centro corresponden a tu consulta. Las tarjetas de ayuda funcionan sin consumir IA.",
+    help: "Si tu frase cambió en otro dispositivo, abre Mis preferencias y compara las versiones antes de elegir cuál conservar. Si no hay conexión, reintenta cuando se restablezca.",
+  };
+}
+
+const extraChapters: TutorialChapter[] = [
+  {
+    id: "centro", title: "Mi centro, pendientes y reglas", audience: "Todos los perfiles",
+    introduction: "Mi centro reúne los registros de las áreas que tienes autorizadas. Puedes encontrar una actividad, revisar sus avisos y abrir el módulo de origen.",
+    steps: [
+      ["Abre Mi centro", "Pulsa Mi centro o usa Ctrl + Mayús + K. En el chat también puedes pulsar Mi centro. Con Ctrl + K abres la búsqueda general de SIGGY."],
+      ["Encuentra el registro", "En Registros elige el área y filtra por fecha, estado o texto. Usa Con pendientes para revisar incidencias. Selecciona una fila y comprueba los datos de origen."],
+      ["Organiza lo que consultas", "Marca con la estrella los registros que revisas a menudo. Guarda una vista si repites la misma combinación de filtros. En Reglas configura los avisos disponibles para tu perfil."],
+      ["Consulta la jornada", "En Mapa del día elige fecha y consulta las visitas. Si falta una ubicación, verifica el punto en la agenda antes de organizar el traslado."],
+    ],
+    verification: "Puedes volver a Registros, limpiar los filtros y encontrar la actividad correcta.",
+    help: "Los favoritos, vistas y reglas se guardan para tu cuenta y perfil en este navegador. Ante una vista parcial, pulsa Actualizar fuentes.",
+  },
+  {
+    id: "transporte", title: "Transporte y costos de personal", module: "COTIZADOR_TRI_PANEL", audience: "Responsables de cotización y revisión económica",
+    introduction: "Aprovecha la ubicación, la duración del servicio y las cantidades de la cotización. Los valores pendientes requieren revisión antes de confirmar el presupuesto.",
+    steps: [
+      ["Marca salida y llegada", "En Ubicación y transporte revisa el destino de la actividad. Busca el punto de salida o márcalo en el mapa. Confirma ambos puntos. Si la llegada ya está agendada, se modifica desde el calendario."],
+      ["Comprueba el estimado", "Marca Incluir regreso si corresponde. Revisa el precio de cada tramo y su fuente. En Ajustes comprueba vehículos, días y cargos adicionales. Una estimación de ruta no garantiza el precio del viaje."],
+      ["Lleva el transporte al presupuesto", "Pulsa Añadir al presupuesto o Actualizar presupuesto. Si hay varias partidas, elige en Ajustes la que corresponde para evitar duplicados."],
+      ["Revisa el personal", "En Presupuesto comprueba el número de facilitadores, el tiempo de cada uno y la tarifa por hora. Revisa los minutos de la actividad. Usa Completar para corregir datos pendientes y pulsa Confirmar costo cuando corresponda."],
+      ["Confirma el presupuesto", "Con el perfil autorizado revisa personal, transporte, demás costos directos, margen e impuestos. Si cambias los datos vuelve a revisar el total y pulsa Confirmar presupuesto."],
+    ],
+    verification: "El estimado está incluido una sola vez y la cantidad de personas, horas y tarifas coincide con el servicio.",
+    help: "Si no hay estimado, confirma que los puntos sean distintos. Revisa los avisos del mapa y los datos pendientes de la partida.",
+  },
+  {
+    id: "editor", title: "Editar, importar y exportar propuestas", module: "COTIZADOR_TRI_PANEL", audience: "Personas que preparan propuestas",
+    introduction: "En Diseño del documento trabaja sobre la misma cotización. Elige la herramienta según lo que quieras modificar.",
+    steps: [
+      ["Recorre el documento", "La rueda desplaza las páginas. Al llegar al principio o al final continúa por el cotizador. Ampliar editor deja el fondo fijo. Usa el zoom para revisar el detalle."],
+      ["Compón las páginas", "Selecciona un elemento para moverlo o ajustar su tamaño. Haz doble clic para editar texto. Usa + Texto, + Imagen o + Página para agregar contenido. En Páginas y Diseño y tablas ajusta la presentación."],
+      ["Prepara el contenido", "Abre Importar para incorporar material. En Creatividad con IA indica el objetivo y revisa las sugerencias. Usa Referencias para comprobar el origen y los permisos de las imágenes."],
+      ["Reutiliza fotos", "En Referencias abre Mis fotos. El álbum queda en tu perfil en este navegador. Inserta una copia en la propuesta solo si tienes permiso."],
+      ["Revisa y descarga", "Usa Revisión en equipo para consultar comentarios. Abre Revisar y exportar, comprueba el contenido de cada página y descarga el formato necesario. Verifica el resultado antes de enviarlo."],
+    ],
+    verification: "La propuesta mantiene los datos del servicio y el documento descargado refleja los cambios.",
+    help: "Si no puedes modificar un dato calculado, vuelve a la configuración del servicio. Usa Deshacer para revertir la última edición mientras sigues en el editor.",
+  },
+  {
+    id: "hoja", title: "Línea B · Trabajar en la cuadrícula", module: "TECNICA_CONSULTORIA_SST", audience: "Coordinación técnica, Operaciones y Dirección",
+    introduction: "En Planeación por cliente selecciona la empresa usuaria y el servicio. La barra reúne las acciones de la hoja en una sola fila en escritorio.",
+    steps: [
+      ["Revisa el resumen", "Comprueba el recurso, el importe comprometido, la disponibilidad o proyección del mes y las horas. Ver detalle despliega pagos, reserva, saldo y horas libres."],
+      ["Ve al cuadro que necesitas", "En Ir a cuadro elige la tabla. En Vista puedes cambiar el espaciado, ajustar a pantalla o mostrar una columna. Usa los botones de zoom para acercar, alejar o restablecer el tamaño."],
+      ["Gestiona el proyecto", "Proyecto reúne el resumen, el plan 003 / 011, las órdenes, el control 009 y la facturación y cierre. En Seguimiento encontrarás Equipo y agenda, Ejecución, Actas y soportes, riesgos, informes e historial."],
+      ["Personaliza la hoja", "Pulsa Organizar para mover y redimensionar cuadros. Termina con Listo. Usa + Cuadro para añadir una nota o crear un módulo personalizado. La distribución y las notas son personales en este navegador."],
+      ["Usa Plantillas", "En la barra de la hoja elige Plantillas. Selecciona una tabla, revisa sus fórmulas y pulsa Añadir al proyecto. También puedes guardar la estructura de módulos confirmados y pedir una tabla al asistente."],
+      ["Usa las herramientas", "Herramientas incluye Recorrido guiado, Automatizaciones IA, Análisis y Gantt e Historial de hoy. El recorrido te lleva por los cuadros sin modificar el expediente."],
+    ],
+    verification: "Al cambiar de cuadro sigues en la misma empresa y servicio. Revisa el mes y la orden antes de editar valores.",
+    help: "Usa Vista → Mapa y vistas o Ctrl + Mayús + F para encontrar un cuadro. Si estás en enfoque, sal con Esc.",
+  },
+  {
+    id: "modulos", title: "Línea B · Hojas de cálculo y automatizaciones", module: "TECNICA_CONSULTORIA_SST", audience: "Personas que editan proyectos técnicos",
+    introduction: "Añade una tabla propia al proyecto o importa una hoja de cálculo. Conserva el archivo original hasta verificar el resultado.",
+    steps: [
+      ["Importa una hoja de Excel", "En Archivo → Importar hoja elige el libro y las hojas que necesitas. Revisa encabezados y rangos en Ajustar filas y columnas. Importa como cuadros nuevos y comprueba los datos."],
+      ["Crea un módulo", "En + Cuadro → Crear módulo personalizado indica el nombre y la finalidad. Define columnas, tipos y fórmulas. Guarda y comprueba el resultado antes de usarlo como referencia."],
+      ["Haz un cálculo", "Selecciona la celda, revisa su nombre y elige las operaciones disponibles. Si arrastras una celda a otra, comprueba el origen, destino y la operación antes de confirmar. Con Calcular con IA revisa siempre la fórmula propuesta."],
+      ["Configura avisos", "En Herramientas → Automatizaciones IA define una condición y el resultado esperado. Revisa la vista previa antes de guardar. Las reglas usan los datos guardados del proyecto."],
+      ["Descarga o recupera cambios", "En Archivo → Descargar proyecto (.xlsx) revisa los cuadros guardados a los que tienes acceso. Si borraste algo por error, busca el cambio en Herramientas → Historial de hoy antes de que termine el día en Cartagena."],
+    ],
+    verification: "Al reabrir el proyecto, comprueba que los valores y las fórmulas guardadas coincidan con lo previsto.",
+    help: "Si hay un conflicto, compara la versión guardada y tus cambios antes de continuar. El historial del día se conserva en el navegador de tu perfil.",
+  },
+];
+
+export function tutorialChapters(role: AppRole): TutorialChapter[] {
+  const after:Record<string,TutorialChapter[]> = {
+    inicio:[assistantGuide(role),extraChapters[0]],
+    cotizar:[extraChapters[1],extraChapters[2]],
+    "entrada-tecnica":[extraChapters[3],extraChapters[4]],
+  };
+  const catalog = baseChapters.find(c=>c.id==="catalogo-ludico")!;
+  after.lotes = [catalog];
+  return baseChapters.filter(c=>c!==catalog).flatMap(guide=>[guide,...(after[guide.id]??[])]);
+}

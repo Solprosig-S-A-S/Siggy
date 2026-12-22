@@ -1,3 +1,4 @@
+import { WorkspaceIcon } from "./WorkspaceIcon";
 import React, { useMemo, useState } from "react";
 import { canAccessModule, type AppRole } from "../../supabase/functions/_shared/accessControl.ts";
 import type { ActiveModule } from "../lib/moduleNavigation";
@@ -165,19 +166,12 @@ export const OperationalAlertsPopover: React.FC<OperationalAlertsPopoverProps> =
       <button
         type="button"
         className="action-btn-outline"
-        style={{
-          fontSize: 12,
-          padding: "5px 10px",
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 6,
-          whiteSpace: "nowrap",
-        }}
+        title="Pendientes operativos"
         aria-expanded={open}
         aria-label={`Pendientes operativos (${alerts.length})`}
         onClick={() => setOpen((v) => !v)}
       >
-        <span>Pendientes</span>
+        <WorkspaceIcon name="bell" /><span className="command-label">Pendientes</span>
         {alerts.length > 0 && (
           <span
             style={{
@@ -220,7 +214,7 @@ export const OperationalAlertsPopover: React.FC<OperationalAlertsPopoverProps> =
           >
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingBottom: 6, borderBottom: "1px solid var(--border-hairline, #e2e8f0)" }}>
               <strong style={{ fontSize: 13 }}>Alertas y pendientes operativos</strong>
-              <button type="button" className="action-btn-outline" style={{ fontSize: 11, padding: "2px 7px" }} onClick={() => setOpen(false)}>
+              <button type="button" className="action-btn-outline" onClick={() => setOpen(false)}>
                 Cerrar
               </button>
             </div>

@@ -39,10 +39,13 @@ async function intent(text:string, local:boolean):Promise<Advice|TechnicalModule
   throw new Error("Prueba con «tabla semanal», «revisar pagos», «tarifa máxima» o «distribuir horas». Para otros cálculos selecciona celdas.");
 }
 
-export function WorkbookAssistant({data,finance,locked,save,close,ceiling,available,remaining,month,distribute}:{
+export function WorkbookAssistant({data,finance,locked,save,close,ceiling,available,remaining,month,distribute,create}:{
+  create:()=>void;
   data:TechnicalWorkspace;finance:boolean;locked:boolean;save:(command:TechnicalCommand)=>Promise<boolean>;
   close:()=>void;ceiling:number|null;available:number|null;remaining:number|null;month:string;distribute:()=>void;
 }) {
+  const [section,show]=useState<"bank"|"advice"|"assistant">("bank");
+  const [query,search]=useState("");
   const models=data.projectData?.modules ?? [];
   const library=useSheetPreferences<{items:Template[]}>("templates",{items:[]},{
     items:items=>Array.isArray(items) && items.every(item=>item && typeof item.name==="string" && Array.isArray(item.tables)),
@@ -117,6 +120,15 @@ export function WorkbookAssistant({data,finance,locked,save,close,ceiling,availa
   const rate=validHours && available!=null ? Math.max(0,Math.min(Math.floor(available/proposedHours),ceiling??Infinity)) : null;
   return <SheetDialog title="Plantillas y asistente" wide busy={pending} onDismiss={close} showError>
     <div className="sheet-toolbox">
+      <div className="pm-bar pm-bank-nav" role="group" aria-label="Herramientas de plantillas">
+        {([["bank","Plantillas"],["advice","Revisar proyecto"],["assistant","Pedir al asistente"]] as const).map(([id,label])=>
+          <button type="button" key={id} aria-pressed={section===id} disabled={pending} onClick={()=>{
+            if(section===id)return;
+            if(preview.length&&!confirm("¿Dejar la vista previa sin añadirla al proyecto?"))return;
+            show(id);stage([]);recommend(undefined);warn("");
+          }}>{label}</button>)}
+      </div>
+      {section==="assistant"&&<>
       <strong>¿Qué quieres preparar?</strong>
       <div className="pm-bar">
         <input aria-label="Instrucción para la hoja" maxLength={800} value={prompt} disabled={pending}
@@ -125,12 +137,12 @@ export function WorkbookAssistant({data,finance,locked,save,close,ceiling,availa
         <button type="button" disabled={pending} onClick={propose}>{local?"Proponer localmente":"Proponer con IA"}</button>
       </div>
       <small>{local?"Ayuda local sin conexión a Gemini.":"Se enviará a Gemini solo tu instrucción. Omite nombres y datos sensibles."} Los importes se calculan en la hoja.</small>
-      <div className="pm-range-options">
-        {presets.map((label,i)=><button type="button" key={label} disabled={pending} onClick={()=>preset(i)}>{label}</button>)}
+      </>}
+      {section==="advice"&&<div className="pm-range-options">
         <button type="button" onClick={()=>{recommend("revisar");stage([]);}}>Revisar pagos y duplicados</button>
         <button type="button" onClick={()=>{recommend("tarifa");stage([]);}}>Calcular tarifa máxima</button>
         <button type="button" onClick={()=>{recommend("repartir");stage([]);}}>Distribuir horas</button>
-      </div>
+      </div>}
       {advice==="revisar" && <div className="pm-impact"><strong>Revisión del proyecto · {records.length} movimientos vigentes</strong>
         {alerts.length?alerts.map((a,i)=><p key={i}>{a}</p>):<p>Sin coincidencias ni diferencias detectadas en los registros visibles.</p>}
         <small>Verifica los soportes antes de corregir un movimiento.</small></div>}
@@ -143,6 +155,18 @@ export function WorkbookAssistant({data,finance,locked,save,close,ceiling,availa
         <p>Elige consultores y sus tarifas en las filas. En «Repartir horas» revisa el costo antes de aplicar.</p>
         <button type="button" disabled={locked} onClick={distribute}>Preparar distribución de {month}</button>
       </div>}
+      {section==="bank"&&!preview.length&&<>
+        <div><strong>Elige una tabla para tu proyecto</strong>
+          <p>Revisa las columnas y los cálculos antes de añadirla. Puedes cambiar su nombre.</p></div>
+        <div className="pm-range-options pm-bank-cards">
+          {presets.map((label,i)=><button type="button" key={label} onClick={()=>preset(i)}>
+            <strong>{label}</strong><small>{["Actividades, responsables y costo por horas","Órdenes, fechas, tarifas y cumplimiento","Horas y costos de cada semana"][i]}</small>
+          </button>)}
+          <button type="button" disabled={locked} onClick={create}><strong>+ Tabla en blanco</strong><small>Define tus columnas y fórmulas</small></button>
+        </div>
+        <strong>Mis plantillas · {templates.length}</strong>
+        {templates.length>3&&<input type="search" aria-label="Buscar plantillas" placeholder="Buscar por nombre" value={query} onChange={e=>search(e.target.value)}/>}
+        {!templates.length&&<small>Guarda la estructura de tus módulos para reutilizarla en otros proyectos.</small>}
       <details><summary>Guardar como plantilla personal</summary>
         <p>Se guardan títulos, columnas, opciones y fórmulas de los módulos confirmados. Revisa que los nombres y fórmulas sean reutilizables. Se excluyen los valores, notas y descripciones del cliente.</p>
         <div className="pm-bar">
@@ -155,13 +179,15 @@ export function WorkbookAssistant({data,finance,locked,save,close,ceiling,availa
           <button type="button" disabled={!pick.length || !name.trim()} onClick={saveTemplate}>Guardar plantilla</button>
         </div>
       </details>
-      {templates.map(t=><div key={t.name} className="pm-bar">
+      {templates.filter(t=>templates.length<=3||t.name.toLowerCase().includes(query.trim().toLowerCase())).map(t=><div key={t.name} className="pm-bar">
         <button type="button" onClick={()=>prepare(t.tables)}>Usar plantilla · {t.name}</button>
         <button type="button" aria-label={"Eliminar plantilla "+t.name} onClick={()=>{
           if(window.confirm("¿Eliminar esta plantilla personal?"))library.update({items:templates.filter(x=>x!==t)});
         }}>Eliminar</button>
       </div>)}
+      </>}
       {preview.length>0 && <div className="pm-impact pm-template-preview">
+        <button type="button" disabled={pending} onClick={()=>stage([])}>← Volver a elegir</button>
         <strong>Vista previa · Módulos auxiliares sin registros del cliente</strong>
         {preview.map(m=><div key={m.id}>
           <label>Nombre del módulo nuevo<input value={m.title} maxLength={100}

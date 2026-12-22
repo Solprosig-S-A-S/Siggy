@@ -1,3 +1,7 @@
+import { ExperienceStages } from "./ExperienceStages";
+import { buildStages, reviewCandidate, type Stage } from "../services/experienceDesign";
+import { scanPayloadForMonetaryLeakage } from "../../supabase/functions/_shared/proposalGuard";
+import type { CotizacionGuardadaRecord } from "../types/enterprise";
 import { SavedInput } from "./SavedOptions";
 // ========================================================================================
 // LÍNEA MISIONAL A: ESTUDIO PEDAGÓGICO Y VECTORIZADOR RAG DE DINÁMICAS LÚDICAS (LÍNEA LÚDICA VIVENCIAL)
@@ -34,6 +38,7 @@ interface LineaLudicaStudioProps {
   actorName?: string | null;
   requestQuote?: string | null;
   visibleQuoteCodes?: readonly string[];
+  getFieldBudget?: (quoteId: string) => import("../services/quoteBudget").QuoteBudget | null;
   focusActivityId?: string | null;
   logisticsOrders?: ReadonlyArray<Pick<OrdenLogisticaRecord, "cotizacion_codigo" | "estado_logistica">>;
   onOpenQuote?: (code: string) => void;
@@ -41,6 +46,7 @@ interface LineaLudicaStudioProps {
   onPlanAcceptedQuote?: (quoteId: string) => void;
   onRequestBodega?: (event: LudicaCalendarEvent) => void;
   catalogoDinamicas: DinamicaRagItem[];
+  quotes?: CotizacionGuardadaRecord[];
   facilitadores?: FacilitadorConPila[];
   insumos?: InsumoHomologado[];
   onAddDinamica: (
@@ -51,12 +57,14 @@ interface LineaLudicaStudioProps {
 
 export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
   catalogoDinamicas,
+  quotes = [],
   facilitadores = [],
   onAddDinamica,
   onSelectForCotizador,
   currentRole = "ludica_vivencial",
   actorName,
   requestQuote,
+  getFieldBudget,
   visibleQuoteCodes,
   focusActivityId,
   logisticsOrders,
@@ -80,6 +88,24 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
   const [tarifaHoraParticular, setTarifaHoraParticular] = useState<string>("");
   const [descripcion, setDescripcion] = useState("");
   const [objetivo, setObjetivo] = useState("");
+  const [stages,setStages]=useState<Stage[]>([]);
+  const [source,setSource]=useState("");
+  const [reviewed,setReviewed]=useState(false);
+  const [photos,setPhotos]=useState("");
+  const candidates=quotes.filter(q=>q.linea_operativa==="LUDICA_VIVENCIAL" &&
+    ["APROBADO_LIDER","DESPACHADO","EJECUTADO_AUDITADO"].includes(q.estado));
+  function chooseQuote(id:string){
+    const quote=candidates.find(q=>q.id===id);
+    const candidate=quote&&reviewCandidate(quote);
+    if(id&&!candidate)return;
+    if((titulo||objetivo||descripcion||photos||stages.length||tarifaHoraSura||tarifaHoraParticular) &&
+        !confirm("¿Reemplazar los datos sin guardar de esta ficha?"))return;
+    setFeedbackMsg(null);setSource(id);setReviewed(false);
+    setTitulo(candidate?.title??"");setObjetivo(candidate?.objective??"");setDescripcion(candidate?.method??"");
+    setTematica(candidate?.topic??"");setEspacio(quote?.espacio??"ABIERTO");
+    setDuracionMin(quote?Math.round(quote.duracion_horas*60):120);
+    setStages(candidate?.stages??[]);setPhotos("");setTarifaHoraSura("");setTarifaHoraParticular("");
+  }
   const [isVectorizing, setIsVectorizing] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [searchCatalogo, setSearchCatalogo] = useState("");
@@ -129,6 +155,19 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
 
     setIsVectorizing(true);
     try {
+      if(source&&(!reviewed||!candidates.some(q=>q.id===source)))throw Error("Revisa la referencia y confirma que se puede compartir.");
+      const timeline=buildStages(stages,duracionMin);
+      const urls=[...new Set(photos.split(/\r?\n/).map(url=>url.trim()).filter(Boolean))];
+      for(const url of urls){
+        const link=URL.canParse(url)?new URL(url):null;
+        if(!link||link.protocol!=="https:"||link.username||link.password||link.search||link.hash)
+          throw Error("Usa enlaces HTTPS directos sin credenciales ni parámetros, uno por línea.");
+      }
+      if(!scanPayloadForMonetaryLeakage({titulo,tematica,objetivo,descripcion,timeline:JSON.stringify(timeline)}).passed)
+        throw Error("Retira los importes del contenido pedagógico y usa los campos de tarifas.");
+      if(titulo.trim().length<5||titulo.trim().length>200||tematica.trim().length<4||tematica.trim().length>100||
+        objetivo.trim().length<15||descripcion.trim().length<20)
+        throw Error("Revisa el título (5 a 200 caracteres), tema (4 a 100), objetivo (mínimo 15) y metodología (mínimo 20).");
       const constraintError =
         lengthError(titulo, FIELD_LIMITS.title, "Título") ||
         lengthError(objetivo, FIELD_LIMITS.notes, "Objetivo") ||
@@ -186,8 +225,8 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
         descripcion_metodologica: cleanDesc,
         materiales_incluidos: [],
         insumos_skus: [],
-        fotos_referencia_urls: [],
-        fases_cronograma: [],
+        fotos_referencia_urls: urls,
+        fases_cronograma: timeline,
         requerimientos_empresa: [],
         tematica_sst: tematica,
         duracion_minutos: duracionMin,
@@ -201,6 +240,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
       };
 
       const saved = await onAddDinamica(nuevaDinamica);
+      setStages([]);setPhotos("");setSource("");setReviewed(false);
       setTitulo("");
       setDescripcion("");
       setObjetivo("");
@@ -250,6 +290,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
           actorName={actorName}
           requestQuote={requestQuote}
           visibleQuoteCodes={visibleQuoteCodes}
+          getFieldBudget={getFieldBudget}
           focusActivityId={focusActivityId}
           logisticsOrders={logisticsOrders}
           onOpenQuote={onOpenQuote}
@@ -270,7 +311,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
             <div className="panel-header">
               <div>
                 <span className="panel-step-badge">CATÁLOGO · LÍNEA A</span>
-                <h2 style={{ fontSize: 16, marginTop: 4 }}>
+                <h2 style={{ marginTop: 4 }}>
                   Banco de experiencias
                 </h2>
               </div>
@@ -343,11 +384,6 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
                       onClick={() =>
                         setPaginaCatalogo((p) => Math.max(1, p - 1))
                       }
-                      style={{
-                        minHeight: 32,
-                        padding: "4px 10px",
-                        fontSize: 11.5,
-                      }}
                     >
                       Anterior
                     </button>
@@ -368,11 +404,6 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
                       onClick={() =>
                         setPaginaCatalogo((p) => Math.min(totalTandas, p + 1))
                       }
-                      style={{
-                        minHeight: 32,
-                        padding: "4px 10px",
-                        fontSize: 11.5,
-                      }}
                     >
                       Siguiente
                     </button>
@@ -444,6 +475,12 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
                       <strong>Objetivo:</strong> {din.objetivo_pedagogico}
                     </p>
 
+                    {!!din.fases_cronograma?.length&&<details>
+                      <summary>Ver cronograma · {din.fases_cronograma.length} pasos</summary>
+                      {din.fases_cronograma.map((p,index)=><p key={index} style={{whiteSpace:"pre-line"}}>
+                        <strong>{p.minuto_inicio}–{p.minuto_fin} min · {p.fase}</strong><br/>{p.objetivo_momento}<br/>{p.descripcion_vivencial}
+                      </p>)}
+                    </details>}
                     <div className="service-catalog-footer">
                       <span
                         style={{ fontSize: 11.5, color: "var(--ink-muted)" }}
@@ -455,7 +492,6 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
                       <button
                         type="button"
                         className="action-btn-outline"
-                        style={{ fontSize: 11.5, padding: "4px 10px" }}
                         onClick={() => onSelectForCotizador(din)}
                       >
                         Cargar en Cotizador
@@ -497,11 +533,6 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
                       onClick={() =>
                         setPaginaCatalogo((p) => Math.max(1, p - 1))
                       }
-                      style={{
-                        minHeight: 34,
-                        padding: "4px 12px",
-                        fontSize: 12,
-                      }}
                     >
                       ← Tanda anterior
                     </button>
@@ -512,11 +543,6 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
                       onClick={() =>
                         setPaginaCatalogo((p) => Math.min(totalTandas, p + 1))
                       }
-                      style={{
-                        minHeight: 34,
-                        padding: "4px 12px",
-                        fontSize: 12,
-                      }}
                     >
                       Siguiente tanda →
                     </button>
@@ -532,7 +558,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
               <div className="panel-header">
                 <div>
                   <span className="panel-step-badge">NUEVA EXPERIENCIA</span>
-                  <h2 style={{ fontSize: 16, marginTop: 4 }}>
+                  <h2 style={{ marginTop: 4 }}>
                     Crea una dinámica
                   </h2>
                 </div>
@@ -541,8 +567,19 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
               <div className="panel-body">
                 <form
                   onSubmit={handleCrearEIndexarDinamica}
+                  onChangeCapture={()=>{if(reviewed)setReviewed(false);}}
                   style={{ display: "flex", flexDirection: "column", gap: 14 }}
                 >
+                  <fieldset disabled={isVectorizing} style={{display:"contents"}}>
+                  {!!candidates.length&&<div className="experience-builder">
+                    <label>Empezar con una propuesta aprobada
+                      <select value={source} disabled={isVectorizing} onChange={e=>chooseQuote(e.target.value)}>
+                        <option value="">Crear desde cero</option>
+                        {candidates.map(q=><option key={q.id} value={q.id}>{q.codigo_consecutivo} · {q.tematica}</option>)}
+                      </select>
+                    </label>
+                    {source&&<small>Revisa la copia y elimina cualquier dato del cliente. Solo se incorpora al banco al guardar la experiencia.</small>}
+                  </div>}
                   <div className="field-group">
                     <label className="field-label">
                       Título de la Dinámica Vivencial
@@ -677,6 +714,18 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
                     </small>
                   </div>
 
+                  <ExperienceStages stages={stages} duration={duracionMin} update={rows=>{setStages(rows);setReviewed(false);}}/>
+                  <details className="experience-builder">
+                    <summary>Fotos compartidas del banco</summary>
+                    <label>Enlaces a imágenes autorizadas
+                      <textarea rows={3} value={photos} onChange={e=>setPhotos(e.target.value)} placeholder="Un enlace HTTPS directo por línea"/>
+                    </label>
+                    <small>Usa fotos sin datos privados, con permiso de publicación. El servidor debe admitir la descarga desde SIGGY.</small>
+                  </details>
+                  {!!source&&<div className="experience-builder"><label className="experience-check">
+                    <input type="checkbox" required checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>
+                    Revisé el contenido y puedo compartirlo sin datos del cliente.
+                  </label></div>}
                   {feedbackMsg && (
                     <div
                       className="surface-card"
@@ -702,6 +751,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
                       ? "Guardando experiencia…"
                       : "Guardar experiencia"}
                   </button>
+                  </fieldset>
                 </form>
               </div>
             </section>

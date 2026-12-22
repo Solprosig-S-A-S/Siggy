@@ -49,7 +49,7 @@ export function QuoteVersionHistory({ quote, disabled, onOpen, onDeleteDraft }: 
     }
   };
 
-  return <div className="quote-budget-actions">
+  return <div className="quote-budget-actions quote-version-history">
     <button type="button" className="action-btn-outline" aria-expanded={expanded}
       disabled={disabled || pending} onClick={() => {
         setExpanded(!expanded);

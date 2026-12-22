@@ -235,10 +235,10 @@ export const PortalFacilitadorExterno: React.FC<
   return (
     <div className="module-container">
       <nav className="module-subnav" aria-label="Secciones del Portal del Facilitador">
-        {technicalProjects&&<button type="button" className={`module-subnav-btn ${portalSubTab==="TECHNICAL_PROJECTS"?"active":""}`} onClick={()=>setPortalSubTab("TECHNICAL_PROJECTS")}>Mis proyectos técnicos</button>}
+        {technicalProjects&&<button type="button" className="module-subnav-btn" aria-pressed={portalSubTab === "TECHNICAL_PROJECTS"} onClick={()=>setPortalSubTab("TECHNICAL_PROJECTS")}>Mis proyectos técnicos</button>}
         <button
           type="button"
-          className={`module-subnav-btn ${portalSubTab === "PILA_EVIDENCIAS" ? "active" : ""}`}
+          className="module-subnav-btn" aria-pressed={portalSubTab === "PILA_EVIDENCIAS"}
           onClick={() => setPortalSubTab("PILA_EVIDENCIAS")}
         >
           <span>01 · Seguridad Social PILA y Evidencias</span>
@@ -246,14 +246,14 @@ export const PortalFacilitadorExterno: React.FC<
         </button>
         <button
           type="button"
-          className={`module-subnav-btn ${portalSubTab === "CUENTAS_COBRO" ? "active" : ""}`}
+          className="module-subnav-btn" aria-pressed={portalSubTab === "CUENTAS_COBRO"}
           onClick={() => setPortalSubTab("CUENTAS_COBRO")}
         >
           <span>02 · Mis Cuentas de Cobro y Liquidación</span>
         </button>
         <button
           type="button"
-          className={`module-subnav-btn ${portalSubTab === "CARRITO_BODEGA" ? "active" : ""}`}
+          className="module-subnav-btn" aria-pressed={portalSubTab === "CARRITO_BODEGA"}
           onClick={() => setPortalSubTab("CARRITO_BODEGA")}
         >
           <span>{lockedFacilitatorId !== undefined ? "03 · Materiales de mis actividades" : "03 · Bodega y pedidos"}</span>
@@ -286,7 +286,7 @@ export const PortalFacilitadorExterno: React.FC<
               <span className="panel-step-badge">
                 01 · SEGURIDAD SOCIAL
               </span>
-              <h2 style={{ fontSize: 16, marginTop: 4 }}>
+              <h2 style={{ marginTop: 4 }}>
                 Presenta tu planilla PILA
               </h2>
             </div>
@@ -394,7 +394,7 @@ export const PortalFacilitadorExterno: React.FC<
               <span className="panel-step-badge">
                 02 · CIERRE DEL SERVICIO
               </span>
-              <h2 style={{ fontSize: 16, marginTop: 4 }}>
+              <h2 style={{ marginTop: 4 }}>
                 Actas y evidencias
               </h2>
             </div>

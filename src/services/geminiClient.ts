@@ -7,14 +7,15 @@ export class GeminiRequestError extends Error {
   constructor(message: string, public readonly reason: "connection" | "quota" | "incomplete" | "request") { super(message); }
 }
 
-export async function requestGemini(input: { operation?: "generate" | "embed" | "budget-market"; marketLine?: string; marketTopic?: string; system?: string; parts?: GeminiPart[]; schema?: Record<string, unknown>; text?: string }, onProgress?: GeminiProgress): Promise<{ text?: string; model: string; vector?: number[] }> {
+export async function requestGemini(input: { operation?: "generate" | "embed" | "budget-market" | "assistant-search" | "assistant-status"; marketLine?: string; marketTopic?: string; system?: string; parts?: GeminiPart[]; schema?: Record<string, unknown>; text?: string }, onProgress?: GeminiProgress): Promise<{ text?: string; model: string; vector?: number[]; assistantRemaining?:number }> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), input.operation === "embed" ? 10000 : 95000);
   const slow = setTimeout(() => onProgress?.("Google todavía no ha devuelto el contenido. Esperando la respuesta; tu documento actual se conserva…"), 15000);
   try {
     onProgress?.("Solicitud enviada al servidor de Gemini. Esperando la respuesta de Google…");
     let response: Response;
-    if (import.meta.env?.DEV || import.meta.env?.MODE === "review") {
+    const assistant=input.operation==="assistant-search" || input.operation==="assistant-status";
+    if (!assistant && (import.meta.env?.DEV || import.meta.env?.MODE === "review")) {
       const { data } = await getSupabaseClient()?.auth.getSession() || { data: null };
       if (!data?.session?.access_token) throw new Error("Inicia sesión antes de utilizar Gemini.");
       response = await fetch("/api/gemini", { method: "POST", headers: { "Content-Type": "application/json", "x-siggy-session": data.session.access_token }, body: JSON.stringify(input), signal: controller.signal });
@@ -33,6 +34,8 @@ export async function requestGemini(input: { operation?: "generate" | "embed" | 
         : data?.code === "connection" || response.status === 504 ? "connection" : "request";
       throw new GeminiRequestError(data?.message || "El servidor de Gemini devolvió HTTP " + response.status + ".", reason);
     }
+    if (assistant && Number.isInteger(data?.assistantRemaining) && !data.text)
+      return { model:"local",assistantRemaining:data.assistantRemaining };
     if (!data?.model || (input.operation === "embed" ? !Array.isArray(data.vector) : !data.text)) throw new GeminiRequestError("El servidor de Gemini respondió sin contenido válido.", input.schema ? "incomplete" : "request");
     onProgress?.(`Respuesta recibida de ${data.model}. Validando el contenido…`);
     return data;

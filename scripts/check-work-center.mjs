@@ -6,6 +6,19 @@ const require=createRequire(new URL("../tmp/siggy-browser-test/package.json",imp
 const {chromium}=require("playwright-core");
 const bundle=await build({entryPoints:["tests/fixtures/work-center.jsx"],bundle:true,write:false,outdir:"tmp/verification/work",
   format:"iife",target:"es2022",platform:"browser",loader:{".svg":"dataurl",".png":"dataurl",".woff2":"dataurl"},external:["/fonts/*","/assets/*"],logLevel:"error",
+  plugins:[{name:"assistant",setup(b){
+    b.onResolve({filter:/services\/geminiClient$/},({importer})=>importer.endsWith("WorkCenter.tsx")?{path:"mock",namespace:"assistant"}:undefined);
+    b.onLoad({filter:/.*/,namespace:"assistant"},()=>({contents:`
+      window.searchCalls=0;
+      export async function requestGemini(input) {
+        if(input.operation==="assistant-status")return {assistantRemaining:5-window.searchCalls};
+        window.searchCalls++;
+        return {assistantRemaining:5-window.searchCalls,text:JSON.stringify({
+          compatible:true,area:"visit",from:"",to:"",query:"",issues:false
+        })};
+      }
+    `}));
+  }}],
   define:{"import.meta.env":JSON.stringify({DEV:true,MODE:"development",VITE_MAP_TILE_URL:"data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="}),"process.env.NODE_ENV":'"production"'}});
 await mkdir("tmp/verification",{recursive:true});
 const browser=await chromium.launch({channel:"chrome",headless:true});
@@ -55,13 +68,40 @@ try{
   assert.equal(await page.locator("tbody tr").count(),3);
   await click("Guardar vista");
   const download=page.waitForEvent("download");
-  await click("Descargar Excel");
+  await click("Descargar hoja (.xlsx)");
   const file=await download;
   assert.match(file.suggestedFilename(),/xlsx$/);
   const X=require("xlsx");
   const book=X.readFile(await file.path());
   assert.equal(X.utils.sheet_to_json(book.Sheets["Selección"]).length,3);
   await click("Asistente");
+  const chat=page.locator(".wc[data-chat]");
+  await chat.getByText("IA disponible hoy · 5 de 5").waitFor();
+  const help=chat.locator(".wc-help");
+  await help.getByText("¿Qué tengo hoy?",{exact:true}).click();
+  await help.getByText(/Abre la agenda de hoy/).waitFor();
+  assert.equal(await page.evaluate(()=>window.searchCalls),0);
+  await chat.getByLabel("Pregunta").fill("¿Qué hago hoy?");
+  await click("Enviar");
+  await chat.getByText(/Te sugiero empezar/).waitFor();
+  assert.equal(await page.evaluate(()=>window.searchCalls),0);
+  for(let i=1;i<=5;i++){
+    await chat.getByLabel("Pregunta").fill("Buscar registros de prueba "+i);
+    await click("Enviar");
+    await chat.locator(".wc-reply").getByText("Buscar registros de prueba "+i).waitFor();
+  }
+  await chat.getByLabel("Pregunta").fill("Otra búsqueda");
+  await click("Enviar");
+  await chat.getByText(/Ya usaste tus consultas/).waitFor();
+  assert.equal(await page.evaluate(()=>window.searchCalls),5);
+  await chat.getByLabel("Pregunta").fill("¿Qué tengo mañana?");
+  await click("Enviar");
+  await chat.locator(".wc-reply").getByText(/Estas son las actividades/).waitFor();
+  assert.equal(await page.evaluate(()=>window.searchCalls),5);
+  await chat.getByText("Mis preferencias",{exact:true}).click();
+  await chat.getByLabel("Priorizar entre mis tareas").selectOption("visit");
+  await chat.getByText(/Tu prioridad/).first().waitFor();
+  await chat.getByText("Consultas directas").click();
   await click(/Qué tengo hoy/);
   assert.equal(await page.locator("tbody tr").count(),3);
   await click("Limpiar filtros");
@@ -70,6 +110,17 @@ try{
   await page.getByText("Comparación mensual").waitFor();
   await page.evaluate(()=>window.show("facilitador_externo"));
   await page.getByText("Informe",{exact:true}).waitFor();
+  await click("Asistente");
+  await chat.getByText("Mis preferencias",{exact:true}).click();
+  assert.equal(await chat.getByLabel("Priorizar entre mis tareas").inputValue(),"");
+  assert.equal(await chat.locator("option[value=project]").count(),0);
+  await chat.getByText("Ayuda automática sin límite").waitFor();
+  assert.equal(await help.getByText(/cotizaciones/).count(),0);
+  await chat.getByLabel("Pregunta").fill("Otra consulta de prueba");
+  await click("Enviar");
+  await chat.getByText(/Puedes abrir una tarjeta/).waitFor();
+  assert.equal(await page.evaluate(()=>window.searchCalls),5);
+  await chat.getByRole("button",{name:"Mi centro",exact:true}).click();
   assert.doesNotMatch(await read(),/Exclusivo de otra persona|Otro perfil|Empresas|Gerencia|100.000|Pruebas/);
   assert.match(await read(),/Servicio coincidente/);
   await page.setViewportSize({width:375,height:790});
@@ -88,6 +139,14 @@ try{
   await page.setViewportSize({width:1366,height:860});
   await page.evaluate(()=>window.shell());
   await page.getByRole("button",{name:"Expedientes de empresa"}).waitFor();
+  await click("Abrir asistente personal");
+  await chat.getByText("Mis preferencias",{exact:true}).click();
+  assert.equal(await chat.getByLabel("Priorizar entre mis tareas").inputValue(),"visit");
+  await click("Pausar aprendizaje");
+  await click("Borrar hábitos");
+  await click("Reanudar aprendizaje");
+  await chat.getByText(/Aún sin un hábito/).waitFor();
+  await click("Cerrar asistente");
   await page.keyboard.press("Control+Shift+k");
   await page.locator("dialog.wc[open]").waitFor();
   await click("Cerrar");

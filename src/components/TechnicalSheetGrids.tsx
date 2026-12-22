@@ -11,7 +11,6 @@ import {
   canManageTechnicalFinance,
   canReviewTechnical,
   technicalAllocationHours,
-  technicalMonthlyBalance,
   technicalSummary,
   type TechnicalActivity,
   type TechnicalActor,
@@ -25,7 +24,8 @@ import {
   exportTechnicalPdtCronogramaGps003,
   exportTechnicalReport,
 } from "../services/technicalExportService";
-import { defaultTemplateForDocumentType, gps009Months } from "../services/technicalOfficialFormats";
+import { defaultTemplateForDocumentType } from "../services/technicalOfficialFormats";
+import { monthlyControlBreakdown, planHourIssues } from "../services/sheetCalculations";
 import { emptyTechnicalItem, TECHNICAL_LABELS } from "./technical/forms/formModel";
 import { money } from "./ServiceClients";
 import { SheetDialog, SheetError } from "./SheetDialog";
@@ -198,6 +198,24 @@ export function PlanGrid(props: Editing & { onReview: (type: "activity", id: str
     (id) => JSON.stringify(data.activities.find((a) => a.id === id)) !== draft[id].basis,
   );
   const read = (a: TechnicalActivity, k: Field) => draft[a.id]?.values[k] ?? String(a[k] ?? "");
+  const hourIssues = useMemo(() => {
+    const edits = new Map<string, number>();
+    for (const id of ids) {
+      if (draft[id]?.values.plannedHours !== undefined) {
+        edits.set(id, numberHours(draft[id].values.plannedHours!));
+      }
+    }
+    return planHourIssues(data, edits);
+  }, [data, draft, ids]);
+  const titleIssues = useMemo(() => {
+    const missing = new Set<string>();
+    for (const id of ids) {
+      const row = data.activities.find((a) => a.id === id);
+      if (row && !read(row, "title").trim()) missing.add(id);
+    }
+    return missing;
+  }, [data.activities, draft, ids]);
+  const issueCount = new Set([...hourIssues.keys(), ...titleIssues]).size;
   const planned = table.reduce(
     (n, { activity: a }) =>
       a.status === "cancelled" || a.parentId ? n : n + numberHours(read(a, "plannedHours")),
@@ -236,6 +254,15 @@ export function PlanGrid(props: Editing & { onReview: (type: "activity", id: str
   }
   async function commit() {
     if (!editable || busy || stale || !ids.length) return;
+    if (titleIssues.size > 0) {
+      setError("Completa el nombre de la actividad en las filas marcadas antes de guardar.");
+      return;
+    }
+    if (hourIssues.size > 0) {
+      const firstIssue = hourIssues.values().next().value;
+      setError(firstIssue || "Revisa las horas marcadas antes de guardar.");
+      return;
+    }
     const steps = [];
     for (const id of ids) {
       const row = data.activities.find((a) => a.id === id)!;
@@ -330,20 +357,25 @@ export function PlanGrid(props: Editing & { onReview: (type: "activity", id: str
           disabled={dirty}
           onClick={() => exportTechnicalPdtCronogramaGps003(data, "xlsx")}
         >
-          Excel 003
+          Descargar 003 (.xlsx)
         </button>
         <button
           type="button"
           disabled={dirty}
           onClick={() => exportTechnicalActivityManagementGps011(data, "xlsx")}
         >
-          Excel 011
+          Descargar 011 (.xlsx)
         </button>
       </div>
       {editing && (
         <p>
-          Escribe o pega desde Excel en las columnas azules. Tab cambia de columna y Enter baja una fila. Los
+          Escribe o pega desde otra hoja en las columnas azules. Tab cambia de columna y Enter baja una fila. Los
           totales incluyen el proyecto completo y las ediciones pendientes.
+        </p>
+      )}
+      {editing && issueCount > 0 && (
+        <p className="grid-warning-line" role="status">
+          Revisa {issueCount === 1 ? "la fila marcada" : "las " + issueCount + " filas marcadas"} antes de guardar.
         </p>
       )}
       {error && <p role="alert">{error}</p>}
@@ -378,8 +410,10 @@ export function PlanGrid(props: Editing & { onReview: (type: "activity", id: str
             {filtered.map(({ activity: a, order, people, actual, last, assigned }, i) => {
               const cancelled = a.status === "cancelled";
               const cellHours = numberHours(read(a, "plannedHours"));
+              const rowHourIssue = hourIssues.get(a.id);
+              const rowTitleIssue = titleIssues.has(a.id) ? "Escribe el nombre de la actividad." : undefined;
               return (
-                <tr key={a.id}>
+                <tr key={a.id} className={rowHourIssue || rowTitleIssue ? "grid-row-issue" : undefined}>
                   <td data-label="Fila">
                     {editable && !editing && !cancelled ? (
                       <button
@@ -399,19 +433,23 @@ export function PlanGrid(props: Editing & { onReview: (type: "activity", id: str
                       {a.parentId && " · Subactividad"}
                     </small>
                   </td>
-                  {columns.map(([field, label, limit], j) => (
+                  {columns.map(([field, label, limit], j) => {
+                    const cellIssue = field === "plannedHours" ? rowHourIssue : field === "title" ? rowTitleIssue : undefined;
+                    return (
                     <td
                       key={field}
                       data-label={label}
-                      className={draft[a.id]?.values[field] != null ? "grid-dirty" : ""}
+                      className={cellIssue ? "grid-short" : draft[a.id]?.values[field] != null ? "grid-dirty" : ""}
                     >
                       {editing && !cancelled ? (
+                        <>
                         <textarea
                           rows={2}
                           maxLength={limit}
                           disabled={busy || stale}
                           value={read(a, field)}
                           aria-label={label + " · fila " + (i + 1)}
+                          aria-invalid={cellIssue ? true : undefined}
                           data-column={j}
                           onChange={(e) => fill(i, j, [[e.target.value]])}
                           onPaste={(e) => {
@@ -425,7 +463,7 @@ export function PlanGrid(props: Editing & { onReview: (type: "activity", id: str
                             if (cells) fill(i, j, cells);
                             else
                               setError(
-                                "Revisa el bloque de Excel. Pega hasta 40 filas, sin comillas abiertas.",
+                                "Revisa los datos copiados. Pega hasta 40 filas, sin comillas abiertas.",
                               );
                           }}
                           onKeyDown={(e) => {
@@ -440,11 +478,18 @@ export function PlanGrid(props: Editing & { onReview: (type: "activity", id: str
                             target?.select();
                           }}
                         />
+                        {cellIssue ? (
+                          <small className="grid-cell-error">{cellIssue}</small>
+                        ) : field === "plannedHours" && assigned > 0 ? (
+                          <small className="grid-cell-hint">Asignadas {hours(assigned)} h</small>
+                        ) : null}
+                        </>
                       ) : (
                         read(a, field) || "—"
                       )}
                     </td>
-                  ))}
+                    );
+                  })}
                   <td data-label="Consultor">{[...people].join(", ") || "Sin asignar"}</td>
                   <td data-label="Fechas">
                     <small>Plan</small>
@@ -513,52 +558,26 @@ export function BudgetGrid({
   selectMonth: (month: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [inspected, setInspected] = useState("");
   const finance = canManageTechnicalFinance(actor);
-  const totals = useMemo(() => {
-    const activities = new Map(data.activities.map((a) => [a.id, a.month]));
-    const allocations = new Map<string, { hours: number; cost: number; pending: boolean }>();
-    for (const a of data.assignments) {
-      const month = activities.get(a.activityId);
-      if (!month) continue;
-      const row = allocations.get(month) ?? { hours: 0, cost: 0, pending: false };
-      const h = technicalAllocationHours(data, a);
-      row.hours += h;
-      row.cost += h * (a.hourlyPay ?? 0);
-      if (h > 0 && a.hourlyPay == null) row.pending = true;
-      allocations.set(month, row);
-    }
-    const periods = new Map(data.periods.map((p) => [p.month, p]));
-    const ledger = new Map(technicalMonthlyBalance(data).map((row) => [row.month, row]));
-    const months = new Set([
-      ...gps009Months(data.core),
-      ...periods.keys(),
-      ...allocations.keys(),
-      ...ledger.keys(),
-    ]);
-    return [...months].sort().map((month) => {
-      const period = periods.get(month);
-      const actual = ledger.get(month);
-      const staff = allocations.get(month);
-      const approved = period?.approved && period.authorizedAmount != null;
-      const authorized = approved ? period.authorizedAmount : null;
-      const available =
-        authorized == null || !period || staff?.pending
-          ? null
-          : authorized - period.reserveAmount - period.fixedCosts - (staff?.cost ?? 0);
-      return { month, period, authorized, staff, available, actual };
-    });
-  }, [data]);
+  const totals = useMemo(() => monthlyControlBreakdown(data), [data]);
+  const detail = totals.find((row) => row.month === inspected);
   const sum = (field: (row: (typeof totals)[number]) => number) =>
     totals.reduce((n, row) => n + field(row), 0);
+  const anyPendingRate = totals.some((row) => row.pendingRates > 0);
+  const authorizedRows = totals.filter((row) => row.authorized != null);
+  const authorizedPendingRate = authorizedRows.some((row) => row.pendingRates > 0);
+  const plannedBalanceTotal = authorizedRows.reduce((n, row) => n + (row.plannedBalance ?? 0), 0);
+  const realBalanceTotal = authorizedRows.reduce((n, row) => n + (row.realBalance ?? 0), 0);
   return (
     <>
       <div className="sheet-tools">
         {finance && (
           <button type="button" disabled={busy} onClick={() => setOpen(true)}>
-            Control financiero y Excel 009
+            Control financiero 009
           </button>
         )}
-        <span>Selecciona un mes para ver sus gastos y movimientos.</span>
+        <span>Pulsa un mes para abrir su presupuesto o Desglose para ver cómo se calcula cada saldo.</span>
       </div>
       <div
         className="sheet-scroll sheet-wide-rows project-grid"
@@ -580,51 +599,237 @@ export function BudgetGrid({
                 "Pagado",
                 "Saldo real",
                 "Tope / h",
+                "Desglose",
               ].map((h) => (
                 <th key={h}>{h}</th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {totals.map(({ month, period, authorized, staff, available, actual }) => (
-              <tr key={month}>
-                <td data-label="Mes">
-                  <button type="button" onClick={() => selectMonth(month)}>
-                    {month}
-                  </button>
-                </td>
-                <td data-label="Autorizado">
-                  {authorized == null ? (period ? "Borrador" : "Sin definir") : money(authorized)}
-                </td>
-                <td data-label="Reserva">{period ? money(period.reserveAmount) : "—"}</td>
-                <td data-label="Gastos fijos">{period ? money(period.fixedCosts) : "—"}</td>
-                <td data-label="Horas">{hours(staff?.hours ?? 0)}</td>
-                <td data-label="Honorarios">{staff?.pending ? "Falta tarifa" : money(staff?.cost ?? 0)}</td>
-                <td
-                  data-label="Saldo previsto"
-                  className={available != null && available < 0 ? "grid-short" : "grid-balance"}
-                >
-                  {available == null ? "—" : money(available)}
-                </td>
-                <td data-label="Pagado">{money(actual?.expenses ?? 0)}</td>
-                <td data-label="Saldo real">{authorized != null && actual ? money(actual.balance) : "—"}</td>
-                <td data-label="Tope / h">
-                  {period?.hourlyCeiling != null && period.approved ? money(period.hourlyCeiling) : "—"}
-                </td>
-              </tr>
-            ))}
+            {totals.map((row) => {
+              const {
+                month,
+                period,
+                authorized,
+                reserve,
+                fixedCosts,
+                hours: monthHours,
+                fees,
+                pendingRates,
+                plannedBalance,
+                additionalPaid,
+                totalPaid,
+                realBalance,
+                hourlyCeiling,
+              } = row;
+              const isOpen = inspected === month;
+              return (
+                <tr key={month} className={isOpen ? "grid-dirty" : undefined}>
+                  <td data-label="Mes">
+                    <button type="button" onClick={() => selectMonth(month)}>
+                      {month}
+                    </button>
+                  </td>
+                  <td data-label="Autorizado">
+                    {authorized == null ? (period ? "Borrador" : "Sin definir") : money(authorized)}
+                  </td>
+                  <td data-label="Reserva">{period ? money(reserve) : "—"}</td>
+                  <td data-label="Gastos fijos">{period ? money(fixedCosts) : "—"}</td>
+                  <td data-label="Horas">{hours(monthHours)}</td>
+                  <td data-label="Honorarios">{pendingRates ? "Falta tarifa" : money(fees)}</td>
+                  <td
+                    data-label="Saldo previsto"
+                    className={
+                      plannedBalance == null ? undefined : plannedBalance < 0 ? "grid-short" : "grid-balance"
+                    }
+                    title={
+                      plannedBalance != null && authorized != null
+                        ? `${money(authorized)} − ${money(reserve)} − ${money(fixedCosts)} − ${money(fees)}`
+                        : undefined
+                    }
+                  >
+                    {plannedBalance == null ? (
+                      <>
+                        —
+                        <small>
+                          {pendingRates ? "Falta tarifa" : period ? "Sin autorizar" : "Sin presupuesto"}
+                        </small>
+                      </>
+                    ) : (
+                      money(plannedBalance)
+                    )}
+                  </td>
+                  <td data-label="Pagado">{money(totalPaid)}</td>
+                  <td
+                    data-label="Saldo real"
+                    className={
+                      realBalance == null ? undefined : realBalance < 0 ? "grid-short" : "grid-balance"
+                    }
+                    title={
+                      realBalance != null && authorized != null
+                        ? `${money(authorized)} + ${money(additionalPaid)} − ${money(totalPaid)}`
+                        : undefined
+                    }
+                  >
+                    {realBalance == null ? (
+                      <>
+                        —
+                        {totalPaid > 0 && <small>Sin autorizar</small>}
+                      </>
+                    ) : (
+                      <>
+                        {money(realBalance)}
+                        {additionalPaid > 0 && <small>+{money(additionalPaid)} adic.</small>}
+                      </>
+                    )}
+                  </td>
+                  <td data-label="Tope / h">{hourlyCeiling != null ? money(hourlyCeiling) : "—"}</td>
+                  <td data-label="Desglose">
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      aria-label={"Desglose de " + month}
+                      onClick={() => setInspected(isOpen ? "" : month)}
+                    >
+                      {isOpen ? "Ocultar" : "Ver desglose"}
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
+      {detail && (
+        <section className="grid-breakdown" aria-label={"Desglose de " + detail.month}>
+          <div className="grid-breakdown-head">
+            <div>
+              <strong>Desglose de {detail.month}</strong>
+              <small>
+                {detail.authorized != null
+                  ? "Presupuesto autorizado"
+                  : detail.period
+                    ? "Presupuesto en borrador (sin autorizar)"
+                    : "Mes sin presupuesto registrado"}
+              </small>
+            </div>
+            <div className="sheet-tools">
+              <button type="button" onClick={() => selectMonth(detail.month)}>
+                Abrir presupuesto de {detail.month}
+              </button>
+              <button type="button" onClick={() => setInspected("")}>
+                Cerrar desglose
+              </button>
+            </div>
+          </div>
+          <div className="grid-breakdown-cards">
+            <div className="grid-breakdown-card">
+              <h4>Saldo previsto</h4>
+              <dl className="grid-breakdown-list">
+                <dt>Autorizado</dt>
+                <dd>
+                  {detail.authorized != null
+                    ? money(detail.authorized)
+                    : detail.draftAmount != null
+                      ? "Borrador · " + money(detail.draftAmount)
+                      : "Sin definir"}
+                </dd>
+                <dt>− Reserva</dt>
+                <dd>{detail.period ? money(detail.reserve) : "—"}</dd>
+                <dt>− Gastos fijos</dt>
+                <dd>{detail.period ? money(detail.fixedCosts) : "—"}</dd>
+                <dt>− Honorarios ({hours(detail.hours)} h)</dt>
+                <dd>
+                  {detail.pendingRates
+                    ? `Falta tarifa (${detail.pendingRates})`
+                    : money(detail.fees)}
+                </dd>
+                <dt className="grid-breakdown-total">= Saldo previsto</dt>
+                <dd
+                  className={
+                    "grid-breakdown-total " +
+                    (detail.plannedBalance == null
+                      ? ""
+                      : detail.plannedBalance < 0
+                        ? "grid-short"
+                        : "grid-balance")
+                  }
+                >
+                  {detail.plannedBalance == null
+                    ? detail.pendingRates
+                      ? "Completa las tarifas pendientes"
+                      : "Requiere autorización mensual"
+                    : money(detail.plannedBalance)}
+                </dd>
+              </dl>
+              {detail.period?.expenseLines && detail.period.expenseLines.length > 0 && (
+                <small className="grid-breakdown-note">
+                  Gastos fijos:{" "}
+                  {detail.period.expenseLines
+                    .map((line) => `${line.label} (${money(line.quantity * line.amount)})`)
+                    .join(" · ")}
+                </small>
+              )}
+            </div>
+            <div className="grid-breakdown-card">
+              <h4>Saldo real (caja del mes)</h4>
+              <dl className="grid-breakdown-list">
+                <dt>Autorizado</dt>
+                <dd>{detail.authorized != null ? money(detail.authorized) : "Sin autorizar"}</dd>
+                <dt>+ Recursos adicionales pagados</dt>
+                <dd>{money(detail.additionalPaid)}</dd>
+                <dt>− Pagos a consultores</dt>
+                <dd>{money(detail.consultantPaid)}</dd>
+                <dt>− Gastos operativos pagados</dt>
+                <dd>{money(detail.operatingPaid)}</dd>
+                <dt className="grid-breakdown-total">= Saldo real</dt>
+                <dd
+                  className={
+                    "grid-breakdown-total " +
+                    (detail.realBalance == null
+                      ? ""
+                      : detail.realBalance < 0
+                        ? "grid-short"
+                        : "grid-balance")
+                  }
+                >
+                  {detail.realBalance == null ? "Requiere autorización mensual" : money(detail.realBalance)}
+                </dd>
+              </dl>
+            </div>
+          </div>
+        </section>
+      )}
       <div className="grid-strip">
         <span>
           Autorizado <b>{money(sum((r) => r.authorized ?? 0))}</b>
         </span>
-        <span>
-          Horas de equipo <b>{hours(sum((r) => r.staff?.hours ?? 0))}</b>
+        <span title="Reserva + gastos fijos + honorarios comprometidos">
+          Comprometido{" "}
+          <b>
+            {anyPendingRate
+              ? "Faltan tarifas"
+              : money(sum((r) => r.reserve + r.fixedCosts + r.fees))}
+          </b>
         </span>
         <span>
-          Pagado <b>{money(sum((r) => r.actual?.expenses ?? 0))}</b>
+          Saldo previsto{" "}
+          <b>
+            {!authorizedRows.length
+              ? "Sin autorizar"
+              : authorizedPendingRate
+                ? "Faltan tarifas"
+                : money(plannedBalanceTotal)}
+          </b>
+        </span>
+        <span>
+          Horas de equipo <b>{hours(sum((r) => r.hours))} h</b>
+        </span>
+        <span>
+          Pagado <b>{money(sum((r) => r.totalPaid))}</b>
+        </span>
+        <span>
+          Saldo real <b>{authorizedRows.length ? money(realBalanceTotal) : "Sin autorizar"}</b>
         </span>
       </div>
       {open && finance && (
@@ -818,7 +1023,7 @@ export function TrackingGrid({ month, onOpen, ...props }: Editing & {
                     Ver 004
                   </button>
                   <button type="button" onClick={() => exportTechnicalDocumentOfficial(data, d, "xlsx")}>
-                    Excel 004
+                    Descargar 004 (.xlsx)
                   </button>
                 </td>
               </tr>
@@ -900,7 +1105,7 @@ export function TrackingGrid({ month, onOpen, ...props }: Editing & {
                       Ver 005
                     </button>
                     <button type="button" onClick={() => exportTechnicalReport(data, r, "xlsx")}>
-                      Excel 005
+                      Descargar 005 (.xlsx)
                     </button>
                   </td>
                 </tr>

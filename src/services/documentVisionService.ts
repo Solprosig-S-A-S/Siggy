@@ -55,7 +55,7 @@ export async function documentParts(file: File): Promise<GeminiPart[]> {
   if (!file.size || file.size > 10 * 1024 * 1024) throw new Error("Selecciona un archivo válido de hasta 10 MB.");
   if (file.type === "text/plain" || file.name.toLowerCase().endsWith(".txt")) return [{ text: await file.text() }];
   const mimeType = file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "");
-  if (!["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(mimeType)) throw new Error("Este análisis admite PDF, JPG, PNG, WebP o TXT. Exporta los documentos de Word o PowerPoint a PDF.");
+  if (!["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(mimeType)) throw new Error("Este análisis admite PDF, JPG, PNG, WebP o TXT. Si tienes un documento o una presentación, conviértelo a PDF.");
   return [{ inlineData: { mimeType, data: await fileToBase64(file) } }];
 }
 

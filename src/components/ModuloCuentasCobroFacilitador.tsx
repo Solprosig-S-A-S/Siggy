@@ -16,7 +16,7 @@ import { BillingAcknowledgment } from "./BillingAcknowledgment";
 
 import React, { useEffect, useRef, useState } from "react";
 import {TransportRequests} from "./TransportRequests";
-import { formatCOPCurrency, getSupabaseClient, isLiveSupabaseConfigured } from "../lib/supabase";
+import { getSupabaseClient, isLiveSupabaseConfigured } from "../lib/supabase";
 import { captureAccountGuard, getAccountScope } from "../lib/accountStorage";
 import { resolveStoredFileUrl } from "../services/fileUploadService";
 import {
@@ -26,7 +26,7 @@ import {
   NotificacionFacilitador,
 } from "../types/enterprise";
 import {
-  CuentasCobroService,
+  CuentasCobroService, calendarWork, previewFees, scheduledHours,
 } from "../services/cuentasCobroService";
 import {
   bogotaDate,
@@ -99,12 +99,17 @@ export const ModuloCuentasCobroFacilitador: React.FC<ModuloCuentasCobroFacilitad
   return <BillingPanel key={JSON.stringify([props.mode,props.currentFacilitadorId])} {...props} />;
 };
 
+const emptyAgenda: LudicaCalendarEvent[] = [];
+const formatBillingCurrency = (amount: number) => !Number.isFinite(amount) ? "Por revisar" : amount.toLocaleString("es-CO", {
+  style: "currency", currency: "COP", maximumFractionDigits: 2,
+});
+
 const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
   focusBill,
   mode,
   currentFacilitadorId,
   facilitadores = [],
-  calendarEvents = [],
+  calendarEvents = emptyAgenda,
   onOpenTechnical,
 }) => {
   const technicalLink = (source: {
@@ -356,16 +361,34 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
     };
   }, [mode, currentFacilitadorId]);
 
+  const liveBilling = isLiveSupabaseConfigured();
+  const [preview, setPreview] = useState<{
+    person: string; period: string; work: Awaited<ReturnType<typeof calendarWork>> | null;
+  }>();
+  useEffect(() => {
+    setPreview(undefined);
+    if (!liveBilling || mode !== "FACILITADOR" || !currentFacilitadorId || !selectedPeriodo || !calendarEvents.length) return;
+    let disposed = false;
+    const identity = { person: currentFacilitadorId, period: selectedPeriodo };
+    void calendarWork(identity.person, identity.period).then(work => {
+      if (!disposed) setPreview({ ...identity, work });
+    }).catch(() => { if (!disposed) setPreview({ ...identity, work: null }); });
+    return () => { disposed = true; };
+  }, [liveBilling, mode, currentFacilitadorId, selectedPeriodo, cuentas, calendarEvents]);
+  const declared = draftTarifa.trim() ? Number(draftTarifa) : (facilitadorActual?.tarifa_hora || null);
+  const work = preview && preview.person === currentFacilitadorId && preview.period === selectedPeriodo ? preview.work : undefined;
+  const estimates = previewFees(work ?? [], declared);
+
   // Actividades del calendario del periodo seleccionado
   const eventosPeriodo = calendarEvents.filter((ev) => {
     const matchFac = currentFacilitadorId
       ? ev.facilitador_id === currentFacilitadorId ||
-        Boolean(facilitadorActual?.user_id && ev.assigned_worker_id === facilitadorActual.user_id)
+        Boolean(facilitadorActual?.user_id && (ev.assigned_worker_id === facilitadorActual.user_id || (liveBilling && ev.co_workers?.includes(facilitadorActual.user_id))))
       : true;
     const matchPeriod =
       (ev.start_time ? bogotaDate(new Date(ev.start_time)).slice(0, 7) : "") ===
       selectedPeriodo;
-    const matchStatus = ev.status !== "cancelled";
+    const matchStatus = ev.status !== "cancelled" || estimates.has(ev.id);
     return matchFac && matchPeriod && matchStatus;
   });
 
@@ -454,7 +477,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
   const billCopy:BillCopy|null = isCreatingDraft && selectedCuenta && selectedCuenta.facilitador_id === facilitadorActual?.id
     ? {period:selectedCuenta.periodo_mes_anio,rate:draftTarifa,travel:draftViaticos,notes:draftObservaciones,work:workKeys(selectedCuenta)}
     : null;
-  const billTitle = "Cuenta · " + selectedPeriodo + " · Viáticos " + formatCOPCurrency(draftViaticos);
+  const billTitle = "Cuenta · " + selectedPeriodo + " · Viáticos " + formatBillingCurrency(draftViaticos);
   const closeBillDraft = () => {
     setIsCreatingDraft(false);
     setSelectedCuenta(null);
@@ -729,7 +752,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                 <button
                   type="button"
                   className="action-btn-outline"
-                  style={{ fontSize: 11, padding: "2px 8px" }}
                   onClick={async () => {
                     try { await CuentasCobroService.marcarLeida(notif.id); }
                     catch (cause) {
@@ -776,7 +798,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                 ? "MESA DE CONTROL · OPERACIONES"
                 : "PORTAL FACILITADOR"}
             </span>
-            <h2 style={{ fontSize: 17, marginTop: 4 }}>
+            <h2 style={{ marginTop: 4 }}>
               {mode === "OPERACIONES"
                 ? "Gestión y Liquidación de Cuentas de Cobro"
                 : "Administración de Cuentas de Cobro y Actividades"}
@@ -809,7 +831,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
             <input
               type="month"
               className="input-clean"
-              style={{ width: 140, padding: "4px 8px", fontSize: 12 }}
+              style={{ width: 140 }}
               value={selectedPeriodo}
               aria-label="Período de la agenda y las cuentas"
               disabled={isCreatingDraft || isProcessingAction}
@@ -825,8 +847,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
               type="button"
               className="action-btn-outline"
               style={{
-                fontSize: 12,
-                padding: "5px 12px",
                 display: "inline-flex",
                 alignItems: "center",
                 gap: 6,
@@ -838,9 +858,9 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                   selectedPeriodo,
                 )
               }
-              title="Exportar las actividades de esta vista y periodo a Excel (.csv)"
+              title="Descargar actividades de esta vista y período en formato CSV"
             >
-              Exportar a Excel
+              Descargar agenda (.csv)
             </button>
 
             {mode === "OPERACIONES" && (
@@ -848,8 +868,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                 type="button"
                 className="action-btn-outline"
                 style={{
-                  fontSize: 12,
-                  padding: "5px 12px",
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 6,
@@ -884,8 +902,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                   onChange={(event) => setDraftTarifa(event.target.value)}
                 />
                 <small>
-                  Las visitas técnicas conservan la tarifa pactada en su
-                  proyecto.
+                  Los planes individuales y las visitas técnicas conservan las horas y tarifas asignadas.
                 </small>
               </label>
             )}
@@ -893,7 +910,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
               <button
                 type="button"
                 className="action-btn-primary"
-                style={{ fontSize: 12, padding: "6px 12px" }}
                 disabled={isProcessingAction || isCreatingDraft || !facilitadorActual}
                 onClick={() => void handleIniciarBorradorDesdeAgenda()}
               >
@@ -950,15 +966,16 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                     </thead>
                     <tbody>
                       {eventosPeriodo.map((ev) => {
-                        const start = new Date(ev.start_time);
-                        const end = new Date(ev.end_time);
-                        const rawHours =
-                          (end.getTime() - start.getTime()) / (1000 * 60 * 60);
-                        const diffHours = Number.isFinite(rawHours) && rawHours > 0 ? rawHours : null;
-                        const effectiveRate = draftTarifa.trim()
-                          ? Number(draftTarifa)
-                          : facilitadorActual?.tarifa_hora || 0;
-                        const isTechnical = Boolean(ev.technical_workspace_id);
+                        const diffHours = scheduledHours(ev);
+                        const estimate = estimates.get(ev.id);
+                        const fees = ev.status !== "completed" && !estimates.has(ev.id) ? "Pendiente de ejecutar"
+                          : liveBilling ? work === undefined ? "Consultando…"
+                            : work === null ? "No se pudo consultar el plan"
+                            : estimate === undefined ? "Sin trabajo disponible para cobrar"
+                            : estimate === null ? "Revisar horas y tarifa" : formatBillingCurrency(estimate.fees)
+                          : ev.technical_workspace_id ? "Consulta las horas reconocidas en línea"
+                          : diffHours === null ? "Revisar horario"
+                          : declared != null && declared >= 0 ? formatBillingCurrency(diffHours * declared) : "Tarifa por definir";
                         return (
                           <tr key={ev.id}>
                             <td>
@@ -1015,14 +1032,10 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                                   fontWeight: 700,
                                 }}
                               >
-                                {isTechnical
-                                  ? "Según tarifa técnica y horas reconocidas"
-                                  : ev.status !== "completed"
-                                    ? "Pendiente de ejecutar"
-                                    : diffHours === null ? "Revisar horario"
-                                    : effectiveRate > 0
-                                      ? formatCOPCurrency(diffHours * effectiveRate)
-                                      : "Tarifa por definir"}
+                                {fees}
+                                {estimate?.assigned && <small style={{display:"block"}}>
+                                  {billingHours(estimate.hours)} {ev.technical_workspace_id ? "reconocidas" : "asignadas"}
+                                </small>}
                               </span>
                             </td>
                             <td>
@@ -1071,7 +1084,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                     Total radicado ({submitted.length})
                   </span>
                   <div className="kpi-value">
-                    {formatCOPCurrency(totalMontoRadicado)}
+                    {formatBillingCurrency(totalMontoRadicado)}
                   </div>
                   <span className="kpi-caption">
                     {totalHorasRadicadas.toLocaleString("es-CO", {maximumFractionDigits:4})} horas de campo consolidadas
@@ -1087,7 +1100,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                     className="kpi-value"
                     style={{ color: "var(--area-ink)" }}
                   >
-                    {formatCOPCurrency(totalMontoEnRevision)}
+                    {formatBillingCurrency(totalMontoEnRevision)}
                   </div>
                   <span className="kpi-caption">
                     En espera de validación de soportes
@@ -1103,7 +1116,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                     className="kpi-value"
                     style={{ color: "var(--state-warning)" }}
                   >
-                    {formatCOPCurrency(totalMontoDevuelto)}
+                    {formatBillingCurrency(totalMontoDevuelto)}
                   </div>
                   <span className="kpi-caption">
                     Pendiente reenvío de facilitador
@@ -1119,7 +1132,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                     className="kpi-value"
                     style={{ color: "var(--state-safe)" }}
                   >
-                    {formatCOPCurrency(totalMontoAprobado)}
+                    {formatBillingCurrency(totalMontoAprobado)}
                   </div>
                   <span className="kpi-caption">
                     {porcentajeAprobado}% del valor radicado
@@ -1176,7 +1189,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                         background: "#059669",
                         transition: "width 0.3s ease",
                       }}
-                      title={`Aprobado: ${formatCOPCurrency(totalMontoAprobado)}`}
+                      title={`Aprobado: ${formatBillingCurrency(totalMontoAprobado)}`}
                     />
                     <div
                       style={{
@@ -1184,7 +1197,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                         background: "#0284c7",
                         transition: "width 0.3s ease",
                       }}
-                      title={`Por Revisar: ${formatCOPCurrency(totalMontoEnRevision)}`}
+                      title={`Por Revisar: ${formatBillingCurrency(totalMontoEnRevision)}`}
                     />
                     <div
                       style={{
@@ -1192,7 +1205,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                         background: "#d97706",
                         transition: "width 0.3s ease",
                       }}
-                      title={`Devueltas: ${formatCOPCurrency(totalMontoDevuelto)}`}
+                      title={`Devueltas: ${formatBillingCurrency(totalMontoDevuelto)}`}
                     />
                   </div>
                 </div>
@@ -1298,7 +1311,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                       <td>{billingHours(c.total_horas)}</td>
                       <td>
                         <strong style={{ color: "var(--sura-blue)" }}>
-                          {formatCOPCurrency(c.total_liquidado)}
+                          {formatBillingCurrency(c.total_liquidado)}
                         </strong>
                       </td>
                       <td>
@@ -1379,7 +1392,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                         <button
                           type="button"
                           className="action-btn-outline"
-                          style={{ fontSize: 11, padding: "3px 8px" }}
                           disabled={isProcessingAction}
                           onClick={() => {
                             setActionPromptType(null);
@@ -1466,7 +1478,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                   <button
                     type="button"
                     className="action-btn-outline"
-                    style={{ fontSize: 11, padding: "2px 6px" }}
                     disabled={isProcessingAction}
                     onClick={() => setSelectedCuenta(null)}
                   >
@@ -1636,8 +1647,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                           type="button"
                           className="action-btn-outline"
                           style={{
-                            fontSize: 10.5,
-                            padding: "4px 8px",
                             cursor: "pointer",
                           }}
                           onClick={() =>
@@ -1655,8 +1664,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                           type="button"
                           className="action-btn-primary"
                           style={{
-                            fontSize: 10.5,
-                            padding: "4px 8px",
                             cursor: "pointer",
                           }}
                           onClick={() =>
@@ -1714,8 +1721,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                             type="button"
                             className="action-btn-outline"
                             style={{
-                              fontSize: 10.5,
-                              padding: "4px 8px",
                               cursor: "pointer",
                             }}
                             onClick={() =>
@@ -1733,8 +1738,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                             type="button"
                             className="action-btn-outline"
                             style={{
-                              fontSize: 10.5,
-                              padding: "4px 8px",
                               cursor: "pointer",
                             }}
                             onClick={() =>
@@ -1818,8 +1821,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                               type="button"
                               className="action-btn-outline"
                               style={{
-                                fontSize: 10.5,
-                                padding: "4px 8px",
                                 cursor: "pointer",
                               }}
                               onClick={() =>
@@ -1837,8 +1838,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                               type="button"
                               className="action-btn-outline"
                               style={{
-                                fontSize: 10.5,
-                                padding: "4px 8px",
                                 cursor: "pointer",
                               }}
                               onClick={() =>
@@ -1900,8 +1899,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                         type="button"
                         className="action-btn-outline"
                         style={{
-                          fontSize: 11,
-                          padding: "3px 8px",
                           background: "#fff",
                           cursor: "pointer",
                         }}
@@ -1920,8 +1917,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                         type="button"
                         className="action-btn-outline"
                         style={{
-                          fontSize: 11,
-                          padding: "3px 8px",
                           background: "#fff",
                           cursor: "pointer",
                         }}
@@ -1998,7 +1993,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                         <td>
                           <div>{item.actividad_titulo}</div>
                           {item.field_revision && <>
-                            <small style={{display:"block"}}>Transporte declarado · Ida {formatCOPCurrency(item.transport_outbound??0)} · Regreso {formatCOPCurrency(item.transport_return??0)}</small>
+                            <small style={{display:"block"}}>Transporte declarado · Ida {formatBillingCurrency(item.transport_outbound??0)} · Regreso {formatBillingCurrency(item.transport_return??0)}</small>
                             {item.evento_id && <FieldEvidence key={selectedCuenta.id+item.evento_id}
                               eventId={item.evento_id} worker={selectedCuenta.assigned_worker_id}
                               revision={item.field_revision} open={url=>void handleOpenSupportUrl(url,"Soporte de campo","FOTO","preview")}/>}
@@ -2015,9 +2010,9 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                         </td>
                         <td>
                           <strong>{billingTime(item)}</strong>
-                          {item.plan_revision!=null && <small style={{display:"block"}}>Plan v{item.plan_revision} · {formatCOPCurrency(item.tarifa_hora)}/hora</small>}
+                          {item.plan_revision!=null && <small style={{display:"block"}}>Plan v{item.plan_revision} · {formatBillingCurrency(item.tarifa_hora)}/hora</small>}
                         </td>
-                        <td>{formatCOPCurrency(item.subtotal)}</td>
+                        <td>{formatBillingCurrency(item.subtotal)}</td>
                         <td>
                           <div
                             style={{
@@ -2031,8 +2026,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                                 type="button"
                                 className="action-btn-outline"
                                 style={{
-                                  fontSize: 10,
-                                  padding: "2px 6px",
                                   cursor: "pointer",
                                 }}
                                 onClick={() =>
@@ -2061,8 +2054,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                                 type="button"
                                 className="action-btn-outline"
                                 style={{
-                                  fontSize: 10,
-                                  padding: "2px 6px",
                                   cursor: "pointer",
                                 }}
                                 onClick={() =>
@@ -2191,7 +2182,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                           >
                             <span>Honorarios de Campo:</span>
                             <strong>
-                              {formatCOPCurrency(
+                              {formatBillingCurrency(
                                 selectedCuenta.total_honorarios,
                               )}
                             </strong>
@@ -2202,9 +2193,9 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                               justifyContent: "space-between",
                             }}
                           >
-                            <span>Viáticos y movilidad (incluye {formatCOPCurrency(travelTotal(selectedCuenta))} de transporte)</span>
+                            <span>Viáticos y movilidad (incluye {formatBillingCurrency(travelTotal(selectedCuenta))} de transporte)</span>
                             <strong>
-                              {formatCOPCurrency(selectedCuenta.total_viaticos)}
+                              {formatBillingCurrency(selectedCuenta.total_viaticos)}
                             </strong>
                           </div>
                           <div
@@ -2221,7 +2212,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                           >
                             <span>Total Bruto:</span>
                             <span>
-                              {formatCOPCurrency(
+                              {formatBillingCurrency(
                                 selectedCuenta.total_liquidado,
                               )}
                             </span>
@@ -2286,10 +2277,10 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                             >
                               <span style={{ fontSize: 11 }}>
                                 ReteFuente (Base{" "}
-                                {formatCOPCurrency(baseRetefuente)}):
+                                {formatBillingCurrency(baseRetefuente)}):
                               </span>
                               <strong style={{ color: "#b91c1c" }}>
-                                - {formatCOPCurrency(valorRetefuente)}
+                                - {formatBillingCurrency(valorRetefuente)}
                               </strong>
                             </div>
                             <div style={{ display: "flex", gap: 4 }}>
@@ -2344,7 +2335,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                                 ReteICA (Municipal):
                               </span>
                               <strong style={{ color: "#b91c1c" }}>
-                                - {formatCOPCurrency(valorReteIca)}
+                                - {formatBillingCurrency(valorReteIca)}
                               </strong>
                             </div>
                             <div style={{ display: "flex", gap: 4 }}>
@@ -2398,7 +2389,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                             }}
                           >
                             <span>Total Retenciones:</span>
-                            <span>- {formatCOPCurrency(totalRetenciones)}</span>
+                            <span>- {formatBillingCurrency(totalRetenciones)}</span>
                           </div>
                         </div>
                       </div>
@@ -2431,7 +2422,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                               color: "#059669",
                             }}
                           >
-                            {formatCOPCurrency(netoTransferencia)}
+                            {formatBillingCurrency(netoTransferencia)}
                           </div>
                           <small
                             style={{
@@ -2497,7 +2488,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                                 <button
                                   type="button"
                                   className="action-btn-outline"
-                                  style={{ fontSize: 11, padding: "4px 10px" }}
                                   onClick={() => {
                                     const text = [
                                       `Facilitador: ${holder}`,
@@ -2505,7 +2495,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                                       rut ? `RUT: ${rut}` : "",
                                       `Banco: ${bankName}${accType ? ` (${accType})` : ""}`,
                                       `Cuenta: ${accNumber}`,
-                                      `Valor neto a transferir: ${formatCOPCurrency(netoTransferencia)}`,
+                                      `Valor neto a transferir: ${formatBillingCurrency(netoTransferencia)}`,
                                       `Consecutivo: ${selectedCuenta.numero_consecutivo}`,
                                     ]
                                       .filter(Boolean)
@@ -2551,8 +2541,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                     className="action-btn-primary"
                     style={{
                       background: "#059669",
-                      fontSize: 12,
-                      padding: "6px 14px",
                     }}
                     disabled={
                       isProcessingAction || selectedCuenta.estado === "APROBADA"
@@ -2568,8 +2556,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                     style={{
                       color: "#d97706",
                       borderColor: "#f59e0b",
-                      fontSize: 12,
-                      padding: "6px 14px",
                     }}
                     disabled={isProcessingAction}
                     onClick={() => {
@@ -2587,8 +2573,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                     style={{
                       color: "#dc2626",
                       borderColor: "#f87171",
-                      fontSize: 12,
-                      padding: "6px 14px",
                     }}
                     disabled={isProcessingAction}
                     onClick={() => {
@@ -2640,7 +2624,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                   className="action-btn-outline"
                   disabled={isProcessingAction}
                   onClick={() => void cancelBillDraft()}
-                  style={{ fontSize: 11 }}
                 >
                   Cancelar
                 </button>
@@ -2717,7 +2700,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                     value={draftViaticos}
                     onChange={(e) => setDraftViaticos(Number(e.target.value))}
                   />
-                  <small>Ya se incluyen {formatCOPCurrency(travelTotal(selectedCuenta))} de transporte registrado en campo. No los repitas.</small>
+                  <small>Ya se incluyen {formatBillingCurrency(travelTotal(selectedCuenta))} de transporte registrado en campo. No los repitas.</small>
                 </div>
               </div>
 
@@ -2763,7 +2746,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                       color: "var(--sura-blue)",
                     }}
                   >
-                    {formatCOPCurrency(
+                    {formatBillingCurrency(
                       selectedCuenta.total_honorarios + travelTotal(selectedCuenta) + Number(draftViaticos),
                     )}
                   </div>
@@ -2773,7 +2756,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                   type="submit"
                   className="action-btn-primary"
                   disabled={isProcessingAction || !draftNumeroCuenta.trim()}
-                  style={{ fontSize: 12, padding: "8px 16px" }}
                 >
                   {isProcessingAction
                     ? "Radicando..."
@@ -2819,7 +2801,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                 <label
                   className="field-label"
                   style={{
-                    fontSize: 11.5,
                     color:
                       actionPromptType === "DEVOLVER" ? "#92400e" : "#991b1b",
                   }}
@@ -2847,7 +2828,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                 <div className="field-group" style={{ marginBottom: 12 }}>
                   <label
                     className="field-label"
-                    style={{ fontSize: 11.5, color: "#92400e" }}
+                    style={{ color: "#92400e" }}
                   >
                     Adjuntar archivo soporte de la observación (PDF / Imagen /
                     Reporte marcado):
@@ -2857,7 +2838,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                     type="file"
                     accept=".pdf,image/*,.xlsx,.docx"
                     className="input-clean"
-                    style={{ background: "#fff", padding: "6px 10px" }}
+                    style={{ background: "#fff" }}
                     onChange={(e) =>
                       setArchivoDevolucion(e.target.files?.[0] ?? null)
                     }
@@ -2884,8 +2865,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                   style={{
                     background:
                       actionPromptType === "DEVOLVER" ? "#d97706" : "#dc2626",
-                    fontSize: 12,
-                    padding: "6px 14px",
                   }}
                   disabled={!motivoInput.trim() || isProcessingAction || Boolean(refreshError)}
                   onClick={handleConfirmarDevolucionORechazo}
@@ -2899,7 +2878,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                 <button
                   type="button"
                   className="action-btn-outline"
-                  style={{ fontSize: 12 }}
                   disabled={isProcessingAction}
                   onClick={() => {
                     setActionPromptType(null);
@@ -2971,7 +2949,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                   <button
                     type="button"
                     className="action-btn-outline"
-                    style={{ fontSize: 12, padding: "2px 8px" }}
                     disabled={isProcessingPurga}
                     onClick={() => setIsPurgaModalOpen(false)}
                   >
@@ -3100,7 +3077,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                   <button
                     type="button"
                     className="action-btn-outline"
-                    style={{ fontSize: 12, padding: "6px 14px" }}
                     disabled={isProcessingPurga}
                     onClick={() => handleEjecutarPurga(true)}
                   >
@@ -3110,8 +3086,6 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                     type="button"
                     className="action-btn-primary"
                     style={{
-                      fontSize: 12,
-                      padding: "6px 16px",
                       background: "var(--state-warning)",
                       color: "#000",
                       fontWeight: 700,

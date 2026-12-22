@@ -1,3 +1,4 @@
+import { WorkspaceIcon } from "../WorkspaceIcon";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { AuthenticatedIdentity } from "../../services/authService";
 import { captureAccountGuard } from "../../lib/accountStorage";
@@ -106,12 +107,13 @@ export function TechnicalInbox({
         type="button"
         className="action-btn-outline"
         aria-expanded={open}
+        title="Avisos técnicos"
         onClick={() => {
           setOpen((value) => !value);
           void refresh();
         }}
       >
-        Avisos técnicos
+        <WorkspaceIcon name="inbox" /><span className="command-label">Avisos técnicos</span>
         {count !== null && count > 0 && (
           <span className="technical-unread-count">{count}</span>
         )}

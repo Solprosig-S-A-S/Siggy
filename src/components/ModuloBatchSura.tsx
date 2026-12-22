@@ -407,7 +407,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
             <span className="panel-step-badge">
               01 · IMPORTAR SOLICITUDES
             </span>
-            <h2 style={{ fontSize: 16, marginTop: 4 }}>
+            <h2 style={{ marginTop: 4 }}>
               Carga tu lote de solicitudes
             </h2>
           </div>
@@ -463,7 +463,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
               <span className="panel-step-badge">
                 RESULTADO DEL LOTE · {processedRows.length} COTIZACIONES DUALES
               </span>
-              <h2 style={{ fontSize: 16, marginTop: 4 }}>
+              <h2 style={{ marginTop: 4 }}>
                 Cotizaciones del lote
               </h2>
             </div>
@@ -472,7 +472,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
               className="action-btn-craft"
               onClick={handleExportBatchCsv}
             >
-              Exportar Sábana Liquidada (.CSV Excel)
+              Descargar sábana liquidada (.csv)
             </button>
           </div>
           <div className="panel-body">
@@ -529,7 +529,6 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
                           <button
                             type="button"
                             className="action-btn-outline"
-                            style={{ padding: "4px 8px", fontSize: 11 }}
                             onClick={() => handleDownloadRowPdf(r, "1A")}
                           >
                             Descargar 1A (Cero Precios)
@@ -538,7 +537,6 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
                             <button
                               type="button"
                               className="action-btn-outline"
-                              style={{ padding: "4px 8px", fontSize: 11 }}
                               onClick={() => handleDownloadRowPdf(r, "1B")}
                             >
                               Descargar 1B ({r.ivaPct}% IVA)
@@ -548,7 +546,6 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
                             <button
                               type="button"
                               className="action-btn-primary"
-                              style={{ padding: "4px 8px", fontSize: 11 }}
                               onClick={() => onLoadRowToTriPanel(r)}
                             >
                               Abrir en 3 Paneles
@@ -558,7 +555,6 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
                             <button
                               type="button"
                               className="action-btn-outline"
-                              style={{ padding: "4px 8px", fontSize: 11 }}
                               onClick={() => onOpenRowInAgenda(r)}
                             >
                               Ir a Agenda ↗
@@ -568,7 +564,6 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
                             <button
                               type="button"
                               className="action-btn-outline"
-                              style={{ padding: "4px 8px", fontSize: 11 }}
                               onClick={() => onOpenRowInTechnical(r)}
                             >
                               Ir a Técnica ↗

@@ -27,7 +27,12 @@ await context.route("**/*", (route) => {
 });
 const button = (name, el = page) => el.getByRole("button", { name, exact: typeof name === "string" });
 const work = page.locator(".service-book");
-const jump = (name) => work.getByRole("link", { name, exact: true }).click();
+const openIndex = () => button("Ir a cuadro", work).click();
+const jump = async (name) => {
+  await openIndex();
+  await work.locator(".service-section-nav").getByRole("link", { name, exact: true }).click();
+  await work.locator(".service-section-nav a").first().waitFor({ state: "hidden" });
+};
 const field = (name, el = work) => el.getByLabel(name, { exact: typeof name === "string" });
 const saved = () => work.getByText("Guardado en el simulador de este navegador.").waitFor();
 const heading = "Caja de compensación y usuaria";
@@ -87,6 +92,12 @@ try {
   }
   await work.getByText(/Cliente pagador · Caja de compensación de prueba/).waitFor();
   await work.getByText(/Material de formación de prueba/).waitFor();
+  const toolbar = work.locator(".service-section-nav");
+  assert.ok(await toolbar.evaluate(bar => bar.scrollWidth <= bar.clientWidth + 1));
+  const indicators = work.locator(".project-indicators");
+  await button("Ver detalle", indicators).click();
+  await indicators.getByText(/Saldo de caja/).waitFor();
+  await button("Ocultar detalle", indicators).click();
   await jump("Diagnóstico y oferta");
   const closeWindow = async () => {
     await page.keyboard.press("Escape");
@@ -273,15 +284,25 @@ try {
   });
   assert.equal(await field("Procesos · fila 2", pdtGrid).inputValue(), "Proceso de prueba B");
   await field("Horas plan · fila 1", pdtGrid).fill("2");
+  await pdtGrid.getByText(/Ya hay 3 h asignadas o reconocidas/).waitFor();
+  assert.equal(await field("Horas plan · fila 1", pdtGrid).getAttribute("aria-invalid"), "true");
   await button("Guardar filas · 2", pdtGrid).click();
   await work.locator("p[role=alert]:visible").first().waitFor();
   assert.equal(await field("Horas plan · fila 1", pdtGrid).inputValue(), "2");
+  await field("Horas plan · fila 1", pdtGrid).fill("4");
+  await pdtGrid.getByText(/Orden OS-TEST-001 · 9 de 8 h/).waitFor();
   await field("Horas plan · fila 1", pdtGrid).fill("3");
   await button("Guardar filas · 2", pdtGrid).click();
   await button("Editar celdas", pdtGrid).waitFor();
   await pdtGrid.getByText("Proceso de prueba A", { exact: true }).waitFor();
   await jump("Control mensual · 009");
-  await button("Control financiero y Excel 009", monthlyGrid).click();
+  await button("Desglose de 2027-01", monthlyGrid).click();
+  const breakdown = monthlyGrid.getByRole("region", { name: "Desglose de 2027-01" });
+  await breakdown.waitFor();
+  assert.match(await breakdown.innerText(), /Saldo previsto[\s\S]*Reserva[\s\S]*Gastos fijos[\s\S]*Honorarios/);
+  assert.match(await breakdown.innerText(), /Saldo real \(caja del mes\)[\s\S]*Gastos operativos pagados[\s\S]*950\.000/);
+  await button("Cerrar desglose", breakdown).click();
+  await button("Control financiero 009", monthlyGrid).click();
   await monthlyGrid.getByText(/Pase autorizado · .*1.000.000 para 8 h/).waitFor();
   await closeWindow();
   await button("2027-02", monthlyGrid).click();
@@ -311,7 +332,7 @@ try {
   await closeWindow();
   for (const code of ["004", "005"]) {
     const pending = page.waitForEvent("download");
-    await button("Excel " + code, reportGrid).click();
+    await button("Descargar " + code + " (.xlsx)", reportGrid).click();
     const file = await pending;
     assert.ok(file.suggestedFilename().endsWith(".xlsx"));
     assert.ok(readFileSync(await file.path(), "utf8").includes("GPS-FOR-" + code));
@@ -319,6 +340,7 @@ try {
   console.log("OK: crear y exportar 004 y 005 desde la hoja del cliente.");
   await jump("Plan de trabajo · 003 / 011");
   await pdtGrid.screenshot({ path: "tmp/verification/plan-grid.png" });
+  await button("Vista", work.locator(".service-section-nav")).click();
   await button("Ajustar a pantalla").click();
   await page.waitForFunction(() => {
     const box = document.querySelector(".service-matrix").getBoundingClientRect();
@@ -333,8 +355,10 @@ try {
   assert.equal(grid[0], grid[2]);
   assert.equal(grid[3], grid[4]);
   await button(/Restablecer zoom/).click();
+  await button("Vista", work.locator(".service-section-nav")).click();
   await button("Una columna").click();
   assert.equal(new Set(await layout()).size, 8);
+  await button("Vista", work.locator(".service-section-nav")).click();
   await button("Ver en cuadrícula").click();
   const tile = (id) => work.locator('[data-tile="' + id + '"]');
   const dragBoard = async (name, dx, dy) => {
@@ -350,9 +374,14 @@ try {
   };
   await button("Organizar").click();
   const position = work.getByRole("combobox", { name: "Posición de Órdenes" });
-  const firstLink = work.locator(".service-section-nav a").first();
+  const firstLink = async () => {
+    await openIndex();
+    const label = await work.locator(".service-section-nav a").first().innerText();
+    await page.keyboard.press("Escape");
+    return label;
+  };
   await position.selectOption("0");
-  assert.match(await firstLink.innerText(), /Órdenes/);
+  assert.match(await firstLink(), /Órdenes/);
   assert.ok((await tile("orders").boundingBox()).x < (await tile("overview").boundingBox()).x);
   // A competing write must not consume the undo step or replace another tab's layout.
   const conflict = await page.evaluate(() => {
@@ -364,13 +393,13 @@ try {
   });
   await button("Deshacer").click();
   await work.getByText(/La distribución cambió en otra pestaña/).waitFor();
-  assert.match(await firstLink.innerText(), /Órdenes/);
+  assert.match(await firstLink(), /Órdenes/);
   assert.equal(await page.evaluate(key => localStorage.getItem(key),conflict.key),conflict.changed);
   await page.evaluate(({ key, previous }) => localStorage.setItem(key,previous),conflict);
   await button("Deshacer").click();
-  assert.match(await firstLink.innerText(), /Ficha y alcance/);
+  assert.match(await firstLink(), /Ficha y alcance/);
   await button("Rehacer").click();
-  assert.match(await firstLink.innerText(), /Órdenes/);
+  assert.match(await firstLink(), /Órdenes/);
   await button("Deshacer").click();
   const firstBox = await tile("overview").boundingBox();
   await dragBoard("Mover Ficha y alcance", firstBox.width + 8, 0);
@@ -381,13 +410,18 @@ try {
   assert.ok(after.width < before.width && after.height > before.height);
   await button("Quitar Órdenes").click();
   assert.equal(await tile("orders").isVisible(), false);
-  const boardOrder = () =>
-    work
+  const boardOrder = async () => {
+    await openIndex();
+    const order = await work
       .locator(".service-section-nav a")
       .evaluateAll((links) =>
         links.map((link) => document.getElementById(link.hash.slice(1)).closest(".board-tile").dataset.tile),
       );
+    await page.keyboard.press("Escape");
+    return order;
+  };
   const beforeTour = await boardOrder();
+  await button("Herramientas", work.locator(".service-section-nav")).click();
   await button("Recorrido guiado").click();
   await jump("Órdenes");
   await tile("orders")
@@ -397,6 +431,7 @@ try {
   assert.equal(await tile("orders").isVisible(), false);
   assert.deepEqual(await boardOrder(), beforeTour);
   await button("Listo").click();
+  await button("Vista", work.locator(".service-section-nav")).click();
   await button("Tablas completas").click();
   await button("+ Cuadro").click();
   await button("Carga por consultor", work.getByRole("dialog")).click();
@@ -413,6 +448,7 @@ try {
   await note.fill("Nota de prueba local");
   await button("Listo").click();
   const checkFullTables = async () => {
+    await button("Vista", work.locator(".service-section-nav")).click();
     await button("Tablas completas").click();
     const clipped = await work
       .locator(".board-full .sheet-scroll:visible")
@@ -430,6 +466,7 @@ try {
           ]),
       );
     assert.deepEqual(clipped, []);
+    await button("Vista", work.locator(".service-section-nav")).click();
     await button("Volver a mi distribución").click();
   };
   await checkFullTables();
@@ -472,7 +509,8 @@ try {
   console.log("OK: recuperación del orden y notas con dimensiones incompletas.");
   await button("Eliminar nota").click();
   await note.waitFor({state:"hidden"});
-  await button("Herramientas de la hoja").click();
+
+  await button("Herramientas", work.locator(".service-section-nav")).click();
   await button("Historial de hoy").click();
   const daily = work.getByRole("dialog",{name:"Historial de hoy"});
   // Simulate a full browser quota once. The recovery must remain open and retryable.
@@ -504,6 +542,7 @@ try {
   await button("Listo").click();
   assert.equal(await work.locator(".board-tile:visible").count(), 8);
   console.log("OK: mover, redimensionar, añadir, quitar, restaurar y conservar distribución y notas.");
+  await button("Herramientas", work.locator(".service-section-nav")).click();
   await button("Recorrido guiado").click();
   const guide = work.locator(".sheet-tour");
   for (const [i, section] of [
@@ -525,6 +564,7 @@ try {
   assert.equal(await guide.count(), 0);
   await work.getByText("8.00 de 8 · 100%", { exact: true }).waitFor();
   console.log("OK: recorrido por los ocho cuadros y regreso a movimientos.");
+  await button("Proyecto", work.locator(".service-section-nav")).click();
   await button("Resumen técnico", work).click();
   await page
     .locator(".technical-workspace")
@@ -532,6 +572,7 @@ try {
     .first()
     .waitFor();
   await button("Cerrar detalle", page.locator(".technical-dock")).click();
+  await button("Proyecto", work.locator(".service-section-nav")).click();
   await button("Plan 003 / 011", work).click();
   await button(/Información previa \(Hoja 1/).click();
   assert.equal(
@@ -543,7 +584,7 @@ try {
   const exportedWorkbook = async (label) => {
     await expediente.locator("summary").filter({ hasText: label }).click();
     const pending = page.waitForEvent("download");
-    await button(label + ": Excel (.xlsx)", expediente).click();
+    await button(label + ": Hoja de cálculo (.xlsx)", expediente).click();
     const file = await pending;
     return readFileSync(await file.path(), "utf8");
   };
@@ -553,6 +594,7 @@ try {
   assert.ok(pdt.includes("Revisar la señalización"));
   assert.ok(pdt.includes("SUMIFS("));
   await button("Cerrar detalle", expediente).click();
+  await button("Proyecto", work.locator(".service-section-nav")).click();
   await button("Control 009", work).click();
   await expediente.getByText(/Pase autorizado · .*1.000.000 para 8 h/).waitFor();
   const rate = field("Retención (%)", expediente);
@@ -581,6 +623,7 @@ try {
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 840 });
     await checkFullTables();
+    await button("Herramientas", work.locator(".service-section-nav")).click();
     await button("Recorrido guiado").click();
     await jump("Órdenes");
     await button("Anterior", guide).click();
@@ -611,11 +654,13 @@ try {
   await button("Acercar hoja").click();
   await button(/Restablecer zoom, actual 110%/).click();
   await button(/Restablecer zoom, actual 100%/).waitFor();
+  await button("Vista", work.locator(".service-section-nav")).click();
   await button("Ampliar vista").click();
   assert.equal(await work.evaluate((element) => getComputedStyle(element).position), "fixed");
   await page.keyboard.press("Escape");
-  await button("Ampliar vista").waitFor();
+  await button("Vista", work.locator(".service-section-nav")).waitFor();
   assert.notEqual(await work.evaluate((element) => getComputedStyle(element).position), "fixed");
+  await button("Vista", work.locator(".service-section-nav")).click();
   await button("Mover tablas").click();
   await jump("Actividades y cronograma");
   await button("+ Actividades y consultores").click();
@@ -632,6 +677,7 @@ try {
   await field("Actividad puntual").fill("Edición con desplazamiento activado");
   assert.equal(await field("Actividad puntual").inputValue(), "Edición con desplazamiento activado");
   await closeWindow();
+  await button("Vista", work.locator(".service-section-nav")).click();
   await button("Mover tablas").click();
   await page.setViewportSize({ width: 1400, height: 900 });
   console.log("OK: egreso y saldo, expediente, persistencia, anchos 1280, 390 y 320.");
@@ -710,6 +756,7 @@ try {
   await preview.getByText("Tarea de prueba 1").waitFor();
   await expediente.waitFor({ state: "hidden" });
   await button("Cerrar vista previa", preview).click();
+  await button("Proyecto", work.locator(".service-section-nav")).click();
   await button("Facturación y cierre", work).click();
   await expediente.getByRole("heading", { name: "Facturación y cierre", exact: true }).waitFor();
   await button("Cerrar detalle", expediente).click();

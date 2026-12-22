@@ -59,6 +59,52 @@ async function retention(action:"list"|"simulate"|"purge"|"restore", days=90, co
   return data;
 }
 
+export function scheduledHours(event: Pick<LudicaCalendarEvent, "start_time" | "end_time">) {
+  const elapsed = Date.parse(event.end_time) - Date.parse(event.start_time);
+  return Number.isFinite(elapsed) && elapsed > 0 ? elapsed / 3_600_000 : null;
+}
+
+type WorkItem = Record<string, any>;
+
+export async function calendarWork(facilitator: string, period: string): Promise<WorkItem[]> {
+  const guard = captureAccountGuard();
+  const client = getSupabaseClient();
+  if (!client) throw new Error("Conecta SIGGY para confirmar el trabajo disponible.");
+  const { data, error } = await client.rpc("get_calendar_facilitator_work_items", {
+    p_period: period, p_facilitator: facilitator,
+  });
+  guard();
+  if (error || !Array.isArray(data)) throw new Error("No se pudo confirmar el trabajo del calendario.");
+  return data;
+}
+
+function applicableRate(row: WorkItem, declared: number | null) {
+  return row.rate_source === "technical_assignment" || row.rate_source === "field_plan" ? row.tarifa_hora : declared;
+}
+
+// Una visita técnica puede tener varias ejecuciones, cada una con horas y tarifa propias.
+export function previewFees(work: WorkItem[], declared: number | null) {
+  const result = new Map<string, { hours: number; fees: number; assigned: boolean } | null>();
+  for (const item of work) {
+    const id = item.event_id;
+    if (!id || result.get(id) === null) continue;
+    const rate = applicableRate(item, declared);
+    const hours = Number(item.horas);
+    if (item.eligible !== true || rate == null || !Number.isFinite(Number(rate)) || Number(rate) < 0 ||
+        !Number.isFinite(hours) || hours <= 0 || (item.rate_source === "field_plan" &&
+        (!Number.isSafeInteger(item.plan_revision) || item.plan_revision < 1))) {
+      result.set(id, null);
+      continue;
+    }
+    const total = result.get(id) ?? { hours: 0, fees: 0, assigned: false };
+    total.hours += hours;
+    total.fees += hours * Number(rate);
+    total.assigned ||= item.rate_source === "field_plan" || item.rate_source === "technical_assignment";
+    result.set(id, total);
+  }
+  return result;
+}
+
 export const CuentasCobroService = {
   // Carga todas las cuentas de cobro (o filtradas por facilitador)
   async getCuentasCobro(
@@ -451,8 +497,7 @@ export const CuentasCobroService = {
     tarifaHora: number | null = null,
     viaticos = 0,
   ): Promise<CuentaCobroFacilitador> {
-    const guard = captureAccountGuard(),
-      client = getSupabaseClient();
+    const guard = captureAccountGuard();
     if (
       !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodo) ||
       !Number.isFinite(viaticos) ||
@@ -461,18 +506,8 @@ export const CuentasCobroService = {
       throw new Error("Revisa período y viáticos.");
     let rows: Array<Record<string, any>>;
     if (isLiveSupabaseConfigured()) {
-      if (!client) throw new Error("Conecta SIGGY para confirmar el trabajo disponible.");
-      const { data, error } = await client.rpc(
-        "get_calendar_facilitator_work_items",
-        { p_period: periodo, p_facilitator: facilitadorId },
-      );
+      rows = await calendarWork(facilitadorId, periodo);
       guard();
-      if (error)
-        throw new Error(
-          `No se pudo consultar el trabajo del calendario: ${error.message}`,
-        );
-      if (!Array.isArray(data)) throw new Error("No se pudo confirmar el trabajo del calendario.");
-      rows = data;
     } else {
       if (
         eventos.some(
@@ -503,7 +538,7 @@ export const CuentasCobroService = {
           hora_inicio: bogotaTime(row.start_time),
           hora_fin: bogotaTime(row.end_time),
           horas:
-            (Date.parse(row.end_time) - Date.parse(row.start_time)) / 3600000,
+            scheduledHours(row),
           consecutivo_siggy: row.consecutivo_siggy || "",
           categoria: row.category,
           eligible: true,
@@ -523,11 +558,7 @@ export const CuentasCobroService = {
       seen.set(eventId, previous);
       if (row.eligible !== true)
         throw new Error("Hay trabajo técnico con tarifa pendiente de definir.");
-      const rate =
-          row.rate_source === "technical_assignment" || row.rate_source === "field_plan"
-            ? row.tarifa_hora
-            : tarifaHora,
-        hours = Number(row.horas);
+      const rate = applicableRate(row, tarifaHora), hours = Number(row.horas);
       if (
         rate === null ||
         rate === undefined ||
@@ -654,13 +685,7 @@ export const CuentasCobroService = {
     };
 
     const rows = list.map((ev) => {
-      const start = new Date(ev.start_time);
-      const end = new Date(ev.end_time);
-      const diffMs = end.getTime() - start.getTime();
-      const horas = Math.max(
-        0.5,
-        Math.round((diffMs / (1000 * 60 * 60)) * 10) / 10,
-      );
+      const horas = scheduledHours(ev);
       const fac = facilitadores.find(
         (f) =>
           f.id === ev.facilitador_id ||
@@ -672,7 +697,7 @@ export const CuentasCobroService = {
         escapeCsv(ev.start_time ? bogotaDate(new Date(ev.start_time)) : ""),
         escapeCsv(ev.start_time ? bogotaTime(ev.start_time) : ""),
         escapeCsv(ev.end_time ? bogotaTime(ev.end_time) : ""),
-        escapeCsv(horas),
+        escapeCsv(horas == null ? "" : Number(horas.toFixed(8))),
         escapeCsv(ev.company_name_snapshot || "Empresa Cliente"),
         escapeCsv(ev.location_address || "Cartagena"),
         escapeCsv(ev.title),

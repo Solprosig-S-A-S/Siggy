@@ -1,8 +1,7 @@
 .quote-budget, .quote-location-panel {
   display: grid;
   gap: 1.2rem;
-  width: calc(100% - 2 * var(--module-page-gutter, 32px));
-  max-width: 1376px;
+  width: var(--site-width, 100%);
   margin: 1.125rem auto 1rem;
   padding: clamp(1rem, 2.5vw, 1.75rem);
   border: 1px solid var(--area-edge, var(--border-strong, #c4d3e8));
@@ -13,7 +12,6 @@
 }
 .quote-location-panel { scroll-margin-top: calc(var(--app-header-height, 72px) + 12px); }
 .quote-location-panel h2, .quote-location-panel p { margin: 0; }
-.quote-location-transport { display: grid; gap: .75rem; min-width: 0; }
 .quote-budget h2, .quote-budget h3, .quote-budget p { margin: 0; }
 .quote-budget-header, .quote-budget-resource-heading, .quote-budget-summary {
   display: flex;
@@ -66,8 +64,7 @@
 }
 .quote-budget-market-toggle input { margin: 0; }
 .quote-budget-gate {
-  width: calc(100% - 2 * var(--module-page-gutter, 16px));
-  max-width: 1376px;
+  width: var(--site-width, 100%);
   margin: .75rem auto;
   padding: .75rem 1rem;
   border-left: 3px solid var(--area-color, #315ca2);
@@ -95,19 +92,32 @@
 .quote-budget-ideas > li { padding: .8rem; border: 1px solid var(--border-hairline, #dae3ef); border-radius: .5rem; }
 .quote-budget-ideas button { margin-top: .45rem; }
 
-.transport-estimate {
-  display: grid;
-  gap: .8rem;
-  padding: 1rem;
-  border: 1px solid var(--border-hairline, #dae3ef);
-  border-radius: .6rem;
+.transport-estimate { display:grid; gap:12px; min-width:0; }
+.transport-estimate .coordinate-picker { padding:0; border:0; }
+.transport-route-endpoints { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap:16px; }
+.transport-route-endpoints .coordinate-place-search { min-width:0; }
+.transport-route-endpoints .coordinate-place-search label {
+  display:flex; align-items:center; gap:8px; font-size:14px; font-weight:650; color:var(--ink-primary);
 }
-.transport-estimate button[aria-pressed="true"] { background: var(--bg-surface-subtle, #edf4fc); border-color: var(--area-color, #315ca2); }
-.transport-route-endpoints { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .5rem; }
-.transport-route-endpoints button { min-width: 0; text-align: left; }
-.transport-route-endpoints button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--area-color, #315ca2); }
-.transport-route-endpoints span { display: block; overflow-wrap: anywhere; margin-top: .25rem; font-size: .85em; }
-.transport-estimate-inputs { display: grid; gap: .75rem; min-inline-size: 0; margin: 0; border: 0; padding: 0; }
+.transport-route-endpoints label::before {
+  display:grid; place-items:center; width:22px; height:22px; border-radius:50%; background:#245790; color:white; content:"A"; font-size:12px;
+}
+.transport-route-endpoints [data-point="destination"] label::before { content:"B"; background:#983869; }
+.transport-route-endpoints [data-active=true] input { border-color:var(--area-color,#245790); }
+.transport-estimate .coordinate-map { height:clamp(210px,28vh,310px); }
+.transport-estimate .transport-total {
+  display:flex; gap:12px 20px; flex-wrap:wrap; align-items:center; padding:14px 16px;
+  border-radius:var(--ui-radius,9px); background:var(--area-tint,#edf4fc);
+}
+.transport-total > div { flex:1 1 230px; display:grid; gap:3px; font-size:14px; }
+.transport-total strong { color:var(--area-ink,#23477f); font-size:21px; font-variant-numeric:tabular-nums; }
+.transport-total span { color:var(--ink-secondary); }
+.transport-estimate .transport-total label { display:flex; align-items:center; gap:8px; font-size:14px; cursor:pointer; }
+.transport-estimate .transport-total input[type=checkbox] { min-height:0; height:18px; width:18px; accent-color:var(--area-color); }
+.transport-adjustments { min-width:0; font-size:14px; }
+.transport-adjustments > summary { cursor:pointer; color:var(--area-ink,#23477f); font-weight:650; padding:10px 0; }
+.transport-adjustments :is(label,select) { min-width:0; }
+.transport-estimate .route-leg-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr)); gap:12px; margin-top:12px; }
 .transport-estimate-leg { display: grid; gap: .45rem; border-top: 1px solid var(--border-hairline, #dae3ef); padding-top: .65rem; }
 .transport-fare-history { border: 1px solid var(--border-hairline, #dae3ef); border-radius: .5rem; padding: .55rem .7rem; }
 .transport-fare-history summary { cursor: pointer; font-weight: 600; }
@@ -121,9 +131,6 @@
 
 @media (max-width: 768px) {
   .quote-budget-setup { grid-template-columns: minmax(0, 1fr); }
-  .transport-estimate { padding: .75rem; }
-  .transport-estimate .transport-estimate-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: stretch; gap: .4rem; }
-  .transport-estimate-modes > button.action-btn-outline { min-width: 0; padding-inline: .35rem; white-space: normal; }
 }
 @media (max-width: 450px) {
   .quote-budget-summary > button { width: 100%; }
@@ -172,23 +179,6 @@
   align-items: center;
   gap: .65rem;
 }
-
-.transport-estimate :is(.route-choice,.route-warning,.route-breakdown,.transport-total) {
-  display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px;
-}
-.transport-estimate .route-choice { gap:4px; padding:4px; border-radius:11px; width:fit-content; background:var(--bg-surface-subtle,#eff5fa); }
-.transport-estimate .route-choice button { background:transparent; border:0; border-radius:8px; padding:10px 20px; color:inherit; font:inherit; cursor:pointer; }
-.transport-estimate .route-choice button[aria-pressed=true] { background:#14695f; color:#fff; font-weight:650; }
-.transport-estimate :is(.route-breakdown,.route-warning,.transport-total) { padding:14px; border-radius:10px; background:var(--bg-surface-subtle,#eff5fa); }
-.transport-estimate .route-warning { border-left:4px solid #cf8c23; }
-.transport-estimate :is(.route-breakdown,.transport-total) > div, .transport-estimate .route-warning span { flex:1 1 235px; }
-.transport-estimate :is(.route-breakdown,.transport-total) strong { display:block; margin-bottom:4px; font-size:16px; }
-.transport-estimate .transport-total { background:color-mix(in srgb,#12a288 9%,var(--bg-surface,#fff)); }
-.transport-estimate .transport-total strong { font-size:20px; }
-.transport-estimate .route-leg-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr)); gap:12px; }
-.transport-estimate .route-leg-grid .transport-estimate-leg { align-content:start; padding:12px; border:1px solid var(--border-hairline,#dae3ef); background:var(--bg-surface,#fff); border-radius:9px; min-width:0; }
-.transport-estimate .route-leg-grid .transport-estimate-fields { grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr)); }
-.transport-estimate :is(button,.input-clean) { min-height:44px; font-size:14px; }
 
 .budget-review { border:1px solid var(--border-hairline,#d3deea); border-radius:12px; background:var(--bg-surface,#fff); min-width:0; }
 .budget-review section { padding:16px 18px 4px; }

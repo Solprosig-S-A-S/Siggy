@@ -13,9 +13,9 @@ export function ProposalImport({draft,apply}:{draft:Draft;apply:(p:Partial<Draft
   const chosenImages=parts.filter(p=>p.image&&p.selected);
   const blocks=parts.filter(p=>!p.image);
   const edits=(i:number,text:string)=>set(parts.map((v,j)=>i===j?{...v,text}:v));
-  return <><h3>Importar desde Office</h3>
-    <p>Importa textos, tablas e imágenes en este navegador. Las fotos se eligen una a una. Revisa sus créditos y permisos. Se omiten notas, macros y estilos originales.</p>
-    <input type="file" aria-label="Archivo Office" accept=".docx,.pptx" onChange={async e=>{
+  return <><h3>Importar documento o presentación</h3>
+    <p>Elige un archivo DOCX o PPTX de hasta 20 MB para importar textos, tablas e imágenes. Las fotos se eligen una a una. Revisa sus créditos y permisos. Se omiten notas, macros y estilos originales.</p>
+    <input type="file" aria-label="Archivo DOCX o PPTX" accept=".docx,.pptx" onChange={async e=>{
       const file=e.target.files?.[0];if(!file)return;e.target.value="";
       const guard=captureAccountGuard(),id=++seq.current;set([]);warn("Leyendo…");
       try{const result=await readOffice(file);guard();if(seq.current===id){set(result.parts);warn(result.notice);}}

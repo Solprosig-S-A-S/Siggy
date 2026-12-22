@@ -892,7 +892,7 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
             <div className="panel-header">
               <div>
                 <span className="panel-step-badge">FICHA DE FACILITADOR</span>
-                <h3 style={{ margin: "4px 0 0", fontSize: 16 }}>
+                <h3 style={{ margin: "4px 0 0" }}>
                   {editingFac.nombre_completo} · CC {editingFac.documento_identidad}
                 </h3>
               </div>

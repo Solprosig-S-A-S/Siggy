@@ -171,7 +171,7 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
             <span className="panel-step-badge">
               SEGUIMIENTO DE ENTREGAS
             </span>
-            <h2 style={{ fontSize: 16, marginTop: 4 }}>
+            <h2 style={{ marginTop: 4 }}>
               Despachos y transporte
             </h2>
           </div>
@@ -237,7 +237,7 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                           <button
                             type="button"
                             className="action-btn-outline"
-                            style={{ padding: "2px 7px", fontSize: 11, marginTop: 3 }}
+                            style={{ marginTop: 3 }}
                             title="Abrir cotización en el Cotizador"
                             onClick={() => onOpenQuote(ord.cotizacion_codigo)}
                           >
@@ -321,7 +321,7 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                 <span className="panel-step-badge">
                   TARIFAS POR ZONA
                 </span>
-                <h2 style={{ fontSize: 16, marginTop: 4 }}>
+                <h2 style={{ marginTop: 4 }}>
                   Tarifas de transporte
                 </h2>
               </div>
@@ -394,7 +394,7 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                               <input
                                 type="number"
                                 className="input-clean"
-                                style={{ width: 110, fontSize: 12 }}
+                                style={{ width: 110 }}
                                 value={editTarifaVal}
                                 disabled={savingRate}
                                 max={9999999999.99}
@@ -446,7 +446,7 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                   Tarifario Interno de Transporte · SOLPROSIG S.A.S. (Base Alto Bosque · Zonas 1 a 11)
                 </summary>
                 <p className="text-muted" style={{ fontSize: 12, margin: "8px 0 10px" }}>
-                  Valores internos para traslados desde o hacia <strong>Alto Bosque, Cartagena</strong>. Las rutas oficiales del Decreto 0051 de 2026 se consultan en el Cotizador, en «Por ruta».</p>
+                  Valores internos para traslados desde o hacia <strong>Alto Bosque, Cartagena</strong>. En el Cotizador, selecciona la salida y la llegada para ver el precio estimado.</p>
 
                 <div style={{ marginBottom: 14 }}>
                   <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>Resumen por Zona (Zonas 1 a 11)</div>
@@ -478,7 +478,7 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                     <input
                       type="text"
                       className="input-clean"
-                      style={{ maxWidth: 280, fontSize: 12, height: 32, padding: "4px 10px" }}
+                      style={{ maxWidth: 280 }}
                       placeholder="Buscar barrio o zona (ej. Mamonal, Zona 6, Barú)..."
                       value={tariffSearch}
                       onChange={(e) => setTariffSearch(e.target.value)}

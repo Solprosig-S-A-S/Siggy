@@ -1,3 +1,4 @@
+import { WorkspaceIcon } from "./WorkspaceIcon";
 import { SavedInput } from "./SavedOptions";
 import { ActionMenu } from "./ActionMenu";
 import { ApprovedCompanies } from "./CompanyPair";
@@ -35,7 +36,7 @@ import {
   type Brief,
   type Company,
 } from "./ServiceClients";
-import { technicalPlanSuggestions, type PlanSuggestion } from "../services/technicalOfficialFormats";
+import { firstActivityFromQuote, pendingQuoteExpenses, technicalPlanSuggestions, type PlanSuggestion } from "../services/technicalOfficialFormats";
 import { bogotaDate, bogotaTime } from "../services/ludicaCalendarService";
 import { loadTechnicalEntries, type TechnicalQuotationEntry } from "../services/technicalWorkflowService";
 import { technicalQuotationSource } from "../../supabase/functions/_shared/technicalQuotationSource";
@@ -132,7 +133,7 @@ export default function ServiceWorkbook({
   function fitSheet(event: React.MouseEvent<HTMLButtonElement>) {
     const book = event.currentTarget.closest(".service-book");
     const matrix = book?.querySelector<HTMLElement>(".service-matrix");
-    const controls = book?.querySelector<HTMLElement>(".service-view-controls");
+    const controls = book?.querySelector<HTMLElement>(".service-section-header");
     if (!matrix || !controls) return;
     setStacked(false);
     setCompact(true);
@@ -142,7 +143,6 @@ export default function ServiceWorkbook({
       const offset =
         (parseFloat(getComputedStyle(controls).top) || 0) +
         controls.offsetHeight +
-        (book?.querySelector(".service-section-header")?.clientHeight || 0) +
         16;
       const room = window.innerHeight - offset;
       // Re-measure after zoom, as narrow tables can switch between stacked and tabular layouts.
@@ -292,70 +292,6 @@ export default function ServiceWorkbook({
       onPointerCancel={endPan}
       onLostPointerCapture={endPan}
     >
-      {project && <div className="service-view-controls" role="group" aria-label="Vista de la hoja">
-        <button
-          type="button"
-          aria-label="Alejar hoja"
-          title="Alejar hoja"
-          disabled={zoom <= 45}
-          onClick={() => setZoom((value) => Math.max(45, value - 10))}
-        >
-          −
-        </button>
-        <button
-          type="button"
-          className="service-zoom-reset"
-          title="Restablecer zoom"
-          aria-label={`Restablecer zoom, actual ${zoom}%`}
-          onClick={() => {
-            setZoom(100);
-            setCompact(false);
-          }}
-        >
-          {zoom}%
-        </button>
-        <button
-          type="button"
-          aria-label="Acercar hoja"
-          title="Acercar hoja"
-          disabled={zoom >= 150}
-          onClick={() => setZoom((value) => Math.min(150, value + 10))}
-        >
-          +
-        </button>
-        <button type="button" aria-pressed={expanded} onClick={() => setExpanded((value) => !value)}>
-          {expanded ? "Salir de vista amplia" : "Ampliar vista"}
-        </button>
-        <button
-          type="button"
-          aria-pressed={pan}
-          title="Arrastra las celdas para mover una tabla"
-          onClick={() => setPan((value) => !value)}
-        >
-          Mover tablas
-        </button>
-        {project && (
-          <button
-            type="button"
-            aria-pressed={compact}
-            onClick={(event) => {
-              if (compact) {
-                setCompact(false);
-                setZoom(100);
-              } else fitSheet(event);
-            }}
-          >
-            {compact ? "Mostrar todas las filas" : "Ajustar a pantalla"}
-          </button>
-        )}
-        <button type="button" aria-pressed={stacked} onClick={() => setStacked(!stacked)}>
-          {stacked ? "Ver en cuadrícula" : "Una columna"}
-        </button>
-        <select aria-label="Espaciado de la hoja" value={density.value.size} onChange={e=>density.update({size:e.target.value})}>
-          <option value="compact">Compacto</option><option value="normal">Normal</option><option value="roomy">Amplio</option>
-        </select>
-        {density.warning && <small role="alert">{density.warning}</small>}
-      </div>}
       <div className="sheet-tools service-book-toolbar">
         <h2>Planeación por cliente</h2>
         {!project && (
@@ -458,22 +394,6 @@ export default function ServiceWorkbook({
               )}
               <strong>{TECHNICAL_LABELS[project.state]}</strong>
             </div>
-            <nav className="sheet-operation-bar" aria-label="Operación del proyecto">
-              <button type="button" disabled={busy} onClick={() => operations.open("overview")}>Resumen técnico</button>
-              <button type="button" disabled={busy} onClick={() => operations.open("plan")}>Plan 003 / 011</button>
-              <button type="button" disabled={busy} onClick={() => operations.open("orders")}>Órdenes de servicio</button>
-              <button type="button" disabled={busy} onClick={() => operations.open("budget")}>Control 009</button>
-              <ActionMenu label="Seguimiento">
-                {([
-                  ["assignments", "Equipo y agenda"], ["execution", "Ejecución"],
-                  ["documents", "Actas y soportes"], ["issues", "Riesgos y compromisos"],
-                  ["reports", "Informes 005"], ["history", "Historial"],
-                ] as const).map(([section, label]) => (
-                  <button type="button" key={section} disabled={busy} onClick={() => operations.open(section)}>{label}</button>
-                ))}
-              </ActionMenu>
-              <button type="button" disabled={busy} onClick={() => operations.open("finance")}>Facturación y cierre</button>
-            </nav>
             {blocked && (
               <p role="alert">
                 Abre el resumen técnico y sincroniza los cambios locales antes de editar esta hoja.
@@ -496,6 +416,90 @@ export default function ServiceWorkbook({
                 </p>
               )}
               <Planning
+                projectActions={<>
+                  <ActionMenu label="Proyecto">
+                    <button type="button" disabled={busy} onClick={() => operations.open("overview")}>Resumen técnico</button>
+                    <button type="button" disabled={busy} onClick={() => operations.open("plan")}>Plan 003 / 011</button>
+                    <button type="button" disabled={busy} onClick={() => operations.open("orders")}>Órdenes de servicio</button>
+                    <button type="button" disabled={busy} onClick={() => operations.open("budget")}>Control 009</button>
+                    <button type="button" disabled={busy} onClick={() => operations.open("finance")}>Facturación y cierre</button>
+                  </ActionMenu>
+                  <ActionMenu label="Seguimiento">
+                      {([
+                        ["assignments", "Equipo y agenda"], ["execution", "Ejecución"],
+                        ["documents", "Actas y soportes"], ["issues", "Riesgos y compromisos"],
+                        ["reports", "Informes 005"], ["history", "Historial"],
+                      ] as const).map(([section, label]) => (
+                        <button type="button" key={section} disabled={busy} onClick={() => operations.open(section)}>{label}</button>
+                      ))}
+                  </ActionMenu>
+                </>}
+                zoomControls={
+                  <div className="service-view-controls" role="group" aria-label="Vista de la hoja">
+                    <button
+                      type="button"
+                      aria-label="Alejar hoja"
+                      title="Alejar hoja"
+                      disabled={zoom <= 45}
+                      onClick={() => setZoom((value) => Math.max(45, value - 10))}
+                    >
+                      −
+                    </button>
+                    <button
+                      type="button"
+                      className="service-zoom-reset"
+                      title="Restablecer zoom"
+                      aria-label={`Restablecer zoom, actual ${zoom}%`}
+                      onClick={() => {
+                        setZoom(100);
+                        setCompact(false);
+                      }}
+                    >
+                      {zoom}%
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Acercar hoja"
+                      title="Acercar hoja"
+                      disabled={zoom >= 150}
+                      onClick={() => setZoom((value) => Math.min(150, value + 10))}
+                    >
+                      +
+                    </button>
+                  </div>
+                }
+                viewOptions={<>
+                  <button type="button" aria-pressed={expanded} onClick={() => setExpanded((value) => !value)}>
+                    {expanded ? "Salir de vista amplia" : "Ampliar vista"}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={pan}
+                    title="Arrastra las celdas para mover una tabla"
+                    onClick={() => setPan((value) => !value)}
+                  >
+                    Mover tablas
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={compact}
+                    onClick={(event) => {
+                      if (compact) {
+                        setCompact(false);
+                        setZoom(100);
+                      } else fitSheet(event);
+                    }}
+                  >
+                    {compact ? "Mostrar todas las filas" : "Ajustar a pantalla"}
+                  </button>
+                  <button type="button" aria-pressed={stacked} onClick={() => setStacked(!stacked)}>
+                    {stacked ? "Ver en cuadrícula" : "Una columna"}
+                  </button>
+                  <label>Espaciado<select aria-label="Espaciado de la hoja" value={density.value.size} onChange={e=>density.update({size:e.target.value})}>
+                    <option value="compact">Compacto</option><option value="normal">Normal</option><option value="roomy">Amplio</option>
+                  </select></label>
+                  {density.warning && <small role="alert">{density.warning}</small>}
+                </>}
                 others={records.map(r=>r.data).filter(r=>r.core.id!==project.core.id)}
                 operations={operations}
                 data={project}
@@ -824,7 +828,7 @@ function useSheetTour(prefix: string, finance: boolean, closed: boolean) {
     {
       section: "pdt",
       title: "Edita el plan en la cuadrícula",
-      text: "Cada actividad ocupa una fila. Pulsa Editar celdas para escribir o pegar varias celdas desde Excel. Revisa las horas y guarda los cambios juntos. La ejecución y el avance verificado vienen del expediente.",
+      text: "Cada actividad ocupa una fila. Pulsa Editar celdas para escribir o pegar varias celdas desde otra hoja. Revisa las horas y guarda los cambios juntos. La ejecución y el avance verificado vienen del expediente.",
     },
     {
       section: "distribution",
@@ -969,18 +973,61 @@ type PlanningProps = {
   directory: Company[];
   brief: Brief | null;
 };
-function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: React.ReactNode }) {
+function Planning({ clientSheet, projectActions, zoomControls, viewOptions, ...props }: PlanningProps & {
+  clientSheet: React.ReactNode;
+  projectActions: React.ReactNode;
+  zoomControls: React.ReactNode;
+  viewOptions: React.ReactNode;
+}) {
+  const [showBudgetDetail, setShowBudgetDetail] = useState(false);
+  const header = useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const bar = header.current;
+    const book = bar?.closest<HTMLElement>(".service-book");
+    if (!bar || !book) return;
+    const measure = () => book.style.setProperty("--sheet-bar-height", bar.offsetHeight + "px");
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      book.style.removeProperty("--sheet-bar-height");
+    };
+  }, []);
   const { data, brief, save, finance, directory, actor, busy } = props;
   const sectionPrefix = React.useId();
   const tour = useSheetTour(sectionPrefix, finance, data.state === "closed");
   const locked = busy || data.state === "closed";
   const [creatingModule, setCreatingModule] = useState(false);
   const [assistant,assist]=useState(false);
-  const [tool,openTool]=useState<"excel"|"rules"|"analysis">();
+  const [tool,openTool]=useState<"import"|"rules"|"analysis">();
   const closeTool=()=>openTool(undefined);
   const [historyOpen,setHistoryOpen] = useState(false);
   const modules = data.projectData?.modules || [];
   const drafts = useRef(new Map<string, LiveModuleDraft>()).current;
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
+  async function downloadWorkbook() {
+    if (exporting) return;
+    if (drafts.size && !window.confirm("Hay módulos con cambios sin guardar. ¿Descargar la última versión guardada?")) return;
+    setExportError("");
+    setExporting(true);
+    try {
+      const guard = captureAccountGuard();
+      const { exportBook } = await import("../services/technicalExcel");
+      guard();
+      const file = new Blob([exportBook(data)], {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(file);
+      link.download = "SIGGY-" + data.core.id + ".xlsx";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    } catch (error) {
+      setExportError(describe(error));
+    } finally {
+      setExporting(false);
+    }
+  }
   const moduleProps = { project: data.core.id, prefix: sectionPrefix, locked, finance, save, modules, drafts };
   const board = useSheetBoard(
     data.core.id,
@@ -1087,13 +1134,11 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
   }
   return (
     <>
-      <div className="sheet-summary project-indicators">
-        <span>
-          Recurso del proyecto <strong>{resource == null ? "Por definir" : money(resource)}</strong>
-        </span>
-        <span>
-          Por distribuir entre meses <strong>{rest == null ? "Pendiente" : money(rest)}{unallocatedShare != null && <small> · {percent(unallocatedShare)}</small>}</strong>
-        </span>
+      <section className="project-indicators" aria-label="Presupuesto en tiempo real">
+        <span>Recurso del proyecto <strong>{resource == null ? "Por definir" : money(resource)}</strong></span>
+        <span>Comprometido <b>{pendingProjectRate?"Faltan tarifas":money(totals.committed+
+          data.periods.reduce((sum,p)=>sum+(p.approved?p.reserveAmount+p.fixedCosts:0),0))}</b></span>
+        <span>{period?.approved?"Disponible mes":"Proyección del mes"} <b>{available==null||pendingRate?"Pendiente":money(available)}</b></span>
         <span>
           Horas comprometidas{" "}
           <strong>
@@ -1102,62 +1147,78 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
             {hoursUsed != null && <small> · {percent(hoursUsed)}</small>}
           </strong>
         </span>
-        {source?.hours != null && (
-          <span>
-            Duración cotizada <strong>{source.hours} h</strong>
-          </span>
+        <button type="button" aria-expanded={showBudgetDetail} onClick={() => setShowBudgetDetail(value => !value)}>
+          {showBudgetDetail ? "Ocultar detalle" : "Ver detalle"}
+        </button>
+        {showBudgetDetail && (
+          <div className="project-budget-detail">
+            <span>
+              Por distribuir entre meses <strong>{rest == null ? "Pendiente" : money(rest)}{unallocatedShare != null && <small> · {percent(unallocatedShare)}</small>}</strong>
+            </span>
+            <span>Pagado <b>{money(totals.expenses)}</b></span>
+            <span>Saldo de caja <b>{resource==null?"Pendiente":money(resource+totals.additional-totals.expenses)}</b></span>
+            <span>Horas libres <b>{remaining==null?"Sin ficha":remaining.toLocaleString("es-CO",{maximumFractionDigits:4})}</b></span>
+            <span>{month} · Reserva <b>{period?money(period.reserveAmount):"Sin definir"}</b></span>
+            {source?.hours != null && (
+              <span>
+                Duración cotizada <strong>{source.hours} h</strong>
+              </span>
+            )}
+            <span title="Promedio posible si todas las horas restantes del equipo se asignan en el mes y la orden seleccionados.">Máx. medio / h <b>{maxRate==null?"Por calcular":money(maxRate)}</b></span>
+          </div>
         )}
-      </div>
+      </section>
       <ModuleCellScope project={modules.length?data.core.id:undefined}>
-      <div className="service-section-header">
-      <div className="work-ledger" role="region" aria-label="Presupuesto en tiempo real" tabIndex={0}>
-        <span>Proyecto <b>{resource==null?"Por definir":money(resource)}</b></span>
-        <span>Comprometido <b>{pendingProjectRate?"Faltan tarifas":money(totals.committed+
-          data.periods.reduce((sum,p)=>sum+(p.approved?p.reserveAmount+p.fixedCosts:0),0))}</b></span>
-        <span>Pagado <b>{money(totals.expenses)}</b></span>
-        <span>Saldo de caja <b>{resource==null?"Pendiente":money(resource+totals.additional-totals.expenses)}</b></span>
-        <span>Horas libres <b>{remaining==null?"Sin ficha":remaining.toLocaleString("es-CO",{maximumFractionDigits:4})}</b></span>
-        <span>{month} · Reserva <b>{period?money(period.reserveAmount):"Sin definir"}</b></span>
-        <span>{period?.approved?"Disponible mes":"Proyección del mes"} <b>{available==null||pendingRate?"Pendiente":money(available)}</b></span>
-        <span title="Promedio posible si todas las horas restantes del equipo se asignan en el mes y la orden seleccionados.">Máx. medio / h <b>{maxRate==null?"Por calcular":money(maxRate)}</b></span>
-      </div>
-      <nav className="service-section-nav" aria-label="Ir a una sección del servicio">
-        {board.actions}
-        {!tour.active && <>
-          <button type="button" onClick={()=>openTool("excel")}>Excel</button>
-          <ActionMenu label="Herramientas de la hoja">
-            <button type="button" onClick={()=>openTool("rules")}>Automatizaciones IA</button>
-            <button type="button" onClick={()=>openTool("analysis")}>Análisis y Gantt</button>
-            <button type="button" onClick={()=>assist(true)}>Plantillas y asistente</button>
-            <button type="button" aria-haspopup="dialog" onClick={() => setHistoryOpen(true)}>Historial de hoy</button>
+      {exportError && <p className="sheet-error" role="alert">{exportError}</p>}
+      {exporting && <p role="status">Preparando archivo…</p>}
+      <div className="service-section-header" ref={header}>
+        <nav className="service-section-nav" aria-label="Herramientas de la hoja">
+          <ActionMenu label="Ir a cuadro">
+            {board.sections.map(({ id, label }, position) => (
+              <a
+                key={id}
+                aria-current={tour.active === id ? "step" : undefined}
+                href={"#" + sectionPrefix + id}
+                onClick={(event) => {
+                  event.preventDefault();
+                  if (!tour.active) { board.navigate(id); return; }
+                  const target = document.getElementById(sectionPrefix + id);
+                  if (!target) return;
+                  const step = serviceSections.find((section) => section.id === id);
+                  if (step) tour.jump(step.id);
+                  target.focus({ preventScroll: true });
+                  target.scrollIntoView({ block: "start" });
+                }}
+              >
+                <span aria-hidden="true">{position + 1}</span>
+                {label}
+              </a>
+            ))}
           </ActionMenu>
-        </>}
-        {!tour.active && data.state !== "closed" && (
-          <button type="button" className="sheet-primary" disabled={locked}
-            onClick={() => setCreatingModule(true)}>+ Módulo</button>
-        )}
-        {tour.button}
-        {board.sections.map(({ id, label }, position) => (
-          <a
-            key={id}
-            aria-current={tour.active === id ? "step" : undefined}
-            href={"#" + sectionPrefix + id}
-            onClick={(event) => {
-              const target = document.getElementById(sectionPrefix + id);
-              if (!target) return;
-              event.preventDefault();
-              if (!tour.active) { board.navigate(id); return; }
-              const step = serviceSections.find((section) => section.id === id);
-              if (step) tour.jump(step.id);
-              target.focus({ preventScroll: true });
-              target.scrollIntoView({ block: "start" });
-            }}
-          >
-            <span aria-hidden="true">{position + 1}</span>
-            {label}
-          </a>
-        ))}
-      </nav>
+          {!tour.active && <>
+            {projectActions}
+            <button type="button" aria-haspopup="dialog" onClick={()=>assist(true)}><WorkspaceIcon name="template" />Plantillas</button>
+            <ActionMenu label="Archivo">
+              {data.state !== "closed" && <button type="button" disabled={locked} aria-haspopup="dialog" onClick={()=>openTool("import")}><WorkspaceIcon name="import" />Importar hoja</button>}
+              <button type="button" disabled={exporting || busy} onClick={downloadWorkbook}
+                title="Descarga el proyecto y los cuadros guardados a los que tienes acceso">
+                <WorkspaceIcon name="download" />{exporting ? "Preparando archivo…" : "Descargar proyecto (.xlsx)"}
+              </button>
+            </ActionMenu>
+            <ActionMenu label="Herramientas">
+              <button type="button" aria-haspopup="dialog" onClick={()=>openTool("rules")}><WorkspaceIcon name="ideas" />Automatizaciones IA</button>
+              <button type="button" aria-haspopup="dialog" onClick={()=>openTool("analysis")}><WorkspaceIcon name="analysis" />Análisis y Gantt</button>
+              <button type="button" aria-haspopup="dialog" onClick={() => setHistoryOpen(true)}><WorkspaceIcon name="history" />Historial de hoy</button>
+              {tour.button}
+            </ActionMenu>
+          </>}
+          <ActionMenu label="Vista">
+            {board.viewActions}
+            {viewOptions}
+          </ActionMenu>
+          {tour.active ? tour.button : board.actions}
+          {zoomControls}
+        </nav>
       {!tour.active&&<RuleBar data={data} go={(id,targetMonth)=>{
         if(id==="budget" && targetMonth && targetMonth!==month){
           setEditing(undefined);
@@ -1170,11 +1231,11 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
       {tool==="rules"&&<AutomationEditor data={data} save={save} locked={locked} canBlock={finance||actor.id===data.core.directorId} close={closeTool}/>}
       {tool==="analysis"&&<ProjectAnalysis data={data} others={props.others} month={month} available={usable} ceiling={ceiling} remaining={remaining} close={closeTool}
         edit={id=>{closeTool();if(!locked)props.operations.edit("activity",{...data.activities.find(a=>a.id===id)});else board.navigate("pdt");}}/>}
-      {tool==="excel"&&<React.Suspense fallback={<p role="status">Abriendo Excel…</p>}>
-        <ExcelExchange data={data} finance={finance} orderId={orderId} month={month} locked={locked} save={save} close={closeTool} drafts={!!drafts.size}/>
+      {tool==="import"&&<React.Suspense fallback={<p role="status">Preparando importación…</p>}>
+        <ExcelExchange data={data} finance={finance} orderId={orderId} month={month} locked={locked} save={save} close={closeTool}/>
       </React.Suspense>}
       {creatingModule && <ProjectModule {...moduleProps} close={() => setCreatingModule(false)} />}
-      {assistant && <WorkbookAssistant data={data} save={save} finance={finance} locked={locked} close={()=>assist(false)}
+      {assistant && <WorkbookAssistant create={()=>{assist(false);setCreatingModule(true);}} data={data} save={save} finance={finance} locked={locked} close={()=>assist(false)}
         month={month} available={usable} ceiling={ceiling} remaining={remaining} distribute={()=>{
           assist(false);
           board.navigate("activities");
@@ -1504,6 +1565,9 @@ function Planning({ clientSheet, ...props }: PlanningProps & { clientSheet: Reac
                 <strong>
                   {period?.approved && movements ? money(movements.balance) : "Sin autorización"}
                 </strong>
+                {Boolean(movements?.additional) && (
+                  <small>Incluye +{money(movements!.additional)} adicionales</small>
+                )}
               </span>
             </div>
             <fieldset disabled={locked}>
@@ -1927,15 +1991,17 @@ function Budget({
   committed: number;
   rest: number | null;
 }) {
+  const onlyMonth = !period && data.core.startDate.slice(0, 7) === month && data.core.endDate?.slice(0, 7) === month;
+  const suggested = onlyMonth ? pendingQuoteExpenses(data, month, []) : [];
   const initial = {
-    resource: String(period?.authorizedAmount ?? ""),
+    resource: String(period?.authorizedAmount ?? (onlyMonth && rest != null && rest >= 0 ? rest : "")),
     reserve: String(period?.reserveAmount ?? 0),
     lines:
       Array.isArray(period?.expenseLines) && Math.abs(totalExpenses(period.expenseLines) - period.fixedCosts) <= 0.01
         ? period.expenseLines
         : period?.fixedCosts
           ? [{ label: "Costos registrados", quantity: 1, amount: period.fixedCosts }]
-          : [],
+          : suggested,
     approved: period?.approved || false,
     basis: JSON.stringify(period || null),
   };
@@ -1947,6 +2013,7 @@ function Budget({
   const draft = dirty ? edits : initial;
   const { resource, reserve, lines, approved } = draft;
   const stale = dirty && draft.basis !== initial.basis;
+  const missingExpenses = pendingQuoteExpenses(data, month, lines);
   const setLines = (next: Expense[]) => change({ ...draft, lines: next });
   const [error, setError] = useState("");
   const balance = Number(resource) - Number(reserve) - totalExpenses(lines) - committed;
@@ -2000,7 +2067,10 @@ function Budget({
       <div className="pm-bar">
         <button type="button" disabled={locked || stale || !undo} onClick={()=>travel()}>Deshacer edición</button>
         <button type="button" disabled={locked || stale || !redo} onClick={()=>travel(true)}>Rehacer edición</button>
-        <strong aria-live="polite">Proyección del mes · Reserva {money(Number(reserve))} · Comprometido {money(committed+totalExpenses(lines))} · Saldo {money(balance)}</strong>
+        <strong aria-live="polite">
+          Proyección del mes · Reserva {money(Number(reserve))} · Gastos {money(totalExpenses(lines))} · Honorarios{" "}
+          {money(committed)} · Saldo {money(balance)}
+        </strong>
       </div>
       {!locked && <DailyHistory section={"budget:" + data.core.id + ":" + month}
         label="Previsión de gastos" snapshot={draft} title={month + " · " + lines.length + " gastos"}
@@ -2045,25 +2115,11 @@ function Budget({
           <button type="button" onClick={() => setLines([...lines, { label: "", quantity: 1, amount: 0 }])}>
             + Gasto u obsequio
           </button>
-          {!lines.length &&
-            data.core.sourceTechnical?.operatingItems?.some((item) => item.kind !== "personal") && (
-              <button
-                type="button"
-                onClick={() =>
-                  setLines(
-                    (data.core.sourceTechnical?.operatingItems || [])
-                      .filter((item) => item.kind !== "personal")
-                      .map((item) => ({
-                        label: item.description,
-                        quantity: item.quantity,
-                        amount: item.unitCost,
-                      })),
-                  )
-                }
-              >
-                Traer insumos y transporte de Línea A
-              </button>
-            )}
+          {missingExpenses.length > 0 && <button type="button"
+            onClick={() => setLines([...lines, ...missingExpenses])}>
+            Traer gastos pendientes de Línea A ({missingExpenses.length})
+          </button>}
+          {suggested.length > 0 && !dirty && <small>Gastos de la cotización. Revisa las cantidades antes de guardar.</small>}
         </div>
         <div className="sheet-scroll" tabIndex={0} role="region" aria-label="Tabla de gastos previstos">
           <table>
@@ -2230,6 +2286,7 @@ const emptyLine = () => ({
   day: "",
   time: "",
   hours: "",
+  suggestedHours: "",
   rate: "",
   activity: "",
   billable: true,
@@ -2249,8 +2306,15 @@ function NewActivities({
   available: number | null;
   remainingHours: number | null;
 }) {
+  const first = firstActivityFromQuote(data);
+  const quoteLine: PlanSuggestion | null = first?.task ? {
+    key: "quote:0", task: first.task, requirement: first.requirement, finding: "",
+    recommendations: first.action, deliverables: first.deliverables, fromOffer: false,
+  } : null;
   const initial = {
-    lines: [emptyLine()],
+    lines: [quoteLine && first && !data.orders.length
+      ? { ...emptyLine(), source: quoteLine, task: quoteLine.task, hours: first.hours, suggestedHours: first.hours }
+      : emptyLine()],
     standard: "",
     pnp: "",
     category: "capacitacion" as NonNullable<TechnicalActivity["category"]>,
@@ -2281,8 +2345,8 @@ function NewActivities({
       a.orderId === (orderId || null) &&
       !data.activities.some((child) => child.parentId === a.id),
   );
-  const suggestions = technicalPlanSuggestions(data);
-  const diagnosticActions = suggestions.filter((s) => !s.fromOffer);
+  const suggestions = [...(quoteLine ? [quoteLine] : []), ...technicalPlanSuggestions(data)];
+  const diagnosticActions = suggestions.filter((s) => !s.fromOffer && s !== quoteLine);
   const offeredActivities = suggestions.filter((s) => s.fromOffer);
   const sourceMatches = (source: PlanSuggestion) =>
     suggestions.some((current) => current.key === source.key &&
@@ -2369,8 +2433,8 @@ function NewActivities({
               processes: pnp.trim() ? "PNP · " + pnp.trim() : "",
               requirement: row.source?.requirement ?? "",
               finding: row.source?.finding ?? "",
-              action: row.source?.task ?? row.task.trim(),
-              recommendations: row.source?.recommendations ?? "",
+              action: row.source?.key === "quote:0" ? row.source.recommendations || row.task.trim() : row.source?.task ?? row.task.trim(),
+              recommendations: row.source?.key === "quote:0" ? "" : row.source?.recommendations ?? "",
               deliverables: row.source?.deliverables ?? "",
               plannedHours: Number(row.hours),
               hourType: "operational",
@@ -2406,7 +2470,7 @@ function NewActivities({
           },
         });
       }
-      if (await save({ type: "planning_batch", steps })) change(initial, true);
+      if (await save({ type: "planning_batch", steps })) change({ ...initial, lines: [emptyLine()] }, true);
     } catch (e) {
       setError(describe(e));
     }
@@ -2470,7 +2534,7 @@ function NewActivities({
         <label>Horas a distribuir<input type="number" min="0.01" step="0.0001" value={share} onChange={e=>setShare(e.target.value)}/></label>
         {share && <p role="status">{splitError || "Costo "+money(cost)+" · Quedaría "+money(available!-cost)}</p>}
         {parts.map((h,i)=><div key={lines[i].id}>{team.find(p=>p.facilitatorId===lines[i].person)?.name || "Fila "+(i+1)} · {h} h</div>)}
-        <button type="button" disabled={!!splitError} onClick={()=>{setLines(lines.map((l,i)=>({...l,hours:String(parts[i])})));setShare("");}}>Aplicar reparto al borrador</button>
+        <button type="button" disabled={!!splitError} onClick={()=>{setLines(lines.map((l,i)=>({...l,hours:String(parts[i]),suggestedHours:""})));setShare("");}}>Aplicar reparto al borrador</button>
       </details>
       {warning && <p role="alert">{warning}</p>}
       <div className="sheet-tools">
@@ -2549,12 +2613,21 @@ function NewActivities({
                     onChange={(e) => {
                       const selected = e.target.value;
                       const source = suggestions.find((s) => s.key === selected);
+                      const manualHours = l.hours && l.hours !== l.suggestedHours;
                       if (source) {
-                        update(i, { activity: "", source, task: source.task, billable: !source.fromOffer });
+                        const suggestedHours = source === quoteLine ? first?.hours ?? "" : "";
+                        update(i, { activity: "", source, task: source.task, billable: !source.fromOffer,
+                          hours: manualHours ? l.hours : suggestedHours, suggestedHours: manualHours ? "" : suggestedHours });
                         return;
                       }
                       const a = activities.find((item) => item.id === selected);
+                      const used = a ? data.assignments.filter(item => item.activityId === a.id)
+                        .reduce((sum, item) => sum + technicalAllocationHours(data, item), 0)
+                        + lines.reduce((sum, line, j) => sum + (j !== i && line.activity === a.id ? Number(line.hours) : 0), 0) : 0;
+                      const free = a ? Math.round((a.plannedHours - used) * 10000) / 10000 : 0;
+                      const suggestedHours = free > 0 ? String(free) : "";
                       update(i, {
+                        hours: manualHours ? l.hours : suggestedHours, suggestedHours: manualHours ? "" : suggestedHours,
                         source: null,
                         activity: e.target.value,
                         day: a?.scheduledDate || l.day,
@@ -2572,6 +2645,7 @@ function NewActivities({
                         {a.title} · {a.plannedHours} h
                       </option>
                     ))}
+                    {quoteLine && <optgroup label="Cotización de Línea A">{option(quoteLine)}</optgroup>}
                     {diagnosticActions.length > 0 && (
                       <optgroup label="Acciones del diagnóstico">
                         {diagnosticActions.map(option)}
@@ -2638,7 +2712,7 @@ function NewActivities({
                     min="0.01"
                     step="0.0001"
                     value={l.hours}
-                    onChange={(e) => update(i, { hours: e.target.value })}
+                    onChange={(e) => update(i, { hours: e.target.value, suggestedHours: "" })}
                   />
                 </td>
                 <td>

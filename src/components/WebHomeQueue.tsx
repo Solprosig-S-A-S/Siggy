@@ -1,3 +1,4 @@
+import { WorkspaceIcon } from "./WorkspaceIcon";
 import React, { useEffect, useState } from "react";
 import { canAccessModule, canManageCalendarCategory, type AppRole } from "../../supabase/functions/_shared/accessControl.ts";
 import type { TechnicalNotification } from "../services/technicalWorkflowService";
@@ -71,9 +72,9 @@ export function WebHomeQueue({ role, identityId, facilitatorId, facilitators, or
 
   return <section className="home-work-queue" aria-label="Pendientes de tu perfil">
     <header><h2>Pendientes de tu perfil</h2>
-      <button type="button" className="action-btn-outline" disabled={!remote} onClick={() => { setRemote(null); setRevision(value => value + 1); }}>Actualizar</button>
+      <button type="button" className="action-btn-outline" disabled={!remote} onClick={() => { setRemote(null); setRevision(value => value + 1); }}><WorkspaceIcon name="refresh"/>Actualizar</button>
     </header>
-    <div className="home-work-queue-grid">{cards.map(card => <button key={card.label} type="button" onClick={() => onOpen(card.module, card.section, card.notification, card.billId)}>
+    <div className="home-work-queue-grid">{cards.map(card => <button key={card.label} data-pending={card.count != null && card.count > 0} type="button" onClick={() => onOpen(card.module, card.section, card.notification, card.billId)}>
       <span>{card.label}</span>
       <strong>{card.count ?? (remote ? "Sin datos" : "…")}</strong>
     </button>)}</div>

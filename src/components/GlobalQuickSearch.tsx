@@ -152,7 +152,7 @@ export const GlobalQuickSearch: React.FC<GlobalQuickSearchProps> = ({
                     key={f.id}
                     type="button"
                     className="action-btn-outline"
-                    style={{ justifyContent: "space-between", textAlign: "left", padding: "8px 12px", width: "100%" }}
+                    style={{ justifyContent: "space-between", textAlign: "left", width: "100%" }}
                     onClick={() => {
                       onClose();
                       onOpenPerson(f);
@@ -188,7 +188,7 @@ export const GlobalQuickSearch: React.FC<GlobalQuickSearchProps> = ({
                     key={c.id}
                     type="button"
                     className="action-btn-outline"
-                    style={{ justifyContent: "space-between", textAlign: "left", padding: "8px 12px", width: "100%" }}
+                    style={{ justifyContent: "space-between", textAlign: "left", width: "100%" }}
                     onClick={() => {
                       onClose();
                       onOpenQuote(c);
@@ -220,7 +220,7 @@ export const GlobalQuickSearch: React.FC<GlobalQuickSearchProps> = ({
                     key={ev.id}
                     type="button"
                     className="action-btn-outline"
-                    style={{ justifyContent: "space-between", textAlign: "left", padding: "8px 12px", width: "100%" }}
+                    style={{ justifyContent: "space-between", textAlign: "left", width: "100%" }}
                     onClick={() => {
                       onClose();
                       onOpenEvent(ev);
@@ -252,7 +252,7 @@ export const GlobalQuickSearch: React.FC<GlobalQuickSearchProps> = ({
                     key={o.id}
                     type="button"
                     className="action-btn-outline"
-                    style={{ justifyContent: "space-between", textAlign: "left", padding: "8px 12px", width: "100%" }}
+                    style={{ justifyContent: "space-between", textAlign: "left", width: "100%" }}
                     onClick={() => {
                       onClose();
                       onOpenLogistics(o);
@@ -279,7 +279,6 @@ export const GlobalQuickSearch: React.FC<GlobalQuickSearchProps> = ({
                     key={m.id}
                     type="button"
                     className="action-btn-outline"
-                    style={{ fontSize: 12, padding: "6px 11px" }}
                     onClick={() => {
                       onClose();
                       onNavigateModule(m.id);

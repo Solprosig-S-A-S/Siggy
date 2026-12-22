@@ -1002,7 +1002,6 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
                               <button
                                 type="button"
                                 className="action-btn-outline"
-                                style={{ padding: "2px 8px", fontSize: 11 }}
                                 onClick={() =>
                                   handleDeleteObjective(activeProcessData.id, obj.id)
                                 }

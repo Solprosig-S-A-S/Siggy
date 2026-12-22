@@ -114,18 +114,6 @@
     overflow-wrap: anywhere;
   }
 }
-@container (min-width: 960px) {
-  .service-book .service-section-nav {
-    gap: 3px;
-  }
-  .service-book .service-section-nav :is(a, button) {
-    font-size: 12px;
-    padding-inline: 4px;
-  }
-  .service-book .service-section-nav a {
-    gap: 3px;
-  }
-}
 .service-book.is-compact .service-matrix:not(.board-full) .sheet-scroll:not(dialog *) {
   max-height: 22vh;
 }
@@ -150,4 +138,86 @@
 }
 .service-book .project-grid [data-label="Archivo"] button + button {
   margin-top: 4px;
+}
+.service-book .grid-warning-line {
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-left: 3px solid #b42318;
+  background: #fff1ee;
+  color: #8f1d14;
+  font-weight: 600;
+}
+.service-book .project-grid .grid-cell-error {
+  margin-top: 4px;
+  color: #8f1d14;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.service-book .project-grid .grid-cell-hint {
+  margin-top: 3px;
+  color: var(--ink-secondary, #475467);
+}
+.service-book .grid-breakdown {
+  margin: 10px 0;
+  padding: 12px;
+  border: 1px solid var(--worksheet-grid);
+  background: var(--tint);
+  display: grid;
+  gap: 10px;
+}
+.service-book .grid-breakdown-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.service-book .grid-breakdown-head small {
+  display: block;
+  color: var(--ink-secondary, #475467);
+}
+.service-book .grid-breakdown-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 10px;
+}
+.service-book .grid-breakdown-card {
+  padding: 10px 12px;
+  background: var(--paper);
+  border: 1px solid var(--worksheet-grid);
+}
+.service-book .grid-breakdown-card h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.service-book .grid-breakdown-list {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.service-book .grid-breakdown-list dt {
+  color: var(--ink-secondary, #475467);
+}
+.service-book .grid-breakdown-list dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+}
+.service-book .grid-breakdown-list .grid-breakdown-total {
+  padding-top: 6px;
+  margin-top: 4px;
+  border-top: 1px solid var(--worksheet-grid);
+  color: var(--ink-primary, inherit);
+  font-weight: 700;
+}
+.service-book .grid-breakdown-list dd.grid-breakdown-total {
+  padding: 6px 6px 2px;
+}
+.service-book .grid-breakdown-note {
+  display: block;
+  margin-top: 8px;
+  color: var(--ink-secondary, #475467);
 }

@@ -196,7 +196,7 @@ export function Documents({ company }: { company: Company }) {
           : "Archivos privados de la empresa."}
       </p>
       <label>
-        PDF, imágenes JPG o PNG, Word y Excel · hasta 25 MB por archivo
+        PDF, JPG, PNG, DOCX o XLSX · hasta 25 MB por archivo
         <input
           type="file"
           multiple

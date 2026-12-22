@@ -9,20 +9,20 @@ const steps: Array<{ title: string; text: string; action?: { label: string; area
   },
   {
     title: "Crear o recibir el proyecto",
-    text: "En Planeación por cliente recibe el pase de Línea A o crea un servicio directo. Para una orden ARL abre Bandeja y gestión. Selecciona la empresa y el servicio para trabajar en la misma hoja.",
+    text: "En Planeación por cliente recibe el pase de Línea A o crea un servicio directo. Confirma la empresa cliente y la usuaria. Selecciona la empresa y el servicio para trabajar en la misma hoja.",
     action: { label: "Abrir Operación y proyectos", area: "operation" },
   },
   {
     title: "Registrar orden y presupuesto",
-    text: "Relaciona la orden con sus horas y condiciones. En Control del proyecto · 009 completa el cálculo y distribuye los meses. Dirección u Operaciones autorizan el recurso. Revisa reserva, fijos y saldo disponible.",
+    text: "Relaciona la orden con sus horas y condiciones. En Proyecto → Control 009 revisa el cálculo y distribuye los meses. Dirección u Operaciones autorizan el recurso. Revisa reserva, fijos y saldo disponible.",
   },
   {
     title: "Diligenciar el plan de trabajo",
-    text: "En Plan de trabajo · 003 / 011 registra la información previa y los hallazgos. Crea las actividades con mes, horas, acciones, entregables y plazos. Relaciona cada actividad con la orden que la respalda.",
+    text: "En Ir a cuadro → Plan de trabajo · 003 / 011 registra la información previa y los hallazgos. Crea las actividades con mes, horas, acciones, entregables y plazos. Relaciona cada actividad con la orden que la respalda.",
   },
   {
     title: "Asignar y programar visitas",
-    text: "Elige consultor, horas y precio pactado en el PDT o en Equipo y agenda. Programa horario y mapa. La agenda compartida se consulta desde SIGGY y la app Flutter de calendario. Reasigna conservando el trabajo anterior.",
+    text: "Elige consultor, horas y precio pactado en el PDT o en Seguimiento → Equipo y agenda. Programa horario y mapa. La agenda compartida se consulta desde SIGGY y la app Flutter de calendario. Reasigna conservando el trabajo anterior.",
   },
   {
     title: "Registrar y revisar la ejecución",
@@ -54,7 +54,7 @@ export function TechnicalQuickGuide({ onNavigate, onClose, onDismiss }: {
 
   return <section className="technical-tutorial-banner" aria-label="Guía rápida del proyecto">
     <header className="technical-tutorial-header">
-      <div><h3>Guía rápida del proyecto</h3><p>Desliza para cambiar de paso. El tutorial completo está en Mi cuenta.</p></div>
+      <div><h3>Guía rápida del proyecto</h3><p>Usa las flechas. En la hoja, abre Herramientas → Recorrido guiado.</p></div>
       <button type="button" onClick={onClose} aria-label="Cerrar guía rápida">×</button>
     </header>
     <ol ref={track} className="technical-tutorial-steps" tabIndex={0} aria-label="Pasos del proyecto, desliza horizontalmente" onKeyDown={(event) => {
