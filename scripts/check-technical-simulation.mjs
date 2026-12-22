@@ -117,10 +117,10 @@ try {
   await button("Guardar característica de la oferta", offer).click();
   await offer.getByText(/Oferta guardada para este proyecto/).waitFor();
   await closeWindow();
-  await work.getByText(/Recibir un pase autorizado/).click();
+  await work.getByText(/Recibir pase de Línea A/).click();
   await button("Consultar entradas").click();
   await work.getByText(/Sin entradas disponibles/).waitFor();
-  await work.getByText(/Recibir un pase autorizado/).click();
+  await work.getByText(/Recibir pase de Línea A/).click();
   console.log("OK: pase único, pagador, usuaria, 8 horas, presupuesto e insumos.");
   await jump("Ficha y alcance");
   await button(/Abrir directorio/).click();
@@ -817,7 +817,7 @@ try {
   await work.getByText(/Visita de diagnóstico de prueba · 4 h · .*700.000/).waitFor();
   assert.match(await work.locator(".sheet-block .company-pair").getByLabel("Empresa cliente").inputValue(), /Caja de compensación de prueba/);
   await page.reload();
-  await work.getByText(/Recibir un pase autorizado/).click();
+  await work.getByText(/Recibir pase de Línea A/).click();
   await button("Consultar entradas").click();
   await field(/Cotización aceptada/).selectOption({ index: 1 });
   await work.locator("details input[name=start]").fill("2027-04-01");

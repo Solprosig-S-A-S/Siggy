@@ -1,3 +1,5 @@
+import { equipmentTypes } from "../lib/equipmentTypes";
+import { SavedInput, SavedSelect } from "./SavedOptions";
 import { DailyHistory } from "./DailyHistory";
 import { ExperienceLibrary } from "./ExperienceLibrary";
 import { priorSelections } from "../services/experienceLibrary";
@@ -376,14 +378,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
 
   const [mostrarGastosBorrador, setMostrarGastosBorrador] = useState(false);
 
-  const isPresetArl = ARL_OPTIONS_COLOMBIA.includes(nombreArl as any);
-  const [isCustomArl, setIsCustomArl] = useState<boolean>(() => !isPresetArl && Boolean(nombreArl));
-
-  useEffect(() => {
-    if (!nombreArl) return;
-    setIsCustomArl(!ARL_OPTIONS_COLOMBIA.includes(nombreArl as any));
-  }, [nombreArl, consecutivoActual]);
-
   const getArlEmailPlaceholder = (arl: string) => {
     const lower = (arl || "").toLowerCase();
     if (lower.includes("positiva")) return "gestor@positiva.gov.co";
@@ -708,13 +702,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
     aforo: false,
     espacio: false,
   });
-
-  const [isCustomTematica, setIsCustomTematica] = useState<boolean>(() => !tematicasChips.includes(tematicaSst) && tematicaSst.trim().length > 0);
-  useEffect(() => {
-    if (tematicaSst.trim().length > 0 && !tematicasChips.includes(tematicaSst)) {
-      setIsCustomTematica(true);
-    }
-  }, [tematicaSst, tematicasChips]);
 
   const handleTextAdaptiveCheck = (text: string) => {
     if (!text) return;
@@ -1185,105 +1172,11 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       border: "1px solid var(--border-hairline)",
                     }}
                   >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        marginBottom: 10,
-                      }}
-                    >
-                      <label
-                        className="field-label"
-                        style={{ margin: 0, fontSize: 11.5, fontWeight: 700, color: "var(--ink-primary)" }}
-                      >
-                        ARL o Aseguradora Asignada:
-                      </label>
-                      <span className="mono-code" style={{ fontSize: 11, color: "var(--sura-blue)", fontWeight: 700 }}>
-                        {nombreArl || "Sin seleccionar"}
-                      </span>
-                    </div>
-
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: isCustomArl ? 10 : 0 }}>
-                      {ARL_OPTIONS_COLOMBIA.map((arl) => {
-                        const isSelected = !isCustomArl && nombreArl === arl;
-                        return (
-                          <button
-                            key={arl}
-                            type="button"
-                            onClick={() => {
-                              setIsCustomArl(false);
-                              setNombreArl(arl);
-                            }}
-                            className="choice-chip"
-                            data-selected={isSelected}
-                            style={{
-                              fontSize: 11,
-                              padding: "5px 12px",
-                              borderRadius: 16,
-                              cursor: "pointer",
-                              border: isSelected
-                                ? "1.5px solid var(--sura-blue)"
-                                : "1px solid var(--border-subtle)",
-                              background: isSelected
-                                ? "var(--sura-blue)"
-                                : "var(--bg-surface-elevated)",
-                              color: isSelected ? "#ffffff" : "var(--ink-secondary)",
-                              fontWeight: isSelected ? 700 : 500,
-                              transition: "all 0.15s ease",
-                            }}
-                          >
-                            {arl}
-                          </button>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsCustomArl(true);
-                          if (ARL_OPTIONS_COLOMBIA.includes(nombreArl as any)) {
-                            setNombreArl("");
-                          }
-                        }}
-                        className="choice-chip"
-                        data-selected={isCustomArl}
-                        style={{
-                          fontSize: 11,
-                          padding: "5px 12px",
-                          borderRadius: 16,
-                          cursor: "pointer",
-                          border: isCustomArl
-                            ? "1.5px solid var(--sura-blue)"
-                            : "1px dashed var(--border-subtle)",
-                          background: isCustomArl
-                            ? "rgba(0, 51, 160, 0.08)"
-                            : "var(--bg-surface-elevated)",
-                          color: isCustomArl ? "var(--sura-blue)" : "var(--ink-secondary)",
-                          fontWeight: isCustomArl ? 700 : 500,
-                        }}
-                      >
-                        + Otra ARL / Escribir cual...
-                      </button>
-                    </div>
-
-                    {isCustomArl && (
-                      <div style={{ marginTop: 8 }}>
-                        <input
-                          id="quote-custom-arl"
-                          type="text"
-                          className="input-clean"
-                          placeholder="Escribe el nombre de la ARL o aseguradora..."
-                          value={nombreArl}
-                          maxLength={80}
-                          onChange={(e) => setNombreArl(e.target.value)}
-                          style={{ fontSize: 12, padding: "8px 12px", width: "100%" }}
-                          autoFocus
-                        />
-                        <span style={{ fontSize: 10.5, color: "var(--ink-muted)", marginTop: 4, display: "block" }}>
-                          Se guardará en la propuesta oficial, en el balance financiero y en la agenda operativa.
-                        </span>
-                      </div>
-                    )}
+                    <label className="field-label" htmlFor="quote-custom-arl">ARL o aseguradora</label>
+                    <SavedInput id="quote-custom-arl" catalog="agreement" options={ARL_OPTIONS_COLOMBIA}
+                      className="input-clean" maxLength={80} value={nombreArl}
+                      placeholder="Elige una aseguradora o escribe su nombre" onChange={e => setNombreArl(e.target.value)} />
+                    <small>Se usará en la propuesta y en la agenda.</small>
                   </div>
                 )}
               </div>
@@ -1316,76 +1209,17 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               </select>
             </div>
 
-            {/* 4. TEMÁTICA SST (LIBRE O SUGERIDA — SIN BLOQUEOS PARA QUE LA IA PUEDA DEFINIRLA) */}
             <div className="field-group">
-              <div className="field-label" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span>4. Temática SST (opcional si la define Gemini)</span>
-                <button
-                  type="button"
-                  className="auth-inline-link"
-                  style={{ fontSize: 11, fontWeight: 700, padding: 0 }}
-                  onClick={() => setIsCustomTematica(!isCustomTematica)}
-                  title="Alternar entre escritura libre con sugerencias y selector cerrado"
-                >
-                  {isCustomTematica ? "Ver catálogo completo" : "Escribir libre o dejar a IA"}
-                </button>
+              <label className="field-label" htmlFor="quote-topic">4. Temática SST</label>
+              <div style={{ display: "flex", gap: 8 }}>
+                <SavedInput catalog="topic" options={tematicasChips} id="quote-topic" className="input-clean"
+                  maxLength={100} value={tematicaSst} style={{ flex: 1, minWidth: 0 }}
+                  placeholder="Deja este campo vacío para que la IA sugiera la temática"
+                  onChange={e => { setTematicaSst(e.target.value); handleTextAdaptiveCheck(e.target.value); }} />
+                {tematicaSst.trim() && <button type="button" className="action-btn-outline"
+                  onClick={() => setTematicaSst("")}>Dejar a IA</button>}
               </div>
-
-              {!isCustomTematica && tematicasChips.includes(tematicaSst) ? (
-                <div style={{ display: "flex", gap: 8 }}>
-                  <select
-                    className="input-clean"
-                    value={tematicaSst}
-                    onChange={(e) => {
-                      if (e.target.value === "__CUSTOM__") {
-                        setIsCustomTematica(true);
-                        setTematicaSst("");
-                      } else {
-                        setTematicaSst(e.target.value);
-                        handleTextAdaptiveCheck(e.target.value);
-                      }
-                    }}
-                    style={{ fontWeight: 600, flex: 1 }}
-                  >
-                    <option value="">Definida por la IA según instrucciones...</option>
-                    {tematicasChips.map((tema) => (
-                      <option key={tema} value={tema}>{tema}</option>
-                    ))}
-                    <option value="__CUSTOM__">Escribir temática libre...</option>
-                  </select>
-                </div>
-              ) : (
-                <div style={{ display: "flex", gap: 8 }}>
-                  <input
-                    type="text"
-                    list="tematicas-sst-datalist"
-                    className="input-clean"
-                    value={tematicaSst}
-                    onChange={(e) => {
-                      setTematicaSst(e.target.value);
-                      handleTextAdaptiveCheck(e.target.value);
-                    }}
-                    placeholder="Escribe la temática o déjala vacía para sugerencia automática…"
-                    style={{ fontWeight: 600, flex: 1 }}
-                  />
-                  <datalist id="tematicas-sst-datalist">
-                    {tematicasChips.map((tema) => (
-                      <option key={tema} value={tema} />
-                    ))}
-                  </datalist>
-                  {tematicaSst.trim() && (
-                    <button
-                      type="button"
-                      className="action-btn-outline"
-                      onClick={() => setTematicaSst("")}
-                      title="Dejar que la IA proponga la temática"
-                      style={{ fontSize: 11.5, padding: "0 10px", whiteSpace: "nowrap", height: 40 }}
-                    >
-                      Dejar a IA
-                    </button>
-                  )}
-                </div>
-              )}
+              <small>Elige una temática o escribe una nueva. Se guardará en tus opciones.</small>
             </div>
 
             {/* 5. AFORO DE COLABORADORES */}
@@ -2219,10 +2053,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                           onChange={(e) => handleSetTipoTech(e.target.value as TipoTecnologia)}
                           style={{ width: "100%", height: 32, fontSize: 12, borderRadius: 6, border: "1px solid var(--border-subtle)", background: "var(--surface-primary)", fontWeight: 600 }}
                         >
-                          <option value="REALIDAD_VIRTUAL">Visores Meta Quest 3 (VR Alturas / Vial / Fuego)</option>
-                          <option value="TABLET_EVALUACION">Tablets Samsung Tab S9 (Encuestas &amp; Clima)</option>
-                          <option value="EQUIPO_MEDICION_ONAC">Metrología Calibrada ONAC (Sonómetro / Luxómetro)</option>
-                          <option value="SIMULADOR_BIOMECANICO">Simulador Biomecánico &amp; Dinamómetro</option>
+                          {equipmentTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
                         </select>
                       </div>
 
@@ -3131,17 +2962,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                           <label style={{ fontSize: 10.5, fontWeight: 700, display: "block", marginBottom: 2 }}>
                             Categoría:
                           </label>
-                          <select
-                            style={{ width: "100%", height: 30, fontSize: 11.5, padding: "0 6px", background: "#fff", border: "1px solid #cbd5e1", borderRadius: 4 }}
-                            value={nuevoGastoCategoria}
-                            onChange={(e) => setNuevoGastoCategoria(e.target.value)}
-                          >
-                            <option value="Material">Material Didáctico</option>
-                            <option value="Seguridad">Seguridad SST</option>
-                            <option value="Equipo">Alquiler de Equipo</option>
-                            <option value="Alimentación">Alimentación / Refrigerio</option>
-                            <option value="Logística">Logística / Papelería</option>
-                          </select>
+                          <SavedSelect catalog="expense-category" label="Categoría del gasto" maxLength={100}
+                            value={nuevoGastoCategoria} onChange={setNuevoGastoCategoria}
+                            options={[["Material","Material Didáctico"],["Seguridad","Seguridad SST"],["Equipo","Alquiler de Equipo"],
+                              ["Alimentación","Alimentación / Refrigerio"],["Logística","Logística / Papelería"]]} />
                         </div>
                         <div>
                           <label style={{ fontSize: 10.5, fontWeight: 700, display: "block", marginBottom: 2 }}>

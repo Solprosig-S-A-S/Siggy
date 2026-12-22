@@ -1,3 +1,4 @@
+import { SavedInput } from "./SavedOptions";
 import { DailyHistory } from "./DailyHistory";
 import { historyDay, historyTime } from "../services/moduleHistory";
 import type { RemovedSupports } from "../services/cuentasCobroService";
@@ -2665,7 +2666,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
               >
                 <div className="field-group">
                   <label className="field-label">Entidad Bancaria</label>
-                  <input
+                  <SavedInput catalog="bank" aria-label="Entidad bancaria" maxLength={80}
                     type="text"
                     className="input-clean"
                     value={draftBanco}

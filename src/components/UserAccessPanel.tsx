@@ -1,3 +1,4 @@
+import { SavedInput } from "./SavedOptions";
 import { errorMessage } from "../lib/errors";
 import React, { useEffect, useMemo, useState } from "react";
 import { getSupabaseClient } from "../lib/supabase";
@@ -282,7 +283,7 @@ function FacilitatorRegistration({ busy, onCreate }: { busy: boolean; onCreate: 
           <div className="grid-responsive-two" style={{ gap: 10 }}>
             <label>
               Banco o entidad
-              <input
+              <SavedInput catalog="bank"
                 className="input-clean"
                 maxLength={80}
                 placeholder="Ej. Bancolombia, Davivienda, Nequi"
@@ -944,7 +945,7 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10 }}>
                   <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
                     <span>Banco / Billetera</span>
-                    <input className="input-clean" value={editingFac.banco_nombre || ""} onChange={e => setEditingFac({ ...editingFac, banco_nombre: e.target.value })} />
+                    <SavedInput catalog="bank" maxLength={80} className="input-clean" value={editingFac.banco_nombre || ""} onChange={e => setEditingFac({ ...editingFac, banco_nombre: e.target.value })} />
                   </label>
                   <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
                     <span>Tipo de cuenta</span>

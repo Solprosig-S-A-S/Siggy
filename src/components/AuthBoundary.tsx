@@ -1,3 +1,4 @@
+import { SavedOptionsProvider } from "./SavedOptions";
 import { errorMessage } from "../lib/errors";
 import React, { useEffect, useRef, useState } from "react";
 import { getSupabaseClient } from "../lib/supabase";
@@ -314,7 +315,9 @@ export function AuthBoundary() {
         <p className="auth-access-card auth-loading-card" role="status">Cargando tu espacio de trabajo…</p>
       </main>
     }>
-      <App key={identity.id + ":" + identity.role} identity={identity} onSignOut={logout} />
+      <SavedOptionsProvider key={identity.id + ":" + identity.role}>
+        <App identity={identity} onSignOut={logout} />
+      </SavedOptionsProvider>
     </React.Suspense>
   );
 }

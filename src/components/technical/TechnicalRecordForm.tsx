@@ -1,3 +1,4 @@
+import { SavedInput } from "../SavedOptions";
 import { DailyHistory } from "../DailyHistory";
 import type { TechnicalReport } from "../../services/technicalWorkflowService";
 import { canManageTechnical, technicalReportTeam, weeklyVisits } from "../../services/technicalWorkflowService";
@@ -405,6 +406,10 @@ export function TechnicalRecordForm({
             disabled={disabled}
             onChange={(event) => set(field.key, event.target.checked)}
           />
+        ) : field.key === "serviceType" || field.key === "arl" ? (
+          <SavedInput catalog={field.key === "arl" ? "agreement" : "service-type"}
+            id={name} disabled={disabled} required={required} maxLength={field.key === "arl" ? 150 : 200}
+            value={String(value ?? "")} onChange={event => set(field.key, event.target.value)} />
         ) : (
           <input
             id={name}
@@ -681,9 +686,10 @@ export function TechnicalRecordForm({
                 {localDateTime(v.start).slice(0,10)} · {data.activities.find(a => a.id === v.activityId)?.title}</label>)}
               </fieldset>}
             {kind === "document" && item.type === "arl_attachment" && <label>Formato de la aseguradora
-              <select value={String(item.arlFormat || "")} onChange={e => setItem(prev => ({ ...prev, arlFormat: e.target.value, templateName: e.target.value || prev.templateName }))}>
-                <option value="">Seleccionar si aplica</option>{["Acta SURA", "Formato Colmena", "Informe tipo A", "Informe tipo B", "AT28", "Otro formato ARL"].map(v => <option key={v}>{v}</option>)}
-              </select></label>}
+              <SavedInput catalog="insurer-format" maxLength={200} value={String(item.arlFormat || "")}
+                options={["Acta SURA", "Formato Colmena", "Informe tipo A", "Informe tipo B", "AT28", "Otro formato ARL"]}
+                onChange={e => setItem(prev => ({ ...prev, arlFormat: e.target.value, templateName: e.target.value || prev.templateName }))} />
+            </label>}
             {operationalKind && kind === "document" && Boolean(item.summary || item.results || item.commitments) && <details className="technical-field-wide"><summary>Contenido anterior conservado</summary>{["summary", "results", "commitments"].map((key) => <label key={key}>{key === "summary" ? "Resumen anterior" : key === "results" ? "Resultados anteriores" : "Compromisos anteriores"}<textarea value={String(item[key] || "")} onChange={(e) => set(key, e.target.value)} /></label>)}</details>}
             {kind === "order" && (
               <div className="technical-field-wide technical-notice">

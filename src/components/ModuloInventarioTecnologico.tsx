@@ -1,3 +1,5 @@
+import { equipmentTypes } from "../lib/equipmentTypes";
+import { SavedInput } from "./SavedOptions";
 import { DailyHistory } from "./DailyHistory";
 import {findInventoryCode,InventoryLabel,InventoryReader} from "./InventoryQr";
 // ========================================================================================
@@ -138,8 +140,7 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
   };
 
   const filteredDispositivos = dispositivos.filter((d) => {
-    if (filtroTipo === "REALIDAD_VIRTUAL" && d.tipo_tecnologia !== "REALIDAD_VIRTUAL") return false;
-    if (filtroTipo === "TABLET_EVALUACION" && d.tipo_tecnologia !== "TABLET_EVALUACION") return false;
+    if (equipmentTypes.some(([id]) => id === filtroTipo) && d.tipo_tecnologia !== filtroTipo) return false;
     if (filtroTipo === "DISPONIBLES" && d.estado_operativo !== "DISPONIBLE") return false;
     if (filtroTipo === "EN_CUSTODIA" && d.estado_operativo !== "EN_CUSTODIA_CAMPO" && d.estado_operativo !== "RESERVADO") return false;
 
@@ -274,25 +275,13 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
 
             {/* BARRA DE FILTROS Y BÚSQUEDA */}
             <div className="filter-search-bar">
-              <div className="chip-cloud">
-                {[
-                  ["TODOS", "Todos"],
-                  ["REALIDAD_VIRTUAL", "Visores VR"],
-                  ["TABLET_EVALUACION", "Tablets"],
-                  ["DISPONIBLES", "Disponibles"],
-                  ["EN_CUSTODIA", "En Custodia / Reservados"],
-                ].map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className="interactive-chip"
-                    data-active={filtroTipo === id}
-                    onClick={() => setFiltroTipo(id)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <select className="input-clean" aria-label="Filtrar equipos" value={filtroTipo}
+                style={{maxWidth:300}} onChange={e => setFiltroTipo(e.target.value)}>
+                <option value="TODOS">Todos los equipos</option>
+                {equipmentTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
+                <option value="DISPONIBLES">Disponibles</option>
+                <option value="EN_CUSTODIA">En custodia o reservados</option>
+              </select>
 
               <input
                 type="text"
@@ -356,7 +345,7 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
                           </td>
                           <td>
                             <span className="mono-code" style={{ fontSize: 11 }}>
-                              {d.tipo_tecnologia === "REALIDAD_VIRTUAL" ? "VR Inmersiva" : d.tipo_tecnologia === "TABLET_EVALUACION" ? "Tablet SST" : d.tipo_tecnologia}
+                              {equipmentTypes.find(([id]) => id === d.tipo_tecnologia)?.[1] || d.tipo_tecnologia}
                             </span>
                           </td>
                           <td>
@@ -518,7 +507,7 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
 
               <label style={{ display: "flex", flexDirection: "column", gap: 5, fontSize: 12, fontWeight: 600 }}>
                 <span>Ubicación / empresa destino</span>
-                <input
+                <SavedInput catalog="inventory-location"
                   type="text"
                   className="input-clean"
                   placeholder="Ej. Planta Mamonal · Cartagena"
@@ -580,18 +569,14 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
                     value={formTipo}
                     onChange={(e) => setFormTipo(e.target.value as TipoTecnologia)}
                   >
-                    <option value="REALIDAD_VIRTUAL">Visor Realidad Virtual (VR)</option>
-                    <option value="TABLET_EVALUACION">Tablet de Evaluación SST</option>
-                    <option value="EQUIPO_MEDICION_ONAC">Equipo Medición ONAC</option>
-                    <option value="SIMULADOR_BIOMECANICO">Simulador Biomecánico</option>
-                    <option value="AUDIOVISUAL_PROYECTOR">Proyector / Audiovisual</option>
+                    {equipmentTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
                   </select>
                 </label>
               </div>
 
               <label style={{ fontSize: 12, fontWeight: 700 }}>
                 Nombre del Dispositivo *
-                <input
+                <SavedInput catalog="equipment-name" options={dispositivos.map(device => device.nombre_dispositivo)}
                   required
                   type="text"
                   className="input-clean"
@@ -604,7 +589,7 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                 <label style={{ fontSize: 12, fontWeight: 700 }}>
                   Marca y Modelo
-                  <input
+                  <SavedInput catalog="equipment-model" options={dispositivos.map(device => device.marca_modelo)}
                     type="text"
                     className="input-clean"
                     value={formMarca}
@@ -651,7 +636,7 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
 
               <label style={{ fontSize: 12, fontWeight: 700 }}>
                 Ubicación Inicial
-                <input
+                <SavedInput catalog="inventory-location"
                   type="text"
                   className="input-clean"
                   value={formUbicacion}

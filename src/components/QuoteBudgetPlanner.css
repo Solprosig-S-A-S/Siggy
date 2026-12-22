@@ -189,3 +189,18 @@
 .transport-estimate .route-leg-grid .transport-estimate-leg { align-content:start; padding:12px; border:1px solid var(--border-hairline,#dae3ef); background:var(--bg-surface,#fff); border-radius:9px; min-width:0; }
 .transport-estimate .route-leg-grid .transport-estimate-fields { grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr)); }
 .transport-estimate :is(button,.input-clean) { min-height:44px; font-size:14px; }
+
+.budget-review { border:1px solid var(--border-hairline,#d3deea); border-radius:12px; background:var(--bg-surface,#fff); min-width:0; }
+.budget-review section { padding:16px 18px 4px; }
+.budget-review h3 { font-size:16px; color:var(--ink-primary); }
+.budget-review ul { list-style:none; padding:0; margin:6px 0 0; }
+.budget-review li { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; padding:12px 0; border-top:1px solid var(--border-hairline,#d3deea); font-size:14px; }
+.budget-review li > :first-child { flex:1 1 220px; overflow-wrap:anywhere; }
+.budget-review li p { color:var(--ink-secondary,#47576c); margin-top:4px; }
+.budget-review li button { min-height:42px; padding:8px 16px; font-size:14px; }
+.budget-review .quote-budget-summary { padding:16px 18px; }
+.budget-review .quote-budget-summary dl { align-items:center; flex:1 1 auto; gap:12px 28px; }
+.budget-review .quote-budget-summary dt { font-size:13px; color:var(--ink-secondary,#47576c); }
+.budget-review .budget-price dd { font-size:20px; color:var(--area-ink,#135d65); }
+.budget-review details { padding:0 18px; }
+.budget-review summary { cursor:pointer; padding:12px 0; font-weight:600; font-size:14px; }

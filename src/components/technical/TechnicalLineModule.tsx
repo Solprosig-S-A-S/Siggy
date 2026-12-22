@@ -81,7 +81,7 @@ export function TechnicalLineModule({
           aria-expanded={tutorialOpen}
           onClick={() => setTutorialOpen((prev) => !prev)}
         >
-          {tutorialOpen ? "Ocultar guía operativa" : "Guía operativa paso a paso"}
+          {tutorialOpen ? "Ocultar guía" : "Guía operativa"}
         </button>
       </nav>
       {tutorialOpen && <TechnicalQuickGuide

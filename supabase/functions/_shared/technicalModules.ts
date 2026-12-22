@@ -23,7 +23,7 @@ export interface TechnicalModule {
   fields: ModuleField[];
   rows: ModuleRow[];
 }
-export const moduleLimits = { modules: 60, fields: 32, rows: 500, expression: 500, cell: 2000 };
+export const moduleLimits = { modules: 60, fields: 32, rows: 500, expression: 500, cell: 2000, choices: 65536 };
 export const isNumericField = (f: ModuleField) => ["number", "money", "formula", "check"].includes(f.kind);
 export const moduleChoices = (f: ModuleField) => (f.choices || "").split("|").map(x => x.trim()).filter(Boolean);
 const normalize = (v: string) => v.trim().toLocaleLowerCase("es");
@@ -397,12 +397,12 @@ function validateShape(m: TechnicalModule) {
       (isNumericField(f) || ["none","count"].includes(f.summary)), "El resumen no corresponde a la columna.");
     check(f.formula === undefined || (f.kind === "formula" && typeof f.formula === "string"), "Fórmula inválida.");
     check(f.currency === undefined || (f.kind === "formula" && typeof f.currency === "boolean"), "Formato inválido.");
-    check(f.choices === undefined || (f.kind === "select" && typeof f.choices === "string" && f.choices.length <= 2000),
+    check(f.choices === undefined || (f.kind === "select" && typeof f.choices === "string" && f.choices.length <= moduleLimits.choices),
       "Opciones de lista inválidas.");
     if (f.kind === "select") {
       const choices = moduleChoices(f);
-      check(choices.length > 0 && choices.length <= 100 && new Set(choices).size === choices.length,
-        "Incluye entre 1 y 100 opciones distintas separadas por |.");
+      check(choices.length > 0 && choices.every(option => option.length <= moduleLimits.cell) && new Set(choices).size === choices.length,
+        "Incluye opciones distintas separadas por |. Cada opción debe caber en una celda.");
     }
   }
   const editable = new Set(m.fields.filter(f => f.kind !== "formula").map(f => f.id));

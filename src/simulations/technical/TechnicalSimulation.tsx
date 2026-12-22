@@ -1,3 +1,4 @@
+import { SavedOptionsProvider } from "../../components/SavedOptions";
 import React, { useEffect, useRef, useState } from "react";
 import { TechnicalLineModule } from "../../components/technical/TechnicalLineModule";
 
@@ -137,7 +138,7 @@ export function TechnicalSimulation() {
   }
 
   return (
-    <main className="technical-simulation" data-area="technical">
+    <SavedOptionsProvider><main className="technical-simulation" data-area="technical">
       <header className="simulation-header">
         <div className="simulation-brand">
           <img src="/solprosig-logo.svg" width="32" height="32" alt="" /> SIGGY
@@ -248,6 +249,6 @@ export function TechnicalSimulation() {
             })
           }
         />
-    </main>
+    </main></SavedOptionsProvider>
   );
 }

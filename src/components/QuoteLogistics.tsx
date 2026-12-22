@@ -147,7 +147,7 @@ export function QuoteLogistics({
     const search = simplify(warehouseSearch);
     return search ? simplify(item.nombre_insumo + " " + item.sku).includes(search)
       : prep?.materials.some(row => simplify(row.name) === simplify(item.nombre_insumo));
-  }).slice(0, 30);
+  });
 
   async function importTeamsMinutes() {
     if (!plan || !prep || dirty || busy) return;
@@ -316,7 +316,7 @@ export function QuoteLogistics({
       {warehouse && <div className="technical-surface">
         <p>Compara las unidades y registra el conteo físico en la tabla antes de solicitar una compra.</p>
         <label>Buscar insumo por nombre o referencia <input value={warehouseSearch} onChange={event => setWarehouseSearch(event.target.value)} /></label>
-        {warehouseMatches?.length ? <ul>{warehouseMatches.map(item => <li key={item.sku}>
+        {warehouseMatches?.length ? <ul style={{maxHeight:320,overflowY:"auto"}}>{warehouseMatches.map(item => <li key={item.sku}>
           {item.nombre_insumo} · {item.sku} · Existencia registrada {item.stock_actual} {item.unidad_medida}
           {item.ubicacion_bodega ? " · " + item.ubicacion_bodega : ""}
         </li>)}</ul> : <p>No hay coincidencias registradas. Puedes verificar el insumo directamente en bodega.</p>}

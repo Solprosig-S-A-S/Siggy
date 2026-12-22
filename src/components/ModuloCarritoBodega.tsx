@@ -1,3 +1,4 @@
+import { SavedInput, SavedSelect } from "./SavedOptions";
 import { DailyHistory } from "./DailyHistory";
 import {findInventoryCode,InventoryLabel,InventoryReader} from "./InventoryQr";
 // ========================================================================================
@@ -370,6 +371,12 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
     ["DOTACION_EPP", "Dotación EPP"],
     ["CONSUMIBLE", "Consumibles"],
   ] as const;
+  const stockCategories = new Map<string,string>(categorias);
+  const stockUnits = new Map<string,string>([["UNIDAD","Unidad"],["KIT","Kit"],["PAQUETE","Paquete"],["CAJA","Caja"],["SET","Set"]]);
+  for (const item of catalogo) {
+    if (item.categoria && !stockCategories.has(item.categoria)) stockCategories.set(item.categoria, item.categoria);
+    if (item.unidad_medida && !stockUnits.has(item.unidad_medida)) stockUnits.set(item.unidad_medida, item.unidad_medida);
+  }
 
   const totalUnidadesCarrito = carrito.reduce((sum, it) => sum + it.cantidad_solicitada, 0);
   const pedidosEnCampo = pedidos.filter((p) => p.estado_pedido === "DESPACHADO_BODEGA").length;
@@ -514,19 +521,10 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
             {/* Lado Izquierdo: Catálogo de Elementos */}
             <div>
               <div className="filter-search-bar" style={{ marginBottom: 14 }}>
-                <div className="chip-cloud">
-                  {categorias.map(([catId, catLabel]) => (
-                    <button
-                      key={catId}
-                      type="button"
-                      className="interactive-chip"
-                      data-active={categoriaFiltro === catId}
-                      onClick={() => setCategoriaFiltro(catId)}
-                    >
-                      {catLabel}
-                    </button>
-                  ))}
-                </div>
+                <select className="input-clean" aria-label="Filtrar por categoría" style={{maxWidth:300}}
+                  value={categoriaFiltro} onChange={e => setCategoriaFiltro(e.target.value)}>
+                  {Array.from(stockCategories, ([id,label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
                 <input
                   type="text"
                   className="input-clean"
@@ -592,7 +590,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                         <div>
                           <small style={{ color: "var(--ink-muted)", fontSize: 10, display: "block" }}>Stock Bodega</small>
                           <strong style={{ color: it.stock_actual > 0 ? "var(--state-safe-ink)" : "var(--state-danger-ink)", fontSize: 13 }}>
-                            {it.stock_actual} {it.unidad_medida}s
+                            {it.stock_actual} {it.unidad_medida}
                           </strong>
                         </div>
 
@@ -1132,15 +1130,9 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                 </div>
                 <div className="field-group" style={{ margin: 0 }}>
                   <label className="field-label">Categoría</label>
-                  <select
-                    className="input-clean"
-                    value={nuevaCategoria}
-                    onChange={(e) => setNuevaCategoria(e.target.value)}
-                  >
-                    {categorias.filter(([id]) => id !== "TODAS").map(([id, label]) => (
-                      <option key={id} value={id}>{label}</option>
-                    ))}
-                  </select>
+                  <SavedSelect catalog="stock-category" label="Categoría" maxLength={80}
+                    value={nuevaCategoria} onChange={setNuevaCategoria} reserved={["TODAS"]}
+                    options={Array.from(stockCategories).filter(([id]) => id !== "TODAS")} />
                 </div>
               </div>
 
@@ -1171,24 +1163,16 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                 </div>
                 <div className="field-group" style={{ margin: 0 }}>
                   <label className="field-label">Unidad</label>
-                  <select
-                    className="input-clean"
-                    value={nuevaUnidad}
-                    onChange={(e) => setNuevaUnidad(e.target.value)}
-                  >
-                    <option value="UNIDAD">Unidad</option>
-                    <option value="KIT">Kit</option>
-                    <option value="PAQUETE">Paquete</option>
-                    <option value="CAJA">Caja</option>
-                    <option value="SET">Set</option>
-                  </select>
+                  <SavedSelect catalog="stock-unit" label="Unidad de medida" maxLength={50}
+                    value={nuevaUnidad} onChange={setNuevaUnidad} options={Array.from(stockUnits)} />
                 </div>
               </div>
 
               <div className="grid-two-columns" style={{ gap: 10 }}>
                 <div className="field-group" style={{ margin: 0 }}>
                   <label className="field-label">Ubicación en bodega</label>
-                  <input
+                  <SavedInput catalog="inventory-location" aria-label="Ubicación en bodega"
+                    options={catalogo.map(item => item.ubicacion_bodega || "")}
                     type="text"
                     className="input-clean"
                     value={nuevaUbicacion}
