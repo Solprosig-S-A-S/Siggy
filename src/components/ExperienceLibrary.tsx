@@ -91,8 +91,13 @@ export function ExperienceLibrary({ids, topic, minutes, participants, disabled, 
               <p>{active.method}</p>
               <strong>Recursos por confirmar</strong>
               <p>{active.materials}</p>
-              <button type="button" className="el-primary" disabled={disabled || selection.includes(active.id) || selection.length >= maxExperiences}
-                onClick={() => onSelect([...selection,active.id])}>{selection.includes(active.id) ? "Ya está en tu recorrido" : "+ Agregar actividad"}</button>
+              <button type="button" className="el-primary"
+                disabled={disabled || (!selection.includes(active.id) && selection.length >= maxExperiences)}
+                onClick={() => onSelect(selection.includes(active.id)
+                  ? selection.filter(id => id !== active.id)
+                  : [...selection, active.id])}>
+                {selection.includes(active.id) ? "Quitar del recorrido" : "+ Agregar actividad"}
+              </button>
               <hr />
               <small>Gemini puede transformar esta mecánica en una experiencia nueva para tu grupo.</small>
               {group.length > 1 && <>
@@ -112,6 +117,7 @@ export function ExperienceLibrary({ids, topic, minutes, participants, disabled, 
           </section>
           <section>
             <h3>Tu recorrido · {chosen.length}/{maxExperiences}</h3>
+            {chosen.length > 0 && <button type="button" disabled={disabled} onClick={() => onSelect([])}>Limpiar selección</button>}
             <p>{chosen.length ? "Gemini adaptará las mecánicas en el orden elegido." : "Gemini combina ideas según el tema aunque no elijas ninguna. Agrega actividades si quieres orientar el recorrido."}</p>
             {chosen.map((row,i) => <div className="el-step" key={row.id}>
               <strong>{i+1}. {row.name}</strong>

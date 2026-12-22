@@ -2296,6 +2296,21 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   </label>
                 )}
 
+                {quoteBudget?.experience && (
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 6, padding: "6px 8px", borderRadius: 6, background: "var(--bg-surface-subtle, #f0f5fb)", border: "1px solid var(--border-hairline, #dae3ef)", fontSize: 11.5 }}>
+                    <span>Experiencia fijada en presupuesto: <strong>{quoteBudget.experience.title}</strong></span>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <a className="action-btn-outline" href="#presupuesto-cotizacion" style={{ fontSize: 11, padding: "3px 8px", height: "auto" }}>Cambiar en presupuesto</a>
+                      {!budgetLocked && (
+                        <button type="button" className="action-btn-outline" style={{ fontSize: 11, padding: "3px 8px", height: "auto" }}
+                          onClick={() => onChangeBudget({ ...quoteBudget, experience: undefined, reviewed: false })}>
+                          Quitar experiencia
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <span style={{ fontSize: 11, fontWeight: 700, color: "var(--ink-secondary)", display: "block", marginBottom: 4 }}>
                     Control de parámetros del Panel 1
