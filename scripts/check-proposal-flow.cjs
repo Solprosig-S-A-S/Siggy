@@ -32,6 +32,37 @@ function load(relative) {
   compiled._compile(esbuild.transformSync(fs.readFileSync(filename, "utf8"), { loader: filename.endsWith("tsx") ? "tsx" : "ts", format: "cjs" }).code, filename);
   return compiled.exports;
 }
+const { durationFromText, adjustQuoteHours, experienceMinutes } = load("src/lib/activityDuration.ts");
+assert.equal(durationFromText("45 minutos"), .75);
+assert.equal(durationFromText("Taller de 1 hora y 15 minutos"), 1.25);
+assert.equal(durationFromText("1h30min"), 1.5);
+assert.equal(durationFromText("2,5 horas"), 2.5);
+assert.equal(durationFromText("1 hora y media"), 1.5);
+assert.equal(durationFromText("2500 minutos"), null);
+assert.equal(durationFromText("Actividad a las 14:30"), null);
+assert.equal(adjustQuoteHours(.75, 30), 1.25);
+assert.equal(adjustQuoteHours(1.25, -30), .75);
+assert.equal(adjustQuoteHours(.5, -30), .5);
+assert.equal(adjustQuoteHours(40, 30), 40);
+assert.equal(experienceMinutes({ duracion_sugerida_min:45, duracion_minutos:60 }),45);
+assert.equal(experienceMinutes({}),null);
+const { knownClient, previousDeparture } = load("src/lib/knownClient.ts");
+{
+  const site = {latitude:10.4,longitude:-75.52,source:"map",municipality:"Cartagena",label:"A"};
+  const other = {...site,latitude:10.41,label:"B"};
+  const row = { empresa_nombre:"Empresa de prueba", empresa_nit:"123.456-7",contacto_email:"contacto@example.test",activity_location:site };
+  assert.equal(knownClient([row],"","1234567").name,row.empresa_nombre);
+  assert.equal(knownClient([row,{...row,empresa_nit:"987"}],row.empresa_nombre,""),null);
+  assert.equal(knownClient([row,{...row,activity_location:other}],row.empresa_nombre,"").location,undefined);
+  assert.equal(knownClient([row,{...row,contacto_email:"otro@example.test"}],"",row.empresa_nit).email,undefined);
+  const route = {...row,propuesta_economica_payload:{matriz_presupuesto:{clientAmount:null,reviewed:true,rows:[{
+    id:"r",description:"Trayecto",kind:"transporte",unitCost:15000,quantity:1,estimate:false,group:"",shift:"",level:"",category:"",
+    transportOrigin:other,transportDestination:"10.4000000,-75.5200000"
+  }]}}};
+  assert.deepEqual(previousDeparture([route],"1234567",site),other);
+  assert.equal(previousDeparture([route],"1234567",other),undefined);
+  assert.equal(previousDeparture([route],"987",site),undefined);
+}
 function find(node, predicate) {
   if (!node || typeof node !== "object") return null;
   if (Array.isArray(node)) { for (const child of node) { const match = find(child, predicate); if (match) return match; } return null; }

@@ -8,6 +8,8 @@ import "./styles/modules.css";
 import "./styles/calendar.css";
 import "./styles/workflow-finish.css";
 import "./styles/access-control.css";
+import "./styles/site.css";
+import "./styles/controls.css";
 import { removeLegacyDemoData } from "./lib/demoDataCleanup";
 import { startHistoryCleanup } from "./services/moduleHistory";
 

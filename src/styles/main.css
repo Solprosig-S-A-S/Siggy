@@ -40,6 +40,17 @@
     --border-hairline: #e2e8f0;
     --border-strong: #cbd5e1;
 
+    --ui-control: 44px;
+    --ui-compact: 36px;
+    --ui-label: 14px;
+    --ui-input: 15px;
+    --ui-caption: 13px;
+    --ui-title: 18px;
+    --ui-radius: 9px;
+    --ui-card-radius: 14px;
+    --ui-dialog-radius: 16px;
+    --ui-inset: clamp(16px, 1.65vw, 24px);
+    --ui-accent: #106d64;
     --radius-subtle: 6px;
     --radius-card: 14px;
     --radius-pill: 9999px;

@@ -1,6 +1,16 @@
 # Guía completa a profundidad — Secciones de SIGGY v4.5 Enterprise
 
+## Tutorial dentro de SIGGY
+
+En **Mi cuenta → Abrir tutorial** encontrarás las guías agrupadas por área. En el teléfono usa **Elegir guía**. Busca por tarea o formato, por ejemplo «transporte personal», «control 009» o «historial de hoy». Las capturas desplegables usan ejemplos de prueba. Desactivar el filtro de perfil permite leer otras guías y conserva los permisos de cada módulo.
+
+**Ayuda rápida** incluye las mismas respuestas automáticas del chat. Consulta el cupo y la sincronización de preferencias en [Mi centro](mi-centro.md). En **Transporte** encontrarás los pasos para estimar el viaje y revisar el personal. En **Propuestas** puedes consultar el [editor de documentos](document-layout.md). **Cuadrícula técnica** explica los controles de la [hoja por cliente](guia-operativa-linea-tecnica.md). La guía **Calendario móvil** explica la coordinación entre la web y la app. Consulta también [Planes de campo y autorización de transportes](campo-y-transportes.md). Para verificar los accesos del tutorial por perfil con Chrome, ejecuta `node scripts/check-tutorial.mjs`.
+
 Consulta [Mi centro de trabajo](mi-centro.md) para localizar los expedientes de empresa, organizar el seguimiento comercial, consultar el mapa del día y preparar reglas personales.
+
+En el inicio, **Mi centro** está junto a los accesos rápidos, encima de tus pendientes. En los demás módulos de escritorio lo encontrarás en la cabecera. También puedes abrirlo con **Ctrl + Mayús + K**. Para buscar en SIGGY, usa la lupa junto al logo o **Ctrl + K**. En Mac puedes usar ⌘ en lugar de Ctrl.
+
+La línea de color indica el módulo activo. Si los módulos no caben en la barra, usa las flechas de los extremos. En el teléfono, abre **Menú**. Los contadores de la barra solo aparecen cuando hay registros.
 
 Documento de referencia operativa y técnica sobre cada pantalla visible de `http://localhost:5173/`. Todas las capturas fueron tomadas en modo de solo lectura bajo sesión autenticada de **Dirección** (`gerencia_general`).
 
@@ -135,7 +145,7 @@ Módulo dedicado a la gestión pedagógica de dinámicas experienciales y a la p
 - **Calendario unificado multílínea (`LudicaCalendar`)**: muestra en vistas `Mes` y `Semana` (en zona horaria `America/Bogota`) las actividades programadas tanto de Línea A como de Línea B, sincronizadas en tiempo real con PostgreSQL (`calendar_events`) y la app móvil Flutter.
 - **Bandeja `Por agendar`**: recibe solicitudes enviadas desde el Cotizador (`activity_scheduling_requests`), permitiendo tomarlas para fijar fecha, hora inicio/fin, facilitador habilitado y ubicación exacta en mapa (`latitude`, `longitude`, dirección).
 - **Validaciones en base de datos**: triggers de PostgreSQL (`guard_calendar_facilitator_compliance` y `guard_calendar_past_schedule`) impiden agendar en fechas pasadas o asignar facilitadores sin PILA verificada del período correspondiente.
-- **Edición, cancelación y exportación**: permite reprogramar o cancelar registrando motivo obligatorio (`event_reschedule_logs`) y exportar la programación a Excel.
+- **Edición, cancelación y exportación**: permite reprogramar o cancelar registrando motivo obligatorio (`event_reschedule_logs`) y descargar la programación en CSV.
 
 ### 4.2 Sub-pestaña `Banco de experiencias (Línea A)`
 
@@ -240,7 +250,7 @@ La recuperación de soportes requiere la migración `20261218000002_billing_dail
 - **Mesa de Control** muestra la lista y los indicadores del mes elegido. Marca **Ver cuentas de todos los períodos** para incluir otros meses. Los filtros de estado se aplican a la lista. Las cuentas en revisión aparecen con las radicadas y las que requieren detalles con las devueltas.
 - **Total radicado** excluye los borradores. El porcentaje indica qué parte del importe radicado está aprobada o pagada. Las cuentas rechazadas siguen en el total presentado.
 - **Revisión** comprueba la versión al aprobar, rechazar o devolver. Si otra persona cambió la cuenta, incluso si solo reemplazó un soporte y el importe sigue igual, actualiza la lista y revisa la nueva versión. Si el aviso falla después de confirmar la revisión, comprueba el estado guardado antes de repetir una acción.
-- **Exportar a Excel** descarga la agenda del período elegido en CSV. **Retención y Purga** se aplica a los soportes de las cuentas pagadas que cumplen el plazo, independientemente del mes mostrado.
+- **Descargar agenda (.csv)** descarga la agenda del período elegido en CSV. **Retención y Purga** se aplica a los soportes de las cuentas pagadas que cumplen el plazo, independientemente del mes mostrado.
 
 ### 6.2 Sub-pestaña `Auditoría PILA y Facilitadores`
 

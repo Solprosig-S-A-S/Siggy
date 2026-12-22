@@ -1,7 +1,9 @@
 import React,{useEffect,useRef,useState} from "react";
 import {captureAccountGuard} from "../lib/accountStorage";
 import {proposalFingerprint} from "../services/proposalDocumentService";
-import {angles,applySuggestions,checkDraft,contents,current,lengths,proposeSection,targets,words,
+import {ProposalAlbum} from "./ProposalAlbum";
+import {prepareCatalogDocumentImage} from "../services/documentImageService";
+import {technicalAngles,angles,applySuggestions,checkDraft,contents,current,lengths,proposeSection,targets,words,
   type Draft,type StudioContext,type Suggestion,type Target} from "../services/proposalStudio";
 import {prepareDocumentImage} from "../services/documentImageService";
 import {prepareReference,searchReferences,type Reference} from "../services/proposalReferences";
@@ -41,7 +43,9 @@ export function ProposalTools({draft,context,onChange,blocked,readOnly,tool,edit
   const panel=useRef<HTMLDivElement>(null);
   const [slide,setSlide]=useState(0);
   const showRef=useRef<HTMLDialogElement>(null);
-  const [angle,setAngle]=useState<keyof typeof angles>("Misterio por resolver");
+  const technical=context.line==="NO_LUDICA";
+  const approaches=technical?technicalAngles:angles;
+  const [angle,setAngle]=useState<keyof typeof angles|keyof typeof technicalAngles>(technical?"Plan de trabajo":"Misterio por resolver");
   const [length,setLength]=useState<keyof typeof lengths>("Guía completa");
   const [target,setTarget]=useState<Target|"all">("methodology"), [index,setIndex]=useState(0);
   const [instructions,ask]=useState("");
@@ -73,6 +77,13 @@ export function ProposalTools({draft,context,onChange,blocked,readOnly,tool,edit
   const canExport=tool==="proof"&&!blocked&&!issues.length;
   const slides=canExport?presentationSlides(draft,context):[];
   const pos=Math.min(slide,slides.length-1),preview=slides[pos];
+  function insertPhoto(photo:NonNullable<Draft["images"]>[number]){
+    const images=draft.images??[];
+    if(images.some(i=>i.src===photo.src))return warn("Esa foto ya está en el documento.");
+    if(images.length>=40||images.reduce((s,i)=>s+i.src.length,photo.src.length)>8000000)
+      return warn("No hay espacio en la propuesta. Retira otra imagen o reduce su tamaño.");
+    if(change({images:[...images,photo]}))warn("Foto insertada en el documento.");
+  }
   const change=(patch:Partial<Draft>)=>!readOnly&&onChange(patch);
   async function run(label:string,action:(verify:()=>void)=>Promise<void>){
     if(busy)return;
@@ -86,14 +97,14 @@ export function ProposalTools({draft,context,onChange,blocked,readOnly,tool,edit
     catch(e){if(alive.current)warn(e instanceof Error?e.message:"La operación no se pudo completar.");}
     finally{if(alive.current)wait("");}
   }
-  function download(format:"Word"|"PowerPoint"){
-    void run("Preparando "+format+"…",async verify=>{
-      const file=format==="Word"
+  function download(format:"docx"|"pptx"){
+    void run(format==="docx" ? "Preparando documento…" : "Preparando presentación…",async verify=>{
+      const file=format==="docx"
         ? await (await import("../services/proposalWord")).buildProposalWord(draft,context)
         : await (await import("../services/proposalPowerPoint")).buildPowerPoint(draft,context);
       verify();
       const link=document.createElement("a");link.href=URL.createObjectURL(file);
-      link.download="Propuesta-"+(context.code||draft.title).replace(/[^\p{L}\d_-]+/gu,"-").slice(0,80)+(format==="Word"?".docx":".pptx");
+      link.download="Propuesta-"+(context.code||draft.title).replace(/[^\p{L}\d_-]+/gu,"-").slice(0,80)+"."+format;
       link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     });
   }
@@ -190,17 +201,17 @@ export function ProposalTools({draft,context,onChange,blocked,readOnly,tool,edit
           <option value="proofread">Corregir ortografía y redacción</option>
         </select></label>
         {mode!=="proofread"&&<>
-        <label>Enfoque<select value={angle} onChange={e=>setAngle(e.target.value as keyof typeof angles)}>{selectOptions(angles)}</select></label>
-        <small>{angles[angle]}</small>
+        <label>Enfoque<select value={angle} onChange={e=>setAngle(e.target.value as typeof angle)}>{selectOptions(approaches)}</select></label>
+        <small>{Object.entries(approaches).find(([key])=>key===angle)?.[1]}</small>
         {["all","methodology","expectedImpact","phase"].includes(target)&&<label>Extensión{target==="all"?" de la metodología":""}<select value={length} onChange={e=>setLength(e.target.value as keyof typeof lengths)}>{selectOptions(lengths)}</select><small>{lengths[length]}</small></label>}
-        <label>Indicaciones opcionales<textarea rows={3} value={instructions} maxLength={1800} placeholder="Ej. Que cada grupo reciba una pista distinta y deba explicar su decisión al siguiente turno." onChange={e=>ask(e.target.value)}/></label>
+        <label>Indicaciones opcionales<textarea rows={3} value={instructions} maxLength={1800} placeholder={technical?"Ej. Detalla cómo comprobar cada entregable.":"Ej. Que cada grupo reciba una pista distinta y deba explicar su decisión al siguiente turno."} onChange={e=>ask(e.target.value)}/></label>
         </>}
         {mode==="write"&&<div className="ps-experience">
-          <strong>Experiencia completa</strong>
-          <small>Desarrolla el guion y un diagrama con pistas, decisiones y evidencias. Conserva los tiempos. {calls===1?"Una consulta a Gemini.":calls+" consultas a Gemini para cubrir las "+draft.phases.length+" actividades."}</small>
+          <strong>{technical?"Propuesta técnica completa":"Experiencia completa"}</strong>
+          <small>{technical?"Organiza el alcance, los insumos, el procedimiento y las evidencias.":"Desarrolla el guion y un diagrama con pistas, decisiones y evidencias."} Conserva los tiempos. {calls===1?"Una consulta a Gemini.":calls+" consultas a Gemini para cubrir las "+draft.phases.length+" actividades."}</small>
           <label><input type="checkbox" checked={autoImage} onChange={e=>setAutoImage(e.target.checked)}/> Sugerir imagen de Wikimedia Commons</label>
           {autoImage&&<small>La búsqueda externa usará solo «{autoQuery}».</small>}
-          <button type="button" onClick={()=>generate(true)}>Diseñar experiencia completa</button>
+          <button type="button" onClick={()=>generate(true)}>{technical?"Desarrollar propuesta técnica":"Diseñar experiencia completa"}</button>
         </div>}
         <button type="button" className="ps-main" disabled={(target==="phase"&&!draft.phases.length)||(target==="all"&&mode==="alternatives")} onClick={()=>generate(false)}>Proponer con Gemini</button>
       </fieldset>
@@ -216,7 +227,7 @@ export function ProposalTools({draft,context,onChange,blocked,readOnly,tool,edit
         </article>}
         {panels.length>0&&<div className="ps-experience">
           <label><input type="checkbox" checked={includePanels} onChange={e=>include(e.target.checked)}/> Incluir la guía visual en la propuesta</label>
-          {includePanels&&panels.map((text,i)=><label key={i}>{["Apertura","Pista","Decisión","Evidencia","Cierre"][i]}
+          {includePanels&&panels.map((text,i)=><label key={i}>{(technical?["Alcance","Insumos","Procedimiento","Evidencia","Siguiente paso"]:["Apertura","Pista","Decisión","Evidencia","Cierre"])[i]}
             <textarea value={text} rows={2} maxLength={180} onChange={e=>setPanels(panels.map((s,j)=>i===j?e.target.value.replace(/[\r\n\t]/g," "):s))}/>
           </label>)}
         </div>}
@@ -266,6 +277,10 @@ export function ProposalTools({draft,context,onChange,blocked,readOnly,tool,edit
     </>}
     {tool==="photos"&&<>
       <h3>Referencias visuales</h3>
+      <ProposalAlbum disabled={readOnly||loading} catalog={context.catalogPhotos} insert={insertPhoto}
+        download={(url,name)=>void run("Preparando foto…",async verify=>{
+          const photo=await prepareCatalogDocumentImage(url,name);verify();insertPhoto(photo);
+        })}/>
       <p>Tema sugerido para Commons · {autoQuery}</p>
       <button type="button" disabled={loading||readOnly} onClick={()=>void run("Seleccionando referencia…",async verify=>{
         const items=await searchReferences(autoQuery);verify();show(items);search(autoQuery);
@@ -295,13 +310,14 @@ export function ProposalTools({draft,context,onChange,blocked,readOnly,tool,edit
     </>}
     {tool==="proof"&&<>
       <h3>Revisar y exportar</h3>
+      {!!context.reviewHints?.length&&<div className="ps-experience"><strong>Sugerencias de revisión</strong>{context.reviewHints.map(h=><p key={h}>{h}</p>)}</div>}
       {issues.map(t=><p key={t}>{t}</p>)}
       {blocked&&<p>Comprueba la matriz y los avisos de generación antes de exportar.</p>}
       <div className="ps-row">
-        <button type="button" disabled={!canExport||loading} onClick={()=>download("Word")}>Descargar Word</button>
-        <button type="button" className="ps-main" disabled={!canExport||loading} onClick={()=>download("PowerPoint")}>Descargar PowerPoint</button>
+        <button type="button" disabled={!canExport||loading} onClick={()=>download("docx")}>Descargar documento (.docx)</button>
+        <button type="button" className="ps-main" disabled={!canExport||loading} onClick={()=>download("pptx")}>Descargar presentación (.pptx)</button>
       </div>
-      <p>Word incluye el desarrollo completo. PowerPoint resume la propuesta en diapositivas editables con el texto íntegro en las notas. El PDF conserva la composición de la hoja.</p>
+      <p>El documento incluye la propuesta completa. La presentación la resume en diapositivas editables y guarda el texto completo en las notas. El PDF conserva el diseño de la página.</p>
       {preview&&<>
         <h3>Diapositiva {pos+1} de {slides.length}</h3>
         <div className="ps-preview" style={{"--ps-brand":draft.layout?.technical.accent??"#143a60"} as React.CSSProperties}>

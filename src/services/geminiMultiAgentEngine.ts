@@ -1,4 +1,5 @@
 import { requestGemini } from "./geminiClient";
+import {experienceBrief} from "./experienceDesign";
 import { experienceGuidance } from "./experienceLibrary";
 import { requestGeminiStructuredContent } from "./geminiProposalService";
 import {proposalGuidance} from "./proposalStudio";
@@ -562,7 +563,7 @@ Responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
 - Enfoque seleccionado: ${params.generationOptions?.approach ?? "Según la línea de servicio"}
 - Modo de origen: ${sourceMode} · Control: ${strictness}
 - Instrucciones y preferencias del responsable: ${JSON.stringify(params.generationOptions?.instructions ?? "Sin instrucciones adicionales")}
-${sourceMode === "catalogo_existente" ? `- Base RAG seleccionada: ${bestCandidate.titulo} (${bestCandidate.descripcion_metodologica})` : ""}
+${sourceMode === "catalogo_existente" ? `- Base RAG seleccionada: ${bestCandidate.titulo} (${experienceBrief(bestCandidate)})` : ""}
 ${experienceGuidance(params.tipoActividad, params.generationOptions?.experienceIds, params.tematicaSst, params.generationOptions?.instructions)}
 ${fewShotContext}${knowledgeContext}`;
 

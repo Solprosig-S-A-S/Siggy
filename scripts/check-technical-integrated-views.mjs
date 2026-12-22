@@ -16,8 +16,12 @@ export async function checkIntegratedTechnicalViews({ page, work, button, field,
     await saved();
     await closeModal();
   };
+  const openProjectSection = async (name) => {
+    await button("Proyecto", work.locator(".service-section-nav")).click();
+    await button(name, work).click();
+  };
   const generate = async (percent) => {
-    await button("Control 009", work).click();
+    await openProjectSection("Control 009");
     await dock.getByText(/Pase autorizado · .*1.000.000 para 8 h/).waitFor();
     await field(/Número de meses/, dock).fill("1");
     await field("Imprevisto (%)", dock).fill(String(percent));
@@ -80,7 +84,7 @@ export async function checkIntegratedTechnicalViews({ page, work, button, field,
   await registerExpense();
   await modal.getByText(/Ya hay un movimiento/).waitFor();
   await closeModal();
-  await button("Facturación y cierre", work).click();
+  await openProjectSection("Facturación y cierre");
   await button("Registrar movimiento", dock).click();
   const details = form.locator("details.technical-form-details > summary");
   if (await details.isVisible()) await details.click();
@@ -117,7 +121,7 @@ export async function checkIntegratedTechnicalViews({ page, work, button, field,
     await saved();
     await button("Cerrar ventana", work.getByRole("dialog")).click();
   }
-  await button("Órdenes de servicio", work).click();
+  await openProjectSection("Órdenes de servicio");
   await button("Abrir / modificar", dock.locator("article").filter({ hasText: "OS-B" })).click();
   const status = form.locator("#technical-status");
   if (!(await status.isVisible())) await details.click();
@@ -132,7 +136,7 @@ export async function checkIntegratedTechnicalViews({ page, work, button, field,
   assert.match(await schedule.innerText(), /Actividad OS-A/);
   assert.match(await budget.innerText(), /Movimientos de todo el proyecto/);
   assert.equal(await button("+ Movimiento", budget).count(), 0);
-  await button("Facturación y cierre", work).click();
+  await openProjectSection("Facturación y cierre");
   await button("Registrar movimiento", dock).click();
   // The rejected duplicate is still a recoverable draft in this test account.
   const discard = button("Descartar borrador anterior", form);
@@ -165,7 +169,7 @@ export async function checkIntegratedTechnicalViews({ page, work, button, field,
   await button("Registrar orden").click();
   await work.getByText(/OS-C · Activa/).waitFor();
 
-  await button("Facturación y cierre", work).click();
+  await openProjectSection("Facturación y cierre");
   await button("Registrar movimiento", dock).click();
   await discard.or(ready).first().waitFor();
   if (await discard.isVisible()) await discard.click();
@@ -215,7 +219,7 @@ export async function checkIntegratedTechnicalViews({ page, work, button, field,
   await orderSelector.selectOption({ label: "OS-A" });
   assert.match(await paidRow.innerText(), /OS-A/);
   assert.match(await payment.innerText(), /12.500/);
-  await button("Facturación y cierre", work).click();
+  await openProjectSection("Facturación y cierre");
   await button("Abrir / modificar", dock.locator("article").filter({ hasText: "PAGO-OS-A" })).click();
   await form.locator("#technical-status").selectOption("cancelled");
   await button("Guardar registro", form).click();
@@ -227,7 +231,7 @@ export async function checkIntegratedTechnicalViews({ page, work, button, field,
 
   const total = await tabs.getByRole("button").count();
   assert.ok(total > 0);
-  await button("Resumen técnico", work).click();
+  await openProjectSection("Resumen técnico");
   await button(/Todos los proyectos/, dock).click();
   await dock.locator(".technical-board-toolbar select").first().selectOption("closed");
   await dock.getByText(/No hay proyectos con esos filtros/).waitFor();

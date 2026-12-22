@@ -8,6 +8,15 @@ const {outputFiles}=await build({
     import React from "react";
     import {createRoot} from "react-dom/client";
     import {setAccountScope} from "./src/lib/accountStorage";
+    import "./src/styles/main.css";
+    import "./src/styles/polish.css";
+    import "./src/styles/modules.css";
+    import "./src/styles/calendar.css";
+    import "./src/styles/workflow-finish.css";
+    import "./src/styles/access-control.css";
+    import "./src/styles/site.css";
+    import "./src/styles/controls.css";
+    import "./src/components/QuoteBudgetPlanner.css";
     import {ClientSheet} from "./src/components/ServiceClients";
     setAccountScope("local","admin_operaciones");
     const company={name:"Empresa de prueba",kind:"Empresa",nit:"123",id:"test",email:"company@example.test"};
@@ -25,7 +34,20 @@ const {outputFiles}=await build({
       }
       return {data:method==="service_type_options"?[]:null};
     };
-    createRoot(document.getElementById("root")).render(<ClientSheet nit="123" code="Q" finance={true} quote={quote}/>);
+    createRoot(document.getElementById("root")).render(
+      <div className="enterprise-shell module-workspace" data-module="COTIZADOR_TRI_PANEL" data-theme="light">
+        <section className="module-heading" />
+        <div className="quote-toolbar" />
+        <div className="quote-budget-actions quote-version-history" />
+        <ClientSheet nit="123" code="Q" finance={true} quote={quote}/>
+        <section className="quote-location-panel"><h2>Ubicación y transporte</h2></section>
+        <p className="quote-budget-gate" />
+        <section className="quote-budget" />
+        <div className="connection-settings"><div className="connection-status-panel" /></div>
+        <div className="site-offline-banner" />
+        <div className="operation-banner" />
+      </div>
+    );
   `},define:{"import.meta.env":"{}"},bundle:true,write:false,outdir:"out",platform:"browser",
   plugins:[{name:"mock",setup(b){
     b.onResolve({filter:/\/supabase$/},({path})=>({path,namespace:"fake"}));
@@ -43,10 +65,29 @@ try{
     if(file.path.endsWith(".css"))await page.addStyleTag({content:file.text});
     else await page.addScriptTag({content:file.text});
   }
+  const checkEdges = async () => {
+    for (const width of [390, 820, 1366, 1896]) {
+      await page.setViewportSize({width, height: 900});
+      const bounds = await page.locator(".enterprise-shell > *").evaluateAll(nodes =>
+        nodes.map(node => {
+          const {left, right} = node.getBoundingClientRect();
+          return {name: node.className, left, right};
+        }));
+      const gutter = width <= 768 ? 12 : width <= 900 ? 20 : 32;
+      const edge = Math.max(gutter, (width - 1376) / 2);
+      for (const {name, left, right} of bounds) {
+        assert.ok(Math.abs(left - edge) < 1 && Math.abs(right - width + edge) < 1,
+          name + " a " + width + " px quedó entre " + left + " y " + right);
+      }
+    }
+  };
+  await page.getByText("Abrir directorio").waitFor();
+  await checkEdges();
   await page.getByText("Abrir directorio").click();
   const hours=page.getByLabel("Horas del equipo",{exact:true});
   assert.equal(await hours.inputValue(),"3.1833");
   await page.getByText(/191 min en total/).waitFor();
+  await checkEdges();
   await page.getByLabel(/Retención sobre la base/).fill("0");
   await page.getByLabel(/Recurso para Técnica/).fill("70000");
   await hours.fill("4");

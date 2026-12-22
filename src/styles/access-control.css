@@ -187,7 +187,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   color: #1e293b;
 }
@@ -789,7 +789,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -861,7 +861,7 @@
 }
 
 .user-facilitator-select {
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .user-active-toggle {
@@ -926,7 +926,7 @@
   padding: 12px;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .user-invite-form {
@@ -943,7 +943,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
 

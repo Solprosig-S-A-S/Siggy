@@ -22,13 +22,11 @@
   --technical-soft: #faf5eb;
 }
 .technical-workspace :is(button, input, select, textarea),
-.technical-line-nav button,
 .technical-tutorial-banner button {
   font: inherit;
 }
 .technical-workspace button,
 .technical-workspace a,
-.technical-line-nav button,
 .technical-tutorial-banner button {
   border: 1px solid var(--technical-line);
   border-radius: 8px;
@@ -65,7 +63,6 @@
   resize: vertical;
 }
 .technical-workspace button:hover,
-.technical-line-nav button:hover,
 .technical-tutorial-banner button:hover {
   border-color: var(--technical-accent);
   background: var(--technical-soft);
@@ -86,23 +83,6 @@
 }
 .technical-workspace .action-btn-primary:hover {
   filter: brightness(0.95);
-}
-.technical-line-nav {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--technical-line);
-  padding-bottom: 14px;
-  margin-bottom: 24px;
-}
-.technical-line-nav button {
-  padding: 10px 16px;
-  font-weight: 600;
-}
-.technical-line-nav button[aria-current="page"] {
-  background: var(--technical-ink);
-  color: white;
-  border-color: var(--technical-ink);
 }
 .technical-tutorial-toggle {
   margin-left: auto;
@@ -1043,13 +1023,6 @@
   .technical-metrics strong {
     font-size: 19px;
   }
-  .technical-line-nav {
-    gap: 6px;
-  }
-  .technical-line-nav button {
-    flex: 1 1 140px;
-    padding: 9px;
-  }
   .technical-connection {
     gap: 10px;
   }
@@ -1751,20 +1724,6 @@ fieldset.technical-form-fields {
     grid-template-columns: 1fr;
   }
 }
-.technical-subtabs {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--technical-line);
-  padding-bottom: 12px;
-  margin-bottom: 16px;
-}
-.technical-subtabs button[aria-selected="true"] {
-  background: var(--technical-accent);
-  border-color: var(--technical-accent);
-  color: #fff;
-  font-weight: 600;
-}
 .technical-matrix-table {
   width: 100%;
   border-collapse: collapse;
@@ -1908,7 +1867,7 @@ fieldset.technical-record-table > legend {
   font-weight: 700;
   margin-inline-start: 0.25em;
 }
-.module-workspace .module-container.technical-planning-page {
+.module-workspace .module-container.technical-planning-page:not(:has(> .technical-line-module > div:not([hidden]) > .service-book[data-start])) {
   max-width: none;
   padding-inline: clamp(6px, 1vw, 18px);
 }

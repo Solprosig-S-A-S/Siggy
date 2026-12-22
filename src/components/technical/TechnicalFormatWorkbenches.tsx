@@ -1,3 +1,4 @@
+import { experienceMinutes } from "../../lib/activityDuration";
 import type { TechnicalPlanningStep } from "../../services/technicalWorkflowService";
 import React, { useEffect, useMemo, useState } from "react";
 import { appStorage } from "../../lib/accountStorage";
@@ -35,7 +36,7 @@ import {
   authorizedBudget,
   gps009Months,
   gps009Inputs,
-  gps009Distribution,
+  gps009Distribution, gps009Share, travelBudget, firstActivityFromQuote,
   type AuthorizedBudget,
   calculateGpsFor009ProfileTariff,
   defaultTemplateForDocumentType,
@@ -430,13 +431,15 @@ function BudgetEditor({ data, actor, busy, onCommand, pass }: ControlProps & { p
     return ZONAS_TRANSPORTE_SEED;
   }, [showSheetsPanel]);
   const selectedZona = zonasTransporte.find((z) => z.id === selectedZonaId) ?? null;
+  const standardTravel = selectedZonaId === "gps009";
   const tarifaTransporteUnit = selectedZona
-    ? selectedZona.tarifa_base_transporte + selectedZona.peajes_estimados
-    : 90000;
-  const tarifaAlimentacionUnit =
-    selectedZona && selectedZona.viaticos_alimentacion > 0
-      ? selectedZona.viaticos_alimentacion
-      : 55000;
+    ? Number(selectedZona.tarifa_base_transporte) + Number(selectedZona.peajes_estimados)
+    : standardTravel ? 90000 : null;
+  const tarifaAlimentacionUnit = selectedZona
+    ? selectedZona.viaticos_alimentacion
+    : standardTravel ? 55000 : null;
+  const [travelRate, setTravelRate] = useState("");
+  const [nightRate, setNightRate] = useState("");
   const [msg, setMsg] = useState<string>("");
   const [err, setErr] = useState<string>("");
 
@@ -466,11 +469,12 @@ function BudgetEditor({ data, actor, busy, onCommand, pass }: ControlProps & { p
     20,
     25,
   );
-  const totalViaticosSimulado =
-    viaticoTransporteQty * tarifaTransporteUnit +
-    viaticoAlimentacionQty * tarifaAlimentacionUnit +
-    viaticoTrasladoHrs * 28200 +
-    viaticoHospedajeNights * 90000;
+  const totalViaticosSimulado = travelBudget([
+    { quantity: viaticoTransporteQty, rate: tarifaTransporteUnit },
+    { quantity: viaticoAlimentacionQty, rate: tarifaAlimentacionUnit },
+    { quantity: viaticoTrasladoHrs, rate: travelRate ? Number(travelRate) : null, fractional: true },
+    { quantity: viaticoHospedajeNights, rate: nightRate ? Number(nightRate) : null },
+  ]);
 
   // Build Cross-Tab Matrix: Consultor x Mes (PERIODO / GASTO) from GPS-FOR-009 client sheets (Cols C14-C24)
   const matrixMonths =
@@ -501,14 +505,14 @@ function BudgetEditor({ data, actor, busy, onCommand, pass }: ControlProps & { p
     const ceiling =
       periodObj?.authorizedAmount != null
         ? periodObj.authorizedAmount - periodObj.fixedCosts - periodObj.reserveAmount
-        : model.mesOperativo;
+        : data.periods.length ? 0 : gps009Share(model.disponible, matrixMonths.indexOf(monthKey), model.numeroMeses);
     return ceiling - monthTotalSpend(monthKey);
   };
   const totalUnusedResourceAllMonths = matrixMonths.reduce(
     (sum, mKey) => sum + monthUnusedResource(mKey),
     0,
   );
-  const equivalentUnusedHours = model.valorMaximoHora > 0 ? Math.floor(totalUnusedResourceAllMonths / model.valorMaximoHora) : null;
+  const equivalentUnusedHours = model.valorMaximoHora > 0 ? Math.floor(Math.max(0, totalUnusedResourceAllMonths) / model.valorMaximoHora) : null;
 
   const distribution = invalid ? [] : gps009Distribution(data, model, technicalAllocationHours);
   const previewKey = JSON.stringify(distribution.map((row) => [row.month, row.previous, row.amount,
@@ -742,11 +746,11 @@ function BudgetEditor({ data, actor, busy, onCommand, pass }: ControlProps & { p
 
         <div>
           <small>Promedio operativo mensual</small>
-          <strong>{money(model.mesOperativo)}</strong>
+          <strong>{moneyWithCents(model.mesOperativo)}</strong>
         </div>
         <div>
           <small>Reserva mensual promedio</small>
-          <strong>{money(model.imprevistoMes)}</strong>
+          <strong>{moneyWithCents(model.imprevistoMes)}</strong>
         </div>
         <div>
           <small>Total Horas ({monthlyHours}h/m)</small>
@@ -906,14 +910,14 @@ function BudgetEditor({ data, actor, busy, onCommand, pass }: ControlProps & { p
                   <tr style={{ fontWeight: 700, color: "#0f766e" }}>
                     <td>Recurso libre después de reserva, fijos y asignaciones</td>
                     {matrixMonths.map((mKey) => (
-                      <td key={mKey}>{money(monthUnusedResource(mKey))}</td>
+                      <td key={mKey}>{moneyWithCents(monthUnusedResource(mKey))}</td>
                     ))}
-                    <td>{money(totalUnusedResourceAllMonths)}</td>
+                    <td>{moneyWithCents(totalUnusedResourceAllMonths)}</td>
                   </tr>
                   <tr style={{ fontWeight: 700 }}>
                     <td>TOTAL SIN USAR (Acumulado proyecto)</td>
                     <td colSpan={matrixMonths.length + 1}>
-                      {money(totalUnusedResourceAllMonths)}
+                      {moneyWithCents(totalUnusedResourceAllMonths)}
                     </td>
                   </tr>
                   <tr style={{ fontWeight: 700 }}>
@@ -1007,20 +1011,26 @@ function BudgetEditor({ data, actor, busy, onCommand, pass }: ControlProps & { p
                   <span>Zona de transporte (Tarifario de Logística)</span>
                   <select
                     value={selectedZonaId}
-                    onChange={(e) => setSelectedZonaId(e.target.value)}
+                    onChange={(e) => {
+                      const standard = e.target.value === "gps009";
+                      setSelectedZonaId(e.target.value);
+                      setTravelRate(standard ? "28200" : "");
+                      setNightRate(standard ? "90000" : "");
+                    }}
                   >
-                    <option value="">Tarifa estándar GPS-FOR-009 ($90.000 transp. · $55.000 alim.)</option>
+                    <option value="">Selecciona una zona para transporte o alimentación</option>
+                    <option value="gps009">Referencia GPS-FOR-009 ($90.000 transporte · $55.000 alimentación)</option>
                     {zonasTransporte.map((z) => (
                       <option key={z.id} value={z.id}>
                         {z.codigo_zona} · {z.nombre_zona} ({formatCOPCurrency(z.tarifa_base_transporte + z.peajes_estimados)} transp.
-                        {z.viaticos_alimentacion > 0 ? ` · ${formatCOPCurrency(z.viaticos_alimentacion)} alim.` : ""})
+                        {z.viaticos_alimentacion != null ? ` · ${moneyWithCents(z.viaticos_alimentacion)} alim.` : ""})
                       </option>
                     ))}
                   </select>
                 </label>
                 <div className="technical-inline-grid">
                   <label>
-                    <span>Transporte ({formatCOPCurrency(tarifaTransporteUnit)} c/u)</span>
+                    <span>Transporte ({tarifaTransporteUnit == null ? "elige zona" : moneyWithCents(tarifaTransporteUnit) + " c/u"})</span>
                     <input
                       type="number"
                       min={0}
@@ -1033,7 +1043,7 @@ function BudgetEditor({ data, actor, busy, onCommand, pass }: ControlProps & { p
                     />
                   </label>
                   <label>
-                    <span>Alimentación ({formatCOPCurrency(tarifaAlimentacionUnit)}/día)</span>
+                    <span>Alimentación ({tarifaAlimentacionUnit == null ? "elige zona" : moneyWithCents(tarifaAlimentacionUnit) + "/día"})</span>
                     <input
                       type="number"
                       min={0}
@@ -1045,38 +1055,28 @@ function BudgetEditor({ data, actor, busy, onCommand, pass }: ControlProps & { p
                       }
                     />
                   </label>
-                  <label>
-                    <span>Horas traslado ($28.200/h)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={viaticoTrasladoHrs}
-                      onChange={(e) =>
-                        setViaticoTrasladoHrs(
-                          Math.max(0, Number(e.target.value) || 0),
-                        )
-                      }
-                    />
+                  <label>Horas de traslado
+                    <input type="number" min={0} step="any" value={viaticoTrasladoHrs}
+                      onChange={e => setViaticoTrasladoHrs(Number(e.target.value))} />
                   </label>
-                  <label>
-                    <span>Hotel ($90.000/noche)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={viaticoHospedajeNights}
-                      onChange={(e) =>
-                        setViaticoHospedajeNights(
-                          Math.max(0, Number(e.target.value) || 0),
-                        )
-                      }
-                    />
+                  {viaticoTrasladoHrs > 0 && <label>Precio por hora de traslado (COP)
+                    <input type="number" min={0} step="0.01" value={travelRate}
+                      onChange={e => setTravelRate(e.target.value)} />
+                  </label>}
+                  <label>Noches de alojamiento
+                    <input type="number" min={0} step={1} value={viaticoHospedajeNights}
+                      onChange={e => setViaticoHospedajeNights(Number(e.target.value))} />
                   </label>
+                  {viaticoHospedajeNights > 0 && <label>Precio por noche (COP)
+                    <input type="number" min={0} step="0.01" value={nightRate}
+                      onChange={e => setNightRate(e.target.value)} />
+                  </label>}
                 </div>
-                <p style={{ margin: "8px 0 0", fontSize: 12 }}>
-                  Total Viáticos Calculado:{" "}
-                  <strong>{money(totalViaticosSimulado)}</strong>
+                <p role="status">
+                  {totalViaticosSimulado === null ? "Revisa la zona, las cantidades y los precios de los gastos seleccionados."
+                    : <>Total viáticos <strong>{moneyWithCents(totalViaticosSimulado)}</strong></>}
                 </p>
-                {manage && travelPeriod && totalViaticosSimulado > 0 && (
+                {manage && travelPeriod && totalViaticosSimulado !== null && totalViaticosSimulado > 0 && (
                   <div className="technical-actions" style={{ marginTop: 8 }}>
                     <label>
                       Mes de los viáticos
@@ -1100,11 +1100,11 @@ function BudgetEditor({ data, actor, busy, onCommand, pass }: ControlProps & { p
                             ...p0,
                             expenseLines: expenses,
                             fixedCosts: Math.round(expenses.reduce((sum, line) => sum + line.quantity * line.amount, 0) * 100) / 100,
-                            notes: `${p0.notes ? p0.notes + " | " : ""}Viáticos GPS-FOR-009: Transporte (${viaticoTransporteQty}), Alimentación (${viaticoAlimentacionQty}), Traslado (${viaticoTrasladoHrs}h), Hotel (${viaticoHospedajeNights}) = ${formatCOPCurrency(totalViaticosSimulado)}.`,
+                            notes: `${p0.notes ? p0.notes + " | " : ""}Viáticos GPS-FOR-009: Transporte (${viaticoTransporteQty}), Alimentación (${viaticoAlimentacionQty}), Traslado (${viaticoTrasladoHrs}h), Hotel (${viaticoHospedajeNights}) = ${moneyWithCents(totalViaticosSimulado)}.`,
                           },
                         }).then(() =>
                           setMsg(
-                            `Viáticos por ${formatCOPCurrency(totalViaticosSimulado)} aplicados al mes ${p0.month}.`,
+                            `Viáticos por ${moneyWithCents(totalViaticosSimulado)} aplicados al mes ${p0.month}.`,
                           ),
                         ).catch(e => setErr(e instanceof Error ? e.message : "Revisa el presupuesto disponible."));
                       }}
@@ -1697,15 +1697,15 @@ export function Gps003And011PdtHeaderWorkbench({
   const consultants = people.filter(
     (p) => p.role === "consultant" && p.active,
   );
-  const firstQuoteActivity = data.activities.length === 0 ? data.core.sourceTechnical : undefined;
+  const firstQuoteActivity = firstActivityFromQuote(data);
   const [quickOpen, setQuickOpen] = useState(Boolean(firstQuoteActivity));
-  const [qTitle, setQTitle] = useState(firstQuoteActivity?.title || "");
+  const [qTitle, setQTitle] = useState(firstQuoteActivity?.task || "");
   const [qCategory, setQCategory] = useState<NonNullable<TechnicalActivity["category"]>>("reunion_coordinacion");
   const [qMonth, setQMonth] = useState(defaultMonth);
-  const [qHours, setQHours] = useState(firstQuoteActivity?.hours ? String(firstQuoteActivity.hours) : "");
-  const [qReq, setQReq] = useState("");
-  const [qAction, setQAction] = useState("");
-  const [qDeliv, setQDeliv] = useState("");
+  const [qHours, setQHours] = useState(firstQuoteActivity?.hours ?? "");
+  const [qReq, setQReq] = useState(firstQuoteActivity?.requirement ?? "");
+  const [qAction, setQAction] = useState(firstQuoteActivity?.action ?? "");
+  const [qDeliv, setQDeliv] = useState(firstQuoteActivity?.deliverables ?? "");
   const [qOrderId, setQOrderId] = useState("");
   const [qDue, setQDue] = useState(data.core.endDate || "");
   const [qConsultant, setQConsultant] = useState("");
@@ -1945,6 +1945,7 @@ export function Gps003And011PdtHeaderWorkbench({
         >
           <div className="technical-subcard">
             <h5>1. Datos principales de la actividad</h5>
+            {firstQuoteActivity && <p>Datos de la cotización. Revisa el alcance y los entregables antes de guardar.</p>}
             <div className="technical-inline-grid" style={{ margin: 0 }}>
               <label style={{ gridColumn: "span 2" }}>
                 <span>Actividad<TechnicalRequiredMark /></span>
@@ -1980,12 +1981,13 @@ export function Gps003And011PdtHeaderWorkbench({
                 <input
                   required
                   type="number"
-                  min={0.5}
+                  min={1 / 60}
                   step="any"
                   placeholder="Ej. 4"
                   value={qHours}
                   onChange={(e) => setQHours(e.target.value)}
                 />
+                {durationMinutes > 0 && <small>{durationMinutes} min programados</small>}
               </label>
             </div>
           </div>
@@ -2072,7 +2074,7 @@ export function Gps003And011PdtHeaderWorkbench({
             )}
           </div>
 
-          <details className="technical-subcard">
+          <details className="technical-subcard" open={firstQuoteActivity ? true : undefined}>
             <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: 13.5, color: "var(--technical-ink)" }}>
               3. Detalles del plan de trabajo y plantillas (opcional)
             </summary>
@@ -2082,6 +2084,7 @@ export function Gps003And011PdtHeaderWorkbench({
                 <select
                   defaultValue=""
                   onChange={(e) => {
+                    if (!e.target.value) return;
                     const tpl = GPS_FOR_003_PDT_TEMPLATES[Number(e.target.value)];
                     if (!tpl) return;
                     setQTitle(tpl.title);
@@ -2089,6 +2092,7 @@ export function Gps003And011PdtHeaderWorkbench({
                     setQAction(tpl.action);
                     setQDeliv(tpl.deliverables);
                     setQHours(String(tpl.suggestedHours));
+                    setEndOverride("");
                   }}
                 >
                   <option value="">Seleccionar capítulo GPS-FOR-003 o fase GPS-FOR-011…</option>
@@ -2107,10 +2111,10 @@ export function Gps003And011PdtHeaderWorkbench({
                     onChange={(e) => {
                       const exp = ludicaCatalog.find((d) => d.id === e.target.value);
                       if (!exp) return;
-                      const mins = exp.duracion_sugerida_min ?? exp.duracion_minutos ?? 120;
-                      const hrs = Math.max(0.5, Math.round((mins / 60) * 2) / 2);
+                      const mins = experienceMinutes(exp);
                       setQTitle(exp.titulo);
-                      setQHours(String(hrs));
+                      setQHours(mins === null ? "" : String(mins / 60));
+                      setEndOverride("");
                       setQCategory("capacitacion");
                       setQReq(`Línea A · ${exp.tematica_sst || exp.tematica || "Jornada lúdica SST"}`);
                       setQAction(
@@ -2128,7 +2132,7 @@ export function Gps003And011PdtHeaderWorkbench({
                     {ludicaCatalog.map((exp) => (
                       <option key={exp.id} value={exp.id}>
                         {exp.codigo_dinamica ? `${exp.codigo_dinamica} · ` : ""}
-                        {exp.titulo} ({Math.round(((exp.duracion_sugerida_min ?? exp.duracion_minutos ?? 120) / 60) * 10) / 10}h)
+                        {exp.titulo} ({experienceMinutes(exp) === null ? "Duración por definir" : experienceMinutes(exp) + " min"})
                       </option>
                     ))}
                   </select>
@@ -2151,7 +2155,7 @@ export function Gps003And011PdtHeaderWorkbench({
               </label>
               <label>
                 <span>Requisito / Proceso participante</span>
-                <input
+                <textarea rows={3}
                   value={qReq}
                   onChange={(e) => setQReq(e.target.value)}
                   placeholder="Ej. Todos los procesos / 4.1 Contexto"
@@ -2159,7 +2163,7 @@ export function Gps003And011PdtHeaderWorkbench({
               </label>
               <label>
                 <span>Entregable requerido para reconocer horas</span>
-                <input
+                <textarea rows={3}
                   value={qDeliv}
                   onChange={(e) => setQDeliv(e.target.value)}
                   placeholder="Ej. Informe de diagnóstico y PDT"
@@ -2167,7 +2171,7 @@ export function Gps003And011PdtHeaderWorkbench({
               </label>
               <label style={{ gridColumn: "1 / -1" }}>
                 <span>Acción acordada</span>
-                <input
+                <textarea rows={3}
                   value={qAction}
                   onChange={(e) => setQAction(e.target.value)}
                   placeholder="Descripción clara de la acción a ejecutar"

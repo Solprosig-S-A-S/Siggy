@@ -271,8 +271,7 @@ textarea.input-clean { height: auto; min-height: 140px; resize: vertical; line-h
 .top-command-bar .nav-tab-btn:hover { color: #fff; background: #2b415b; }
 .top-command-bar .nav-tab-btn[data-active="true"] { color: #fff; background: #324b69; border-bottom-color: #a9c4e5; box-shadow: none; }
 .top-command-bar .nav-badge { background: #435b76; color: #fff; }
-.top-command-bar .theme-btn, .top-command-bar .role-selector-pill,
-.top-command-bar .role-switcher-bar > .action-btn-outline { background: #293c53; border-color: #4a5e77; color: #e5edf7; }
+.top-command-bar .role-selector-pill { background: #293c53; border-color: #4a5e77; color: #e5edf7; }
 .top-command-bar .role-selector-pill select { color: #e5edf7; }
 .top-command-bar .role-selector-pill select option { color: #182638; background: #fff; }
 .top-command-bar .chevron-icon { color: #bdcddd; }

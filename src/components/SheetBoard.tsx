@@ -459,6 +459,16 @@ export function useSheetBoard(
       if (!add("note",text)) throw new Error("No se pudo guardar la nota. Libera espacio y vuelve a intentarlo.");
     },
     sections: shown.map((id) => panels.find((panel) => panel.id === id)!),
+    viewActions: !touring && (
+      <>
+        <button type="button" onClick={()=>{search("");manage(true);}} title="Ctrl + Mayús + F">Mapa y vistas</button>
+        {!editing && (
+          <button type="button" aria-pressed={full} onClick={() => setComplete(!full)}>
+            {full ? "Volver a mi distribución" : "Tablas completas"}
+          </button>
+        )}
+      </>
+    ),
     actions: !touring && (
       <>
         <button
@@ -471,12 +481,11 @@ export function useSheetBoard(
         >
           {editing ? "Listo" : "Organizar"}
         </button>
-        <button type="button" onClick={()=>{search("");manage(true);}} title="Ctrl + Mayús + F">Mapa y vistas</button>
         {isolated && <button type="button" onClick={()=>focusOn("")}>Salir del enfoque</button>}
-        <button type="button" onClick={() => setAdding(true)}>
+        <button type="button" className="sheet-primary" onClick={() => setAdding(true)}>
           + Cuadro
         </button>
-        {editing ? (
+        {editing && (
           <>
             <button
               type="button"
@@ -493,10 +502,6 @@ export function useSheetBoard(
               Rehacer
             </button>
           </>
-        ) : (
-          <button type="button" aria-pressed={full} onClick={() => setComplete(!full)}>
-            {full ? "Volver a mi distribución" : "Tablas completas"}
-          </button>
         )}
       </>
     ),

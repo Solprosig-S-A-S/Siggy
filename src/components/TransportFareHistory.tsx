@@ -10,10 +10,11 @@ interface Props {
   route: FareRoute;
   manualFare: number | null;
   appliedAverage: number | null;
+  onHistoryChange: () => void;
   onAverage: (amount: number | null) => void;
 }
 
-export function TransportFareHistory({ route, manualFare, appliedAverage, onAverage }: Props) {
+export function TransportFareHistory({ route, manualFare, appliedAverage, onAverage, onHistoryChange }: Props) {
   const [open, setOpen] = useState(false);
   const [history, setHistory] = useState<FareHistoryPage | null>(null);
   const [page, setPage] = useState(0);
@@ -59,6 +60,7 @@ export function TransportFareHistory({ route, manualFare, appliedAverage, onAver
       if (!mounted.current) return;
       setFeedback(!inserted ? "Ya registraste este precio hoy. Puedes revisar su inclusión en el historial."
         : includeNewFare ? "Precio registrado." : "Precio registrado fuera del promedio.");
+      if (inserted) onHistoryChange();
       setPage(0);
       setHistory(null);
       setRefresh(value => value + 1);
@@ -77,6 +79,7 @@ export function TransportFareHistory({ route, manualFare, appliedAverage, onAver
     try {
       const included = await setFareIncluded(row.id, !row.included);
       if (!mounted.current) return;
+      onHistoryChange();
       setFeedback(included ? "Precio incluido en el promedio." : "Precio excluido del promedio.");
       setHistory(null);
       setRefresh(value => value + 1);

@@ -1,8 +1,10 @@
 /* All additions are scoped to secondary modules. The home/map is excluded. */
 .module-workspace {
   --module-page-gutter: 32px;
-  --module-control-height: 38px;
-  --module-control-font-size: 13px;
+  --module-content-width: 1376px;
+  --module-control-height: var(--ui-control);
+  --module-control-font-size: var(--ui-input);
+  --module-label-size: var(--ui-label);
   --area-color: #305ba6;
   --area-tint: #edf3ff;
   --area-ink: #23477f;
@@ -38,7 +40,7 @@
   padding: 22px 28px;
   margin: 22px auto 0;
   width: calc(100% - 2 * var(--module-page-gutter));
-  max-width: 1376px;
+  max-width: var(--module-content-width);
   border: 1px solid var(--area-edge);
   border-left: 4px solid var(--area-color);
   border-radius: 14px;
@@ -49,7 +51,7 @@
   gap: 20px 32px;
 }
 .module-workspace .module-heading-copy { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 16px; align-items: center; }
-.module-workspace .module-heading-section { grid-column: 2; color: var(--area-ink); margin-bottom: 4px; font-size: 11px; line-height: 1.3; }
+.module-workspace .module-heading-section { grid-column: 2; color: var(--area-ink); margin-bottom: 4px; font-size: 13px; line-height: 1.3; }
 .module-workspace .module-heading-index { width: auto; height: auto; border: none; background: transparent; font-weight: 800; color: inherit; }
 .module-workspace .module-heading-icon {
   display: grid; grid-column: 1; grid-row: 1 / 4; align-self: center; place-items: center;
@@ -57,7 +59,7 @@
 }
 .module-workspace .module-heading-icon svg { width: 24px; height: 24px; }
 .module-workspace .module-heading h2 { grid-column: 2; color: var(--area-ink); font-size: 24px; line-height: 1.25; margin: 0; }
-.module-workspace .module-heading p { grid-column: 2; max-width: none; margin: 6px 0 0; font-size: 13px; line-height: 1.45; }
+.module-workspace .module-heading p { grid-column: 2; max-width: none; margin: 6px 0 0; font-size: 15px; line-height: 1.5; }
 .module-workspace .module-heading-action { color: var(--area-ink); border-color: var(--area-edge); align-self: center; margin: 0; }
 .module-workspace .module-heading-action:hover { border-color: var(--area-color); background: var(--bg-surface); }
 .module-workspace .top-command-bar .nav-tab-btn[data-active="true"] { background: var(--area-color); color: #fff; border-bottom-color: var(--area-edge); }
@@ -65,7 +67,7 @@
 .module-workspace .module-container, .module-workspace .tri-panel-workspace {
   box-sizing: border-box;
   width: 100%;
-  max-width: 1440px;
+  max-width: calc(var(--module-content-width) + 2 * var(--module-page-gutter));
   margin-inline: auto;
   padding: 24px var(--module-page-gutter) 40px;
 }
@@ -93,7 +95,7 @@
 .module-workspace .action-btn-primary:hover { filter: brightness(.93); box-shadow: none; }
 .module-workspace :is(button, input, select, textarea, [tabindex]):focus-visible { outline-color: var(--area-color); }
 .module-workspace :is(input, select, textarea):focus { border-color: var(--area-color); box-shadow: 0 0 0 3px var(--area-tint); }
-.module-workspace .field-label { color: var(--ink-secondary); }
+.module-workspace :is(.field-label, .field-label-text) { color: var(--ink-secondary); font-size: var(--module-label-size); }
 .module-workspace .interactive-chip { border-radius: 7px; }
 .module-workspace .interactive-chip[data-active="true"], .module-workspace .interactive-chip.active { color: var(--area-ink); border-color: var(--area-color); background: var(--area-tint); }
 .module-workspace .table-touch-container { border-color: var(--area-edge); border-radius: 9px; }
@@ -158,14 +160,14 @@
 
 /* Quote workspace: one page scroll and a shared edge for heading, tools, panels. */
 .module-workspace .quote-toolbar {
-  width: calc(100% - 64px); max-width: 1376px; margin: 18px auto 0;
+  margin: 18px auto 0;
   border: 1px solid var(--area-edge); border-radius: 10px; background: var(--bg-surface);
 }
 .module-workspace .operation-banner {
   --notice-accent: #5c8b76;
   --notice-ink: var(--state-safe-ink);
   display: grid !important; grid-template-columns: 20px minmax(0, 1fr) 32px;
-  align-items: center; gap: 12px; width: calc(100% - 64px); max-width: 1376px;
+  align-items: center; gap: 12px;
   margin: 18px auto 0; padding: 12px 16px !important;
   background: var(--bg-surface) !important; color: var(--ink-primary) !important;
   border: 1px solid var(--border-strong); border-left: 3px solid var(--notice-accent);
@@ -216,16 +218,16 @@
 .module-workspace .enfoque-body span { font-size: 12px; line-height: 1.55; }
 .module-workspace .quote-assistant-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-bottom: 16px; }
 .module-workspace .quote-assistant-heading strong { font-size: 13px; }
-.module-workspace .quote-review-label { font-size: 11px; color: var(--area-ink); }
+.module-workspace .quote-review-label { font-size: var(--module-label-size); color: var(--area-ink); }
 .module-workspace .quote-prompt-field { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
-.module-workspace .quote-prompt-field > label { font-size: 12px; font-weight: 600; color: var(--ink-secondary); }
+.module-workspace .quote-prompt-field > label { font-size: var(--module-label-size); font-weight: 600; color: var(--ink-secondary); }
 .module-workspace .quote-prompt-field > textarea {
   display: block; width: 100%; max-width: 100%; min-width: 0; height: auto; min-height: 96px;
-  resize: vertical; padding: 12px; line-height: 1.6; font-size: 13px;
+  resize: vertical; padding: 12px; line-height: 1.6; font-size: var(--module-control-font-size);
   border: 1px solid var(--area-edge); border-radius: 8px; background: var(--bg-surface); color: var(--ink-primary);
 }
 .module-workspace .quote-prompt-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 14px; margin-top: 4px; }
-.module-workspace .quote-prompt-actions > span { font-size: 11px; color: var(--ink-muted); }
+.module-workspace .quote-prompt-actions > span { font-size: var(--module-label-size); color: var(--ink-muted); }
 .module-workspace .quote-prompt-actions > button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 10px 14px; margin-left: auto; }
 .module-workspace .proposal-mode-switch { display: grid; grid-template-columns: 1fr 1fr; padding: 4px; gap: 4px; background: var(--bg-surface-subtle); border: 1px solid var(--area-edge); border-radius: 9px; }
 .module-workspace .proposal-mode-switch button { min-height: 42px; border-radius: 6px; padding: 10px; font-weight: 700; font-size: 13px; color: var(--ink-muted); }
@@ -233,15 +235,15 @@
 .module-workspace .enfoque-custom { grid-column: 1 / -1; }
 .module-workspace .enfoque-card:not(.active):hover { background: var(--bg-surface-elevated); border-color: var(--area-edge); transform: none; }
 .module-workspace .proposal-editor, .module-workspace .proposal-summary { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
-.module-workspace .proposal-editor-help { font-size: 12px; line-height: 1.7; color: var(--ink-muted); }
-.module-workspace .proposal-editor label { font-size: 12px; font-weight: 600; color: var(--ink-secondary); }
+.module-workspace .proposal-editor-help { font-size: var(--module-label-size); line-height: 1.7; color: var(--ink-muted); }
+.module-workspace .proposal-editor label { font-size: var(--module-label-size); font-weight: 600; color: var(--ink-secondary); }
 .module-workspace .proposal-editor textarea { width: 100%; height: auto; min-height: 72px; resize: vertical; line-height: 1.7; }
 .module-workspace .proposal-editor input { width: 100%; min-width: 0; background: var(--bg-surface); }
-.module-workspace .proposal-editor textarea, .module-workspace .proposal-editor input { border: 1px solid var(--area-edge); border-radius: 7px; padding: 10px 12px; font-family: var(--font-main); font-size: 13px; }
+.module-workspace .proposal-editor textarea, .module-workspace .proposal-editor input { border: 1px solid var(--area-edge); border-radius: 7px; padding: 10px 12px; font-family: var(--font-main); font-size: var(--module-control-font-size); }
 .module-workspace .proposal-editor-section { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 18px; border-top: 1px solid var(--area-edge); }
-.module-workspace .proposal-editor-section span { font-size: 12px; font-weight: 700; color: var(--area-ink); }
+.module-workspace .proposal-editor-section span { font-size: var(--module-label-size); font-weight: 700; color: var(--area-ink); }
 .module-workspace .proposal-phase-editor { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 18px; border: 1px solid var(--area-edge); border-radius: 9px; }
-.module-workspace .proposal-phase-editor legend { padding: 0 8px; font-size: 12px; font-weight: 700; color: var(--area-ink); }
+.module-workspace .proposal-phase-editor legend { padding: 0 8px; font-size: var(--module-label-size); font-weight: 700; color: var(--area-ink); }
 .module-workspace .proposal-phase-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding-top: 10px; }
 .module-workspace .proposal-phase-footer input { width: 90px; }
 .module-workspace .proposal-phase-footer button { margin-left: auto; font-size: 12px; }
@@ -256,12 +258,10 @@
 
 @media (max-width: 900px) {
   .module-workspace { --module-page-gutter: 20px; }
-  .module-workspace :is(.quote-toolbar, .operation-banner) { width: calc(100% - 2 * var(--module-page-gutter)); }
 }
 @media (max-width: 768px) {
   .module-workspace {
     --module-page-gutter: 12px;
-    --module-control-height: 44px;
     --module-control-font-size: 16px;
   }
   .module-workspace .quote-toolbar { margin-top: 14px; }
@@ -312,56 +312,63 @@
    SISTEMA UNIFICADO DE SUB-NAVEGACIÓN, KPIS, TARJETAS Y BODEGA (COORDINACIÓN VISUAL)
    ========================================================================== */
 
-.module-subnav,
-.ludica-workspace-tabs {
-  display: inline-flex;
+/* La navegación interna comparte los mismos estados en todas las áreas. */
+:is(.module-subnav, .ludica-workspace-tabs, .technical-line-nav, .technical-subtabs) {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  width: fit-content;
+  gap: 5px;
   max-width: 100%;
   padding: 5px;
-  margin-bottom: 22px;
+  margin-bottom: 18px;
   background: var(--bg-surface-subtle);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--ui-card-radius);
 }
 
-.module-subnav-btn,
-.ludica-workspace-tabs > button {
+:is(.module-subnav, .ludica-workspace-tabs, .technical-line-nav, .technical-subtabs) > button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 36px;
-  min-height: 36px;
-  padding: 0 16px;
-  border-radius: 7px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--ui-control);
+  padding: 8px 14px;
+  border-radius: var(--ui-radius);
   border: 1px solid transparent;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 13px;
+  font-family: inherit;
+  font-size: var(--ui-label);
   font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
   cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
-.module-subnav-btn:hover,
-.ludica-workspace-tabs > button:hover {
-  background: color-mix(in srgb, var(--bg-surface) 60%, transparent);
+:is(.module-subnav, .ludica-workspace-tabs, .technical-line-nav, .technical-subtabs) > button:hover {
+  background: var(--bg-surface);
   color: var(--ink-primary);
 }
 
-.module-subnav-btn.active,
-.module-subnav-btn[aria-selected="true"],
-.module-subnav-btn[aria-pressed="true"],
-.module-subnav-btn[data-active="true"],
-.ludica-workspace-tabs > button[aria-pressed="true"] {
+:is(.module-subnav, .ludica-workspace-tabs, .technical-line-nav, .technical-subtabs)
+  > button:is(.active, [aria-selected="true"], [aria-current="page"], [aria-pressed="true"], [data-active="true"]) {
   background: var(--bg-surface);
-  color: var(--area-ink, var(--sura-blue));
+  color: var(--area-ink, var(--ui-accent));
   border-color: var(--area-edge, var(--border-strong));
-  box-shadow: 0 1px 3px rgb(15 23 42 / 0.08), inset 0 -2px 0 var(--area-color, var(--sura-blue));
+  box-shadow: 0 1px 3px rgb(15 23 42 / 7%), inset 0 -3px var(--ui-accent);
   font-weight: 700;
+}
+
+@media (max-width: 768px) {
+  :is(.module-subnav, .ludica-workspace-tabs, .technical-line-nav, .technical-subtabs) > button {
+    flex: 1 1 145px;
+    padding-inline: 8px;
+  }
 }
 
 .module-subnav-badge {
@@ -567,15 +574,6 @@
 .quick-search-fields .input-clean { flex: 1; min-width: 0; }
 
 @media (max-width: 768px) {
-  .top-command-bar .role-switcher-bar .quick-search-trigger {
-    display: inline-flex !important;
-    width: 44px;
-    min-height: 44px;
-    padding: 0;
-    background: #293c53;
-    color: #e5edf7;
-    border-color: #4a5e77;
-  }
   .quick-search-trigger span { display: none; }
 }
 
@@ -615,8 +613,8 @@
 
 .module-workspace :is(.action-btn-primary, .action-btn-outline, .action-btn-craft):not(.top-command-bar *) {
   min-height: var(--module-control-height);
-  padding: 7px 14px;
-  font-size: 12.5px;
+  padding: 9px 14px;
+  font-size: var(--module-label-size);
   line-height: 1.3;
   display: inline-flex;
   align-items: center;
@@ -626,9 +624,9 @@
 }
 
 .module-workspace :is(.interactive-chip, .preset-pill, .history-pill-btn) {
-  min-height: 34px;
-  padding: 5px 12px;
-  font-size: 12px;
+  min-height: 40px;
+  padding: 7px 12px;
+  font-size: var(--module-label-size);
   line-height: 1.25;
   display: inline-flex;
   align-items: center;
@@ -637,27 +635,36 @@
   box-sizing: border-box;
 }
 
+/* Las celdas conservan el espacio de la hoja aun en pantallas táctiles. */
+.module-workspace :is(.sheet-scroll, .pm-cell, .service-matrix, .quote-budget-table, .wc-grid) {
+  --module-control-height: 38px;
+  --module-control-font-size: 14px;
+}
+@media (pointer: coarse) {
+  .module-workspace :is(.interactive-chip, .preset-pill, .history-pill-btn) { min-height: 44px; }
+}
+
 /* Coordinación exacta de barras de herramientas en el Editor Visual de Documentos PDF */
-.module-workspace .pdf-layout-editor button:not(.pdf-editor-scale-handle):not(.pdf-editor-width-handle):not(.pdf-editor-inspector-title button):not(.pdf-editor-message button) {
+.module-workspace .pdf-layout-editor button:where(:not(.pdf-editor-scale-handle, .pdf-editor-width-handle, .pdf-editor-inspector-title button, .pdf-editor-message button)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  height: 34px;
-  min-height: 34px;
-  padding: 0 12px;
-  font-size: 12px;
+  height: auto;
+  min-height: 38px;
+  padding: 7px 12px;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1.2;
-  white-space: nowrap;
+  white-space: normal;
   box-sizing: border-box;
 }
 
 .module-workspace .pdf-layout-editor :is(input:not([type="checkbox"]):not([type="file"]):not([type="range"]), select) {
-  height: 34px;
-  min-height: 34px;
+  height: 40px;
+  min-height: 40px;
   padding: 0 10px;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.2;
   box-sizing: border-box;
 }
@@ -678,23 +685,23 @@
   gap: 8px;
   margin: 0;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
 }
 
 .module-workspace .pdf-layout-editor :is(.pdf-editor-viewbar select, .pdf-editor-selection-tools select) {
   width: auto;
-  height: 34px;
-  min-height: 34px;
+  height: 40px;
+  min-height: 40px;
   padding: 0 28px 0 10px;
 }
 
-  .module-workspace .pdf-layout-editor .pdf-editor-check {
+.module-workspace .pdf-layout-editor .pdf-editor-check {
   display: inline-flex;
   flex-direction: row;
   align-items: center;
   gap: 6px;
-  height: 34px;
+  height: 40px;
   padding: 0 2px;
   margin: 0;
   cursor: pointer;
@@ -714,7 +721,7 @@
 
 .module-workspace .email-field > .field-label {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--module-label-size);
   font-weight: 700;
   line-height: 1.35;
   color: var(--ink-secondary);
@@ -722,7 +729,7 @@
 
 .module-workspace .email-field > :is(.field-constraint-hint, .field-constraint-error) {
   margin: 0;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.45;
 }
 
@@ -731,7 +738,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--module-label-size);
   font-weight: 700;
   line-height: 1.35;
   color: var(--ink-secondary);

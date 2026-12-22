@@ -1671,6 +1671,87 @@ console.log("Reviewer routing checks passed: training, consulting, linked suppor
   await require("./check-technical-exports.cjs")({ load, data: wbData, apply, actor: admin });
   await require("./check-technical-project-data.cjs")({ load, data: wbData, apply, actor: admin });
 
+  {
+    const calc = load("src/services/sheetCalculations.ts");
+    assert.equal(calc.pastedAmount("$ 1.250.000", true), "1250000");
+    assert.equal(calc.pastedAmount("COP 85.000,50", true), "85000.50");
+    assert.equal(calc.pastedAmount("-$ 50.000", true), "-50000");
+    assert.equal(calc.pastedAmount("15.000", true), "15000");
+    assert.equal(calc.pastedAmount("15.000", false), "15.000");
+    assert.equal(calc.pastedAmount("0.125", false), "0.125");
+    assert.equal(calc.pastedAmount("0.125", true), "0.125");
+    assert.equal(calc.pastedAmount("1.250.000", false), "1250000");
+    assert.equal(calc.pastedAmount("1,5", false), "1.5");
+    assert.equal(calc.pastedAmount("=1+1", false), "=1+1");
+
+    const fields = [
+      { id: "h", name: "Horas", kind: "number", summary: "sum" },
+      { id: "r", name: "Tarifa", kind: "money", summary: "sum" },
+      { id: "ok", name: "Listo", kind: "check", summary: "none" },
+    ];
+    const values = [
+      new Map([["h", 4], ["r", 10000], ["ok", 1]]),
+      new Map([["h", 2], ["r", 15000], ["ok", 0]]),
+    ];
+    const mixed = calc.rangeStatistics(
+      [{ i: 0, j: 0 }, { i: 0, j: 1 }, { i: 0, j: 2 }, { i: 1, j: 0 }, { i: 1, j: 1 }, { i: 1, j: 2 }],
+      fields,
+      values,
+    );
+    assert.match(mixed, /COP \(2\).*25\.000.*Promedio.*12\.500/);
+    assert.match(mixed, /Números \(2\).*Suma 6.*Promedio 3/);
+    assert.match(mixed, /1 de 2 casillas marcadas/);
+    assert.doesNotMatch(mixed, /25\.007|25007/);
+    assert.equal(calc.rangeStatistics([{ i: 0, j: 0 }], fields, undefined), "Revisa los datos para calcular la selección.");
+
+    const planFixture = {
+      ...wbData,
+      orders: [{
+        ...wbData.orders[0],
+        id: "ord-calc",
+        reference: "OS-CALC-1",
+        authorizedHours: 8,
+        status: "active",
+      }],
+      activities: [
+        { ...wbData.activities[0], id: "act-1", orderId: "ord-calc", parentId: undefined, plannedHours: 3, status: "planned", month: "2027-01" },
+        { ...wbData.activities[0], id: "act-2", orderId: "ord-calc", parentId: undefined, plannedHours: 5, status: "planned", month: "2027-01" },
+      ],
+      assignments: [
+        { ...wbData.assignments[0], id: "asg-1", activityId: "act-1", hours: 3, hourlyPay: 100000, status: "planned" },
+      ],
+      executions: [],
+      periods: [{
+        id: "per-1", month: "2027-01", authorizedAmount: 1000000, reserveAmount: 50000, fixedCosts: 150000,
+        approved: true, notes: "",
+      }],
+      finance: [
+        { id: "fin-1", month: "2027-01", type: "expense", status: "paid", amount: 50000, date: "2027-01-06", reference: "E1", notes: "" },
+        { id: "fin-2", month: "2027-01", type: "consultant_payment", status: "paid", amount: 200000, date: "2027-01-10", reference: "P1", notes: "" },
+        { id: "fin-3", month: "2027-01", type: "additional_resource", status: "paid", amount: 100000, date: "2027-01-12", reference: "A1", notes: "" },
+      ],
+    };
+    const lowIssue = calc.planHourIssues(planFixture, new Map([["act-1", 2]]));
+    assert.match(lowIssue.get("act-1"), /Ya hay 3 h asignadas/);
+    const overOrder = calc.planHourIssues(planFixture, new Map([["act-1", 4]]));
+    assert.match(overOrder.get("act-1"), /Orden OS-CALC-1 · 9 de 8 h\. Reduce 1 h/);
+    assert.equal(calc.planHourIssues(planFixture, new Map([["act-1", 3]])).size, 0);
+
+    const breakdown = calc.monthlyControlBreakdown(planFixture).find((row) => row.month === "2027-01");
+    assert.ok(breakdown);
+    assert.equal(breakdown.authorized, 1000000);
+    assert.equal(breakdown.reserve, 50000);
+    assert.equal(breakdown.fixedCosts, 150000);
+    assert.equal(breakdown.fees, 300000);
+    assert.equal(breakdown.plannedBalance, 500000);
+    assert.equal(breakdown.additionalPaid, 100000);
+    assert.equal(breakdown.consultantPaid, 200000);
+    assert.equal(breakdown.operatingPaid, 50000);
+    assert.equal(breakdown.totalPaid, 250000);
+    assert.equal(breakdown.realBalance, 850000);
+    console.log("Sheet calculation checks passed: pasted amounts, separated range totals, plan hour warnings and monthly balance breakdown.");
+  }
+
   console.log(
     "Technical workflow passed: budgets, order hours, assignment ceilings, partial execution, reviewer permissions, cancellation resource retention, report contributions, document versions, privacy, local revisions, account isolation and official SOLPROSIG formats + exports (GPS-FOR-001, 003, 004, 005, 009, 011). No network or operational data used.",
   );

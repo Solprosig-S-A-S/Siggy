@@ -182,7 +182,7 @@ export const ModuloGobernanzaRag: React.FC<ModuloGobernanzaRagProps> = ({
                 <span className="panel-step-badge">
                   REFERENCIAS PARA GEMINI
                 </span>
-                <h2 style={{ fontSize: 17, marginTop: 4 }}>
+                <h2 style={{ marginTop: 4 }}>
                   Documentos y plantillas
                 </h2>
               </div>
@@ -284,7 +284,7 @@ export const ModuloGobernanzaRag: React.FC<ModuloGobernanzaRagProps> = ({
                 <span className="panel-step-badge">
                   APRENDIZAJE Y MEJORA
                 </span>
-                <h2 style={{ fontSize: 16, marginTop: 4 }}>
+                <h2 style={{ marginTop: 4 }}>
                   Historial de correcciones
                 </h2>
               </div>

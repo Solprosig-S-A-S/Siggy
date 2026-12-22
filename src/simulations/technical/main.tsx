@@ -7,6 +7,7 @@ import "../../styles/polish.css";
 import "../../styles/modules.css";
 import "../../styles/workflow-finish.css";
 import "../../styles/access-control.css";
+import "../../styles/controls.css";
 import "./simulation.css";
 
 import { startHistoryCleanup } from "../../services/moduleHistory";

@@ -447,7 +447,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
         <div className="panel-header" style={{ flexShrink: 0 }}>
           <div>
             <span className="panel-step-badge">FICHA OPERATIVA · EQUIPO</span>
-            <h3 style={{ margin: "4px 0 2px", fontSize: 17 }}>{person.nombre_completo}</h3>
+            <h3 style={{ margin: "4px 0 2px" }}>{person.nombre_completo}</h3>
             <div className="text-muted" style={{ fontSize: 12 }}>
               CC {person.documento_identidad || "—"} · {person.especialidad || "Sin especialidad"}
               {person.telefono ? ` · ${person.telefono}` : ""}
@@ -554,7 +554,6 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
                 <button
                   type="button"
                   className="action-btn-primary"
-                  style={{ fontSize: 12, padding: "6px 12px" }}
                   onClick={() => setShowEvalForm((v) => !v)}
                 >
                   {showEvalForm ? "Cancelar registro" : "+ Registrar mérito o hallazgo"}
@@ -839,7 +838,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
                       <button
                         type="button"
                         className="action-btn-outline"
-                        style={{ fontSize: 11.5, padding: "4px 10px", whiteSpace: "nowrap" }}
+                        style={{ whiteSpace: "nowrap" }}
                         onClick={() => {
                           onClose();
                           item.onAction!();
@@ -919,7 +918,6 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
                         <button
                           type="button"
                           className="action-btn-outline"
-                          style={{ fontSize: 11.5, padding: "4px 9px" }}
                           onClick={() => {
                             onClose();
                             onOpenEvent(ev.id);
@@ -931,7 +929,6 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
                           <button
                             type="button"
                             className="action-btn-outline"
-                            style={{ fontSize: 11.5, padding: "4px 9px" }}
                             onClick={() => {
                               onClose();
                               onOpenTechnical(ev.technical_workspace_id!, ev.technical_assignment_id!);
@@ -985,7 +982,6 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
                     key={q.id}
                     type="button"
                     className="action-btn-outline"
-                    style={{ fontSize: 11.5, padding: "5px 10px" }}
                     onClick={() => {
                       onClose();
                       onOpenQuote(q);

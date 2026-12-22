@@ -63,8 +63,9 @@ export function ActionMenu({ label, children, active }: {
     </button>
     {open && <div id={id} className="action-menu-panel" role="group" aria-label={label} ref={panel}
       onClick={event => {
-        if (!(event.target as HTMLElement).closest("button")) return;
-        trigger.current?.focus({ preventScroll: true });
+        const action = (event.target as HTMLElement).closest("button, a[href]");
+        if (!action) return;
+        if (action.tagName === "BUTTON") trigger.current?.focus({ preventScroll: true });
         setOpen(false);
       }}>{children}</div>}
   </>;

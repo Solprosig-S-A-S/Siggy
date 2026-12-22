@@ -4,6 +4,10 @@
   color: var(--ink-primary);
 }
 
+.technical-simulation:has(.service-book[data-start]) {
+  max-width: 1376px;
+}
+
 .simulation-header {
   padding: 14px clamp(14px, 2vw, 24px);
   border-radius: 16px 16px 0 0;

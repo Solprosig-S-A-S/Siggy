@@ -105,7 +105,7 @@ export function ProjectModule({ project, prefix, locked, finance, source, save, 
     if (!source || !dirty || !automatic || !autoEnabled || stale || locked || editing || offline || error || historyError) return;
     let timer = window.setTimeout(function attempt() {
       if (!active.current || saving.current) return;
-      if (pendingAutoSave.has(drafts) || document.querySelector("dialog[open]") || document.hidden) {
+      if (pendingAutoSave.has(drafts) || document.querySelector("dialog[open], .pm-picking") || document.hidden) {
         timer = window.setTimeout(attempt,1200);
         return;
       }
@@ -304,7 +304,7 @@ export function ProjectModule({ project, prefix, locked, finance, source, save, 
           <ModuleFields model={model} modules={modules} change={edit} />
           </div>
           <div className="pm-preview"><strong>{dataOnly && model.title ? model.title : "Datos y resultados"}</strong>
-            <small>Puedes pegar filas de Excel en las columnas editables. Los cálculos pertenecen a este módulo y no registran pagos.</small>
+            <small>Puedes pegar filas de otra hoja en las columnas editables. Los cálculos pertenecen a este módulo y no registran pagos.</small>
           </div>
           <ModuleTable model={model} modules={modules} finance={finance} change={edit} locked={locked} prefs={prefs} project={project} />
         </fieldset>

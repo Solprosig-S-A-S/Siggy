@@ -1,16 +1,19 @@
+import { editorialReview } from "../services/experienceDesign";
+import { knownClient, previousDeparture } from "../lib/knownClient";
 import { equipmentTypes } from "../lib/equipmentTypes";
 import { SavedInput, SavedSelect } from "./SavedOptions";
 import { DailyHistory } from "./DailyHistory";
 import { ExperienceLibrary } from "./ExperienceLibrary";
 import { priorSelections } from "../services/experienceLibrary";
 import { transportDestinationKey, type MapLocation } from "../../supabase/functions/_shared/location.ts";
-import { canUseLine, hasPermission, normalizeRole } from "../../supabase/functions/_shared/accessControl.ts";
+import { canSeeEconomics, canUseLine, hasPermission, normalizeRole } from "../../supabase/functions/_shared/accessControl.ts";
 import { QuoteBudgetPlanner } from "./QuoteBudgetPlanner";
 import { ClientSheet } from "./ServiceClients";
 import { LudicaQuoteQuantities } from "./LudicaQuoteQuantities";
-import { newBudgetRow, type QuoteBudget, type budgetHistory } from "../services/quoteBudget";
+import { adjustQuoteHours, durationFromText } from "../lib/activityDuration";
+import { formatPersonnelDuration, newBudgetRow, type QuoteBudget, type budgetHistory } from "../services/quoteBudget";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
-import { TransportEstimate, type EstimateMode } from "./TransportEstimate";
+import { TransportEstimate } from "./TransportEstimate";
 import type { ProposalEditorTarget, ProposalGenerationFeedback } from "../types/proposal";
 import { DocumentLayoutEditor } from "./DocumentLayoutEditor";
 import type { DualDocumentCompilerInput } from "../../supabase/functions/_shared/pdfCompiler.ts";
@@ -300,8 +303,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   }, [editingAll, editorTarget]);
   const [showDrafts, setShowDrafts] = useState(false);
   const [deletingDraft, setDeletingDraft] = useState("");
-  const [transportEditorQuote, setTransportEditorQuote] = useState<string | null>(null);
-  const [transportMode, setTransportMode] = useState<EstimateMode>("route");
   const [transportIdaMode, setTransportIdaMode] = useState<TransportVehicleMode>("TAXI_APP");
   const [transportVueltaMode, setTransportVueltaMode] = useState<TransportVehicleMode>("TAXI_APP");
   const [transportNightIda, setTransportNightIda] = useState(false);
@@ -366,6 +367,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const docOrientation = proposalDraft.layout?.orientation || "portrait";
   const setDocOrientation = (orientation: "portrait" | "landscape") => onUpdateProposal({ layout: { ...normalizeDocumentLayout(proposalDraft.layout), orientation } });
   const documentPanelRef = useRef<HTMLElement>(null);
+  const reviewHints=React.useMemo(()=>editorialReview(proposalDraft,catalogoDinamicas,tipoActividad,Math.round(duracionHoras*60)),
+    [proposalDraft.methodology,proposalDraft.objective,proposalDraft.phases,proposalDraft.expectedImpact,proposalDraft.materialesSugeridosIA,catalogoDinamicas,tipoActividad,duracionHoras]);
   const proposalBlocked = agentTraceLogs.some((log) => log.status === "BLOCKED");
 
   const currentSavedQuote = cotizacionesGuardadas.find(
@@ -709,25 +712,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
 
     // Adaptar horas si no están bloqueadas manualmente por el usuario en el menú
     if (!paramLocked.duracion) {
-      const matchHours = lower.match(/\b(\d+(?:[.,]\d+)?)\s*(?:horas|hora|hrs|hr|h)\b/);
-      if (matchHours?.[1]) {
-        const val = parseFloat(matchHours[1].replace(",", "."));
-        if (Number.isFinite(val) && val >= 0.5 && val <= 40) {
-          setDuracionHoras(val);
-        }
-      } else if (lower.includes("media jornada") || lower.includes("medio turno") || lower.includes("4 horas")) {
-        setDuracionHoras(4);
-      } else if (lower.includes("jornada completa") || lower.includes("turno completo") || lower.includes("8 horas") || lower.includes("todo el día")) {
-        setDuracionHoras(8);
-      } else {
-        const matchMins = lower.match(/\b(\d+)\s*(?:minutos|min)\b/);
-        if (matchMins?.[1]) {
-          const mins = parseInt(matchMins[1], 10);
-          if (mins >= 30) {
-            setDuracionHoras(Math.round((mins / 60) * 10) / 10);
-          }
-        }
-      }
+      const hours = durationFromText(lower);
+      if (hours !== null) setDuracionHoras(hours);
     }
 
     // Adaptar aforo si no está bloqueado manualmente por el usuario en el menú
@@ -789,11 +775,27 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
     {generationFeedback.state === "success" && <button type="button" onClick={handleViewDocument}>Ver documento generado ↓</button>}
   </div> : null;
 
+  function completeClient(name: string, nit: string) {
+    if (budgetLocked || quoteArchived || nitError(nit)) return;
+    const client = knownClient(visibleCotizaciones, name, nit);
+    if (!client) return;
+    if (!name.trim() && client.name) setEmpresaNombre(client.name);
+    if (!nit.trim()) setEmpresaNit(client.nit);
+    if (!contactoEmail.trim() && client.email) setContactoEmail(client.email);
+    if (client.channel === canal && client.channel === "ARL_SURA") {
+      if (!gestorSuraEmail.trim() && client.manager) setGestorSuraEmail(client.manager);
+      if (!nombreArl.trim() && client.insurer) setNombreArl(client.insurer);
+    }
+    if (!locationLocked && !activityLocation && client.location) onLocationChange(client.location);
+  }
   const destinationKey = transportDestinationKey(activityLocation);
+  const previousOrigin = React.useMemo(() => canSeeFinancials && !budgetLocked && !nitError(empresaNit)
+    ? previousDeparture(visibleCotizaciones.filter(quote => canSeeEconomics(normalizedRole, quote.linea_operativa)),
+      empresaNit, activityLocation) : undefined,
+    [canSeeFinancials, budgetLocked, cotizacionesGuardadas, normalizedRole, empresaNit, destinationKey]);
   const budgetRows = quoteBudget?.rows ?? [];
   const locationTransportRows = budgetRows.flatMap((row, index) => row.kind === "transporte"
-    ? [{ id: row.id, label: row.description || `Partida ${index + 1}`, quantity: row.quantity, origin: row.transportOrigin }] : []);
-  const editingTransport = transportEditorQuote === consecutivoActual && !budgetLocked;
+    ? [{ id: row.id, label: row.description || `Partida ${index + 1}`, quantity: row.quantity, unitCost: row.unitCost, origin: row.transportOrigin }] : []);
   const locationPicker = <>
     <CoordinateLocationPicker key={consecutivoActual || "borrador"} value={activityLocation} onChange={onLocationChange}
       disabled={locationLocked || (budgetFlow && budgetLocked)} focusCartagena />
@@ -897,32 +899,21 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
         <header className="quote-budget-header">
           <h2 id="quote-location-title">{canSeeFinancials ? "Ubicación y transporte" : "Ubicación de la actividad"}</h2>
         </header>
-        {(!canSeeFinancials || !editingTransport || transportMode !== "route") && locationPicker}
-        {canSeeFinancials && <div className="quote-location-transport">
-          <div className="quote-budget-actions">
-            <button type="button" className="action-btn-outline" aria-expanded={editingTransport}
-              disabled={budgetLocked || (budgetRows.length >= 100 && !locationTransportRows.length)}
-              onClick={() => {
-                if (!editingTransport) setTransportMode("route");
-                setTransportEditorQuote(editingTransport ? null : consecutivoActual);
-              }}>Estimar transporte</button>
-            {locationTransportRows.length > 0 && <span>
-              {locationTransportRows.length === 1 ? "1 partida de transporte en la matriz" : `${locationTransportRows.length} partidas de transporte en la matriz`}
-            </span>}
-          </div>
-          {editingTransport && <TransportEstimate key={consecutivoActual} destination={activityLocation} destinationLocked={locationLocked}
-            onDestinationChange={onLocationChange} mode={transportMode} setMode={setTransportMode}
+        {!canSeeFinancials || budgetLocked ? locationPicker : (
+          <TransportEstimate key={consecutivoActual} destination={activityLocation} destinationLocked={locationLocked}
+            onDestinationChange={onLocationChange} previousOrigin={previousOrigin}
             transportRows={locationTransportRows} canAddRow={budgetRows.length < 100}
             onApply={({ rowId, description, quantity, unitCost, transportOrigin }) => {
+              if (!destinationKey || (rowId ? !locationTransportRows.some(row => row.id === rowId) : budgetRows.length >= 100)) return;
               const values = { description, quantity, unitCost, category: "Transporte en carro", estimate: true,
-                transportOrigin, transportDestination: destinationKey || undefined, transportProvisional: destinationKey ? undefined : true as const };
-              if (rowId ? !locationTransportRows.some(row => row.id === rowId) : budgetRows.length >= 100) return;
+                transportOrigin, transportDestination: destinationKey, transportProvisional: undefined };
+              const id = rowId || crypto.randomUUID();
               const rows = rowId ? budgetRows.map(row => row.id === rowId ? { ...row, ...values } : row)
-                : [...budgetRows, { ...newBudgetRow("transporte"), ...values }];
+                : [...budgetRows, { ...newBudgetRow("transporte"), id, ...values }];
               onChangeBudget({ ...quoteBudget, clientAmount: quoteBudget?.clientAmount ?? null, rows, reviewed: false });
-              setTransportEditorQuote(null);
-            }} />}
-        </div>}
+              return id;
+            }} />
+        )}
       </section>}
       {!budgetConfirmed && !quoteArchived && <p className="quote-budget-gate" role="status">
         {canSeeFinancials ? "Confirma el presupuesto para habilitar la generación y exportación de la cotización."
@@ -1003,7 +994,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
           <div className="panel-header">
             <div>
               <span className="panel-step-badge">01 · Configuración</span>
-              <h2 style={{ fontSize: 15, marginTop: 4 }}>
+              <h2 style={{ marginTop: 4 }}>
                 Define el servicio
               </h2>
             </div>
@@ -1031,30 +1022,14 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     value={empresaNombre}
                     maxLength={FIELD_LIMITS.company}
                     aria-label="Razón social de la empresa"
-                    onChange={(e) => {
-                      const nextName = e.target.value;
-                      setEmpresaNombre(nextName);
-                      const normalized = nextName.trim().toLowerCase();
-                      if (!normalized) return;
-                      const match = cotizacionesGuardadas.find(
-                        (q) => q.empresa_nombre?.trim().toLowerCase() === normalized,
-                      );
-                      if (!match) return;
-                      if (match.empresa_nit) setEmpresaNit(match.empresa_nit);
-                      if (match.contacto_email) setContactoEmail(match.contacto_email);
-                      if (match.gestor_sura_email) setGestorSuraEmail(match.gestor_sura_email);
-                      if (match.canal) setCanal(match.canal);
-                      if (match.nombre_arl) setNombreArl(match.nombre_arl);
-                      if (!locationLocked && match.activity_location) {
-                        onLocationChange(match.activity_location);
-                      }
-                    }}
+                    onChange={e => setEmpresaNombre(e.target.value)}
+                    onBlur={e => completeClient(e.target.value, empresaNit)}
                     placeholder="Escribe o elige una empresa ya cotizada…"
                   />
                   <datalist id="siggy-known-companies">
                     {Array.from(
                       new Set(
-                        cotizacionesGuardadas
+                        visibleCotizaciones
                           .map((q) => q.empresa_nombre?.trim())
                           .filter((name): name is string => Boolean(name)),
                       ),
@@ -1075,12 +1050,18 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       className="input-clean"
                       value={empresaNit}
                       maxLength={FIELD_LIMITS.nit}
+                      list="siggy-known-nits"
                       aria-label="NIT de la empresa"
                       aria-invalid={!!nitError(empresaNit)}
                       aria-describedby="quote-nit-hint"
                       onChange={(e) => setEmpresaNit(e.target.value)}
+                      onBlur={e => completeClient(empresaNombre, e.target.value)}
                       placeholder="Ej. 900.123.456-7"
                     />
+                    <datalist id="siggy-known-nits">
+                      {[...new Map(visibleCotizaciones.filter(q => q.empresa_nit).map(q => [q.empresa_nit, q.empresa_nombre])).entries()]
+                        .map(([nit, company]) => <option key={nit} value={nit}>{company}</option>)}
+                    </datalist>
                     <small id="quote-nit-hint" className={nitError(empresaNit) ? "field-constraint-error" : "field-constraint-hint"}>
                       {nitError(empresaNit) || "Incluye dígito de verificación."}
                     </small>
@@ -1196,6 +1177,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 onChange={(e) => {
                   const next = e.target.value as TipoActividad;
                   setTipoActividad(next);
+                  if(next!==tipoActividad)onChangeGenerationOptions({...generationOptions,baseDinamicaId:undefined,experienceIds:[],sourceMode:"nuevo"});
                   if (!tematicaSst.trim() || tematicasChips.includes(tematicaSst)) {
                     if (next === "LUDICA") setTematicaSst(tematicasChips[0]);
                     else if (next === "NO_LUDICA") setTematicaSst(tematicasChips[3] || "Consultoría Técnica SG-SST");
@@ -1338,7 +1320,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   <input
                     type="number"
                     className="input-number-inline"
-                    value={duracionHoras || ""}
+                    value={duracionHoras ? Number(duracionHoras.toFixed(5)) : ""}
                     aria-label="Duración en horas"
                     aria-describedby="quote-duration-hint"
                     aria-invalid={!Number.isFinite(duracionHoras) || duracionHoras < FIELD_LIMITS.minHours || duracionHoras > FIELD_LIMITS.maxHours}
@@ -1353,13 +1335,17 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   <span className="number-unit">horas</span>
                 </div>
               </div>
-              <small id="quote-duration-hint" className="field-constraint-hint">Entre {FIELD_LIMITS.minHours} y {FIELD_LIMITS.maxHours} horas · Admite decimales.</small>
+              <small id="quote-duration-hint" className="field-constraint-hint">
+                {duracionHoras >= FIELD_LIMITS.minHours && duracionHoras <= FIELD_LIMITS.maxHours &&
+                  <strong>{formatPersonnelDuration(Math.round(duracionHoras * 60))} · </strong>}
+                De 30 minutos a {FIELD_LIMITS.maxHours} horas
+              </small>
               <div className="stepper-touch-row">
                 <button
                   type="button"
                   className="mobile-stepper-btn stepper-btn"
                   onClick={() => {
-                    setDuracionHoras(Math.max(0.5, Math.round((duracionHoras - 0.5) * 10) / 10));
+                    setDuracionHoras(adjustQuoteHours(duracionHoras, -30));
                     setParamLocked((prev) => ({ ...prev, duracion: true }));
                   }}
                   aria-label="Disminuir 30 min"
@@ -1370,12 +1356,14 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 <input
                   type="range"
                   className="ergonomic-slider slider-input"
-                  min={0.5}
-                  max={12}
-                  step={0.5}
-                  value={Math.min(12, Math.max(0.5, duracionHoras))}
+                  aria-label="Duración de la actividad en minutos"
+                  aria-valuetext={formatPersonnelDuration(Math.round(duracionHoras * 60))}
+                  min={FIELD_LIMITS.minHours * 60}
+                  max={FIELD_LIMITS.maxHours * 60}
+                  step={1}
+                  value={Math.round(duracionHoras * 60)}
                   onChange={(e) => {
-                    setDuracionHoras(Number(e.target.value));
+                    setDuracionHoras(Number(e.target.value) / 60);
                     setParamLocked((prev) => ({ ...prev, duracion: true }));
                   }}
                 />
@@ -1383,7 +1371,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   type="button"
                   className="mobile-stepper-btn stepper-btn"
                   onClick={() => {
-                    setDuracionHoras(Math.min(FIELD_LIMITS.maxHours, Math.round((duracionHoras + 0.5) * 10) / 10));
+                    setDuracionHoras(adjustQuoteHours(duracionHoras, 30));
                     setParamLocked((prev) => ({ ...prev, duracion: true }));
                   }}
                   aria-label="Aumentar 30 min"
@@ -1480,7 +1468,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       type="text"
                       list="alto-bosque-destinos"
                       className="input-clean"
-                      style={{ fontSize: 12.5, height: 34, padding: "4px 8px" }}
                       placeholder="Ej. Mamonal, Manga, Bocagrande, Trece de Junio, Barú..."
                       value={selectedBarrio}
                       onChange={(e) => {
@@ -1522,7 +1509,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     <input
                       type="number"
                       className="input-clean"
-                      style={{ fontSize: 12.5, height: 34, padding: "4px 8px", fontWeight: 700 }}
+                      style={{ fontWeight: 700 }}
                       min={0}
                       max={100}
                       step={1}
@@ -1588,7 +1575,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     </div>
                     <select
                       className="input-clean"
-                      style={{ fontSize: 12, height: 34, padding: "4px 8px" }}
                       value={transportIdaMode}
                       onChange={(e) => {
                         const nextMode = e.target.value as TransportVehicleMode;
@@ -1638,7 +1624,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       <input
                         type="number"
                         className="input-clean"
-                        style={{ fontWeight: 700, fontSize: 13.5 }}
+                        style={{ fontWeight: 700 }}
                         step={500}
                         min={0}
                         value={effectiveIda}
@@ -1682,7 +1668,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     </div>
                     <select
                       className="input-clean"
-                      style={{ fontSize: 12, height: 34, padding: "4px 8px" }}
                       disabled={!includeVuelta}
                       value={transportVueltaMode}
                       onChange={(e) => {
@@ -1734,7 +1719,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       <input
                         type="number"
                         className="input-clean"
-                        style={{ fontWeight: 700, fontSize: 13.5 }}
+                        style={{ fontWeight: 700 }}
                         step={500}
                         min={0}
                         disabled={!includeVuelta}
@@ -1759,7 +1744,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       <button
                         type="button"
                         className="action-btn-outline"
-                        style={{ fontSize: 11.5, padding: "4px 10px" }}
                         onClick={() => {
                           setCustomIda(null);
                           setCustomVuelta(null);
@@ -1773,7 +1757,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       <button
                         type="button"
                         className="action-btn-outline"
-                        style={{ fontSize: 11.5, padding: "4px 10px" }}
                         onClick={() => {
                           setCustomIda(null);
                           setCustomVuelta(null);
@@ -1936,7 +1919,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       <input
                         type="text"
                         className="input-clean"
-                        style={{ paddingLeft: 20, paddingRight: 8, height: 30, fontSize: 12.5, fontWeight: 700, textAlign: "right", width: "100%", boxSizing: "border-box", borderRadius: 6, border: "1px solid var(--border-subtle)", background: "var(--surface-primary)" }}
+                        style={{ paddingLeft: 20, paddingRight: 8, fontWeight: 700, textAlign: "right", width: "100%", boxSizing: "border-box", border: "1px solid var(--border-subtle)", background: "var(--surface-primary)" }}
                         value={requiereInsumos ? financialBreakdown.subtotalInsumos.toLocaleString("es-CO") : "0"}
                         readOnly
                       />
@@ -2051,7 +2034,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                           className="input-clean"
                           value={effectiveTipoTech}
                           onChange={(e) => handleSetTipoTech(e.target.value as TipoTecnologia)}
-                          style={{ width: "100%", height: 32, fontSize: 12, borderRadius: 6, border: "1px solid var(--border-subtle)", background: "var(--surface-primary)", fontWeight: 600 }}
+                          style={{ width: "100%", border: "1px solid var(--border-subtle)", background: "var(--surface-primary)", fontWeight: 600 }}
                         >
                           {equipmentTypes.map(([id,label]) => <option key={id} value={id}>{label}</option>)}
                         </select>
@@ -2069,7 +2052,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                             value={effectiveCantidadTech}
                             onChange={(e) => handleSetCantidadTech(Math.max(1, Math.min(techDisponibilidad.total || 10, parseInt(e.target.value, 10) || 1)))}
                             className="input-clean"
-                            style={{ width: "100%", height: 32, fontSize: 12.5, fontWeight: 700, textAlign: "center", borderRadius: 6, border: "1px solid var(--border-subtle)", background: "var(--surface-primary)" }}
+                            style={{ width: "100%", fontWeight: 700, textAlign: "center", border: "1px solid var(--border-subtle)", background: "var(--surface-primary)" }}
                           />
                           <span style={{ fontSize: 11, color: "var(--ink-muted)", fontWeight: 600 }}>uds</span>
                         </div>
@@ -2112,7 +2095,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             <button
               type="button"
               className="action-btn-primary"
-              style={{ width: "100%", height: 46, marginTop: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
+              style={{ width: "100%", marginTop: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
               onClick={handleRunPipelineWithMobileSwitch}
               disabled={generationBlocked}
             >
@@ -2145,7 +2128,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
           <div className="panel-header">
             <div>
               <span className="panel-step-badge">02 · Asistente Gemini</span>
-              <h2 style={{ fontSize: 15, marginTop: 4 }}>
+              <h2 style={{ marginTop: 4 }}>
                 Propuesta Metodológica
               </h2>
             </div>
@@ -2421,7 +2404,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <button
                 type="button"
                 className="action-btn-outline"
-                style={{ fontSize: 12, padding: "6px 12px", flex: 1 }}
+                style={{ flex: 1 }}
                 onClick={() => setEditingAll(true)}
               >
                 Editar contenido manual
@@ -2429,7 +2412,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <button
                 type="button"
                 className="action-btn-outline"
-                style={{ fontSize: 12, padding: "6px 12px", flex: 1 }}
+                style={{ flex: 1 }}
                 onClick={() => {
                   onChangeGenerationOptions({
                     ...generationOptions,
@@ -2447,7 +2430,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             <button
               type="button"
               className="action-btn-primary"
-              style={{ width: "100%", height: 40, fontSize: 13.5, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+              style={{ width: "100%", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
               onClick={handleViewDocument}
             >
               <span>Ver Documento Oficial (Paso 3)</span>
@@ -2465,7 +2448,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
           <div className="panel-header">
             <div>
               <span className="panel-step-badge">03 · Resultado</span>
-              <h2 style={{ fontSize: 15, marginTop: 4 }}>Revisa tu propuesta</h2>
+              <h2 style={{ marginTop: 4 }}>Revisa tu propuesta</h2>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               {/* SELECTOR DE ORIENTACIÓN VERTICAL / HORIZONTAL */}
@@ -2528,7 +2511,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               <button
                 type="button"
                 className="action-btn-outline"
-                style={{ fontSize: 12, padding: "0 14px", height: 38 }}
                 disabled={exportBlocked}
                 onClick={() => handleBinaryPdfAction(previewTab === "SALIDA_1A_SIN_PRECIOS" ? "1A" : "1B", "OPEN", docOrientation)}
               >
@@ -2579,20 +2561,20 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 onChange={(e) => setQuickUpdateText(e.target.value)}
                 maxLength={FIELD_LIMITS.instructions}
                 placeholder="Actualización rápida con IA: ej. 'hazla de 3 horas enfocada en riesgos en altura'..."
-                style={{ flex: 1, minWidth: 220, height: 36, fontSize: 12.5 }}
+                style={{ flex: 1, minWidth: 220 }}
               />
               <button
                 type="submit"
                 className="action-btn-primary"
                 disabled={generationBlocked || !quickUpdateText.trim()}
-                style={{ height: 36, padding: "0 14px", fontSize: 12, whiteSpace: "nowrap" }}
+                style={{ whiteSpace: "nowrap" }}
               >
                 {isRunningPipeline ? "Actualizando..." : "Actualizar con IA"}
               </button>
               <button
                 type="button"
                 className="action-btn-outline"
-                style={{ height: 36, padding: "0 12px", fontSize: 12, whiteSpace: "nowrap" }}
+                style={{ whiteSpace: "nowrap" }}
                 onClick={() => {
                   setEditingAll(true);
                   setMobileCol(2);
@@ -2666,10 +2648,12 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             </div>
 
             {previewTab === "SALIDA_1A_SIN_PRECIOS" && (
-              <DocumentLayoutEditor key={`${consecutivoActual}-technical`} input={buildDocumentInput(docOrientation)} variant="technical" draft={proposalDraft} onChange={onUpdateProposal}
-                proposalTools={tipoActividad!=="NO_LUDICA" && canUseLudica ? {
+              <DocumentLayoutEditor key={`${consecutivoActual}-technical-${tipoActividad}`} input={buildDocumentInput(docOrientation)} variant="technical" draft={proposalDraft} onChange={onUpdateProposal}
+                proposalTools={canUseLine(normalizedRole,tipoActividad) ? {
                   context:{code:consecutivoActual,company:empresaNombre,topic:tematicaSst,participants:aforoPersonas,
-                    line:tipoActividad,experienceIds:generationOptions.experienceIds,
+                    line:tipoActividad,experienceIds:generationOptions.experienceIds,reviewHints,
+                    catalogPhotos:generationOptions.sourceMode==="catalogo_existente"?catalogoDinamicas.find(row=>
+                      row.id===(generationOptions.baseDinamicaId||matchedDinamica.id)&&canUseLine(normalizedRole,row.linea))?.fotos_referencia_urls:undefined,
                     minutes:Math.round(duracionHoras*60),space:espacio,
                     resources:budgetRows.filter(r=>r.kind==="material"&&r.quantity!=null).map(r=>r.quantity+" × "+r.description)},
                   blocked:exportBlocked||proposalBlocked||isRunningPipeline,
@@ -2702,7 +2686,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                             type="button"
                             className="action-btn-primary"
                             onClick={handleApproveAndSaveToBacklog}
-                            style={{ fontSize: 12.5, padding: "8px 18px", cursor: "pointer", fontWeight: 700 }}
+                            style={{ cursor: "pointer", fontWeight: 700 }}
                           >
                             ✓ Aprobar Cotización y Enviar a Agenda
                           </button>
@@ -2711,7 +2695,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                           type="button"
                           className="action-btn-outline"
                           onClick={() => setMostrarGastosBorrador(true)}
-                          style={{ fontSize: 12, padding: "8px 14px", cursor: "pointer" }}
+                          style={{ cursor: "pointer" }}
                         >
                           Ver Proyección de Gastos
                         </button>
@@ -2873,8 +2857,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                           onClick={handleSugerirMaterialesConIA}
                           disabled={isSugerirIaLoading}
                           style={{
-                            fontSize: 11,
-                            padding: "5px 10px",
                             cursor: "pointer",
                             display: "flex",
                             alignItems: "center",
@@ -2894,7 +2876,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                           type="button"
                           className="action-btn-outline"
                           onClick={() => setMostrarFormNuevoGasto(!mostrarFormNuevoGasto)}
-                          style={{ fontSize: 11, padding: "5px 10px", cursor: "pointer", fontWeight: 600 }}
+                          style={{ cursor: "pointer", fontWeight: 600 }}
                         >
                           {mostrarFormNuevoGasto ? "✕ Cancelar" : "+ Agregar Gasto Manual"}
                         </button>
@@ -2953,7 +2935,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                             type="text"
                             className="input-clean"
                             placeholder="Ej: Refrigerios, Alquiler equipo"
-                            style={{ width: "100%", height: 30, fontSize: 11.5, padding: "0 6px", background: "#fff", border: "1px solid #cbd5e1", borderRadius: 4 }}
+                            style={{ width: "100%", background: "#fff", border: "1px solid #cbd5e1" }}
                             value={nuevoGastoNombre}
                             onChange={(e) => setNuevoGastoNombre(e.target.value)}
                           />
@@ -2995,7 +2977,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                           <button
                             type="button"
                             className="action-btn-primary"
-                            style={{ height: 30, width: "100%", fontSize: 11, cursor: "pointer" }}
+                            style={{ width: "100%", cursor: "pointer" }}
                             onClick={handleAgregarGastoManual}
                           >
                             + Guardar Ítem
@@ -3013,7 +2995,6 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                         <button
                           type="button"
                           className="action-btn-primary"
-                          style={{ fontSize: 11, padding: "6px 12px" }}
                           onClick={handleSugerirMaterialesConIA}
                         >
                           Generar Materiales con IA ahora
@@ -3494,7 +3475,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       <button
                         type="button"
                         className="action-btn-primary"
-                        style={{ fontSize: 11.5, padding: "6px 14px", cursor: "pointer" }}
+                        style={{ cursor: "pointer" }}
                         onClick={() => {
                           onUpdateProposal({
                             presupuestoGastos: {
@@ -3682,7 +3663,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   type="button"
                   className="action-btn-primary"
                   disabled={budgetFlow && (budgetLocked || !budgetConfirmed)}
-                  onClick={handleDispatchDualQuote}
+                  onClick={()=>{
+                    if(reviewHints.length&&!window.confirm("Antes de enviar, revisa estas sugerencias\n\n• "+reviewHints.join("\n• ")+"\n\n¿Continuar con el envío?"))return;
+                    handleDispatchDualQuote();
+                  }}
                 >
                   Enviar propuesta
                 </button>

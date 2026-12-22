@@ -1,3 +1,7 @@
+import { ROLE_LABELS } from "../../supabase/functions/_shared/accessControl";
+import { resolvePrompt, retryAssistantSync, useAssistantSettings } from "../services/assistantSync";
+import { assistantPrompt, learnArea, moduleArea, updatePreferences, type Preferences } from "../services/assistantPreferences";
+import type { ActiveModule } from "../lib/moduleNavigation";
 import { SavedInput, companyKinds } from "./SavedOptions";
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import {buildWork,availableAreas,emptySupplement,sections,cop,localDay,fold,permittedTriggers,matchWatch,triggers,validWatch,
@@ -9,14 +13,16 @@ import {exportService} from "../services/workCenterTools";
 import {captureAccountGuard} from "../lib/accountStorage";
 import {bogotaTime} from "../services/ludicaCalendarService";
 import {Documents,getCompanyDetails,companyDetailFields,saveCompanyDetails,type CompanyDetails,type CompanyInput,type Company} from "./ServiceClients";
-import {requestGeminiJson} from "../services/geminiClient";
+import {requestGemini} from "../services/geminiClient";
+import {assistantHelp, helpKey} from "../services/assistantHelp";
+import {ASSISTANT_LIMIT} from "../../supabase/functions/_shared/assistantLimit";
 import "./WorkCenter.css";
 import {ServiceClosings,ServiceSettlement} from "./ServiceSettlement";
 
 type Model=ReturnType<typeof buildWork>;
 const WorkRoutes=React.lazy(()=>import("./WorkRoutes"));
 type View="list"|"clients"|"rules"|"report"|"assistant"|"sales"|"map";
-type Props=WorkSource&{onClose:()=>void;open:(item:Item)=>void; start?:View|"today"|"messages"|"alerts"|"field"};
+type Props=WorkSource&{currentModule?:ActiveModule;onClose:()=>void;open:(item:Item)=>void; start?:View|"today"|"messages"|"alerts"|"field"};
 const time=(row:Item)=>row.event?bogotaTime(row.event.start_time)+" – "+bogotaTime(row.event.end_time):"";
 const quantity=(n?:number)=>n==null?"—":n.toLocaleString("es-CO",{maximumFractionDigits:4});
 const modes:Record<Filters["mode"],string>={all:"Todos",issues:"Con pendientes",stars:"Favoritos",recent:"Recientes",rules:"Mis reglas"};
@@ -299,7 +305,7 @@ function Details({item:r,model,settings,change,open,resolve,see,loading,refresh}
       {model.finance&&r.area==="quote"&&<p><button disabled={exporting} onClick={async()=>{
         setExporting(true);setFailed("");
         try{await exportService(r,model.rows,localDay());}catch{setFailed(r.key);}finally{setExporting(false);}
-      }}>{exporting?"Preparando Excel…":"Descargar informe del servicio"}</button>
+      }}>{exporting?"Preparando informe…":"Descargar informe del servicio"}</button>
         {failed===r.key&&<span role="alert">No se pudo generar el informe. Actualiza los datos y vuelve a intentarlo.</span>}</p>}
       {!!r.control?.duplicates&&<p>{r.control.duplicates} personas registraron el mismo origen y valores de ida y regreso. Revisa sus partes del viaje antes de aprobar.</p>}
     </section>}
@@ -318,7 +324,10 @@ function Details({item:r,model,settings,change,open,resolve,see,loading,refresh}
       {x.day} · {sections[x.area]} · {x.title} · {x.state}</button>)}</>}
   </section>;
 }
-function Assistant({today,areas,rows,apply}:{today:string;areas:Area[];rows:Item[];apply:(filters:Filters)=>void}){
+function Assistant({today,areas,rows,apply,role,current,settings,loading}:{
+  today:string; areas:Area[]; rows:Item[]; apply:(filters:Filters)=>void;
+  role:WorkSource["identity"]["role"]; current?:Area; settings:Settings; loading:boolean;
+}){
   const [text,ask]=useState("");
   const [busy,wait]=useState(false);
   const [error,warn]=useState("");
@@ -334,34 +343,192 @@ function Assistant({today,areas,rows,apply}:{today:string;areas:Area[];rows:Item
     ["Documentos vencidos",{area:"project",query:"Documento vencido"}],
     ["Solicitudes sin atender",{area:"message",mode:"issues"}],
   ];
+  const canAsk = role!=="facilitador_externo";
+  const [remaining,setRemaining] = useState<number>();
+  const [retryStatus,recheck] = useState(0);
+  const cards = assistantHelp(areas,today);
+  const [moreHelp,showMoreHelp]=useState(false);
+  useEffect(()=>{
+    if (!canAsk) return;
+    let active=true;
+    const guard=captureAccountGuard();
+    setRemaining(undefined);
+    void requestGemini({operation:"assistant-status"}).then(result=>{
+      guard();
+      if (active) setRemaining(result.assistantRemaining);
+    }).catch(()=>{ /* Local help remains available. The server checks every search. */ });
+    return ()=>{active=false;};
+  },[canAsk,today,retryStatus]);
+  const automatic = !canAsk || remaining===0;
+  function helpOnly(question:string, exhausted:boolean) {
+    const reason=exhausted ? "Ya usaste tus consultas de IA de hoy. Se renuevan a medianoche en Cartagena. " : "";
+    setReply({question,message:reason+"Puedes abrir una tarjeta de ayuda, escribir «Mis pendientes» o buscar por nombre en Mi centro."});
+    ask("");
+  }
   async function query(){
     const guard=captureAccountGuard();
     wait(true);warn("");
     try{
-      const answer=await requestGeminiJson(
+      const result=await requestGemini({operation:"assistant-search",
+        system:(prompt ? "Preferencia solo para búsquedas ambiguas. "+prompt+" Respeta siempre la pregunta explícita. " : "") +
         "Traduce la pregunta a un filtro de registros de SIGGY, fecha de Cartagena "+today+". Solo búsquedas. Devuelve compatible false si se necesita otra operación. area de "+JSON.stringify(areas.map(k=>[k,sections[k]]))+" o all. from y to en YYYY-MM-DD, vacíos si no aplica. query solo palabras que aparezcan en el registro, por ejemplo Mamonal. issues para pendientes.",
-        [{text}],{type:"object",required:["compatible","area","from","to","query","issues"],properties:{
-          compatible:{type:"boolean"},area:{type:"string",enum:[...areas,"all"]},from:{type:"string"},to:{type:"string"},query:{type:"string"},issues:{type:"boolean"}}});
+        parts:[{text}],schema:{type:"object",required:["compatible","area","from","to","query","issues"],properties:{
+          compatible:{type:"boolean"},area:{type:"string",enum:[...areas,"all"]},from:{type:"string"},to:{type:"string"},query:{type:"string"},issues:{type:"boolean"}}}});
       guard();
+      setRemaining(result.assistantRemaining);
+      if (!result.text) { helpOnly(text,result.assistantRemaining===0); return; }
+      const answer=JSON.parse(result.text.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,""));
       const validDay=(v:string)=>v===""||typeof v==="string"&&/^\d{4}-\d\d-\d\d$/.test(v)&&localDay(v)===v;
       if(answer?.compatible!==true||!["all",...areas].includes(answer.area)||!validDay(answer.from)||!validDay(answer.to)||
         answer.from&&answer.to&&answer.from>answer.to||typeof answer.query!=="string"||answer.query.length>180||typeof answer.issues!=="boolean")
         throw new Error("No se pudo traducir la pregunta a filtros autorizados. Prueba con otra consulta.");
-      apply({...startFilters,area:answer.area,query:answer.query,from:answer.from,to:answer.to,mode:answer.issues?"issues":"all"});
-    }catch(e){warn((e as Error).message);}finally{wait(false);}
+      setReply({question:text,filters:{...startFilters,area:answer.area,query:answer.query,from:answer.from,to:answer.to,mode:answer.issues?"issues":"all"}});
+      ask("");
+    }catch{
+      warn("No se pudo completar la consulta. Puedes usar la ayuda rápida.");
+      recheck(n=>n+1);
+    }finally{wait(false);}
   }
-  return <div className="wc-dual">
-    <div className="wc-card"><h3>Consultar con IA</h3>
-      <label>Pregunta<textarea rows={4} value={text} maxLength={500} placeholder="¿Qué actividades hay mañana en Mamonal?" onChange={e=>ask(e.target.value)}/></label>
-      <button className="wc-main" disabled={busy||!text.trim()} onClick={query}>{busy?"Interpretando…":"Buscar con IA"}</button>
-      <small>Gemini recibe tu pregunta, la fecha y las áreas permitidas. Evita datos sensibles. SIGGY aplica los filtros y muestra los registros de origen.</small>
+  const { preferences, sync } = useAssistantSettings();
+  const prompt = preferences ? assistantPrompt(preferences,areas) : "";
+  const [storageError, setStorageError] = useState("");
+  const [reply, setReply] = useState<{question:string; filters?:Filters; message?:string}>();
+  const response = useRef<HTMLDivElement>(null);
+  useEffect(() => { response.current?.scrollIntoView({block:"nearest"}); }, [reply]);
+  function configure(patch: Partial<Preferences>) {
+    try { updatePreferences(patch); setStorageError(""); }
+    catch { setStorageError("No se pudo guardar el cambio en este navegador."); }
+  }
+  function resolve(keepLocal:boolean) {
+    if (sync.conflict === undefined) return;
+    try { resolvePrompt(sync.conflict,keepLocal,areas); setStorageError(""); }
+    catch { setStorageError("No se pudo guardar la elección."); }
+  }
+  const priority:Record<typeof role,Area[]> = {
+    gerencia_general:["quote","bill","project"], admin_operaciones:["request","order","person","bill"],
+    tecnica_higiene:["project","visit","request"], ludica_vivencial:["visit","request","quote"],
+    facilitador_externo:["visit","bill","person"],
+  };
+  const focus = preferences?.focus && areas.includes(preferences.focus) ? preferences.focus : "";
+  const weight = (a:Area) => preferences?.paused ? 0 : preferences?.counts[a] || 0;
+  const frequent = areas.filter(a=>weight(a)>=2).sort((a,b)=>weight(b)-weight(a))[0];
+  const relevant = areas.map(area=>{
+    const group = rows.filter(r=>r.area===area);
+    const pending = group.filter(r=>r.issues.length);
+    const agenda = area==="visit" && group.some(r=>r.day===today);
+    const rank = priority[role].indexOf(area);
+    const score = (pending.length?100:0) + (agenda?15:0) + (focus===area?45:0) +
+      (current===area?12:0) + Math.min(24,weight(area)*3) + (rank<0?0:10-rank*2);
+    const reason = focus===area ? "Tu prioridad" : area===frequent ? "Uso frecuente" :
+      area===current ? "Sección actual" : rank>=0 ? "Por tu perfil" : "En tus registros";
+    const filters:Filters = {...startFilters,area,...(pending.length ? {mode:"issues" as const} : agenda ? {from:today,to:today} : {})};
+    const count = pending.length || (agenda ? group.filter(r=>r.day===today).length : group.length);
+    const detail = pending.length
+      ? pending.every(r=>r.issues.includes(pending[0].issues[0])) ? pending[0].issues[0] : "Revisar pendientes"
+      : agenda ? "Actividades de hoy" : "Registros disponibles";
+    return {area,score,reason,filters,count,detail};
+  }).filter(r=>r.count>0).sort((a,b)=>b.score-a.score);
+  const suggestions = relevant.slice(0,3);
+  const showResults = (filters:Filters) => {
+    if (filters.area!=="all") learnArea(filters.area);
+    apply(filters);
+  };
+  const matches = reply?.filters ? selectWork(rows,reply.filters,settings,today) : [];
+  const quick = examples.filter(([,x])=>x.area!=="all"&&areas.includes(x.area!));
+  function submit() {
+    if (!text.trim() || busy) return;
+    const question=text.trim();
+    const key=helpKey(question);
+    const card=cards.find(c=>c.match.test(key));
+    const direct=quick.find(([name])=>fold(name)===key);
+    warn("");
+    if (card) setReply({question,message:card.answer,filters:card.filters});
+    else if (direct) setReply({question,filters:{...startFilters,...direct[1]}});
+    else if (/^(que (hago|debo hacer|me recomiendas|tengo que hacer)|por donde (empiezo|empezar)|mis prioridades)( hoy| ahora)?$/.test(key)) {
+      const first=suggestions[0];
+      setReply({question,filters:first?.filters,message:first
+        ? "Te sugiero empezar por "+sections[first.area]+". "+first.detail+"."
+        : "No encontré registros en las fuentes consultadas."});
+    } else if (automatic) {
+      helpOnly(question,canAsk);
+    } else if (["hola","buenas","ayuda","que puedes hacer","gracias"].includes(key)) {
+      helpOnly(question,false);
+    } else { void query(); return; }
+    ask("");
+  }
+  return <>
+    <div className="wc-advice">
+      <div className="wc-intro">
+        <small>{ROLE_LABELS[role]}</small>
+        <h3>¿Por dónde empezar?</h3>
+        {loading ? <p>Revisando tus áreas…</p> : !suggestions.length ? <p>No hay registros disponibles en las fuentes consultadas.</p> :
+          suggestions.map(({area,reason,filters,count,detail})=>
+            <button key={area} onClick={()=>showResults(filters)}>
+              <span><strong>{sections[area]}</strong> · {reason}<small>{detail}</small></span>
+              <b>{count} →</b>
+            </button>)}
+      </div>
+      <section className="wc-help" aria-label="Ayuda rápida">
+        <h3>Ayuda rápida <small>Sin gastar IA</small></h3>
+        {cards.slice(0,moreHelp?cards.length:3).map(card=><details key={card.title}>
+          <summary>{card.title}</summary>
+          <p>{card.answer}</p>
+          {card.filters && <button disabled={loading} onClick={()=>showResults(card.filters!)}>Ver registros →</button>}
+        </details>)}
+        {cards.length>3 && <button className="wc-link" aria-expanded={moreHelp} onClick={()=>showMoreHelp(!moreHelp)}>
+          {moreHelp?"Ver menos":"Más respuestas ("+(cards.length-3)+")"}
+        </button>}
+      </section>
+      <details>
+        <summary>Consultas directas</summary>
+        {quick.map(([name,x])=><button key={name} className="wc-link" onClick={()=>showResults({...startFilters,...x})}>{name} →</button>)}
+      </details>
+      <details>
+        <summary>Mis preferencias</summary>
+        <label>Priorizar entre mis tareas
+          <select value={focus} disabled={!preferences} onChange={e=>configure({focus:e.target.value as Preferences["focus"]})}>
+            <option value="">Según mi perfil y actividad</option>
+            {areas.map(a=><option value={a} key={a}>{sections[a]}</option>)}
+          </select>
+        </label>
+        <p><strong>Mi frase</strong> · {prompt || "Sin preferencias personalizadas"}</p>
+        <small>Solo la frase se sincroniza entre dispositivos para este perfil. Los conteos quedan en el navegador.</small>
+        <p role="status">{{pending:"Pendiente de sincronizar",syncing:"Sincronizando…",ready:"Sincronizado",offline:"Sin conexión con tu cuenta. Se conserva la copia local.",invalid:"Frase no reconocida. Se conserva la copia original."}[sync.status]}</p>
+        {sync.conflict !== undefined ? <>
+          <p>Otro dispositivo cambió la frase. En tu cuenta figura «{sync.conflict || "Sin preferencias"}».</p>
+          <div className="wc-actions">
+            <button onClick={()=>resolve(false)}>Usar la de mi cuenta</button>
+            <button onClick={()=>resolve(true)}>Conservar la de aquí</button>
+          </div>
+        </> : sync.status==="offline" && <button onClick={retryAssistantSync}>Reintentar</button>}
+        <small>{preferences?.paused ? "Aprendizaje en pausa." : frequent ? "Área más frecuente · "+sections[frequent] : "Aún sin un hábito destacado."}</small>
+        <div className="wc-actions">
+          <button disabled={!preferences} onClick={()=>configure({paused:!preferences?.paused})}>{preferences?.paused?"Reanudar aprendizaje":"Pausar aprendizaje"}</button>
+          <button disabled={!preferences} onClick={()=>configure({counts:{}})}>Borrar hábitos</button>
+        </div>
+      </details>
+      {(!preferences||storageError)&&<p role="alert">{storageError||"No se pudieron leer tus preferencias. Se conservan sin cambios."}</p>}
+      {reply && <div ref={response} className="wc-reply" role="status">
+        <p>{reply.question}</p>
+        {reply.message && <strong>{reply.message}</strong>}
+        {reply.filters && (matches.length ?
+          <button onClick={()=>showResults(reply.filters!)}>Ver resultados ({matches.length}) →</button> :
+          <p>Sin coincidencias. Prueba con otra fecha o actividad.</p>)}
+      </div>}
+    </div>
+    <form className="wc-composer" onSubmit={e=>{e.preventDefault();submit();}}>
       {error&&<p role="alert">{error}</p>}
-    </div>
-    <div className="wc-card"><h3>Consultas directas</h3>
-      <p>{rows.filter(r=>r.issues.length).length} registros requieren atención.</p>
-      {examples.filter(([,x])=>x.area!=="all"&&areas.includes(x.area!)).map(([name,x])=><button key={name} className="wc-link" onClick={()=>apply({...startFilters,...x})}>{name} →</button>)}
-    </div>
-  </div>;
+      <div>
+        <input aria-label="Pregunta" disabled={busy} value={text} maxLength={500} placeholder="¿Qué hago hoy?" onChange={e=>ask(e.target.value)}/>
+        <button className="wc-main" disabled={loading||busy||!text.trim()}>{busy?"Buscando…":"Enviar"}</button>
+      </div>
+      <small className="wc-quota" role="status">{!canAsk ? "Ayuda automática sin límite" :
+        remaining===0 ? "Ayuda automática · La IA vuelve a medianoche (Cartagena)" :
+        remaining==null ? "Hasta "+ASSISTANT_LIMIT+" consultas con IA al día" :
+        "IA disponible hoy · "+remaining+" de "+ASSISTANT_LIMIT}</small>
+      {!automatic && <small>Gemini recibe las preguntas libres, la fecha, tus áreas y tu frase. Evita datos sensibles.</small>}
+    </form>
+  </>;
 }
 
 export default function WorkCenter(props:Props){
@@ -437,6 +604,7 @@ export default function WorkCenter(props:Props){
   function apply(f:Filters){filter(f);setPage("list");more(60);select("");}
   function see(r:Item){
     if(!mayLeave())return;
+    learnArea(r.area);
     select(r.key);
     if(page!=="list"){filter(startFilters);pin("");setPage("list");}
     change({...settings,recent:[r.key,...settings.recent.filter(k=>k!==r.key)].slice(0,50)},false);
@@ -459,8 +627,16 @@ export default function WorkCenter(props:Props){
   const notices=rows.filter(r=>hits.get(r.key)?.length);
   const clientOptions=Array.from(clients.values()).filter(c=>fold(c.name+" "+c.nit+" "+c.directory?.kind).includes(fold(search))||
     !!search&&!!search.replace(/\D/g,"")&&c.nit?.replace(/\D/g,"").includes(search.replace(/\D/g,"")));
-  return <dialog ref={dialog} className="wc" data-compact={settings.compact} aria-label="Mi centro de trabajo"
+  const chatting = page==="assistant";
+  return <dialog ref={dialog} className="wc" data-chat={chatting || undefined} data-compact={settings.compact} aria-label={chatting?"Asistente personal":"Mi centro de trabajo"}
     onCancel={e=>{if(e.target!==e.currentTarget)return;e.preventDefault();dismiss();}}>
+    {chatting ? <header className="wc-header">
+      <h2>Asistente personal</h2>
+      <div className="wc-actions">
+        <button onClick={()=>setPage("list")}>Mi centro</button>
+        <button aria-label="Cerrar asistente" onClick={dismiss}>✕</button>
+      </div>
+    </header> : <>
     <header className="wc-header">
       <div><small>SIGGY / {identity.displayName} · {today}</small><h2>Mi centro de trabajo</h2></div>
       <div className="wc-actions">
@@ -471,8 +647,11 @@ export default function WorkCenter(props:Props){
       </div>
     </header>
     <nav>{tabs.map(([id,title])=><button aria-pressed={page===id} key={id} disabled={busy} onClick={()=>{if(page!==id&&mayLeave())setPage(id);}}>{title}{id==="rules"&&notices.length?" · "+notices.length:""}</button>)}</nav>
+    </>}
     <div className="wc-body" key={page}>
-      {loading?<p role="status">Consultando fuentes autorizadas…</p>:!!loaded?.warnings.length&&<p role="alert">Vista parcial · {loaded.warnings.join(" · ")}</p>}
+      {loading?<p role="status">Consultando fuentes autorizadas…</p>:!!loaded?.warnings.length&&(chatting ?
+        <details className="wc-partial"><summary>Vista parcial · Ver fuentes pendientes</summary>{loaded.warnings.join(" · ")}</details> :
+        <p role="alert">Vista parcial · {loaded.warnings.join(" · ")}</p>)}
       {issue&&<p role="alert">{issue}</p>}
       {page==="sales"&&!external&&<Sales quotes={group("quote")} today={today} open={see} refresh={()=>reload(n=>n+1)} loading={loading} busy={busy} wait={wait}/>}
       {page==="clients"&&!external&&<><div className="wc-actions"><input type="search" placeholder="Empresa, NIT o tipo" aria-label="Buscar empresa" value={search} onChange={e=>find(e.target.value)}/><span>{clientOptions.length} empresas</span>
@@ -485,7 +664,7 @@ export default function WorkCenter(props:Props){
         {clientOptions.map(c=><button key={c.key} onClick={()=>{pin("");apply({...startFilters,client:c.key});order("new");}}>
           <strong>{c.name}</strong><small>{[c.nit,c.directory?.kind].filter(Boolean).join(" · ")||"Sin identificación"}</small>
           {counts.get(c.key)||0} registros →</button>)}</div></>}
-      {page==="assistant"&&<Assistant today={today} areas={areas} rows={rows} apply={apply}/>}
+      {chatting&&<Assistant today={today} areas={areas} rows={rows} apply={apply} settings={settings} loading={loading} role={identity.role} current={moduleArea(props.currentModule)}/>}
       {page==="map"&&<React.Suspense fallback={<p>Abriendo mapa…</p>}><WorkRoutes rows={rows} finance={finance} today={today} open={see}/></React.Suspense>}
       {page==="rules"&&<Rules model={model} allowed={allowed} settings={settings} change={change} today={today} see={see}/>}
       {page==="report"&&<Report rows={rows} model={model} today={today} areas={areas} see={see}/>}
@@ -529,8 +708,8 @@ export default function WorkCenter(props:Props){
             change({...settings,views:[...settings.views,{name,filters}]});
           }}>Guardar vista</button>
           <button disabled={!visible.length||busy||loading} onClick={async()=>{
-            wait(true);try{await exportSelection(visible,finance||external,today);}catch{warn("No se generó el Excel.");}finally{wait(false);}
-          }}>Descargar Excel</button>
+            wait(true);try{await exportSelection(visible,finance||external,today);}catch{warn("No se generó el archivo.");}finally{wait(false);}
+          }}>Descargar hoja (.xlsx)</button>
           {settings.views.map(v=><span key={v.name}><button onClick={()=>apply(v.filters)}>{v.name}</button>
             <button aria-label={"Quitar vista "+v.name} onClick={()=>change({...settings,views:settings.views.filter(x=>x!==v)})}>×</button></span>)}
         </div>
@@ -563,7 +742,7 @@ export default function WorkCenter(props:Props){
           </div>}
         </div>
       </>}
-      <small className="wc-foot">Datos visibles para tu perfil · Hora de Cartagena · Las vistas, favoritos y reglas personales se guardan en este navegador. Abre el módulo de origen para confirmar cambios.</small>
+      {!chatting&&<small className="wc-foot">Datos visibles para tu perfil · Hora de Cartagena · Las vistas, favoritos y reglas personales se guardan en este navegador. Abre el módulo de origen para confirmar cambios.</small>}
     </div>
   </dialog>;
 }

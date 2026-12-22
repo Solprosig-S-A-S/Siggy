@@ -83,7 +83,7 @@ export function convertSheets(picks:ExcelPick[]) {
       });
       return {id:crypto.randomUUID(),cells};
     });
-    return {title:p.title.trim(),description:"Importado de Excel · "+sheet.name,id:crypto.randomUUID(),version:1,restricted:p.restricted,fields,rows};
+    return {title:p.title.trim(),description:"Hoja importada · "+sheet.name,id:crypto.randomUUID(),version:1,restricted:p.restricted,fields,rows};
   });
   const fallbacks:{m:TechnicalModule; i:number; key:string; text:string; coord:string}[]=[];
   models.forEach((m,k)=>{

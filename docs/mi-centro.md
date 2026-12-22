@@ -29,7 +29,23 @@ En **Reglas**, describe por ejemplo «Avisar de propuestas enviadas hace 15 día
 
 **Mi día** muestra avisos personales y, según permisos, recordatorios comerciales y nuevas solicitudes. El cálculo ocurre al consultar Inicio o el centro con los datos disponibles. No hay un proceso nocturno, envío de correos, pago automático ni reasignación en segundo plano. Las reglas se pueden editar, pausar y quitar.
 
-En **Asistente**, prueba «¿Qué tengo mañana en Mamonal?». Gemini recibe la pregunta y los parámetros de consulta permitidos. No pongas datos sensibles en el texto. SIGGY filtra los registros visibles y permite abrir el origen. Las consultas directas funcionan sin Gemini.
+Pulsa la burbuja de chat en la esquina inferior derecha o entra en **Mi centro → Asistente**. Pregunta «¿Qué hago hoy?» o «Mis pendientes» para consultar los registros visibles sin usar Gemini. Cada sugerencia abre un filtro de Mi centro. Se priorizan los grupos con pendientes y se tienen en cuenta la agenda del día, tu perfil, el módulo actual, tu prioridad y las áreas frecuentes. Los conteos corresponden a registros del área, que pueden tener varias alertas. Revisa los avisos de fuentes parciales. El asistente no modifica ni aprueba registros.
+
+En **Mis preferencias** puedes elegir un área, pausar el aprendizaje y borrar hábitos. SIGGY adapta las sugerencias al navegar por módulos, abrir registros y consultar sugerencias. Los conteos pierden peso con el uso y quedan en el navegador, separados por cuenta y perfil.
+
+**Mi frase** muestra lo que se sincroniza con la cuenta. Por ejemplo, «Prioriza Agenda. Suelo trabajar en Proyectos». El resumen incluye la prioridad y, cuando se reconoce un hábito, un área frecuente. En pausa se sustituye el hábito por «Pausa el aprendizaje». El borrado conserva la prioridad. Para dejar la frase vacía, borra los hábitos, quita la prioridad y desactiva la pausa. No se transfieren las preguntas, los registros ni los conteos en esta sincronización.
+
+La web consulta la frase al entrar, recuperar la conexión o volver a la pestaña. Si dos dispositivos cambiaron la frase sin sincronizar, elige qué versión conservar en **Mis preferencias**. Los cambios locales pendientes sobreviven en ese navegador hasta la sincronización. La frase se guarda en los metadatos de la cuenta de Supabase Auth, con una clave por perfil. Solo se interpretan frases predefinidas sobre áreas admitidas. La frase no otorga permisos. Para comprobar el flujo sin usar cuentas reales, ejecuta `node scripts/check-assistant-sync.mjs`.
+
+### Ayuda rápida y consultas de IA
+
+El asistente personal admite cinco consultas de IA por cuenta cada día, con reinicio a medianoche en Cartagena. Se comparte el cupo entre dispositivos. Una consulta reservada para Gemini cuenta incluso si el proveedor falla. El servidor usa una fila en `security_request_limits` con la fecha y el contador de la cuenta. El contador no guarda preguntas ni respuestas. Esta cuota no afecta las herramientas de IA de otros módulos.
+
+**Ayuda rápida** muestra tarjetas que se despliegan sin usar Gemini. Pulsa **Más respuestas** para ver las demás. Las consultas directas, los filtros y las sugerencias siguen disponibles después del límite. Si agotas el cupo, las preguntas libres reciben orientación automática. Los facilitadores conservan el modo de ayuda local, sin acceso a Gemini.
+
+Publica la función `gemini-gateway` antes que la web. Comprueba el contador con `node scripts/check-assistant-quota.mjs` y las tarjetas con `node scripts/check-work-center.mjs`.
+
+En **Asistente**, prueba «¿Qué tengo mañana en Mamonal?». Gemini recibe la pregunta, los parámetros permitidos y la frase de preferencias para orientar búsquedas ambiguas. No pongas datos sensibles en el texto. SIGGY filtra los registros visibles y permite abrir el origen. Las consultas directas funcionan sin Gemini.
 
 **Informe** o **Gerencia** compara dos meses y muestra las etapas de las propuestas. Los importes propuestos, transportes pactados, cuentas y facturas técnicas se presentan por separado. El período de una cuenta es el de radicación y se muestra su estado actual. La cartera técnica refleja facturas pendientes registradas en proyectos visibles. Estos indicadores no sustituyen la conciliación contable. Si aparece **Vista parcial**, consulta las fuentes antes de tomar decisiones. Las cotizaciones, personas, agenda y logística proceden del estado cargado por la aplicación. **Actualizar fuentes** vuelve a consultar el directorio, seguimiento, bandejas, cuentas y proyectos disponibles.
 

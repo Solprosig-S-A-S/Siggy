@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from "react";
-import { calculateModule, calculateModuleChange, referencingModule, moduleLimits, moduleChoices, type ModuleRow, type TechnicalModule } from "../../../supabase/functions/_shared/technicalModules";
+import { calculateModule, calculateModuleChange, referencingModule, moduleLimits, moduleChoices, type ModuleField, type ModuleRow, type TechnicalModule } from "../../../supabase/functions/_shared/technicalModules";
 import { reorder, summaries } from "./ModuleFields";
 import { useModuleCells } from "./ModuleCellMenu";
 import { columnName, displayFormula, duplicateModuleRow, linkedModules, writable } from "../../services/moduleCellFormula";
+import { pastedAmount } from "../../services/sheetCalculations";
 import { CellFormulaEditor } from "./CellFormulaEditor";
 import { useGridRange } from "./useGridRange";
 import type { GridPreferences } from "./useSheetPreferences";
@@ -13,6 +14,15 @@ const number = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 8 });
 const money = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 2 });
 function display(value: number | null | undefined, currency = false) {
   return value == null ? "—" : (currency ? money : number).format(value);
+}
+function invalidCell(field: ModuleField, raw: string) {
+  if (!raw.trim()) return false;
+  if (field.kind === "number" || field.kind === "money") return !/^[+-]?\d+(?:[.,]\d+)?$/.test(raw.trim());
+  if (field.kind === "date") {
+    const time = Date.parse(raw + "T00:00:00Z");
+    return !/^\d{4}-\d{2}-\d{2}$/.test(raw) || !Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== raw;
+  }
+  return false;
 }
 
 export function ModuleTable({ model, change, locked, modules, project, prefs,finance }: {
@@ -84,7 +94,23 @@ export function ModuleTable({ model, change, locked, modules, project, prefs,fin
   }
   function paste(event: React.ClipboardEvent, i: number, j: number) {
     const text = event.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n").replace(/\n$/, "");
-    if (!/[\t\n]/.test(text)) return;
+    if (!/[\t\n]/.test(text)) {
+      const field = fields[j];
+      if (!field || (field.kind !== "money" && field.kind !== "number") || !(event.target instanceof HTMLInputElement)) return;
+      const cleaned = pastedAmount(text, field.kind === "money");
+      if (cleaned === text) return;
+      event.preventDefault();
+      const input = event.target;
+      const start = input.selectionStart ?? 0;
+      const end = input.selectionEnd ?? input.value.length;
+      const nextValue = (input.value.slice(0, start) + cleaned + input.value.slice(end)).slice(0, moduleLimits.cell);
+      fill(i, j, nextValue);
+      const caret = Math.min(nextValue.length, start + cleaned.length);
+      requestAnimationFrame(() => {
+        if (input.isConnected && document.activeElement === input) input.setSelectionRange(caret, caret);
+      });
+      return;
+    }
     event.preventDefault();
     if(filtered)return setNotice("Quita el filtro y el orden visual para pegar un bloque.");
     const lines = text.split("\n");
@@ -99,7 +125,11 @@ export function ModuleTable({ model, change, locked, modules, project, prefs,fin
           return setNotice("El bloque excede las columnas editables o incluye fórmulas. No se pegó ningún cambio.");
         if (field.kind === "check" && !/^(sí|si|no|1|0|true|false|x|)$/i.test(raw.trim()))
           return setNotice("Para las casillas usa Sí o No. No se pegó ningún cambio.");
-        cells[field.id] = field.kind === "check" ? (/^(sí|si|true|1|x)$/i.test(raw.trim()) ? "1" : "0") : raw;
+        cells[field.id] = field.kind === "check"
+          ? (/^(sí|si|true|1|x)$/i.test(raw.trim()) ? "1" : "0")
+          : field.kind === "money" || field.kind === "number"
+            ? pastedAmount(raw, field.kind === "money")
+            : raw;
       }
       next[i + offset] = { ...row, cells };
     }
@@ -148,15 +178,15 @@ export function ModuleTable({ model, change, locked, modules, project, prefs,fin
     {notice && <p role="alert">{notice}</p>}
     {result.error && <p role="alert">{result.error}</p>}
     <div {...range.gridProps} onKeyDown={e=>{
-      if(e.defaultPrevented || e.shiftKey || e.altKey || locked)return;
+      if(e.defaultPrevented || e.altKey || locked)return;
       const td=(e.target as Element).closest("td[data-point]");
       if(!td)return;
       const [i,j]=td.getAttribute("data-point")!.split("-").map(Number);
-      if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==="d" && rows.length<moduleLimits.rows){
+      if(!e.shiftKey && (e.ctrlKey||e.metaKey) && e.key.toLowerCase()==="d" && rows.length<moduleLimits.rows){
         e.preventDefault();replace([...rows.slice(0,i+1),duplicateModuleRow(rows[i]),...rows.slice(i+1)]);
       }
       if(e.key==="Enter" && e.target instanceof HTMLInputElement) {
-        const next=visible[visible.findIndex(r=>r.i===i)+1];
+        const next=visible[visible.findIndex(r=>r.i===i)+(e.shiftKey?-1:1)];
         if(next){
           e.preventDefault();
           e.currentTarget.querySelector<HTMLElement>('[data-point="'+next.i+'-'+j+'"] :is(input,select,output,.pm-linked)')?.focus();
@@ -196,7 +226,9 @@ export function ModuleTable({ model, change, locked, modules, project, prefs,fin
                 const label = (f.name || "Columna " + (j+1)) + " · fila " + (i+1);
                 const { attrs, grip } = cells.cell(i,j,label);
                 const formula = row.formulas?.[f.id];
+                const invalid = !formula && f.kind !== "formula" && invalidCell(f, raw);
                 return <td key={f.id} colSpan={span} {...attrs} {...range.cell(i,j)} onPaste={e => paste(e,i,j)} className={formula || f.kind === "formula" ? "pm-result" : ""}
+                  data-invalid={invalid || undefined}
                   data-current={(i === cells.row && j === cells.column) || undefined}>
                   <div className="pm-cell">{grip}
                   {formula ? <button type="button" className="pm-linked" aria-label={"Editar fórmula de " + label}
@@ -219,7 +251,7 @@ export function ModuleTable({ model, change, locked, modules, project, prefs,fin
                         {raw && !choices[j].includes(raw) && <option value={raw} disabled>{raw} · revisar</option>}
                         {choices[j].map((opt,n) => <option key={n} value={opt}>{opt}</option>)}
                       </select> :
-                      <input type={f.kind === "date" ? "date" : "text"} aria-label={label} disabled={locked}
+                      <input type={f.kind === "date" ? "date" : "text"} aria-label={label} aria-invalid={invalid || undefined} disabled={locked}
                         inputMode={["number","money"].includes(f.kind) ? "decimal" : undefined}
                         placeholder={f.kind === "money" ? "COP" : undefined}
                         value={raw} maxLength={moduleLimits.cell} onChange={e => fill(i,j,e.target.value)} />}

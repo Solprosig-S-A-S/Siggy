@@ -43,8 +43,6 @@
 }
 .work-ledger span {display:flex;align-items:baseline;gap:6px;flex:1 0 auto;padding:6px 10px;border-right:1px solid var(--worksheet-grid)}
 .work-ledger b {font-size:13px;color:var(--pm-accent,#107968)}
-.service-section-header:has(.work-ledger) ~ .board-frame {--cell-bar-height:38px}
-.service-section-header:has(.work-ledger):has(.pm-active-bar) ~ .board-frame {--cell-bar-height:74px}
 .service-matrix .board-tile {position:relative;border-top:2px solid var(--tile-accent)}
 .board-tile[data-group] {outline:2px solid #228579}
 .board-handles input:is([type=checkbox],[type=color]) {min-width:18px;width:22px;min-height:20px;height:22px;padding:1px}
@@ -64,13 +62,17 @@
 .board-mini small {font-variant-numeric:tabular-nums;margin-right:4px}
 .pm-assist {margin:8px 0;padding:8px;background:var(--tint);border:1px solid var(--worksheet-grid)}
 .pm-assist summary {cursor:pointer;font-weight:650}
-.service-book .service-view-controls select {min-width:100px;width:auto;max-width:125px;min-height:30px}
+.service-section-nav .action-menu-panel select {min-width:100px;width:auto;max-width:125px;min-height:30px}
 .service-book[data-density=compact] .board-tile .client-sheet-panel {padding:4px;font-size:12px}
 .service-book[data-density=compact] .board-tile .sheet-scroll :is(td,th) {padding-block:3px}
 .service-book[data-density=compact] .project-module .pm-grid :is(input,select,button:not(.pm-size,.pm-fill)) {min-height:25px}
 .service-book[data-density=roomy] .board-tile .client-sheet-panel {padding:14px;font-size:15px}
 .service-book[data-density=roomy] .board-tile .sheet-scroll :is(td,th) {padding-block:10px}
 .service-book[data-density=roomy] .project-module .pm-grid :is(input,select,button:not(.pm-size,.pm-fill)) {min-height:42px}
+.pm-bank-nav button[aria-pressed=true]{background:#106b63;color:white;border-color:#106b63}
+.pm-bank-cards button{display:grid;gap:6px;padding:14px;align-content:start;min-height:90px}
+.pm-bank-cards button:hover{border-color:#168578}
+.pm-bank-cards small{font-weight:400;white-space:normal}
 .sheet-toolbox .pm-bar {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .sheet-toolbox .pm-bar input:not([type=checkbox]) {flex:1 1 260px;min-width:0}
 .sheet-toolbox .pm-bar input[type=checkbox] {min-height:14px;width:auto}
@@ -83,6 +85,7 @@
 .pm-grid thead tr>[data-pinned],.pm-grid tfoot tr>[data-pinned] {z-index:4}
 .pm-grid thead tr>th:first-child,.pm-grid tfoot tr>th:first-child {z-index:5}
 .pm-grid tbody td[data-mark] {box-shadow:inset 0 0 0 2px #05836d;background:color-mix(in srgb,#0b9380 14%,var(--paper))}
+.pm-grid tbody td[data-invalid] {box-shadow:inset 0 0 0 2px #c23934;background:#fff1ee}
 .pm-grid td[data-mark] :is(input,select) {background:transparent}
 .pm-grid td[data-locked] .pm-cell::before {content:"◆";color:#bb7817;font-size:10px;position:absolute;top:1px;right:3px;pointer-events:none}
 .project-module .pm-grid button.pm-size,.project-module .pm-grid button.pm-fill {
@@ -96,7 +99,7 @@
 .pm-range-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:6px;}
 .pm-range-options button {text-align:left;}
 .pm-range-menu small,.sheet-toolbox small {color:var(--ink-secondary,inherit)}
-.pm-range-info {font-weight:650;color:var(--pm-accent);font-variant-numeric:tabular-nums}
+.pm-range-info {order:9;flex:1 0 100%;min-height:20px;line-height:20px;white-space:nowrap;overflow-x:auto;scrollbar-width:thin;font-weight:650;color:var(--pm-accent);font-variant-numeric:tabular-nums}
 .pm-impact {background:var(--tint);padding:10px;max-height:30vh;overflow:auto;overflow-wrap:anywhere}
 .pm-template-preview {max-height:48vh;display:grid;gap:10px;min-width:0}
 .pm-template-preview>div {display:grid;gap:7px;min-width:0}

@@ -8,14 +8,15 @@ export async function checkCustomModules({ page, work, button, field }) {
   const reopen = async () => {
     await page.reload();
     await work.locator(".sheet-tabs").getByRole("button", { name: company }).click();
-    await button("+ Módulo").waitFor();
+    await button("+ Cuadro").waitFor();
   };
   const addField = async (n, title, kind) => {
     if (n > 1) await button("+ Columna", dialog).click();
     await field("Nombre de columna " + n, dialog).fill(title);
     await field("Tipo de columna " + n, dialog).selectOption(kind);
   };
-  await button("+ Módulo").click();
+  await button("+ Cuadro").click();
+  await button("Crear módulo personalizado", dialog).click();
   await field("Nombre del módulo", dialog).fill(name);
   await field("Qué hace y cómo se usa", dialog).fill("Calcula el costo por jornada sin registrar pagos.");
   await addField(1, "Tarea", "text");
@@ -228,7 +229,8 @@ export async function checkCustomModules({ page, work, button, field }) {
   assert.equal(await duplicate.count(), 0);
   assert.match(await section.locator("tfoot").innerText(), /70.000/);
   const history = work.getByRole("dialog", {name:"Historial de hoy"});
-  await button("Herramientas de la hoja").click();
+
+  await button("Herramientas", work.locator(".service-section-nav")).click();
   await button("Historial de hoy").click();
   const deleted = history.getByRole("listitem").filter({hasText:"Módulo eliminado"}).filter({hasText:name + " · copia"}).first();
   await button("Recuperar copia",deleted).click();
@@ -239,7 +241,8 @@ export async function checkCustomModules({ page, work, button, field }) {
   assert.match(await button("Editar fórmula de Horas · fila 3",recovered).innerText(),/6/);
   await field("Horas · fila 1",recovered).fill("");
   await field("Tarea · fila 3",recovered).fill("Se conserva este cambio de borrador");
-  await button("Herramientas de la hoja").click();
+
+  await button("Herramientas", work.locator(".service-section-nav")).click();
   await button("Historial de hoy").click();
   const previousValues = history.getByRole("listitem").filter({hasText:"Datos anteriores"}).filter({hasText:"recuperado"}).last();
   await button("Reponer faltantes",previousValues).click();
@@ -252,7 +255,8 @@ export async function checkCustomModules({ page, work, button, field }) {
   await button("Guardar cambios del módulo",recovered).click();
   await recovered.getByText(/Borrador en esta pestaña/).waitFor({state:"hidden"});
   await reopen();
-  await button("Herramientas de la hoja").click();
+
+  await button("Herramientas", work.locator(".service-section-nav")).click();
   await button("Historial de hoy").click();
   const removedRow = history.getByRole("listitem").filter({hasText:"Fila eliminada"}).filter({hasText:"recuperado"}).first();
   await button("Reponer faltantes",removedRow).click();
@@ -296,7 +300,8 @@ export async function checkCustomModules({ page, work, button, field }) {
   if (await other.count()) {
     await other.click();
     await section.waitFor({state:"hidden"});
-    await button("Herramientas de la hoja").click();
+
+    await button("Herramientas", work.locator(".service-section-nav")).click();
     await button("Historial de hoy").click();
     await history.getByText("Consultando versiones…").waitFor({state:"hidden"});
     assert.equal(await history.getByText(name,{exact:true}).count(),0);
@@ -306,6 +311,7 @@ export async function checkCustomModules({ page, work, button, field }) {
     assert.match(await section.locator("tfoot").innerText(), /70.000/);
   }
   console.log("OK: módulo personalizado, fórmulas, pegado, menú de celdas, arrastre, cancelación, cálculo guardado y copia entre módulos.");
+  await button("Vista", work.locator(".service-section-nav")).click();
   await button("Mapa y vistas").click();
   await field("Nombre de la vista",dialog).fill("Organización de prueba");
   await button("Guardar vista",dialog).click();
@@ -317,6 +323,23 @@ export async function checkCustomModules({ page, work, button, field }) {
   await button("Salir del enfoque").click();
   const hours1=field("Horas · fila 1",section);
   const hours2=field("Horas · fila 2",section);
+  const rate1=field("Valor hora · fila 1",section);
+  await hours1.click();
+  await hours1.press("Shift+ArrowRight");
+  const mixedInfo=await section.locator(".pm-range-info").innerText();
+  assert.match(mixedInfo,/COP \(1\).*10\.000/);
+  assert.match(mixedInfo,/Números \(1\).*Suma 4/);
+  assert.doesNotMatch(mixedInfo,/10\.004|10004/);
+  await rate1.focus();
+  await rate1.evaluate(el=>{
+    el.setSelectionRange(0,el.value.length);
+    const data=new DataTransfer();
+    data.setData("text/plain","$ 12.500");
+    el.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}));
+  });
+  assert.equal(await rate1.inputValue(),"12500");
+  await button("Descartar borrador",section).click();
+  assert.equal(await rate1.inputValue(),"10000");
   await hours1.click();
   await hours1.press("Shift+ArrowDown");
   await button("Acciones de celda",section).click();
@@ -350,8 +373,11 @@ export async function checkCustomModules({ page, work, button, field }) {
   await section.getByText(/Borrador en esta pestaña · falta guardar/).waitFor();
   await button("Descartar borrador",section).click();
   assert.equal(await hours1.inputValue(),"6");
-  await button("Herramientas de la hoja").click();
-  await button("Plantillas y asistente").click();
+
+  await button("Plantillas",work.locator(".service-section-nav")).click();
+  await button(/Proyecto fijo/,dialog).click();
+  assert.equal(await field("Nombre del módulo nuevo",dialog).inputValue(),"Plan de proyecto");
+  await button("← Volver a elegir",dialog).click();
   await dialog.getByText("Guardar como plantilla personal").click();
   await dialog.getByRole("checkbox",{name,exact:true}).check();
   await field("Nombre de plantilla",dialog).fill("Costos reutilizables");
@@ -409,8 +435,9 @@ export async function checkCustomModules({ page, work, button, field }) {
   assert.equal(await work.locator("[data-group]").count(),2);
   await button("Deshacer").click();
   await button("Listo").click();
-  await button("Herramientas de la hoja").click();
-  await button("Plantillas y asistente").click();
+
+  await button("Plantillas",work.locator(".service-section-nav")).click();
+  await button("Pedir al asistente",dialog).click();
   await field("Instrucción para la hoja",dialog).fill("Crea una tabla semanal");
   await button("Proponer localmente",dialog).click();
   assert.equal(await field("Nombre del módulo nuevo",dialog).inputValue(),"Seguimiento semanal");
@@ -421,7 +448,7 @@ export async function checkCustomModules({ page, work, button, field }) {
   const testHours=field("Horas · fila 1",clean);
   await testHours.fill("=1+1");
   await testHours.click({button:"right"});
-  await button("Copiar para Excel",dialog).click();
+  await button("Copiar celdas",dialog).click();
   await dialog.getByText(/Corrige los errores antes de copiar/).waitFor();
   await button("Cancelar",dialog).click();
   await button("Descartar borrador",clean).click();
@@ -446,7 +473,8 @@ export async function checkCustomModules({ page, work, button, field }) {
   await reopen();
   assert.equal(await clean.locator("thead th[data-pinned]").count(),2);
   console.log("OK: las preferencias dañadas y los borradores ilegibles conservan los datos y no se publica una entrada inválida.");
-  await button("Herramientas de la hoja").click();
+
+  await button("Herramientas", work.locator(".service-section-nav")).click();
   await button("Automatizaciones IA").click();
   await field("Instrucción de automatización",dialog).fill("Avisar si el saldo es menor que $100.000");
   await button("Interpretar localmente",dialog).click();
@@ -459,7 +487,8 @@ export async function checkCustomModules({ page, work, button, field }) {
   await work.locator(".wb-alerts").getByText(/Actualizar el indicador/).waitFor();
   await reopen();
   await work.locator(".wb-alerts").getByText(/Actualizar el indicador/).waitFor();
-  await button("Herramientas de la hoja").click();
+
+  await button("Herramientas", work.locator(".service-section-nav")).click();
   await button("Automatizaciones IA").click();
   await button("Editar",dialog).click();
   assert.ok(await button("Pausar",dialog).isDisabled());
@@ -472,7 +501,8 @@ export async function checkCustomModules({ page, work, button, field }) {
   await button("Pausar",dialog).click();
   await button("Guardar automatizaciones",dialog).click();
   await work.locator(".wb-alerts").waitFor({state:"hidden"});
-  await button("Herramientas de la hoja").click();
+
+  await button("Herramientas", work.locator(".service-section-nav")).click();
   await button("Análisis y Gantt").click();
   await field("Horas A",dialog).fill("2");
   await field("Tarifa COP A",dialog).fill("20000");
@@ -491,7 +521,8 @@ export async function checkCustomModules({ page, work, button, field }) {
   await clean.getByText(/Borrador en esta pestaña/).waitFor({state:"hidden"});
   await reopen();
   assert.equal(await clean.locator("td[data-comment]").count(),1);
-  await button("Herramientas de la hoja").click();
+
+  await button("Herramientas", work.locator(".service-section-nav")).click();
   await button("Automatizaciones IA").click();
   await field("Instrucción de automatización",dialog).fill("Avisar si @HorasBase es menor que 7");
   await button("Interpretar localmente",dialog).click();
@@ -500,19 +531,22 @@ export async function checkCustomModules({ page, work, button, field }) {
   await page.screenshot({path:"tmp/verification/rule-preview.png"});
   await button("Guardar automatizaciones",dialog).click();
   await work.locator(".wb-alerts").getByText(/Avisar si @HorasBase/).waitFor();
-  await button("Herramientas de la hoja").click();
+
+  await button("Herramientas", work.locator(".service-section-nav")).click();
   await button("Historial de hoy").click();
   await dialog.getByText("Versiones de los cuadros del proyecto").click();
   await field("Nombre de la versión",dialog).fill("Versión del día");
   await button("Guardar versión de cuadros",dialog).click();
   await button("Recuperar cuadros como copias",dialog).first().waitFor();
   await button("Cerrar ventana",dialog).click();
-  await button("Excel").click();
   const exported=page.waitForEvent("download");
-  await button("Descargar libro .xlsx",dialog).click();
+  await button("Archivo", work.locator(".service-section-nav")).click();
+  await button("Descargar proyecto (.xlsx)",work).click();
   const book=await exported;
   assert.match(book.suggestedFilename(),/\.xlsx$/);
-  await field("Importar Excel",dialog).setInputFiles(await book.path().then(async path=>({
+  await button("Archivo", work.locator(".service-section-nav")).click();
+  await button("Importar hoja",work).click();
+  await field("Archivo de hoja de cálculo",dialog).setInputFiles(await book.path().then(async path=>({
     name:"Proyecto.xlsx",mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer:await (await import("node:fs/promises")).readFile(path)
   })));

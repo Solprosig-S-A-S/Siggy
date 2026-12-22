@@ -1,3 +1,5 @@
+import {experienceBrief} from "./services/experienceDesign";
+import { WorkspaceIcon } from "./components/WorkspaceIcon";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { selectedExperiences } from "./services/experienceLibrary";
 import { DailyHistory } from "./components/DailyHistory";
@@ -74,6 +76,8 @@ import { isDispatchedBudgetQuote, mergeSavedQuotes, saveQuoteLocally } from "./s
 import { calculateCartagenaRoundTripTransport } from "./services/cartagenaTransportCalculator";
 import { ConnectionStatusPanel } from "./components/ConnectionStatusPanel";
 
+import { useAssistantSync } from "./services/assistantSync";
+import { learnArea, moduleArea } from "./services/assistantPreferences";
 import { moduleFromSearch, modulePath, type ActiveModule } from "./lib/moduleNavigation";
 import { useTechnicalDialog } from "./components/technical/useTechnicalDialog";
 
@@ -118,6 +122,7 @@ const ESPACIOS_CHIPS: TipoEspacio[] = [
 export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; onSignOut: () => Promise<void> }) {
   const assertAccount = useMemo(captureAccountGuard, [identity.id, identity.role]);
   const currentRole = identity.role;
+  useAssistantSync(identity);
   const authenticatedEmail = identity.email;
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
 
@@ -181,7 +186,10 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       window.history.pushState(window.history.state, "", path);
     }
     updateActiveModule(module);
-    if (module !== activeModule) window.scrollTo(0, 0);
+    if (module !== activeModule) {
+      learnArea(moduleArea(module));
+      window.scrollTo(0, 0);
+    }
   };
   const requirePermission = (permission: Permission) => {
     assertAccount();
@@ -307,6 +315,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   } | null>(null);
 
   const { themeMode, handleToggleTheme } = useThemePreference();
+  const showWorkShortcuts = activeModule === "MAPA_PROCESOS" ||
+    (currentRole === "facilitador_externo" && activeModule === "FACILITADOR_PORTAL");
   const { scheduledActivities } = useCalendarSync(identity.id, (message) =>
     setOperationBanner({ tone: "warning", text: message }),
   );
@@ -964,7 +974,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       const baseFromCatalog = effectiveSourceMode === "catalogo_existente" && effectiveOptions.baseDinamicaId
         ? bancoRag.find((row) => row.id === effectiveOptions.baseDinamicaId && (effectiveCurrentLine === "MIXTA" || row.linea === effectiveCurrentLine))
         : undefined;
-      const effectiveBaseMethodology = overrides?.baseMethodology ?? baseFromCatalog?.descripcion_metodologica ?? matchedDinamica.descripcion_metodologica;
+      const effectiveBaseMethodology = overrides?.baseMethodology ?? experienceBrief(baseFromCatalog??matchedDinamica);
       const effectiveLegalRef = overrides?.legalReference ?? baseFromCatalog?.normativa_sst_referencia ?? matchedDinamica.normativa_sst_referencia;
       const effectiveDinamicaId = overrides?.dinamicaId ?? baseFromCatalog?.id ?? matchedDinamica.id;
       const effectiveRequiereInsumos = overrides?.requiereInsumos ?? (overrides?.matchedService ? Boolean(overrides.matchedService.requiereEquiposOnac) : requiereInsumos);
@@ -1999,28 +2009,16 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         facilitadoresBloqueadosCount={facilitadoresBloqueadosCount}
         ordenesLogisticaCount={ordenesLogistica.length}
         trainingDiffsCount={trainingDiffs.length}
+        onOpenSearch={() => setShowQuickSearch(true)}
         onToggleTheme={handleToggleTheme}
         onOpenAuthModal={() => setShowAuthModal(true)}
         onOpenCloudModal={() => setShowCloudModal(!showCloudModal)}
         extraActions={
-          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <button
-              type="button"
-              className="action-btn-outline quick-search-trigger"
-              aria-label="Buscar en SIGGY"
-              aria-haspopup="dialog"
-              aria-keyshortcuts="Control+K Meta+K"
-              title="Buscar en SIGGY (Ctrl o ⌘ + K)"
-              onClick={() => setShowQuickSearch(true)}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <circle cx="10.5" cy="10.5" r="6.5" />
-                <path d="m16 16 4 4" strokeLinecap="round" />
-              </svg>
-              <span>Buscar</span>
-            </button>
-            <button type="button" className="action-btn-outline" title="Mi centro de trabajo (Ctrl + Mayús + K)" aria-label="Mi centro de trabajo"
-              aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+K Meta+Shift+K" onClick={()=>setCenter("list")}>Mi centro</button>
+          <div className="command-shortcuts">
+            {!showWorkShortcuts && <button type="button" className="action-btn-outline" title="Mi centro de trabajo (Ctrl + Mayús + K)" aria-label="Mi centro de trabajo"
+              aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+K Meta+Shift+K" onClick={() => setCenter("list")}>
+              <WorkspaceIcon name="tasks" /><span>Mi centro</span>
+            </button>}
             {currentRole !== "facilitador_externo" && (
               <React.Suspense fallback={null}>
                 <OperationalAlertsPopover
@@ -2063,24 +2061,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
       {/* 2. CONSOLA DESPLEGABLE DE CONEXIÓN EN VIVO A GEMINI Y SUPABASE */}
       {showCloudModal && (
-        <div
-          style={{
-            background: "var(--bg-surface)",
-            borderBottom: "2px solid var(--sura-blue)",
-            padding: "16px 24px",
-          }}
-        >
-          {currentRole === "gerencia_general" && <form
-            onSubmit={handleSaveCloudCredentials}
-            style={{
-              maxWidth: 1300,
-              margin: "0 auto",
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-              gap: 12,
-              alignItems: "end",
-            }}
-          >
+        <div className="connection-settings">
+          {currentRole === "gerencia_general" && <form onSubmit={handleSaveCloudCredentials}>
             <div className="connection-server-note"><strong>Gemini y correo</strong><p>Las claves privadas se configuran en el servidor. No se guardan en este navegador.</p></div>
             <div className="field-group">
               <label className="field-label">
@@ -2178,22 +2160,21 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       <React.Suspense fallback={<p className="module-container" role="status">Cargando módulo…</p>}>
       {/* 5. VISTAS MODULARES DE LA PLATAFORMA */}
       <ModuleQuickGuideBanner moduleKey={activeModule} identityId={identity.id} />
-      {(activeModule==="MAPA_PROCESOS"||currentRole==="facilitador_externo"&&activeModule==="FACILITADOR_PORTAL")&&
-        <nav aria-label="Mi centro de trabajo" style={{display:"flex",flexWrap:"wrap",gap:6,alignItems:"center",margin:"10px var(--module-page-gutter, 16px)"}}>
-          <button type="button" className="action-btn-primary" onClick={()=>setCenter("list")}>Mi centro</button>
-          {currentRole!=="facilitador_externo"&&<button type="button" className="action-btn-outline" onClick={()=>setCenter("clients")}>Expedientes de empresa</button>}
-          <button type="button" className="action-btn-outline" onClick={()=>setCenter("assistant")}>Asistente</button>
-          <button type="button" className="action-btn-outline" onClick={()=>setCenter("rules")}>Mis reglas</button>
-          <button type="button" className="action-btn-outline" onClick={()=>setCenter("report")}>{currentRole==="gerencia_general"?"Gerencia":"Informe mensual"}</button>
+      {showWorkShortcuts &&
+        <nav aria-label="Mi centro de trabajo" className="work-shortcuts">
+          <button type="button" className="action-btn-primary" aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+K Meta+Shift+K" title="Mi centro de trabajo (Ctrl + Mayús + K)" onClick={()=>setCenter("list")}><WorkspaceIcon name="tasks"/>Mi centro</button>
+          {currentRole!=="facilitador_externo"&&<button type="button" className="action-btn-outline" onClick={()=>setCenter("clients")}><WorkspaceIcon name="folder"/>Expedientes de empresa</button>}
+          <button type="button" className="action-btn-outline" onClick={()=>setCenter("rules")}><WorkspaceIcon name="rules"/>Mis reglas</button>
+          <button type="button" className="action-btn-outline" onClick={()=>setCenter("report")}><WorkspaceIcon name="analysis"/>{currentRole==="gerencia_general"?"Gerencia":"Informe mensual"}</button>
         </nav>}
-      {(activeModule === "MAPA_PROCESOS" || (activeModule === "FACILITADOR_PORTAL" && currentRole === "facilitador_externo")) && (
+      {showWorkShortcuts && (
         !center&&enterpriseLoaded&&<React.Suspense fallback={null}>
           <HomeWorkSignals identity={identity} quotes={cotizacionesGuardadas} events={scheduledActivities}
             people={facilitadores} orders={ordenesLogistica} mail={bandejaOperaciones} audits={paquetesRadicadosSura}
             show={setCenter}/>
         </React.Suspense>
       )}
-      {(activeModule === "MAPA_PROCESOS" || (activeModule === "FACILITADOR_PORTAL" && currentRole === "facilitador_externo")) && (
+      {showWorkShortcuts && (
         <WebHomeQueue role={currentRole} identityId={identity.id} facilitatorId={identity.facilitatorId}
           facilitators={facilitadores} orders={ordenesLogistica} enterpriseLoaded={enterpriseLoaded}
           onOpen={(module, section, notification, billId) => {
@@ -2202,7 +2183,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             else setActiveModule(module);
           }} />
       )}
-      {(activeModule === "MAPA_PROCESOS" || (activeModule === "FACILITADOR_PORTAL" && currentRole === "facilitador_externo")) && (
+      {showWorkShortcuts && (
         <OperationalHealthSummary
           identityId={identity.id}
           facilitatorId={identity.facilitatorId}
@@ -2513,9 +2494,15 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       {activeModule === "LUDICA_ESTUDIO_PEDAGOGICO" && canAccessModule(currentRole, "LUDICA_ESTUDIO_PEDAGOGICO") && (
         <main className="module-container">
           <LineaLudicaStudio
+            quotes={canUseLine(currentRole,"LUDICA")?cotizacionesGuardadas:[]}
             currentRole={currentRole}
             actorName={authenticatedEmail}
             requestQuote={agendaRequestCode}
+            getFieldBudget={quoteId => {
+              const quote = cotizacionesGuardadas.find(item => item.id === quoteId);
+              if (!quote || !canSeeEconomics(currentRole, quote.linea_operativa)) return null;
+              return readQuoteBudget(quote.propuesta_economica_payload?.matriz_presupuesto);
+            }}
             onPlanAcceptedQuote={canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST") ? quoteId => {
               setTechnicalFocus({ id: "", quoteId, request: crypto.randomUUID(), tab: "operation" });
               setActiveModule("TECNICA_CONSULTORIA_SST");
@@ -2552,13 +2539,13 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
               return result;
             }}
             onSelectForCotizador={(dinamica) => {
-              setProposalImages([]);
-              setDocumentLayout(normalizeDocumentLayout(null));
-              setConsecutivoActual("");
-               setQuoteBudget(null);
-              setCostoTransporteCustom(null);
-              setAiSynthesizedMateriales([]);
-              setAiSynthesizedTitle(null); setAiSynthesizedObjective(null); setAiSynthesizedTimeline(null);
+              if(isRunningPipeline)return;
+              if((consecutivoActual || customMethodologicalNotes.trim() || proposalImages.length || quoteBudget)
+                && !window.confirm("¿Iniciar una cotización con esta experiencia? Se reemplazará el contenido actual del editor. Guarda antes los cambios que quieras conservar."))return;
+              startNewQuote();
+              setGenerationOptions({approach:"operativo",instructions:"",sourceMode:"catalogo_existente",baseDinamicaId:dinamica.id});
+              setAiSynthesizedTitle(dinamica.titulo); setAiSynthesizedObjective(dinamica.objetivo_pedagogico); setAiSynthesizedTimeline(null);
+              setProposalRequirements(dinamica.requerimientos_empresa??[]);setProposalLegalReference(dinamica.normativa_sst_referencia??"");
               setProposalSpecificObjectives([]); setProposalImpact("");
               setCustomMethodologicalNotes(dinamica.descripcion_metodologica);
               setDuracionHoras((dinamica.duracion_sugerida_min ?? dinamica.duracion_minutos ?? 120) / 60);
@@ -2768,15 +2755,34 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       )}
 
       {activeModule === "USUARIOS_ACCESOS" && canAccessModule(currentRole, "USUARIOS_ACCESOS") && <UserAccessPanel identity={identity} />}
-      {activeModule === "TUTORIAL" && <React.Suspense fallback={<p role="status">Cargando tutorial…</p>}><AppTutorial role={currentRole} onNavigate={module => setActiveModule(module as ActiveModule)} /></React.Suspense>}
+      {activeModule === "TUTORIAL" && <React.Suspense fallback={<p role="status">Cargando tutorial…</p>}><AppTutorial role={currentRole} onOpenCenter={setCenter} onNavigate={module => setActiveModule(module as ActiveModule)} /></React.Suspense>}
       </React.Suspense>
-      <nav className="mobile-bottom-nav" aria-label="Navegacion principal">
-        {([ ["MAPA_PROCESOS", "Mapa"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["LUDICA_ESTUDIO_PEDAGOGICO", "Agenda"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones"], ["FACILITADOR_PORTAL", "Mi agenda"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).slice(0, 4).map(([module, label]) => <button type="button" key={module} className={`m-nav-item ${activeModule === module ? "active" : ""}`} aria-current={activeModule === module ? "page" : undefined} onClick={() => setActiveModule(module)}>{label}</button>)}
-        <button className="m-nav-item" type="button" onClick={() => setIsMobileSheetOpen(true)}>Menú</button>
+      <nav className="mobile-bottom-nav" aria-label="Navegación principal">
+        {([
+          ["MAPA_PROCESOS", "Mapa", "map"],
+          ["COTIZADOR_TRI_PANEL", "Cotizador", "page"],
+          ["LUDICA_ESTUDIO_PEDAGOGICO", "Agenda", "calendar"],
+          ["OPERACIONES_PILA_AUDITORIA", "Operaciones", "tasks"],
+          ["FACILITADOR_PORTAL", "Mi agenda", "person"],
+        ] as const).filter(([module]) => canAccessModule(currentRole, module)).slice(0, 4).map(([module, label, icon]) =>
+          <button type="button" key={module} className={activeModule === module ? "m-nav-item active" : "m-nav-item"}
+            aria-current={activeModule === module ? "page" : undefined} onClick={() => setActiveModule(module)}>
+            <WorkspaceIcon name={icon} />{label}
+          </button>)}
+        <button className="m-nav-item" type="button" onClick={() => setIsMobileSheetOpen(true)}><WorkspaceIcon name="menu"/>Menú</button>
       </nav>
       {isMobileSheetOpen && <div className="account-navigation-overlay" onClick={() => setIsMobileSheetOpen(false)}><div ref={navigationDialog} className="account-navigation-sheet" role="dialog" aria-modal="true" aria-label="Mi cuenta y navegación" onClick={event => event.stopPropagation()}><header><div><strong>{identity.displayName}</strong><p>{ROLE_LABELS[currentRole]}</p></div><button type="button" aria-label="Cerrar menú" onClick={() => setIsMobileSheetOpen(false)}>X</button></header><nav>{([ ["MAPA_PROCESOS", "Mapa de procesos"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["BATCH_MASIVO_SURA", "Lotes"], ["LUDICA_ESTUDIO_PEDAGOGICO", currentRole === "tecnica_higiene" ? "Agenda · Línea B" : "Agenda y lúdica"], ["TECNICA_CONSULTORIA_SST", "Consultoría técnica"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones y PILA"], ["LOGISTICA_TRANSPORTE", "Logística"], ["FACILITADOR_PORTAL", "Portal del facilitador"], ["DIRECCION_GOBERNANZA_RAG", "Gobernanza"], ["USUARIOS_ACCESOS", "Usuarios y accesos"], ["TUTORIAL", "Tutorial"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).map(([module, label]) => <button type="button" key={module} aria-current={activeModule === module ? "page" : undefined} onClick={() => { setActiveModule(module); setIsMobileSheetOpen(false); }}>{label}</button>)}</nav><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowCloudModal(true); window.scrollTo(0, 0); }}>Sincronización</button><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowAuthModal(true); }}>Mi cuenta</button><button className="action-btn-outline" type="button" onClick={onSignOut}>Cerrar sesión</button></div></div>}
+      {!center && !isMobileSheetOpen && !showAuthModal && !showQuickSearch && !showCloudModal && (
+        <button className="siggy-chat-launcher" type="button" title="Asistente personal"
+          aria-label="Abrir asistente personal" aria-haspopup="dialog" onClick={()=>setCenter("assistant")}>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+            <path d="M5 18a9 9 0 1 1 4 2l-6 1 2-3Z"/>
+            <path d="M8 11.5h.1m3.9 0h.1m3.9 0h.1" strokeWidth="2.7" strokeLinecap="round"/>
+          </svg>
+        </button>
+      )}
       {center&&<React.Suspense fallback={<p role="status">Abriendo el centro de trabajo…</p>}>
-        <WorkCenter identity={identity} start={center} quotes={cotizacionesGuardadas} events={scheduledActivities}
+        <WorkCenter key={identity.id+":"+identity.role} identity={identity} currentModule={activeModule} start={center} quotes={cotizacionesGuardadas} events={scheduledActivities}
           people={facilitadores} orders={ordenesLogistica} mail={bandejaOperaciones} audits={paquetesRadicadosSura}
           onClose={()=>setCenter(undefined)} open={openWork}/>
       </React.Suspense>}

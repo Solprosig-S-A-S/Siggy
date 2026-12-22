@@ -2,6 +2,7 @@ import React, { useRef, useState } from "react";
 import { type TechnicalModule, type calculateModule, isNumericField, formatModuleDecimal, moduleLimits } from "../../../supabase/functions/_shared/technicalModules";
 import { address, columnName, writable } from "../../services/moduleCellFormula";
 import { affectedResults, bounds, cellKey, coordinates, fillBlock, type Block, type Point } from "../../services/sheetTools";
+import { pastedAmount, rangeStatistics } from "../../services/sheetCalculations";
 import { SheetDialog } from "../SheetDialog";
 import { CellActivity } from "./CellActivity";
 import type { ModuleCell } from "../../services/moduleCells";
@@ -88,8 +89,7 @@ export function useGridRange({model,modules,project,locked,prefs,change,values,o
     return mergeSize(r,c);
   }
   const rangeName=area ? address(area.top,area.left)+(chosen.length>1?" – "+address(area.bottom,area.right):"") : "";
-  const numbers=chosen.map(p=>values?.[p.i].get(fields[p.j].id)).filter((v):v is number=>v!=null);
-  const total=numbers.reduce((acc,n)=>acc+n,0);
+  const selectionSummary=rangeStatistics(chosen,fields,values);
   const auto=fields.filter(f=>!widths[f.id]);
   const free=room-220-fields.reduce((n,f)=>n+(widths[f.id]??0),0);
   const autoWidth=Math.max(178,Math.floor(free/Math.max(1,auto.length)));
@@ -217,8 +217,9 @@ export function useGridRange({model,modules,project,locked,prefs,change,values,o
     try {
       if (op==="split" && spread?.exclude!=null && chosen.some(p=>p.i===spread.exclude))
         throw new Error("El reparto debe conservar el origen. Selecciona otro destino.");
-      if (op==="split" && !/^[+-]?\d+([.,]\d+)?$/.test(amount.trim())) throw new Error("Escribe el total a repartir.");
-      const result=fillBlock(model,modules,block,op,Number(amount.replace(",",".")));
+      const splitText=op==="split" ? pastedAmount(amount,chosen.some(p=>fields[p.j].kind==="money")) : amount;
+      if (op==="split" && !/^[+-]?\d+([.,]\d+)?$/.test(splitText.trim())) throw new Error("Escribe el total a repartir.");
+      const result=fillBlock(model,modules,block,op,Number(splitText.replace(",",".")));
       return {...result,impact:affectedResults(model,result.rows,modules),error:""};
     } catch(e) {return {error:(e as Error).message,rows:undefined,values:undefined};}
   },[op,block,model,modules,menu,amount,protectedRange,spread]);
@@ -261,12 +262,14 @@ export function useGridRange({model,modules,project,locked,prefs,change,values,o
     tableWidth:64+fields.reduce((n,_,c)=>n+width(c),0)+156,
     toolbar:<>
       <button type="button" disabled={!block} onClick={()=>block && start(block)}>Acciones de celda</button>
-      {block && <small className="pm-range-info">{rangeName}{chosen.length>1 && " · "+chosen.length+" celdas · Suma "+total.toLocaleString("es-CO",{maximumFractionDigits:8})}</small>}
+      <button type="button" onClick={()=>formula(true)} disabled={!block || !names.length || !canEdit || !fields.some((_,c)=>writable(model,c))}>Calcular con IA</button>
+      <button type="button" onClick={()=>block && start(block,"split")} disabled={!block || !names.length || !canEdit || chosen.length<2}>Distribuir importe</button>
+      <small className="pm-range-info">{block ? <>{rangeName}{chosen.length>1 && " · "+chosen.length+" celdas · "+selectionSummary}</> : "Selecciona celdas para operar o ver totales."}</small>
     </>,
     dialog:block && (history ? <CellActivity project={project} model={model} modules={modules} i={i} j={j}
       locked={!canEdit} close={()=>inspect(false)} change={next=>change(next,"restore")}/> : menu && <SheetDialog title={"Selección · "+rangeName} onDismiss={()=>show(false)}>
       <div className="pm-range-menu">
-        <strong>{chosen.length} celdas · {numbers.length} numéricas · Suma {total.toLocaleString("es-CO",{maximumFractionDigits:8})}</strong>
+        <strong>{chosen.length} {chosen.length===1?"celda":"celdas"} · {selectionSummary}</strong>
         <div className="pm-range-options">
           <button type="button" onClick={async()=>{
             let text:string;
@@ -274,7 +277,7 @@ export function useGridRange({model,modules,project,locked,prefs,change,values,o
             catch (error) {setMessage((error as Error).message);return;}
             try { await navigator.clipboard.writeText(text);show(false); }
             catch {setMessage("Usa Ctrl + C sobre la selección y Ctrl + V para pegar.");}
-          }}>Copiar para Excel</button>
+          }}>Copiar celdas</button>
           <button type="button" onClick={()=>{if(prefs.update({frozen:pinned===j?"":fields[j].id})) show(false);}}>
             {pinned===j ? "Liberar columnas" : "Inmovilizar hasta "+columnName(j)}</button>
           <button type="button" onClick={()=>{

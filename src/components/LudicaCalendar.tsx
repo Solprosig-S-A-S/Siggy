@@ -51,6 +51,7 @@ interface Props {
   actorName?: string | null;
   requestQuote?: string | null;
   visibleQuoteCodes?: readonly string[];
+  getFieldBudget?: (quoteId: string) => import("../services/quoteBudget").QuoteBudget | null;
   onOpenQuote?: (code: string) => void;
   focusActivityId?: string | null;
   logisticsOrders?: ReadonlyArray<Pick<OrdenLogisticaRecord, "cotizacion_codigo" | "estado_logistica">>;
@@ -103,6 +104,7 @@ export const LudicaCalendar: React.FC<Props> = ({
   facilitadores = [],
   actorName,
   requestQuote,
+  getFieldBudget,
   visibleQuoteCodes = [],
   onOpenQuote,
   focusActivityId,
@@ -702,9 +704,9 @@ export const LudicaCalendar: React.FC<Props> = ({
                 focusDate.slice(0, 7),
               )
             }
-            title="Exportar agenda de actividades y solicitudes a archivo Excel (.csv)"
+            title="Descargar actividades y solicitudes en formato CSV"
           >
-            Exportar a Excel
+            Descargar agenda (.csv)
           </button>
           {canManage && (
             <button
@@ -717,7 +719,7 @@ export const LudicaCalendar: React.FC<Props> = ({
           )}
         </div>
       </header>
-      {(role === "admin_operaciones" || role === "gerencia_general") && <FieldCoordination events={events} focusDate={focusDate} />}
+      {(role === "admin_operaciones" || role === "gerencia_general") && <FieldCoordination events={events} focusDate={focusDate} facilitadores={facilitadores} getFieldBudget={getFieldBudget} />}
       {notice && (
         <div className="ludica-calendar-notice" role="status">
           <p>{notice}</p>
@@ -929,7 +931,6 @@ export const LudicaCalendar: React.FC<Props> = ({
                   <button
                     type="button"
                     className="action-btn-outline"
-                    style={{ fontSize: 12, padding: "4px 10px" }}
                     onClick={() => {
                       setShowFullDetails(true);
                       setShowLocationEditor(true);
@@ -990,7 +991,6 @@ export const LudicaCalendar: React.FC<Props> = ({
                       <button
                         type="button"
                         className="action-btn-outline"
-                        style={{ fontSize: 11.5, padding: "4px 10px" }}
                         onClick={() => setShowLocationEditor(true)}
                       >
                         Cambiar ubicación
@@ -999,7 +999,6 @@ export const LudicaCalendar: React.FC<Props> = ({
                     <button
                       type="button"
                       className="action-btn-outline"
-                      style={{ fontSize: 11.5, padding: "4px 10px" }}
                       onClick={() => setShowFullDetails(true)}
                     >
                       Editar detalles completos

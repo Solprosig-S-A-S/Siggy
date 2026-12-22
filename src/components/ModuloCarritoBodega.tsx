@@ -392,7 +392,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
           <span className="panel-step-badge">
             TRAZABILIDAD POR CÓDIGO SKU / QR · BODEGA EL NUEVO BOSQUE
           </span>
-          <h2 style={{ fontSize: 17, marginTop: 4 }}>
+          <h2 style={{ marginTop: 4 }}>
             Bodega &amp; Requisición de Dotación SST
           </h2>
           <p className="text-muted" style={{ margin: "4px 0 0 0", fontSize: 12.5 }}>
@@ -433,7 +433,6 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
               setNuevaCategoria("MATERIAL_LUDICO");setNuevaUnidad("UNIDAD");setNuevoCosto(0);
               setNuevaUbicacion("Bodega Principal");setNuevoRetornable(true);setShowModalNuevoSku(true);
             }}
-            style={{ fontSize: 12, padding: "6px 14px" }}
           >
             + Registrar Elemento (SKU)
           </button>
@@ -442,7 +441,6 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
               type="button"
               className="action-btn-outline"
               onClick={onClose}
-              style={{ fontSize: 12, padding: "6px 12px" }}
             >
               Cerrar
             </button>
@@ -508,7 +506,6 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
               type="button"
               className="action-btn-primary"
               onClick={() => setPedidoExitoso(null)}
-              style={{ fontSize: 12, padding: "6px 14px" }}
             >
               Entendido
             </button>
@@ -610,7 +607,6 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                               setNuevoRetornable(it.es_retornable);
                               setShowModalNuevoSku(true);
                             }}
-                            style={{ fontSize: 11.5, padding: "5px 10px" }}
                           >
                             Editar
                           </button>
@@ -662,7 +658,6 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                     type="button"
                     className="action-btn-outline"
                     onClick={() => setCarrito([])}
-                    style={{ fontSize: 11, padding: "3px 8px" }}
                   >
                     Vaciar
                   </button>
@@ -687,7 +682,6 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                     <span>Vincular a servicio o actividad</span>
                     <select
                       className="input-clean"
-                      style={{ height: 34, fontSize: 12 }}
                       value={selectedServiceKey}
                       onChange={(e) => {
                         const key = e.target.value;
@@ -723,7 +717,6 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                     <span>Facilitador responsable</span>
                     <select
                       className="input-clean"
-                      style={{ height: 34, fontSize: 12 }}
                       value={destinoFacilitador}
                       onChange={(e) => setDestinoFacilitador(e.target.value)}
                     >
@@ -811,7 +804,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
 
               {/* Observaciones */}
               <div className="field-group" style={{ margin: 0 }}>
-                <label className="field-label" style={{ fontSize: 11.5 }}>
+                <label className="field-label">
                   Observaciones de Alistamiento / Bodega
                 </label>
                 <textarea
@@ -820,7 +813,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                   value={observacionesPedido}
                   onChange={(e) => setObservacionesPedido(e.target.value)}
                   rows={2}
-                  style={{ minHeight: 68, fontSize: 12 }}
+                  style={{ minHeight: 68 }}
                 />
               </div>
 
@@ -829,7 +822,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                 className="action-btn-primary"
                 onClick={handleConfirmarPedido}
                 disabled={carrito.length === 0 || isLoading}
-                style={{ width: "100%", padding: "10px 16px", fontSize: 13, fontWeight: 700 }}
+                style={{ width: "100%", fontWeight: 700 }}
               >
                 {isLoading
                   ? "Procesando..."
@@ -944,7 +937,6 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                                   className="action-btn-primary"
                                   disabled={isLoading}
                                   onClick={() => handleRevisarSolicitudExtra(sol, true)}
-                                  style={{ fontSize: 11.5, padding: "5px 10px" }}
                                 >
                                   Permitir y Agregar
                                 </button>
@@ -953,7 +945,6 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                                   className="action-btn-outline"
                                   disabled={isLoading}
                                   onClick={() => handleRevisarSolicitudExtra(sol, false)}
-                                  style={{ fontSize: 11.5, padding: "5px 10px" }}
                                 >
                                   Rechazar
                                 </button>
@@ -1060,7 +1051,6 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                                 type="button"
                                 className="action-btn-primary"
                                 onClick={() => handleDespachar(p)}
-                                style={{ fontSize: 11.5, padding: "5px 12px" }}
                               >
                                 Despachar en Bodega ↗
                               </button>
@@ -1070,7 +1060,6 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                                 type="button"
                                 className="action-btn-outline"
                                 onClick={() => abrirModalDevolucion(p)}
-                                style={{ fontSize: 11.5, padding: "5px 12px" }}
                               >
                                 Recibir Devolución ↵
                               </button>
@@ -1227,7 +1216,6 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                 type="button"
                 className="action-btn-outline"
                 onClick={() => setPedidoDevolucion(null)}
-                style={{ fontSize: 12, padding: "4px 10px" }}
               >
                 Cerrar
               </button>
@@ -1287,7 +1275,6 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                             [index]: { ...actual, cantidad: Number(e.target.value) || 0 },
                           }))
                         }
-                        style={{ padding: "5px 8px", fontSize: 12, height: 34 }}
                       />
                     </div>
 
@@ -1304,7 +1291,6 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                             [index]: { ...actual, condicion: e.target.value },
                           }))
                         }
-                        style={{ padding: "5px 8px", fontSize: 11.5, height: 34 }}
                       >
                         <option value="perfect">Perfecto</option>
                         <option value="used">Usado Normal</option>

@@ -296,14 +296,14 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
       <nav className="module-subnav" aria-label="Secciones de Operaciones y Auditoría">
         <button
           type="button"
-          className={`module-subnav-btn ${activeSubTab === "CUENTAS_COBRO" ? "active" : ""}`}
+          className="module-subnav-btn" aria-pressed={activeSubTab === "CUENTAS_COBRO"}
           onClick={() => setActiveSubTab("CUENTAS_COBRO")}
         >
           <span>Cuentas de Cobro y Liquidación Facilitadores</span>
         </button>
         <button
           type="button"
-          className={`module-subnav-btn ${activeSubTab === "PILA_OCR" ? "active" : ""}`}
+          className="module-subnav-btn" aria-pressed={activeSubTab === "PILA_OCR"}
           onClick={() => setActiveSubTab("PILA_OCR")}
         >
           <span>Auditoría PILA y Facilitadores</span>
@@ -311,14 +311,14 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
         </button>
         <button
           type="button"
-          className={`module-subnav-btn ${activeSubTab === "DESEMPENO" ? "active" : ""}`}
+          className="module-subnav-btn" aria-pressed={activeSubTab === "DESEMPENO"}
           onClick={() => setActiveSubTab("DESEMPENO")}
         >
           <span>Desempeño, Puntuación y Quejas</span>
         </button>
         <button
           type="button"
-          className={`module-subnav-btn ${activeSubTab === "BANDEJA_SURA" ? "active" : ""}`}
+          className="module-subnav-btn" aria-pressed={activeSubTab === "BANDEJA_SURA"}
           onClick={() => setActiveSubTab("BANDEJA_SURA")}
         >
           <span>Bandeja Despachos y Paquetes ARL</span>
@@ -366,7 +366,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
             <div className="panel-header">
               <div>
                 <span className="panel-step-badge">EVALUACIÓN Y CRECIMIENTO DEL EQUIPO</span>
-                <h2 style={{ fontSize: 17, marginTop: 4 }}>
+                <h2 style={{ marginTop: 4 }}>
                   Desempeño, puntuación e historial de facilitadores
                 </h2>
               </div>
@@ -453,7 +453,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                               <button
                                 type="button"
                                 className="action-btn-outline"
-                                style={{ fontSize: 11.5, padding: "4px 10px", whiteSpace: "nowrap" }}
+                                style={{ whiteSpace: "nowrap" }}
                                 onClick={() => onInspectFacilitator(person)}
                               >
                                 Evaluar / Historial →
@@ -481,7 +481,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
             <span className="panel-step-badge">
               REVISIÓN DOCUMENTAL · GEMINI
             </span>
-            <h2 style={{ fontSize: 17, marginTop: 4 }}>
+            <h2 style={{ marginTop: 4 }}>
               Planillas y evidencias de campo
             </h2>
           </div>
@@ -599,7 +599,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
             <span className="panel-step-badge">
               PROCESOS DE APOYO · RESPONSABLE: OPERACIONES
             </span>
-            <h2 style={{ fontSize: 17, marginTop: 4 }}>
+            <h2 style={{ marginTop: 4 }}>
               Habilitación de facilitadores
             </h2>
           </div>
@@ -690,7 +690,6 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                       <button
                         type="button"
                         className="action-btn-primary"
-                        style={{ fontSize: 12, padding: "6px 14px" }}
                         onClick={() => setShowRegisterModal(true)}
                       >
                         + Registrar Nuevo Facilitador
@@ -839,7 +838,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
             <div className="panel-header">
               <div>
                 <span className="panel-step-badge">HABILITACIÓN PILA · {currentPeriod}</span>
-                <h3 style={{ margin: "4px 0 0 0", fontSize: 16 }}>
+                <h3 style={{ margin: "4px 0 0 0" }}>
                   {pilaModalFacilitator.nombre_completo}
                 </h3>
               </div>
@@ -936,7 +935,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
             <div className="panel-header">
               <div>
                 <span className="panel-step-badge">DIRECTORIO DE CONSULTORES SST</span>
-                <h3 style={{ margin: "4px 0 0 0", fontSize: 16 }}>Registrar Nuevo Facilitador SST</h3>
+                <h3 style={{ margin: "4px 0 0 0" }}>Registrar Nuevo Facilitador SST</h3>
               </div>
               <button type="button" className="action-btn-outline" onClick={() => setShowRegisterModal(false)}>Cerrar</button>
             </div>
@@ -1084,7 +1083,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
             <span className="panel-step-badge">
               COMUNICACIONES Y APROBACIONES
             </span>
-            <h2 style={{ fontSize: 16, marginTop: 4 }}>
+            <h2 style={{ marginTop: 4 }}>
               Bandeja de operaciones
             </h2>
           </div>
@@ -1142,7 +1141,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
             <span className="panel-step-badge">
               TRAZABILIDAD DOCUMENTAL
             </span>
-            <h2 style={{ fontSize: 16, marginTop: 4 }}>
+            <h2 style={{ marginTop: 4 }}>
               Paquetes de auditoría
             </h2>
           </div>

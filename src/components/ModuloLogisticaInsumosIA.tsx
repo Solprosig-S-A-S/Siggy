@@ -280,7 +280,6 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
               type="button"
               className="action-btn-outline"
               onClick={() => onOpenBodega(cotizacionActual)}
-              style={{ fontSize: 12, padding: "6px 12px" }}
               title="Abrir Carrito de Bodega precargado con esta cotización"
             >
               Abrir en Bodega ↗
@@ -297,7 +296,7 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
               </span>
             )}
           </div>
-          <h2 style={{ fontSize: 17, marginTop: 4 }}>
+          <h2 style={{ marginTop: 4 }}>
             Plan Logístico &amp; Compras de Terreno
           </h2>
           <p className="text-muted" style={{ margin: "4px 0 0 0", fontSize: 12.5 }}>
@@ -312,7 +311,6 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
               type="button"
               className="action-btn-outline"
               onClick={onVolver}
-              style={{ fontSize: 12, padding: "6px 12px" }}
             >
               Volver a Cotizador
             </button>
@@ -326,7 +324,7 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
                 setConsecutivoActual(e.target.value);
                 if (onSeleccionarCotizacion) onSeleccionarCotizacion(e.target.value);
               }}
-              style={{ width: "auto", minWidth: 220, height: 36, fontSize: 12, padding: "4px 10px" }}
+              style={{ width: "auto", minWidth: 220 }}
             >
               {cotizaciones.map((c) => (
                 <option key={c.codigo_consecutivo} value={c.codigo_consecutivo}>
@@ -342,7 +340,6 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
               className="action-btn-primary"
               onClick={() => setShowModalPrompt(true)}
               disabled={generandoIA || !cotizacionActual.empresa_nombre?.trim()}
-              style={{ fontSize: 12, padding: "6px 14px" }}
               title={!cotizacionActual.empresa_nombre?.trim() ? "Asigna el nombre de la empresa en la cotización antes de generar con IA" : undefined}
             >
               {generandoIA ? "Sintetizando IA..." : "Generar Plan con IA"}
@@ -354,7 +351,6 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
               type="button"
               className="action-btn-outline"
               onClick={() => onOpenBodega(cotizacionActual)}
-              style={{ fontSize: 12, padding: "6px 12px" }}
               title="Abrir Carrito de Bodega precargado con esta cotización"
             >
               Abrir en Bodega ↗
@@ -366,7 +362,6 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
               type="button"
               className="action-btn-outline"
               onClick={handleCopiarWhatsApp}
-              style={{ fontSize: 12, padding: "6px 12px" }}
             >
               Copiar para WhatsApp
             </button>
@@ -591,7 +586,6 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
                   setTipoAgregar(tabActiva === "llevar" ? "LLEVAR" : "COMPRAR");
                   setShowModalAgregar(true);
                 }}
-                style={{ fontSize: 12, padding: "6px 14px" }}
               >
                 + Añadir Ítem Manual
               </button>

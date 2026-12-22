@@ -19,8 +19,10 @@ export function LudicaQuoteQuantities({ rows, disabled, onChange, onSave }: Prop
     onChange(rows.map(row => row.id === id ? { ...row, ...change } : row));
 
   return <section className="quote-budget" aria-label="Cantidades para cotizar">
-    <h3>Cantidades para cotizar</h3>
-    <p>Indica los recursos y cuántos se necesitan. Operaciones completará los costos en el mismo borrador.</p>
+    <header className="quote-budget-header"><div>
+      <h3>Cantidades para cotizar</h3>
+      <p>Indica los recursos y cuántos se necesitan. Operaciones completará los costos en el mismo borrador.</p>
+    </div></header>
     {rows.length > 0 && <div className="quote-budget-scroll" role="region" aria-label="Partidas solicitadas" tabIndex={0}><table className="quote-budget-table">
       <thead><tr><th scope="col">Tipo</th><th scope="col">Descripción</th><th scope="col">Cantidad</th><th scope="col">Acciones</th></tr></thead>
       <tbody>{rows.map((row, index) => <tr key={row.id}>

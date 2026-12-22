@@ -22,7 +22,7 @@ const {outputFiles}=await build({
       if(p_data.worker==="second")return {error:{code:"P0001",message:"Plan desactualizado"}};
       return {data:{revision:1,budget:{...budget,current_fee_minutes:3000,current_minutes:30}}};
     };
-    createRoot(document.getElementById("root")).render(<FieldCoordination events={[visit,
+    createRoot(document.getElementById("root")).render(<FieldCoordination facilitadores={[{user_id:"first",tarifa_hora:85},{user_id:"second",tarifa_hora:120}]} getFieldBudget={()=>({reviewed:true,rows:[{kind:"personal",quantity:1,unitCost:60,staff:{minutes:30,hourlyRate:120}},{kind:"transporte",quantity:1,unitCost:20000}]})} events={[visit,
       {...visit,id:"tech",technical_workspace_id:"workspace"},{...visit,id:"cancelled",status:"cancelled"}]} focusDate="2026-12-21"/>);
   `},bundle:true,write:false,outdir:"out",platform:"browser",
   plugins:[{name:"fixtures",setup(b){
@@ -47,6 +47,9 @@ try{
   assert.equal(await page.locator("option").count(),2);
   await page.locator("select").selectOption("event");
   const forms=page.locator("form");
+  assert.equal(await forms.first().locator("[name=hourly_rate]").inputValue(),"85");
+  assert.equal(await forms.last().locator("[name=hourly_rate]").inputValue(),"100");
+  assert.equal(await forms.first().locator("[name=travel_estimate]").inputValue(),"");
   for (const row of [forms.last(),forms.first()]){
     await row.getByText("Revisar metodología",{exact:false}).click();
     await row.locator('[name=minutes]').fill("24");
@@ -91,5 +94,17 @@ try{
   assert.equal(await forms.last().locator("[name=minutes]").inputValue(),"24");
   await page.setViewportSize({width:360,height:780});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=360),true);
+  await page.evaluate(()=>{
+    window.rpc=async()=>({data:{start_time:"2026-12-21T13:00:00Z",end_time:"2026-12-21T14:00:00Z",
+      team:[{worker:"first",primary:true,name:"Titular",revision:0,allowed:0}],
+      budget:{quote:"q",fees:60,travel:20000,minutes:30,other_minutes:0,other_travel:0,other_fee_minutes:0,
+        current_fee_minutes:0,current_travel:0,current_minutes:0}}});
+  });
+  page.once("dialog",d=>d.accept());
+  await page.getByRole("button",{name:"Actualizar",exact:true}).click();
+  await page.getByText(/minutos de la cotización/).waitFor();
+  assert.equal(await forms.first().locator("[name=minutes]").inputValue(),"30");
+  assert.equal(await forms.first().locator("[name=hourly_rate]").inputValue(),"85");
+  assert.equal(await forms.first().locator("[name=travel_estimate]").inputValue(),"20000");
   console.log("OK · Selección, publicación individual, borradores simultáneos, conflicto y ancho reducido.");
 } finally {await browser.close();}

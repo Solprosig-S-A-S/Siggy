@@ -1,8 +1,4 @@
 /* Calendar styles stay inside Line A; the process map is unchanged. */
-.ludica-workspace-tabs { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; width:fit-content; max-width:100%; padding:5px; margin-bottom:22px; background:var(--bg-surface-subtle); border:1px solid var(--border-strong); border-radius:10px; }
-.ludica-workspace-tabs button { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:36px; min-height:36px; padding:0 16px; border-radius:7px; border:1px solid transparent; background:transparent; color:var(--ink-secondary); font-size:13px; font-weight:600; transition:all 0.16s ease; }
-.ludica-workspace-tabs button:hover { color:var(--ink-primary); background:color-mix(in srgb, var(--bg-surface) 60%, transparent); }
-.ludica-workspace-tabs button[aria-pressed="true"] { background:var(--bg-surface); color:var(--area-ink, var(--sura-blue)); border-color:var(--area-edge, var(--border-strong)); box-shadow:0 1px 3px rgb(15 23 42 / 0.08), inset 0 -2px 0 var(--area-color, var(--sura-blue)); font-weight:700; }
 .ludica-calendar { min-width:0; border:1px solid var(--border-strong); border-radius:12px; background:var(--bg-surface); overflow:hidden; box-shadow:0 3px 12px rgb(15 23 42 / .025); }
 .ludica-calendar-heading { display:flex; justify-content:space-between; align-items:center; gap:24px; padding:26px 28px; border-bottom:1px solid var(--border-hairline); }
 .ludica-calendar-eyebrow { font-size:10px; font-weight:800; letter-spacing:.12em; color:var(--area-ink); }
@@ -18,11 +14,11 @@
 .ludica-calendar-period { display:flex; align-items:center; flex-wrap:wrap; gap:24px; }
 .ludica-calendar-period h3 { margin:0; text-transform:capitalize; font-size:20px; letter-spacing:-.03em; color:var(--ink-primary); }
 .ludica-period-buttons { display:flex; align-items:center; border:1px solid var(--border-strong); border-radius:7px; }
-.ludica-period-buttons button { min-width:34px; min-height:34px; padding:5px 12px; font-size:13px; color:var(--ink-secondary); }
+.ludica-period-buttons button { min-width:40px; min-height:40px; padding:6px 12px; font-size:14px; color:var(--ink-secondary); }
 .ludica-period-buttons button:first-child,.ludica-period-buttons button:last-child { font-size:22px; padding:2px 10px; }
 .ludica-period-buttons button:hover { background:var(--bg-surface-subtle); }
-.ludica-calendar-view { display:flex; padding:3px; border-radius:7px; background:var(--bg-surface-subtle); }
-.ludica-calendar-view button { min-height:32px; padding:6px 16px; border-radius:5px; font-size:12px; font-weight:700; color:var(--ink-muted); }
+.ludica-calendar-view { display:flex; flex-wrap:wrap; padding:3px; border-radius:7px; background:var(--bg-surface-subtle); }
+.ludica-calendar-view button { min-height:40px; padding:7px 14px; border-radius:5px; font-size:14px; font-weight:700; color:var(--ink-muted); }
 .ludica-calendar-view button[aria-pressed="true"] { background:var(--bg-surface); color:var(--ink-primary); box-shadow:var(--shadow-sm); }
 .ludica-calendar-filters { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:0 28px 22px; }
 .ludica-calendar-filters > input,.ludica-calendar-filters > select { min-height:40px; padding:8px 12px; border:1px solid var(--border-strong); border-radius:8px; background:var(--bg-surface); color:var(--ink-primary); font-size:13px; }
@@ -51,8 +47,8 @@
 .ludica-month-item.is-cancelled > span { text-decoration:line-through; opacity:.6; }
 .ludica-month-more { margin-top:5px; font-size:10.5px; font-weight:600; color:var(--area-ink); text-align:left; }
 .ludica-agenda-panel { min-width:0; background:var(--bg-surface-elevated); border-left:1px solid var(--border-strong); }
-.ludica-panel-tabs { display:flex; gap:16px; padding:0 18px; min-height:46px; background:var(--bg-surface); border-bottom:1px solid var(--border-hairline); }
-.ludica-panel-tabs > button { display:flex; align-items:center; gap:6px; padding:12px 0 10px; border-bottom:2px solid transparent; color:var(--ink-muted); font-size:12.5px; font-weight:700; }
+.ludica-panel-tabs { display:flex; flex-wrap:wrap; gap:4px 16px; padding:0 18px; min-height:46px; background:var(--bg-surface); border-bottom:1px solid var(--border-hairline); }
+.ludica-panel-tabs > button { display:flex; align-items:center; gap:6px; padding:12px 0 10px; border-bottom:2px solid transparent; color:var(--ink-muted); font-size:14px; font-weight:700; }
 .ludica-panel-tabs > button[aria-pressed="true"] { border-bottom-color:var(--area-color); color:var(--area-ink); }
 .ludica-panel-tabs span { padding:2px 7px; border-radius:999px; background:var(--bg-surface-subtle); font-size:11px; }
 .ludica-panel-content { padding:20px 18px; max-height:680px; overflow:auto; }
@@ -61,7 +57,7 @@
 .ludica-day-empty > span { display:grid; place-items:center; width:44px; height:44px; border:1px solid var(--border-strong); border-radius:12px; color:var(--ink-muted); font-size:28px; margin-bottom:4px; }
 .ludica-day-empty h3 { font-size:15px; color:var(--ink-primary); margin:0; }
 .ludica-day-empty p { max-width:240px; margin:0; font-size:12.5px; color:var(--ink-muted); line-height:1.65; }
-.ludica-day-empty button { margin-top:10px; font-size:12px; }
+.ludica-day-empty button { margin-top:10px; font-size:14px; }
 .ludica-agenda-card { margin:0 0 14px; padding:16px; border:1px solid var(--border-strong); border-radius:10px; background:var(--bg-surface); box-shadow:0 2px 8px rgb(15 23 42 / .04); }
 .ludica-agenda-card.is-highlighted { border-color:var(--area-color); box-shadow:0 0 0 2px color-mix(in srgb, var(--area-color) 18%, transparent); }
 .ludica-agenda-card > small { font-size:11px; font-weight:650; color:var(--area-ink); overflow-wrap:anywhere; }
@@ -76,11 +72,11 @@
 .ludica-agenda-card dt { font-size:10.5px; font-weight:650; text-transform:uppercase; letter-spacing:.03em; color:var(--ink-muted); margin-bottom:2px; }
 .ludica-agenda-card dd { margin:0; font-size:12.5px; color:var(--ink-primary); line-height:1.5; overflow-wrap:anywhere; }
 .ludica-agenda-card-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:14px; padding-top:10px; border-top:1px solid var(--border-hairline); }
-.ludica-agenda-card-actions button { min-height:34px; font-size:12px; }
-.ludica-text-button { padding:4px 0; color:var(--area-ink); font-size:12px; font-weight:700; }
+.ludica-agenda-card-actions button { min-height:40px; font-size:14px; }
+.ludica-text-button { padding:4px 0; color:var(--area-ink); font-size:14px; font-weight:700; }
 .ludica-calendar-footer { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; padding:14px 22px; border-top:1px solid var(--border-hairline); background:var(--bg-surface); color:var(--ink-secondary); font-size:12px; }
-.ludica-calendar-footer > div { display:flex; align-items:center; gap:12px; }
-.ludica-calendar-footer button { font-size:12px; color:var(--area-ink); font-weight:700; }
+.ludica-calendar-footer > div { display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
+.ludica-calendar-footer button { font-size:14px; color:var(--area-ink); font-weight:700; }
 .ludica-week-grid { display:grid; grid-template-columns:52px repeat(7,minmax(116px,1fr)); min-width:865px; }
 .ludica-day-heading { position:sticky; top:0; z-index:3; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; width:100%; min-height:62px; background:var(--bg-surface-elevated); color:var(--ink-muted); font-size:10px; border-bottom:1px solid var(--border-strong); }
 .ludica-day-heading strong { font-size:18px; color:var(--ink-primary); }
@@ -105,10 +101,10 @@
 .ludica-event-dialog-heading { display:flex; align-items:start; justify-content:space-between; gap:20px; padding:22px 24px; border-bottom:1px solid var(--border-hairline); }
 .ludica-event-dialog-heading span { font-size:10px; letter-spacing:.1em; font-weight:700; color:var(--area-ink); }
 .ludica-event-dialog-heading h2 { margin-top:8px; font-size:22px; }
-.ludica-event-dialog-heading > button { min-width:32px; height:32px; font-size:24px; }
+.ludica-event-dialog-heading > button { min-width:42px; height:42px; font-size:24px; }
 .ludica-event-fields { display:flex; flex-direction:column; gap:18px; padding:24px; }
-.ludica-event-fields label { display:flex; flex-direction:column; gap:7px; min-width:0; font-size:12px; font-weight:700; color:var(--ink-secondary); }
-.ludica-event-fields input,.ludica-event-fields select,.ludica-event-fields textarea { width:100%; min-width:0; padding:10px 12px; border:1px solid var(--border-strong); background:var(--bg-surface); color:var(--ink-primary); border-radius:7px; font-size:13px; font-weight:400; }
+.ludica-event-fields label { display:flex; flex-direction:column; gap:7px; min-width:0; font-size:14px; font-weight:700; color:var(--ink-secondary); }
+.ludica-event-fields input,.ludica-event-fields select,.ludica-event-fields textarea { width:100%; min-width:0; padding:10px 12px; border:1px solid var(--border-strong); background:var(--bg-surface); color:var(--ink-primary); border-radius:7px; font-size:15px; font-weight:400; }
 .ludica-event-fields textarea { resize:vertical; min-height:72px; line-height:1.7; }
 .ludica-event-fields > p { font-size:12px; color:var(--ink-muted); line-height:1.7; }
 .ludica-event-time-fields { display:grid; grid-template-columns:1.25fr 1fr 1fr; gap:14px; }
@@ -117,7 +113,7 @@
 @media(max-width:1200px) { .ludica-calendar-layout { grid-template-columns:minmax(0,1fr) 280px; } .ludica-month-day { padding:5px; min-height:100px; } }
 @media(max-width:960px) { .ludica-calendar-layout { grid-template-columns:minmax(0,1fr); } .ludica-agenda-panel { border-left:0; border-top:1px solid var(--border-strong); } .ludica-panel-content { max-height:420px; } .ludica-month-day { min-height:105px; padding:8px; } .ludica-calendar-scroll.is-week { max-height:560px; } }
 @media(max-width:600px) { .ludica-calendar-heading { padding:20px 16px; align-items:start; flex-direction:column; gap:16px; } .ludica-calendar-heading h2 { font-size:22px; } .ludica-calendar-controls { padding:18px 16px; } .ludica-calendar-period { gap:14px; } .ludica-calendar-period h3 { font-size:18px; } .ludica-calendar-filters { padding:0 16px 18px; gap:10px; } .ludica-calendar-filters > input,.ludica-calendar-filters > select { width:100%; max-width:none; flex-basis:100%; } .ludica-cancelled-filter { margin-left:0; } .ludica-calendar-notice { margin:16px 16px 0; } .ludica-month-day { min-height:78px; padding:4px; } .ludica-month-label { font-size:9px; } .ludica-month-date > span { min-width:24px; height:24px; font-size:11px; } .ludica-month-date > small { font-size:9px; margin-right:0; } .ludica-month-items { gap:3px; margin-top:5px; } .ludica-month-item { gap:0; padding:2px 3px; } .ludica-month-item time { display:none; } .ludica-month-item > span { font-size:8px; flex-basis:10px; } .ludica-month-more { font-size:8px; } .ludica-event-fields { padding:18px; } .ludica-event-time-fields { grid-template-columns:1fr 1fr; } .ludica-event-time-fields > label:first-child { grid-column:1/-1; } .ludica-calendar-footer { padding:14px 16px; } }
-.quote-schedule-link { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; margin-top:20px; padding:18px 20px; border:1px solid var(--border-strong); border-left:3px solid var(--area-color); border-radius:8px; background:var(--bg-surface-elevated); } .quote-schedule-link > div { display:flex; flex-direction:column; gap:6px; } .quote-schedule-link strong { font-size:13px; color:var(--ink-primary); } .quote-schedule-link span { font-size:12px; color:var(--ink-muted); } .quote-schedule-link button { font-size:11px; }
+.quote-schedule-link { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:16px; margin-top:20px; padding:18px 20px; border:1px solid var(--border-strong); border-left:3px solid var(--area-color); border-radius:8px; background:var(--bg-surface-elevated); } .quote-schedule-link > div { display:flex; flex-direction:column; gap:6px; } .quote-schedule-link strong { font-size:13px; color:var(--ink-primary); } .quote-schedule-link span { font-size:12px; color:var(--ink-muted); } .quote-schedule-link button { font-size:14px; }
 
 .facilitator-scheduled-activities { display:grid; gap:12px; margin-top:18px; }
 .facilitator-scheduled-activities h4 { font-size:13px; }
@@ -125,7 +121,7 @@
 .facilitator-scheduled-activities article { display:grid; gap:8px; padding:14px; }
 .facilitator-scheduled-activities strong { font-size:13px; }
 .facilitator-scheduled-activities article p { font-size:12px; color:var(--ink-secondary); line-height:1.7; }
-.facilitator-scheduled-activities button { width:fit-content; font-size:11px; }
+.facilitator-scheduled-activities button { width:fit-content; font-size:14px; }
 @media(max-width:600px) { .ludica-month-items { flex-direction:row; } .ludica-month-item { width:10px; height:5px; padding:0; border:0; background:var(--area-color); } .ludica-month-item span,.ludica-month-more { display:none; } }
 
 .ludica-month-date:disabled, .ludica-day-heading:disabled { opacity:.4; cursor:not-allowed; }

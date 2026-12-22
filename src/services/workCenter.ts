@@ -1,3 +1,4 @@
+import { sections, availableAreas, type Area } from "./workAreas";
 import type { AuthenticatedIdentity } from "./authService";
 import type { Company } from "../components/ServiceClients";
 import type { CotizacionGuardadaRecord, OrdenLogisticaRecord, FacilitadorConPila, CuentaCobroFacilitador, PaqueteAuditoriaSuraRecord } from "../types/enterprise";
@@ -29,8 +30,7 @@ export type Supplement={
   settlements?:SettlementSource[];partial?:boolean;
 };
 export const emptySupplement:Supplement={directory:[],bills:[],backlog:[],projects:[],messages:[],links:[],contacts:[],dispatch:[]};
-export const sections = {quote:"Comercial",visit:"Agenda",request:"Por agendar",project:"Proyectos",order:"Bodega",bill:"Cobros",person:"Equipo",message:"Solicitudes"};
-export type Area=keyof typeof sections;
+export { sections, availableAreas, type Area };
 export type Item={
   key:string; id:string; area:Area; title:string; subtitle:string; day:string; state:string;
   companies:string[]; code?:string; amount?:number; transport?:number; hours?:number; issues:string[];
@@ -355,14 +355,6 @@ export const triggers={
 export type Trigger=keyof typeof triggers;
 export const triggerArea:Record<Trigger,Area>={follow:"quote",due:"project",bill:"bill",pending:"order",visit:"visit",conflict:"visit",duplicate:"bill",unassigned:"visit",charge:"project",docs:"project",pila:"person",message:"message"};
 export type Watch={id:string;name:string;metric:Trigger;amount:number;effect:"alert"|"star";enabled:boolean};
-export const availableAreas=(role:AuthenticatedIdentity["role"])=>{
-  const areas:Area[]=["visit","person"];
-  if(role!=="facilitador_externo")areas.push("quote","request");
-  if(canAccessModule(role,"TECNICA_CONSULTORIA_SST"))areas.push("project");
-  if(canSeeEconomics(role,""))areas.push("order","message");
-  if(role==="facilitador_externo"||canSeeEconomics(role,""))areas.push("bill");
-  return areas;
-};
 export function permittedTriggers(role:AuthenticatedIdentity["role"]){
   return (Object.keys(triggers) as Trigger[]).filter(k=>availableAreas(role).includes(triggerArea[k])&&
     (!["charge","bill"].includes(k)||canSeeEconomics(role,"")) && (k!=="pila"||role==="facilitador_externo"||canSeeEconomics(role,"")));

@@ -12,10 +12,10 @@ const MODULE_GUIDES: Record<string, ModuleGuideConfig> = {
     eyebrow: "Guía rápida · Cotizador",
     title: "Prepara y envía propuestas técnicas y económicas",
     steps: [
-      { label: "1. Cliente y ARL", detail: "Define canal (ARL o Particular), empresa, NIT, aforo y horas." },
-      { label: "2. Propuesta", detail: "Genera el borrador técnico (sin precios) y la liquidación económica." },
-      { label: "3. Diseño y PDF", detail: "Ajusta bloques e imágenes antes de aprobar el documento." },
-      { label: "4. Aceptación", detail: "Tras despachar y confirmar aceptación, pasa a proyecto." },
+      { label: "1. Datos del servicio", detail: "Elige la empresa cliente y la usuaria. Revisa participantes y duración." },
+      { label: "2. Presupuesto", detail: "Marca salida y llegada. Revisa transporte, cantidad de facilitadores, horas y costos." },
+      { label: "3. Propuesta", detail: "Edita el documento y usa Revisar y exportar para comprobar el resultado." },
+      { label: "4. Aceptación", detail: "Verifica la aceptación y continúa en la agenda o en Técnica según el servicio." },
     ],
   },
   BATCH_MASIVO_SURA: {
@@ -44,7 +44,7 @@ const MODULE_GUIDES: Record<string, ModuleGuideConfig> = {
     steps: [
       { label: "1. PILA", detail: "Verifica planilla, período y ARL para habilitar facilitadores." },
       { label: "2. Evidencias", detail: "Revisa actas y fotos de campo antes de cerrar auditoría." },
-      { label: "3. Cuentas de cobro", detail: "Aprueba, devuelve con observación o registra pagos." },
+      { label: "3. Cuentas de cobro", detail: "Revisa horas y viáticos. Solo los encargados designados autorizan el transporte." },
       { label: "4. Control", detail: "Confirma la habilitación vigente antes de nuevas asignaciones." },
     ],
   },
@@ -52,7 +52,7 @@ const MODULE_GUIDES: Record<string, ModuleGuideConfig> = {
     eyebrow: "Guía rápida · Logística y Bodega",
     title: "Coordina transporte, insumos y equipos",
     steps: [
-      { label: "1. Transporte", detail: "Gestiona despachos y tarifas base por zona." },
+      { label: "1. Transporte", detail: "Revisa el servicio, la ruta y el transporte previsto antes del despacho." },
       { label: "2. Equipos", detail: "Controla disponibilidad, batería y custodias en campo." },
       { label: "3. Bodega", detail: "Arma pedidos por actividad, despacha y recibe devoluciones." },
       { label: "4. Plan logístico", detail: "Organiza compras y alistamiento por cotización." },
@@ -65,7 +65,7 @@ const MODULE_GUIDES: Record<string, ModuleGuideConfig> = {
       { label: "1. Planilla PILA", detail: "Sube tu soporte vigente al inicio de cada mes." },
       { label: "2. Agenda", detail: "Consulta visitas asignadas, horarios y evidencias." },
       { label: "3. Línea técnica", detail: "Reporta horas reales, avances y entregables." },
-      { label: "4. Cobros", detail: "Radica tu cuenta y sigue su aprobación y pago." },
+      { label: "4. Cobros", detail: "Comprueba las horas y el transporte ya incluido antes de radicar." },
     ],
   },
   DIRECCION_GOBERNANZA_RAG: {
@@ -131,7 +131,6 @@ export const ModuleQuickGuideBanner: React.FC<{
         <button
           type="button"
           className="action-btn-outline"
-          style={{ fontSize: 12, padding: "5px 12px" }}
           onClick={() => setOpen(true)}
         >
           Guía rápida
@@ -185,7 +184,6 @@ export const ModuleQuickGuideBanner: React.FC<{
           <button
             type="button"
             className="action-btn-outline"
-            style={{ padding: "4px 10px", fontSize: 13 }}
             aria-label="Cerrar guía rápida"
             onClick={() => setOpen(false)}
           >
@@ -228,7 +226,6 @@ export const ModuleQuickGuideBanner: React.FC<{
           <button
             type="button"
             className="action-btn-outline"
-            style={{ fontSize: 12, padding: "6px 12px" }}
             onClick={() => setOpen(false)}
           >
             Cerrar
@@ -236,7 +233,6 @@ export const ModuleQuickGuideBanner: React.FC<{
           <button
             type="button"
             className="action-btn-outline"
-            style={{ fontSize: 12, padding: "6px 12px" }}
             onClick={handleDismissForever}
           >
             No volver a mostrar

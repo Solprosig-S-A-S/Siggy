@@ -367,6 +367,17 @@ export function gps009Distribution(
   });
 }
 
+export function travelBudget(lines: { quantity: number; rate: number | null; fractional?: boolean }[]) {
+  let total = 0;
+  for (const { quantity, rate, fractional } of lines) {
+    if (!Number.isFinite(quantity) || quantity < 0 || (!fractional && !Number.isSafeInteger(quantity))) return null;
+    if (!quantity) continue;
+    if (rate == null || !Number.isFinite(rate) || rate < 0) return null;
+    total += quantity * rate;
+  }
+  return Number.isSafeInteger(Math.round(total * 100)) ? cents(total) : null;
+}
+
 export interface GpsFor009Breakdown {
   valorAntesIva: number;
   ivaPct: number;
@@ -420,9 +431,9 @@ export function calculateGpsFor009FinancialControl(
   const disponible = Math.max(0, cents(recursoIntervencion - valorImprevisto - suveniresComisiones));
 
   const numeroMeses = Math.max(1, Math.round(Number(input.numeroMeses) || 1));
-  const mesOperativo = Math.round(disponible / numeroMeses);
-  const imprevistoMes = Math.round(valorImprevisto / numeroMeses);
-  const recursoTotalMesConImprevisto = mesOperativo + imprevistoMes;
+  const mesOperativo = cents(disponible / numeroMeses);
+  const imprevistoMes = cents(valorImprevisto / numeroMeses);
+  const recursoTotalMesConImprevisto = cents((disponible + valorImprevisto) / numeroMeses);
 
   const horasMesOperativa = pass ? pass.hours / numeroMeses : Math.max(
     0,
@@ -435,8 +446,8 @@ export function calculateGpsFor009FinancialControl(
   const totalHorasOperativas = pass?.hours ?? Math.round(numeroMeses * horasMesOperativa * 10000) / 10000;
 
   const valorMaximoHora = totalHorasOperativas > 0 ? Math.floor(disponible / totalHorasOperativas) : 0;
-  const valorHoraPromedioConImprevisto = horasMesOperativa > 0 ? Math.round(
-    (mesOperativo + imprevistoMes) / horasMesOperativa,
+  const valorHoraPromedioConImprevisto = totalHorasOperativas > 0 ? Math.round(
+    (disponible + valorImprevisto) / totalHorasOperativas,
   ) : 0;
 
   return {
@@ -1091,6 +1102,38 @@ export function projectOfferCharacteristics(data: TechnicalWorkspace) {
   if (data.projectData?.offer) return { doc: null, rows: data.projectData.offer.map((row) => ({ ...row })) };
   const previous = parseGps009OfferFromDocuments(data.documents);
   return previous.doc ? previous : { doc: null, rows: previous.rows.map((r) => ({ ...r, monthlyQuantity: 0, totalQuantity: 0, observation: "" })) };
+}
+
+export function firstActivityFromQuote(data: TechnicalWorkspace) {
+  const source = data.core.sourceTechnical;
+  if (data.activities.length || !source) return null;
+  const join = (items: string[]) => (items ?? []).map(value => value.trim()).filter(Boolean).join(" · ");
+  return {
+    task: source.title.trim().slice(0, 200),
+    hours: source.hours && source.hours > 0 ? String(source.hours) : "",
+    requirement: join(source.requirements),
+    action: source.methodology.trim() || source.objective.trim(),
+    deliverables: join(source.deliverables),
+  };
+}
+
+// Solo se ofrecen cantidades que no figuran ya en el mes ni en otros períodos.
+export function pendingQuoteExpenses(data: TechnicalWorkspace, month: string, current: { label: string; quantity: number; amount: number }[]) {
+  const recorded = [...current, ...data.periods.flatMap(period => period.month === month ? [] : period.expenseLines ?? [])];
+  const key = (label: string) => label.trim().toLocaleLowerCase("es-CO").replace(/\s+/g, " ");
+  const used = new Map<string, number>();
+  for (const line of recorded) {
+    const name = key(line.label);
+    used.set(name, (used.get(name) ?? 0) + line.quantity);
+  }
+  return (data.core.sourceTechnical?.operatingItems ?? []).flatMap(item => {
+    if (item.kind === "personal") return [];
+    const name = key(item.description);
+    const previous = used.get(name) ?? 0;
+    used.set(name, Math.max(0, previous - item.quantity));
+    const quantity = item.quantity - previous;
+    return quantity > 0 ? [{ label: item.description, quantity, amount: item.unitCost }] : [];
+  });
 }
 
 export type PlanSuggestion = {

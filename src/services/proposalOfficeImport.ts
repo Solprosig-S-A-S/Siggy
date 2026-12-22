@@ -86,7 +86,7 @@ export async function readOffice(file:File){
   for(const [index,path] of pages.entries()){
     const doc=parse(path),refs=links(path);
     if(!word&&doc.documentElement.getAttribute("show")==="0"){warnings.add("Se omitieron diapositivas ocultas.");continue;}
-    const title=word?"Word":"Diapositiva "+(index+1);
+    const title=word?"Documento":"Diapositiva "+(index+1);
     let buffer="";
     function flush(){
       while(buffer){

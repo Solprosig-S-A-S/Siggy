@@ -1,0 +1,227 @@
+/* Reglas compartidas por la web y la vista de práctica. Las tablas de trabajo
+   conservan su densidad y la vista de impresión conserva las medidas del PDF. */
+@media screen {
+  .module-workspace { --ui-accent: var(--area-color); }
+  .technical-simulation, .technical-public-review {
+    --ui-accent: #116d80;
+    --area-tint: #eaf6f9;
+    --area-edge: #b7d9e2;
+    --area-ink: #155263;
+  }
+  :is(.enterprise-shell, .technical-simulation, .technical-public-review) {
+    --ui-header: color-mix(in srgb, var(--area-tint, var(--bg-surface-subtle)) 55%, var(--bg-surface));
+    --ui-shadow: 0 20px 65px #091a3540;
+    --ui-outline: 0 0 0 3px color-mix(in srgb, var(--ui-accent) 22%, transparent);
+  }
+  :is(.enterprise-shell,dialog.daily-dialog) :is(.action-btn-outline,.action-btn-primary,.action-btn-craft):not(
+    .top-command-bar *, .document-sheet-preview *, .pdf-editor-paper *, .work-shortcuts *, .home-work-queue *
+  ) {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--ui-control);
+    max-width: 100%;
+    gap: 7px;
+    padding: 9px 14px;
+    font: 650 var(--ui-label)/1.35 var(--font-main);
+    border-radius: var(--ui-radius);
+    white-space: normal;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .enterprise-shell :is(.financial-breakdown-table, .user-row-actions, .quote-history-entry, .quick-search-dialog, .surface-card)
+    :is(.action-btn-outline,.action-btn-primary):not(.document-sheet-preview *) {
+    min-height: var(--ui-compact);
+    padding: 6px 10px;
+    font-size: var(--ui-caption);
+  }
+  .enterprise-shell .panel-header :is(h2,h3),
+  .enterprise-shell :is(.quote-budget-header,.quote-location-panel,.user-access-section-header,.ludica-calendar-heading) :is(h2,h3),
+  :is(.technical-surface,.technical-section-heading) > h3,
+  .service-book .service-book-toolbar h2 {
+    font: 750 var(--ui-title)/1.35 var(--font-main);
+    letter-spacing: -.02em;
+    color: var(--ink-primary);
+    overflow-wrap: anywhere;
+  }
+  .module-workspace .panel-header .panel-step-badge,
+  .module-workspace :is(.ludica-calendar-eyebrow,.ludica-event-dialog-heading span,.technical-form header small) {
+    font-size: 12px;
+    letter-spacing: .045em;
+    color: var(--area-ink);
+    font-weight: 700;
+  }
+  .module-workspace :is(.panel-body,.field-group,.user-invite-form) .field-label,
+  :is(.technical-form-fields,.company-pair,.ludica-event-fields,.sheet-fields,.wc-fields,.el-dialog) label {
+    color: var(--ink-secondary);
+    font: 600 var(--ui-label)/1.45 var(--font-main);
+  }
+
+  /* Tarjetas e indicadores */
+  :is(.enterprise-shell,.technical-simulation) :is(
+    .technical-surface,.technical-project-card,.ludica-calendar,.user-access-kpi-card,
+    .quote-budget,.quote-location-panel,.service-sheet.service-book,.tutorial-chapter,.tutorial-header
+  ) {
+    border-radius: var(--ui-card-radius);
+    box-shadow: var(--site-shadow, var(--shadow-sm));
+  }
+  .module-workspace :is(.quote-location-panel,.quote-budget,.ludica-calendar,.technical-surface) {
+    border: 1px solid var(--border-hairline);
+    background: var(--bg-surface);
+  }
+  .module-workspace :is(.quote-location-panel,.quote-budget) {
+    padding: 0 var(--ui-inset) var(--ui-inset);
+  }
+  .module-workspace :is(.quote-location-panel,.quote-budget) > .quote-budget-header {
+    margin-inline: calc(-1 * var(--ui-inset));
+    padding: 16px var(--ui-inset);
+    border-radius: var(--ui-card-radius) var(--ui-card-radius) 0 0;
+    border-bottom: 1px solid var(--border-hairline);
+    background: var(--ui-header);
+  }
+  .module-workspace .ludica-calendar-heading {
+    padding: 16px var(--ui-inset);
+    background: var(--ui-header);
+  }
+  .module-workspace .user-access-kpi-card span { font-size: var(--ui-caption); }
+  .module-workspace .user-access-kpi-card[data-highlight=true] {
+    background: var(--state-warning-bg); border-color: var(--state-warning);
+  }
+  .module-workspace .user-access-kpi-card[data-highlight=true] :is(span,strong) { color: var(--state-warning-ink); }
+  .enterprise-shell .status-pill:not(.document-sheet-preview *) {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    font-size: 12px;
+    line-height: 1.35;
+    white-space: normal;
+    text-wrap: balance;
+  }
+
+  /* Formularios y barras de acciones */
+  :is(.enterprise-shell,.technical-simulation,.technical-public-review)
+    :is(.technical-form,.technical-form-grid,.company-pair,.sheet-fields,.ludica-event-fields,.wc-fields,.el-dialog,.coordinate-picker,.service-intake,.user-invite-form)
+    :is(input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=hidden]),select,textarea):not(table *) {
+    font: 500 var(--ui-input)/1.4 var(--font-main);
+    color: var(--ink-primary);
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--ui-radius);
+    min-height: var(--ui-control);
+    padding: 8px 12px;
+    max-width: 100%;
+    min-width: 0;
+  }
+  :is(.enterprise-shell,.technical-simulation,.technical-public-review)
+    :is(.technical-form,.technical-form-grid,.company-pair,.sheet-fields,.ludica-event-fields,.wc-fields,.el-dialog,.coordinate-picker,.service-intake,.user-invite-form)
+    :is(input,select,textarea):not(table *,[type=checkbox],[type=radio],[type=range]):focus-visible {
+    border-color: var(--ui-accent);
+    box-shadow: var(--ui-outline);
+    outline: 2px solid transparent;
+  }
+  :is(.enterprise-shell,.technical-simulation,.technical-public-review)
+    :is(.technical-form,.technical-form-grid,.company-pair,.sheet-fields,.ludica-event-fields,.wc-fields,.el-dialog,.coordinate-picker,.service-intake,.user-invite-form)
+    :is(input,select,textarea)[aria-invalid="true"] { border-color: var(--state-danger); }
+  :is(.enterprise-shell,.technical-simulation,.technical-public-review)
+    :is(.technical-actions,.technical-form footer,.company-pair,.service-book-toolbar,.service-intake,
+      .wc-actions,.wc-header,.wc-fields,.el-dialog header,.sheet-dialog > header,.daily-dialog,.coordinate-actions,
+      .quote-section-links,.quote-history-bar) > button:not(.action-menu-trigger),
+  .module-workspace .cotizador-mode-bar .btn-toggle-col {
+    min-height: var(--ui-control);
+    padding: 8px 14px;
+    font: 650 var(--ui-label)/1.35 var(--font-main);
+    border-radius: var(--ui-radius);
+    white-space: normal;
+    text-wrap: balance;
+  }
+  :is(.enterprise-shell,.technical-simulation) :is(.wc button.wc-main,.el-dialog button.el-primary,.service-sheet button.sheet-primary,.technical-workspace button.action-btn-primary) {
+    color: white;
+    background: var(--ui-accent);
+    border-color: var(--ui-accent);
+  }
+  :is(.enterprise-shell,.technical-simulation) :is(.wc button.wc-main,.el-dialog button.el-primary,.service-sheet button.sheet-primary,.technical-workspace button.action-btn-primary):enabled:hover {
+    background: color-mix(in srgb,var(--ui-accent) 88%,black);
+    color: white;
+  }
+  :is(.enterprise-shell,.technical-simulation) :is(.technical-workspace,.technical-line-module):not([data-accent]) {
+    --technical-soft: var(--area-tint, var(--bg-surface-subtle));
+    --technical-accent: var(--ui-accent);
+    --technical-ink: var(--ink-primary);
+  }
+
+  /* Tablas de consulta. La edición de celdas tiene sus propias medidas. */
+  :is(.enterprise-shell,.technical-simulation,.technical-public-review)
+    :is(.technical-matrix-table,.technical-record-table,.quote-budget-table,.user-directory-table,.wc-grid table) {
+    color: var(--ink-primary);
+    font-family: var(--font-main);
+    font-size: var(--ui-label);
+    font-variant-numeric: tabular-nums;
+  }
+  :is(.enterprise-shell,.technical-simulation,.technical-public-review)
+    :is(.technical-matrix-table,.technical-record-table,.quote-budget-table,.user-directory-table,.wc-grid table) thead th {
+    color: var(--ink-secondary);
+    background: var(--bg-surface-subtle);
+    font-size: var(--ui-caption);
+    font-weight: 700;
+    text-transform: none;
+    letter-spacing: normal;
+    line-height: 1.4;
+    padding-block: 11px;
+  }
+
+  /* Ventanas de edición, historial y consultas */
+  dialog.daily-dialog,
+  :is(.enterprise-shell,.technical-simulation) :is(.modal-surface-clean,.technical-form,.technical-conflict-dialog,
+    dialog.wc,dialog.sheet-dialog,dialog.ludica-event-dialog,dialog.el-dialog,dialog.wc-new-company) {
+    color: var(--ink-primary);
+    background-color: var(--bg-surface);
+    border-radius: var(--ui-dialog-radius);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--ui-shadow, 0 20px 65px #091a3540);
+    font-family: var(--font-main);
+  }
+  :is(.enterprise-shell,.technical-simulation) :is(.technical-form > header,.wc-header,.sheet-dialog > header,
+    .el-dialog > header,.ludica-event-dialog-heading) {
+    background: var(--ui-header);
+    border-bottom: 1px solid var(--border-hairline);
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  dialog.daily-dialog > header h3,
+  :is(.enterprise-shell,.technical-simulation) :is(.technical-form > header,.wc-header,.sheet-dialog > header,
+    .el-dialog > header,.ludica-event-dialog-heading,.modal-surface-clean > header) :is(h2,h3) {
+    color: var(--ink-primary);
+    font-size: var(--ui-title);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  :is(dialog.daily-dialog,dialog.ludica-event-dialog,dialog.el-dialog,dialog.wc-new-company,dialog.sheet-dialog,dialog.wc)::backdrop,
+  .enterprise-shell :is(.technical-form-backdrop,.modal-backdrop-clean) {
+    background: rgb(8 26 45 / 54%);
+    backdrop-filter: blur(3px);
+  }
+  .enterprise-shell dialog.wc {
+    --wc-sheet: var(--bg-surface);
+    --wc-bg: var(--bg-surface-elevated);
+    --wc-border: var(--border-hairline);
+    --wc-ink: var(--ink-primary);
+    --wc-light: var(--ink-muted);
+    --wc-selected: var(--area-tint, var(--accent-craft-light));
+    --wc-main: var(--area-ink, var(--accent-craft-hover));
+    background-color: var(--wc-bg);
+  }
+  body:has(.enterprise-shell[data-theme="dark"]) > dialog.daily-dialog {
+    --bg-surface: #111827;
+    --ink-primary: #f8fafc;
+    --ink-secondary: #cbd5e1;
+    --ink-muted: #a8bbd1;
+    --border-hairline: #2c3b50;
+    --border-strong: #40536a;
+    color-scheme: dark;
+  }
+  @media (pointer: coarse) {
+    :is(.enterprise-shell, .technical-simulation) { --ui-compact: 44px; }
+  }
+}
