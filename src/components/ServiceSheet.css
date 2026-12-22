@@ -1088,8 +1088,9 @@ body:has(.sheet-dialog[open]) {
 }
 
 /* La entrada reúne las acciones. La hoja abierta conserva el ancho de trabajo. */
-.technical-line-module:has(> div:not([hidden]) > .service-book[data-start]) > .technical-line-nav,
+.technical-line-module:has(> div:not([hidden]) > .service-book[data-start]) > :is(.technical-line-nav, .technical-tutorial-banner),
 .service-book[data-start] {
+  box-sizing: border-box;
   max-width: 900px;
   margin-inline: auto;
 }
