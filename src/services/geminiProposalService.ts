@@ -75,7 +75,7 @@ ${input.clientAmount != null ? `Presupuesto total indicado por el cliente: ${inp
 }
 
 const quoteIdeaResponse = z.object({
-  ideas: z.array(z.object({ title: z.string().trim().min(1).max(120), description: z.string().trim().min(1).max(800) })).min(1).max(3),
+  ideas: z.array(z.object({ title: z.string().trim().min(1), description: z.string().trim().min(1) })).min(1),
 });
 export async function getBudgetMarketReferences(line: string, topic: string): Promise<BudgetMarketReference[]> {
   const response = await requestGemini({ operation: "budget-market", marketLine: line, marketTopic: topic.slice(0, 180) });
@@ -107,8 +107,10 @@ export async function suggestQuoteIdeas(input: {
   };
   const { experienceIds, ...brief } = input;
   const inspiration = experienceGuidance(input.line, experienceIds, input.topic, input.instructions);
-  const result = quoteIdeaResponse.safeParse(await requestGeminiJson(system + (inspiration ? " " + inspiration : ""), [{ text: JSON.stringify(brief) }], schema));
-  if (!result.success) throw new Error("Gemini no devolvió ideas completas para revisar.");
+  const rawResponse = await requestGeminiJson(system + (inspiration ? " " + inspiration : ""), [{ text: JSON.stringify(brief) }], schema);
+  const rawIdeas = Array.isArray(rawResponse?.ideas) ? rawResponse.ideas : Array.isArray(rawResponse) ? rawResponse : [];
+  const result = quoteIdeaResponse.safeParse({ ideas: rawIdeas });
+  if (!result.success) throw new Error("Gemini no devolvió ideas completas para revisar. Intenta nuevamente.");
   return result.data.ideas;
 }
 

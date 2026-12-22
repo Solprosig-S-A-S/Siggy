@@ -53,6 +53,7 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
   const [expError, setExpError] = useState("");
   const [pending, setPending] = useState<"resources" | "ideas" | "options" | null>(null);
   const [message, setMessage] = useState("");
+  const [messageIsError, setMessageIsError] = useState(false);
   const [useMarket, setUseMarket] = useState(false);
   const [marketResult, setMarketResult] = useState<BudgetMarketReference[] | null>(null);
   const current = plan ?? emptyBudget;
@@ -104,22 +105,23 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
     const title = expTitle.trim();
     const description = expDescription.trim();
     const steps = expSteps.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    if (!title || title.length > 100) {
-      setExpError("Escribe un nombre de experiencia (máximo 100 caracteres).");
+    if (!title) {
+      setExpError("Escribe un nombre para la experiencia.");
       return;
     }
-    if (!description || description.length > 1200) {
-      setExpError("Describe brevemente la experiencia (máximo 1.200 caracteres).");
+    if (!description) {
+      setExpError("Describe brevemente la experiencia.");
       return;
     }
-    if (steps.length < 2 || steps.length > 7 || steps.some(step => step.length > 360)) {
-      setExpError("Escribe entre 2 y 7 pasos (uno por línea, máximo 360 caracteres cada uno).");
+    if (!steps.length) {
+      setExpError("Escribe al menos un paso de desarrollo (uno por línea).");
       return;
     }
     update({ experience: { title, description, steps } });
     setChosenIdea(null);
     setEditingExperience(false);
     setExpError("");
+    setMessageIsError(false);
     setMessage("Experiencia actualizada en la matriz.");
   };
   const updateRow = (id: string, patch: Partial<BudgetRow>) => update({
@@ -138,13 +140,18 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
   const requestSuggestions = async () => {
     setPending("resources");
     setMessage("");
+    setMessageIsError(false);
     setSuggestions([]);
     try {
       const rows = budgetSuggestions(await suggest(current.clientAmount)).filter(row => row.kind !== "transporte");
       setSuggestions(rows.length ? budgetRowsWithPersonnel(rows).map(row => applyStaffEstimate(row, durationHours, standardRate)) : []);
-      if (!rows.length) setMessage("La IA no devolvió recursos utilizables.");
+      if (!rows.length) {
+        setMessage("La IA no devolvió recursos utilizables.");
+        setMessageIsError(true);
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "No se pudieron estimar los recursos.");
+      setMessageIsError(true);
     } finally {
       setPending(null);
     }
@@ -161,21 +168,35 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
   const requestOptions = async (fitOnly = false) => {
     setPending("options");
     setMessage("");
+    setMessageIsError(false);
     try {
-      setOptions(await suggestOptions(current.clientAmount, fitOnly, await loadMarketReferences()));
+      const proposed = await suggestOptions(current.clientAmount, fitOnly, await loadMarketReferences());
+      setOptions(proposed);
+      if (!proposed.length) {
+        setMessage("La IA no devolvió alternativas de presupuesto. Intenta nuevamente.");
+        setMessageIsError(true);
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "No se pudieron proponer presupuestos.");
+      setMessageIsError(true);
     } finally { setPending(null); }
   };
 
   const requestIdeas = async () => {
     setPending("ideas");
     setMessage("");
+    setMessageIsError(false);
     setIdeas([]);
     try {
-      setIdeas(await suggestIdeas(current.clientAmount, await loadMarketReferences()));
+      const proposed = await suggestIdeas(current.clientAmount, await loadMarketReferences());
+      setIdeas(proposed);
+      if (!proposed.length) {
+        setMessage("La IA no devolvió ideas para esta actividad. Intenta detallar un poco más el objetivo.");
+        setMessageIsError(true);
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "No se pudieron sugerir ideas.");
+      setMessageIsError(true);
     } finally {
       setPending(null);
     }
@@ -248,6 +269,14 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
           {historyCount > 0 && <small>{historyCount === 1 ? "1 matriz anterior comparable" : `${historyCount} matrices anteriores comparables`}</small>}
           {chosenIdea && <span>Idea elegida <strong>{chosenIdea.title}</strong></span>}
         </div>
+        {pending && <p role="status">
+          {pending === "ideas"
+            ? "Consultando ideas con Gemini… esto puede tardar unos segundos."
+            : pending === "options"
+              ? "Preparando alternativas de presupuesto con Gemini… esto puede tardar unos segundos."
+              : "Estimando recursos con Gemini…"}
+        </p>}
+        {!pending && message && <p role={messageIsError ? "alert" : "status"} className={messageIsError ? "quote-budget-error" : undefined}>{message}</p>}
         {useMarket && marketResult && (marketResult.length > 0
           ? <details className="quote-budget-experience">
             <summary>Referencias de compra en Colombia ({marketResult.length})</summary>
@@ -287,10 +316,12 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
                     if (current.experience) update({ experience: undefined });
                     setChosenIdea(idea);
                     setEditingExperience(false);
+                    setMessageIsError(false);
                     setMessage(current.experience
                       ? "Idea aplicada como base y se retiró la experiencia anterior. Ahora puedes proponer presupuestos o escribir los pasos."
                       : "Idea aplicada como base en las instrucciones.");
                   } catch (error) {
+                    setMessageIsError(true);
                     setMessage(error instanceof Error ? error.message : "La idea quedó pendiente de aplicar.");
                   }
                 }}>{activeIdea ? "Idea seleccionada" : chosenIdea || current.experience ? "Cambiar a esta idea" : "Usar como base"}</button>
@@ -305,18 +336,18 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
           </div>
           <label>
             Nombre de la experiencia
-            <input className="input-clean" type="text" maxLength={100} value={expTitle}
+            <input className="input-clean" type="text" value={expTitle}
               placeholder="Ej. Circuito práctico de prevención de riesgos"
               onChange={event => { setExpTitle(event.target.value); setExpError(""); }} />
           </label>
           <label>
             Descripción
-            <textarea className="input-clean" rows={2} maxLength={1200} value={expDescription}
+            <textarea className="input-clean" rows={3} value={expDescription}
               placeholder="Explica de qué trata la experiencia y cómo participa el grupo."
               onChange={event => { setExpDescription(event.target.value); setExpError(""); }} />
           </label>
           <label>
-            Pasos de desarrollo (entre 2 y 7 pasos, uno por línea)
+            Pasos de desarrollo (uno por línea)
             <textarea className="input-clean" rows={4} value={expSteps}
               placeholder={"1. Apertura y organización de equipos (10 min).\n2. Desarrollo del reto principal (40 min).\n3. Cierre y compromisos de seguridad (10 min)."}
               onChange={event => { setExpSteps(event.target.value); setExpError(""); }} />
@@ -389,6 +420,7 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
                 setChosenIdea(null);
                 setEditingExperience(false);
                 setSuggestions([]);
+                setMessageIsError(false);
                 setMessage("Opción cargada. Puedes elegir otra alternativa arriba o confirmar los costos estimados.");
               }}>{isSelected ? "Recargar esta opción" : current.experience ? "Cambiar a esta opción" : current.rows.length ? "Reemplazar matriz con esta opción" : "Cargar esta opción"}</button>
             </article>;
@@ -490,7 +522,6 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
           })}
           </ul>
         </div>}
-        {message && <p role="status">{message}</p>}
         {current.rows.length > 0 && <footer className="budget-review">
           {incompleteMatrix && <section aria-label="Recursos pendientes">
             <h3 role="status">{rowsPending === 1 ? "1 recurso por revisar" : rowsPending + " recursos por revisar"}</h3>

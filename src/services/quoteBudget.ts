@@ -43,9 +43,9 @@ const rowSchema = z.object({
   transportProvisional: z.literal(true).optional(),
 });
 const experienceSchema = z.object({
-  title: z.string().trim().min(1).max(100),
-  description: z.string().trim().min(1).max(1200),
-  steps: z.array(z.string().trim().min(1).max(360)).min(2).max(7),
+  title: z.string().trim().min(1),
+  description: z.string().trim().min(1),
+  steps: z.array(z.string().trim().min(1)).min(1),
 });
 export type BudgetExperience = z.infer<typeof experienceSchema>;
 
@@ -246,10 +246,10 @@ export function budgetHistory(quotes: CotizacionGuardadaRecord[], scope: {
 
 const optionRows = rowSchema.omit({ id: true, estimate: true, staff: true, transportDestination: true, transportOrigin: true, transportProvisional: true }).extend({ description: z.string().trim().min(1).max(180) });
 const budgetOptionsSchema = z.object({ options: z.array(experienceSchema.extend({
-  tradeoff: z.string().trim().min(1).max(700),
-  assumptions: z.string().trim().min(1).max(700),
+  tradeoff: z.string().trim().min(1),
+  assumptions: z.string().trim().min(1),
   rows: z.array(optionRows).min(1).max(20),
-})).min(2).max(3) });
+})).min(1) });
 export interface BudgetOption extends BudgetExperience { tradeoff: string; assumptions: string; rows: BudgetRow[] }
 
 export function budgetRowHasPendingPrice(row: BudgetRow): boolean {
@@ -267,10 +267,10 @@ export function evaluateBudgetOption(option: BudgetOption, channel: CanalCliente
 
 export function readBudgetOptions(value: unknown): BudgetOption[] {
   const result = budgetOptionsSchema.safeParse(value);
-  if (!result.success) throw new Error("La IA no devolvió al menos dos presupuestos válidos.");
+  if (!result.success) throw new Error("La IA no devolvió presupuestos válidos.");
   const options = result.data.options.map(option => ({ ...option, rows: option.rows.filter(row => row.kind !== "transporte") }));
   const distinct = new Set(options.map(option => JSON.stringify(option.rows.map(row => JSON.stringify(row)).sort())));
-  if (distinct.size !== options.length) throw new Error("La IA devolvió presupuestos repetidos. Vuelve a solicitar opciones.");
+  if (options.length > 1 && distinct.size !== options.length) throw new Error("La IA devolvió presupuestos repetidos. Vuelve a solicitar opciones.");
   return options.map(option => ({
     ...option, rows: budgetRowsWithPersonnel(option.rows.map(row => ({ ...row, id: crypto.randomUUID(), estimate: true }))),
   }));
