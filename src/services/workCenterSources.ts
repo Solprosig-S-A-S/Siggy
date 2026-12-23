@@ -56,7 +56,7 @@ export async function loadSupplement(identity:WorkSource["identity"],active:()=>
   if(!isLiveSupabaseConfigured())warnings.push("Sin conexión configurada. Solo datos locales");
   const operations=identity.role==="gerencia_general"||identity.role==="admin_operaciones";
   if(operations)read("Conciliación de campo",async()=>{result.field=await readPages<FieldControl>("field_control",check);});
-  if(operations&&!home)read("Cierres de servicio",async()=>{result.settlements=await readPages<SettlementSource>("service_settlements",check);});
+  if(operations&&!home)read("Cierres de servicio",async()=>{result.settlements=await readPages<SettlementSource>("service_comparisons",check);});
   if(allowed.includes("quote")){
     read("Seguimiento comercial",async()=>{result.contacts=await readPages<Follow>("commercial_activity",check);});
     if(!home||home.has("quote")||operations){

@@ -72,3 +72,21 @@ La integración nativa exige una sesión aprobada y deja de usar un administrado
 ## Cierre por servicio
 
 Solo Gerencia y Operaciones pueden leer los cierres mediante service_settlements o registrar movimientos mediante record_service_movement. Ambas funciones verifican la sesión y la aceptación de la cotización. La tabla service_movement_history usa RLS sin acceso directo para cuentas de la aplicación. Cada revisión conserva autor, fecha y documento. La escritura bloquea la cotización y verifica la última versión. El registro de un pago complementario no otorga permisos para aprobar cuentas, modificar movimientos técnicos ni autorizar transporte.
+
+## Mi cuenta y perfil personal
+
+En la web, todas las cuentas activas pueden abrir **Mi cuenta** y editar su propio perfil. La función `my_account_profile` comprueba la identidad y la versión antes de guardar. El nombre visible actualiza el acceso y el nombre en el calendario. El teléfono se comparte con el directorio operativo. Si existe una ficha activa de facilitador, su teléfono, municipio y especialidad también se actualizan. El nombre legal, la identificación, la tarifa, la PILA, las cuentas bancarias, el rol y la autorización de acceso siguen bajo sus controles vigentes.
+
+La foto, el cumpleaños, la dirección, el contacto de emergencia y la descripción personal permanecen en `account_details`, con RLS y sin acceso directo desde el navegador. Son datos voluntarios y pueden quitarse. La foto se convierte en una miniatura JPEG antes de guardarla.
+
+En **Correo y seguridad** se comprueba la contraseña actual mediante una sesión temporal sin persistencia. El correo nuevo se solicita a Supabase Auth y solo se refleja al confirmarlo. Si la ficha tenía una dirección de contacto distinta, se conserva. El cierre de otras sesiones mantiene la sesión actual.
+
+Para validar el contrato en PostgreSQL aislado ejecuta `node scripts/check-account-profile.cjs`. Requiere la misma instalación local de PGlite que las pruebas de base de datos.
+
+## Precios por cuenta y planificación de compras
+
+La migración 20261223000003 limita el catálogo personal a la RPC my_line_prices. El servidor contrasta usuario activo, perfil, línea y revisión. No se concede lectura directa de saved_line_prices. Las ayudas internas de presupuesto de campo no se exponen como RPC de usuario. La política restrictiva supplies_by_quote_line comprueba la cotización en las lecturas y escrituras de logística. Dirección y Operaciones conservan el acceso transversal. Los proyectos mixtos se tramitan en Técnica. La consulta de planes ya no borra registros por coincidencias de nombres de artículos o proveedores.
+
+## Catálogo y referencias de ejecución
+
+La migración 20261223000004 restringe las tarifas y muestras por línea. Dirección y Operaciones mantienen las tarifas compartidas, comparan cierres y administran exclusiones. Los demás perfiles habilitados de la línea ven tarifas vigentes y referencias de ejecución sin importes históricos. El cruce de inventario requiere acceso a los insumos de la cotización. Las tablas internas no permiten acceso directo desde el navegador.

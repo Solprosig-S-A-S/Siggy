@@ -1,6 +1,8 @@
 import React,{useRef,useState} from "react";
 import {cop,localDay,type Item} from "../services/workCenter";
 import {settlementRows,type Change,type Settlement} from "../services/serviceSettlement";
+import {SettlementComparison} from "./SettlementComparison";
+import {recovery} from "../services/operationalLinks";
 import {recordMovement} from "../services/workCenterSources";
 
 const format=(amount:number|null)=>amount===null?"—":cop(amount);
@@ -14,6 +16,18 @@ export function ServiceClosings({quotes,see}:{quotes:Item[];see:(q:Item)=>void})
     return (filter==="all"||(filter==="pending"?s.profit===null:filter==="loss"?s.profit!=null&&s.profit<0:s.profit!=null))
       && [q.title,q.code,q.subtitle].join(" ").toLowerCase().includes(query.trim().toLowerCase());
   });
+  const providers=new Map<string,{paid:number;returned:number;pending:number;count:number}>();
+  for(const q of matching){
+    const c=q.settlement?.comparison;
+    if(!c?.provider||!c.revision)continue;
+    const key=(c.line==="LUDICA_VIVENCIAL"?"Lúdica":"Técnica")+" · "+c.provider.trim().toUpperCase();
+    const row=providers.get(key)??{count:0,paid:0,returned:0,pending:0};
+    row.count++;
+    for(const v of Object.values(recovery(c.items))){
+      row.paid+=v.paid;row.returned+=v.returned;row.pending+=v.pending;
+    }
+    providers.set(key,row);
+  }
   return <section className="wc-card wc-closings">
     <h3>Cierre por servicio</h3>
     <p>Acumulado de cada cotización aceptada, desde su inicio. Abre un servicio para revisar las diferencias o registrar un movimiento.</p>
@@ -25,6 +39,9 @@ export function ServiceClosings({quotes,see}:{quotes:Item[];see:(q:Item)=>void})
       </select>
       <small>{matching.length} de {all.length} servicios</small>
     </div>
+    {providers.size>0&&<details className="op-links"><summary>Transporte y hospedaje por línea y ARL</summary>
+      {[...providers].map(([key,v])=><p key={key}><b>{key}</b> · {v.count} servicios · Pagado {cop(v.paid)} · Devuelto {cop(v.returned)} · Por recuperar {cop(v.pending)} · Neto {cop(v.paid-v.returned)}</p>)}
+    </details>}
     <table><thead><tr><th>Servicio</th><th>Aceptado</th><th>Facturado</th><th>Cobrado</th><th>Pagado</th><th>Utilidad operativa</th><th>Estado</th></tr></thead>
       <tbody>{matching.map(q=>{
         const s=q.settlement!;
@@ -74,6 +91,7 @@ export function ServiceSettlement({id,data:s,refresh,loading}:{id:string;data:Se
     finally{wait(false);submitting.current=false;}
   }
   return <section className="wc-settlement">
+    <SettlementComparison s={s} id={id} refresh={refresh}/>
     <h4>Cierre del servicio · {s.profit==null?"Pendiente":"Conciliado"}</h4>
     <div className="wc-close-values">
       {settlementRows(s).map(([name,amount])=><div key={name}><small>{name}</small><b>{format(amount)}</b></div>)}

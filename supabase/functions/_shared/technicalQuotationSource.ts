@@ -31,7 +31,7 @@ export function canReceiveTechnicalQuote(quote: {
   estado: string;
 }): boolean {
   if (quote.requires_financial_review === true) return false;
-  if (quote.propuesta_tecnica_payload.flujo_presupuesto === true) return quote.aceptacion_confirmada === true;
+  if (quote.propuesta_tecnica_payload.flujo_presupuesto === true) return quote.linea_operativa !== "LUDICA_VIVENCIAL" && quote.aceptacion_confirmada === true;
   return quote.linea_operativa === "TECNICA_HIGIENE" && ["APROBADO_LIDER", "DESPACHADO"].includes(quote.estado);
 }
 

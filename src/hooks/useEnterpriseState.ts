@@ -19,7 +19,6 @@ import {
   type PaqueteAuditoriaSuraRecord,
   SupabaseEnterpriseRepository,
 } from "../services/supabaseRepository";
-import { LogisticaInsumosAiService } from "../services/logisticaInsumosAiService";
 
 export function useEnterpriseState(identity: AuthenticatedIdentity) {
   const [enterpriseLoaded, setEnterpriseLoaded] = useState(false);
@@ -59,9 +58,6 @@ export function useEnterpriseState(identity: AuthenticatedIdentity) {
     setPaquetesRadicadosSura(state.paquetesSura);
     setTrainingDiffs(state.trainingDiffs);
     setEnterpriseLoaded(true);
-    void LogisticaInsumosAiService.purgarPlanesDemo(
-      state.cotizaciones.map((c) => c.codigo_consecutivo),
-    );
   }, [identity]);
 
   return {

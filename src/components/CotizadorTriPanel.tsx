@@ -1,3 +1,4 @@
+import { requestedSpace } from "../services/activityConstraints";
 import { editorialReview } from "../services/experienceDesign";
 import { knownClient, previousDeparture } from "../lib/knownClient";
 import { equipmentTypes } from "../lib/equipmentTypes";
@@ -7,11 +8,13 @@ import { ExperienceLibrary } from "./ExperienceLibrary";
 import { priorSelections } from "../services/experienceLibrary";
 import { transportDestinationKey, type MapLocation } from "../../supabase/functions/_shared/location.ts";
 import { canSeeEconomics, canUseLine, hasPermission, normalizeRole } from "../../supabase/functions/_shared/accessControl.ts";
+import {ExecutionHistory} from "./ExecutionHistory";
+import { QuoteScopeSummary } from "./QuoteScopeSummary";
 import { QuoteBudgetPlanner } from "./QuoteBudgetPlanner";
 import { ClientSheet } from "./ServiceClients";
 import { LudicaQuoteQuantities } from "./LudicaQuoteQuantities";
 import { adjustQuoteHours, durationFromText } from "../lib/activityDuration";
-import { formatPersonnelDuration, newBudgetRow, type QuoteBudget, type budgetHistory } from "../services/quoteBudget";
+import { travelEstimate, formatPersonnelDuration, newBudgetRow, type QuoteBudget, type budgetHistory } from "../services/quoteBudget";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
 import { TransportEstimate } from "./TransportEstimate";
 import type { ProposalEditorTarget, ProposalGenerationFeedback } from "../types/proposal";
@@ -144,6 +147,7 @@ interface CotizadorTriPanelProps {
   matchedDinamica: DinamicaRagItem;
   buildDocumentInput: (orientation?: "portrait" | "landscape") => DualDocumentCompilerInput;
   proposalDraft: StructuredProposalDraft;
+  serviceScope:ReturnType<typeof import("../services/quoteScope").quoteScope>;
   quoteBudget: QuoteBudget | null;
   budgetCategories: string[];
   budgetExamples: ReturnType<typeof budgetHistory>;
@@ -153,6 +157,7 @@ interface CotizadorTriPanelProps {
   catalogPhotos?: { count: number; loading: boolean; add: () => void };
   budgetFlow: boolean;
   budgetConfirmed: boolean;
+  needsBudgetLink?: boolean;
   quoteArchived: boolean;
   budgetLocked: boolean;
   onChangeBudget: (budget: QuoteBudget) => void;
@@ -245,7 +250,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   buildDocumentInput,
   proposalDraft,
   dailyHistory,
-  quoteBudget, budgetCategories, budgetExamples, budgetFlow, budgetConfirmed, quoteArchived, budgetLocked, onChangeBudget, onNewQuote, catalogPhotos, quoteVersions,
+  serviceScope, quoteBudget, budgetCategories, budgetExamples, budgetFlow, budgetConfirmed, needsBudgetLink, quoteArchived, budgetLocked, onChangeBudget, onNewQuote, catalogPhotos, quoteVersions,
   onUpdateProposal, onSaveManualTechnicalQuote, ludicaQuantities,
   generationOptions,
   onChangeGenerationOptions,
@@ -729,15 +734,12 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
 
     // Adaptar espacio si no está bloqueado manualmente por el usuario en el menú
     if (!paramLocked.espacio) {
-      if (lower.includes("auditorio")) setEspacio("AUDITORIO");
-      else if (lower.includes("cancha")) setEspacio("CANCHA");
-      else if (lower.includes("cerrado") || lower.includes("salón") || lower.includes("sala")) setEspacio("CERRADO");
-      else if (lower.includes("abierto") || lower.includes("aire libre") || lower.includes("patio") || lower.includes("campo")) setEspacio("ABIERTO");
-      else if (lower.includes("mixto")) setEspacio("MIXTO");
+      const detected = requestedSpace(text);
+      if (detected) setEspacio(detected);
     }
   };
 
-  const generationBlocked = !budgetConfirmed || quoteArchived || isRunningPipeline;
+  const generationBlocked = quoteArchived || isRunningPipeline || !hasPermission(normalizedRole,"generate");
   const exportBlocked = !budgetConfirmed && !quoteArchived;
   const submitGeneration = (options: ProposalGenerationOptions) => {
     if (generationBlocked) return;
@@ -830,7 +832,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             {dailyHistory}
             {catalogPhotos && <button type="button" className="action-btn-outline" disabled={catalogPhotos.loading || isRunningPipeline}
               onClick={catalogPhotos.add}>{catalogPhotos.loading ? "Cargando fotos…" : "Añadir fotos del catálogo (" + catalogPhotos.count + ")"}</button>}
-            <button type="button" className="action-btn-outline" disabled={exportBlocked} onClick={handleViewDocument}>
+            <button type="button" className="action-btn-outline" onClick={handleViewDocument}>
               Ver propuesta <span aria-hidden="true">↓</span>
             </button>
           </div>
@@ -894,6 +896,13 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
           setEmpresaNit(company.nit);
           setContactoEmail(company.email);
         }} />
+      {budgetFlow&&!canSeeFinancials&&!quoteArchived&&<ExecutionHistory key={[tipoActividad,tematicaSst,canal,aforoPersonas,duracionHoras,consecutivoActual].join("|")}
+        technical={tipoActividad!=="LUDICA"} topic={tematicaSst} participants={aforoPersonas} minutes={Math.round(duracionHoras*60)} code={consecutivoActual}
+        channel={canal} operating={0} useIdea={title=>{
+          const message=[generationOptions.instructions?.trim(),"Inspirarse en «"+title+"» y adaptar la experiencia al grupo."].filter(Boolean).join("\n");
+          if(message.length>FIELD_LIMITS.instructions){window.alert("Acorta las instrucciones para incluir esta experiencia.");return;}
+          onChangeGenerationOptions({...generationOptions,instructions:message});
+        }}/>}
       {ludicaQuantities && <LudicaQuoteQuantities {...ludicaQuantities} />}
       {budgetFlow && <section id="ubicacion-cotizacion" tabIndex={-1} className="quote-location-panel" aria-labelledby="quote-location-title">
         <header className="quote-budget-header">
@@ -916,24 +925,39 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
         )}
       </section>}
       {!budgetConfirmed && !quoteArchived && <p className="quote-budget-gate" role="status">
-        {canSeeFinancials ? "Confirma el presupuesto para habilitar la generación y exportación de la cotización."
-          : "Operaciones o Dirección debe confirmar el presupuesto y generar la cotización."}
+        Puedes generar y editar el borrador ahora. El presupuesto se confirma antes de exportar o enviar.
       </p>}
-      {budgetFlow && canSeeFinancials && <QuoteBudgetPlanner
-        key={JSON.stringify([consecutivoActual, tematicaSst, tipoActividad, aforoPersonas, espacio, duracionHoras, canal])}
-        plan={quoteBudget} channel={canal} categories={budgetCategories} readOnly={budgetLocked} onChange={onChangeBudget} durationHours={duracionHoras}
+      {needsBudgetLink && canSeeFinancials && proposalDraft.methodology.trim() && (
+        <div className="quote-budget-gate">
+          <span>Revisa que las actividades coincidan con los recursos confirmados.</span>{" "}
+          <button type="button" className="action-btn-outline" disabled={generationBlocked}
+            onClick={()=>void onSaveManualTechnicalQuote()}>Vincular presupuesto y conservar documento</button>
+        </div>
+      )}
+      {budgetFlow && canSeeFinancials && <QuoteBudgetPlanner topic={tematicaSst} participants={aforoPersonas} code={consecutivoActual} company={empresaNombre} technical={tipoActividad!=="LUDICA"}
+        key={JSON.stringify([consecutivoActual, tematicaSst, tipoActividad, aforoPersonas, duracionHoras, canal])} space={espacio}
+        provider={canal==="ARL_SURA" ? nombreArl.trim() : ""} plan={quoteBudget} channel={canal} categories={budgetCategories} readOnly={budgetLocked} onChange={onChangeBudget} durationHours={duracionHoras}
         historyCount={budgetExamples.length}
         brief={generationOptions.instructions ?? ""}
-        onBriefChange={instructions => onChangeGenerationOptions({ ...generationOptions, instructions })}
+        onBriefChange={instructions => {
+          onChangeGenerationOptions({ ...generationOptions, instructions });
+          const detected = requestedSpace(instructions);
+          if (!paramLocked.espacio && detected && detected !== espacio) setEspacio(detected);
+        }}
         getMarketReferences={() => getBudgetMarketReferences(tipoActividad, tematicaSst)}
-        suggestOptions={(clientAmount, fitOnly, marketReferences) => suggestBudgetOptions({
+        suggestOptions={(clientAmount, fitOnly, marketReferences, evidence,rate) => suggestBudgetOptions({
+          evidence,
+          experience: quoteBudget?.experience,
+          resources: serviceScope.resources,
           experienceIds: generationOptions.experienceIds,
           topic: tematicaSst, participants: aforoPersonas, hours: duracionHoras, space: espacio,
           line: tipoActividad, channel: canal, clientAmount, examples: budgetExamples, instructions: generationOptions.instructions, fitOnly, marketReferences,
           transportCost: quoteBudget ? financialBreakdown.costoTransporte : 0,
-          personnelHourlyRate: quoteBudget?.personnelHourlyRate ?? null,
+          travel: travelEstimate(quoteBudget, canal==="ARL_SURA" ? nombreArl.trim() : ""),
+          personnelHourlyRate: rate??quoteBudget?.personnelHourlyRate??null,
         })}
-        suggestIdeas={(clientAmount, marketReferences) => suggestQuoteIdeas({
+        suggestIdeas={(clientAmount, marketReferences,evidence) => suggestQuoteIdeas({
+          evidence,
           experienceIds: generationOptions.experienceIds,
           topic: tematicaSst, participants: aforoPersonas, space: espacio, hours: duracionHoras,
           line: tipoActividad, instructions: generationOptions.instructions, clientAmount, marketReferences,
@@ -1165,7 +1189,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             {/* 3. LÍNEA DE SERVICIO (LISTA DESPLEGABLE LIMPIA, SIN TARJETAS DUPLICADAS) */}
             <div className="field-group">
               <div className="field-label">
-                <span>3. Línea de servicio</span>
+                <span>3. ¿Quién recibe la cotización aceptada?</span>
                 <span className="mono-code text-muted" style={{ fontSize: 10.5 }}>
                   {canUseMixta ? "LÍNEAS A + B HABILITADAS" : canUseLudica ? "EXCLUSIVO LÍNEA A" : "EXCLUSIVO LÍNEA B"}
                 </span>
@@ -1173,7 +1197,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               
               <select
                 className="input-clean"
-                value={tipoActividad}
+                aria-label="Línea de destino" value={tipoActividad}
                 onChange={(e) => {
                   const next = e.target.value as TipoActividad;
                   setTipoActividad(next);
@@ -1185,9 +1209,9 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 }}
                 style={{ fontWeight: 600, width: "100%" }}
               >
-                <option value="LUDICA" disabled={!canUseLudica}>Línea A: Lúdica Vivencial (Dinámicas y Talleres)</option>
+                <option value="LUDICA" disabled={!canUseLudica}>Línea A · Lúdica y agenda</option>
                 <option value="NO_LUDICA" disabled={!canUseTecnica}>Línea B: Consultoría técnica</option>
-                <option value="MIXTA" disabled={!canUseMixta}>Intervención Mixta (Lúdica + Técnica)</option>
+                <option value="MIXTA" disabled={!canUseMixta}>Mixta · Recibe Técnica y coordina con Lúdica</option>
               </select>
             </div>
 
@@ -2104,13 +2128,18 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 ? "Google Gemini redactando propuesta..."
                 : "Estructurar Propuesta & Metodología con Gemini (Paso 2)"}</span>
             </button>
+            {!budgetConfirmed && !quoteArchived && (
+              <small style={{ display: "block", marginTop: 6, color: "var(--ink-secondary)" }}>
+                Puedes completar el presupuesto después.{" "}
+                <a href="#presupuesto-cotizacion">Ir al presupuesto</a>
+              </small>
+            )}
 
             {generationNotice}
             <div className="mobile-panel-dock">
               <button
                 type="button"
                 className="action-btn-primary mobile-dock-btn"
-                disabled={exportBlocked}
                 onClick={() => setMobileCol(2)}
               >
                 <span>Continuar a Metodología con Gemini (Paso 2)</span>
@@ -2139,6 +2168,10 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
 
           <div className="panel-body">
             {/* SELECTOR VISUAL DE ENFOQUE (UN SOLO CLIC, SIN ADIVINANZAS) */}
+            {budgetFlow&&<QuoteScopeSummary scope={serviceScope} plan={canSeeFinancials?quoteBudget:null} participants={aforoPersonas}
+              minutes={Math.round(duracionHoras*60)} confirmed={budgetConfirmed} showBudget={canSeeFinancials}
+              editable={!quoteArchived&&!isRunningPipeline&&hasPermission(normalizedRole,"generate")}
+              draft={proposalDraft} change={patch=>{onUpdateProposal(patch);setEditingAll(true);}} navigate={goToQuoteSection}/>}
             <div className="proposal-mode-switch" aria-label="Forma de trabajar la propuesta">
               <button type="button" aria-pressed={!editingAll} onClick={() => setEditingAll(false)}>Generar con IA</button>
               <button type="button" aria-pressed={editingAll} onClick={() => setEditingAll(true)}>Editar todo</button>
@@ -2159,7 +2192,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             {editingAll ? (
               <>
                 <ProposalEditor draft={proposalDraft} onChange={onUpdateProposal} />
-                {tipoActividad === "NO_LUDICA" && canSeeFinancials && !quoteArchived && (
+                {tipoActividad === "NO_LUDICA" && budgetConfirmed && !needsBudgetLink && canSeeFinancials && !quoteArchived && (
                   <button type="button" className="action-btn-primary" disabled={generationBlocked}
                     onClick={() => void onSaveManualTechnicalQuote()}>Guardar propuesta técnica</button>
                 )}
@@ -2381,10 +2414,16 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       disabled={generationBlocked}
                     >
                       <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.3}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                      <span>{isRunningPipeline ? "Generando…" : "Generar con Gemini"}</span>
+                      <span>{isRunningPipeline ? "Generando…" : !budgetConfirmed ? "Generar borrador con Gemini" : "Generar con Gemini"}</span>
                     </button>
                   </div>
                 </div>
+                {!budgetConfirmed && !quoteArchived && (
+                  <small style={{ display: "block", marginTop: 6, color: "var(--ink-secondary)" }}>
+                    El borrador se puede modificar antes de confirmar los costos.{" "}
+                    <a href="#presupuesto-cotizacion">Ir al presupuesto</a>
+                  </small>
+                )}
               </div>
 
               {generationNotice}
@@ -2448,7 +2487,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               style={{ width: "100%", fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
               onClick={handleViewDocument}
             >
-              <span>Ver Documento Oficial (Paso 3)</span>
+              <span>{exportBlocked?"Ver y editar borrador":"Ver Documento Oficial (Paso 3)"}</span>
               <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
             </button>
           </div>
@@ -2670,8 +2709,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     catalogPhotos:generationOptions.sourceMode==="catalogo_existente"?catalogoDinamicas.find(row=>
                       row.id===(generationOptions.baseDinamicaId||matchedDinamica.id)&&canUseLine(normalizedRole,row.linea))?.fotos_referencia_urls:undefined,
                     minutes:Math.round(duracionHoras*60),space:espacio,
-                    resources:budgetRows.filter(r=>r.kind==="material"&&r.quantity!=null).map(r=>r.quantity+" × "+r.description)},
-                  blocked:exportBlocked||proposalBlocked||isRunningPipeline,
+                    resources:serviceScope.lines},
+                  blocked:proposalBlocked||isRunningPipeline,exportBlocked,
                   readOnly:quoteArchived||isRunningPipeline||!hasPermission(normalizedRole,"generate"),
                 }:undefined} />
             )}

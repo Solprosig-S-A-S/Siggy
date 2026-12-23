@@ -1,31 +1,23 @@
 import { errorMessage } from "../lib/errors";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { getRuntimeConfig, getSupabaseClient, isLiveSupabaseConfigured, saveRuntimeConfig } from "../lib/supabase";
-import { AuthenticatedIdentity } from "../services/authService";
 import { emailError } from "../../supabase/functions/_shared/inputConstraints.ts";
-import { canSeeEconomics, hasPermission, ROLE_LABELS } from "../../supabase/functions/_shared/accessControl.ts";
 import { AccessRequestForm } from "./AccessRequestForm";
 
 interface Props {
-  identity?: AuthenticatedIdentity | null;
   onAuthenticated?: () => Promise<void>;
   onSignOut: () => Promise<void>;
-  onClose?: () => void;
   error?: string;
   onRetry?: () => void;
-  onOpenTutorial?: () => void;
 }
 
 type AuthTabMode = "login" | "request" | "connection";
 
 export const AuthGateModal: React.FC<Props> = ({
-  identity,
   onAuthenticated,
   onSignOut,
-  onClose,
   error: externalError,
   onRetry,
-  onOpenTutorial,
 }) => {
   const configured = isLiveSupabaseConfigured();
   const runtimeCfg = getRuntimeConfig();
@@ -41,21 +33,6 @@ export const AuthGateModal: React.FC<Props> = ({
 
   const [projectUrl, setProjectUrl] = useState(runtimeCfg.supabaseUrl || "");
   const [publicKey, setPublicKey] = useState(runtimeCfg.supabaseAnonKey || "");
-
-  // Password change inside "Mi cuenta"
-  const [changingPassword, setChangingPassword] = useState(false);
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmNewPassword, setConfirmNewPassword] = useState("");
-  const [showNewPassword, setShowNewPassword] = useState(false);
-
-  useEffect(() => {
-    if (!onClose) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
 
   const login = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -129,195 +106,6 @@ export const AuthGateModal: React.FC<Props> = ({
       setMessage(error instanceof Error ? errorMessage(error) : "No se pudo configurar la conexión.");
     }
   };
-
-  const handleUpdateAccountPassword = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setFailure(false);
-    setMessage("");
-    if (newPassword.length < 8) {
-      setFailure(true);
-      setMessage("La nueva contraseña debe tener al menos 8 caracteres.");
-      return;
-    }
-    if (newPassword !== confirmNewPassword) {
-      setFailure(true);
-      setMessage("La confirmación de la contraseña no coincide.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const client = getSupabaseClient();
-      if (!client) throw new Error("No hay conexión activa con Supabase Auth.");
-      const { error } = await client.auth.updateUser({ password: newPassword });
-      if (error) throw new Error("No se pudo actualizar la contraseña. Vuelve a iniciar sesión e inténtalo de nuevo.");
-      setNewPassword("");
-      setConfirmNewPassword("");
-      setChangingPassword(false);
-      setFailure(false);
-      setMessage("Contraseña actualizada correctamente.");
-    } catch (error) {
-      setFailure(true);
-      setMessage(errorMessage(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (identity) {
-    const capabilities = [
-      { label: "Generación y edición de propuestas", allowed: hasPermission(identity.role, "generate") },
-      { label: "Costos y propuesta económica", allowed: canSeeEconomics(identity.role, "LUDICA_VIVENCIAL") || canSeeEconomics(identity.role, "TECNICA_HIGIENE") },
-      { label: "Despacho comercial y verificación PILA", allowed: hasPermission(identity.role, "verify_pila") },
-      { label: "Logística y cierre de auditoría ARL", allowed: hasPermission(identity.role, "audit") },
-      { label: "Catálogo, IA y administración de usuarios", allowed: hasPermission(identity.role, "manage_users") },
-    ];
-
-    const accountCard = (
-      <section className="auth-access-card auth-account-card" aria-label="Mi cuenta" onClick={e => e.stopPropagation()}>
-        <header className="auth-account-header">
-          <div>
-            <div className="auth-brand">
-              <span className="auth-brand-badge"><img className="solprosig-brand-image" src="/solprosig-logo.svg" alt="SOLPROSIG" width="28" height="28" /></span>
-              <span>SOLPROSIG · SESIÓN VERIFICADA</span>
-            </div>
-            <h1>{identity.displayName}</h1>
-          </div>
-          <span className="auth-role-pill">{ROLE_LABELS[identity.role]}</span>
-        </header>
-
-        <dl className="auth-account-dl">
-          <div>
-            <dt>Correo autenticado</dt>
-            <dd>{identity.email}</dd>
-          </div>
-          <div>
-            <dt>Perfil operativo</dt>
-            <dd>{ROLE_LABELS[identity.role]}</dd>
-          </div>
-          <div>
-            <dt>Alcance de datos</dt>
-            <dd>Aislado por cuenta ({identity.id.slice(0, 8)}…)</dd>
-          </div>
-          {identity.facilitatorId && (
-            <div>
-              <dt>Ficha de facilitador</dt>
-              <dd>Vinculada ({identity.facilitatorId.slice(0, 8)}…)</dd>
-            </div>
-          )}
-        </dl>
-
-        {onOpenTutorial && <section className="auth-permissions-box" aria-label="Tutorial">
-          <h2>Tutorial</h2>
-          <p>Consulta el paso a paso de tu perfil en SIGGY.</p>
-          <button type="button" className="action-btn-primary" onClick={onOpenTutorial}>Abrir tutorial</button>
-        </section>}
-
-        <div className="auth-permissions-box">
-          <h2>Permisos activos en este perfil</h2>
-          <ul className="auth-permissions-list">
-            {capabilities.map(item => (
-              <li key={item.label} data-allowed={item.allowed}>
-                <span className="auth-perm-indicator" aria-hidden="true">
-                  {item.allowed ? "Autorizado" : "Restringido"}
-                </span>
-                <span>{item.label}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <p className="auth-help">
-          Tus permisos se verifican en el servidor en cada acción.
-        </p>
-
-        {changingPassword ? (
-          <form className="auth-inline-password-form" onSubmit={handleUpdateAccountPassword}>
-            <h3>Actualizar contraseña personal</h3>
-            <div className="auth-field-block">
-              <label htmlFor="account-new-password">Nueva contraseña (mínimo 8 caracteres)</label>
-              <div className="auth-password-field">
-                <input
-                  id="account-new-password"
-                  type={showNewPassword ? "text" : "password"}
-                  required
-                  minLength={8}
-                  autoComplete="new-password"
-                  value={newPassword}
-                  onChange={e => setNewPassword(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="auth-password-toggle"
-                  onClick={() => setShowNewPassword(prev => !prev)}
-                >
-                  {showNewPassword ? "Ocultar" : "Mostrar"}
-                </button>
-              </div>
-            </div>
-            <div className="auth-field-block">
-              <label htmlFor="account-confirm-password">Confirmar nueva contraseña</label>
-              <input
-                id="account-confirm-password"
-                type={showNewPassword ? "text" : "password"}
-                required
-                minLength={8}
-                autoComplete="new-password"
-                value={confirmNewPassword}
-                onChange={e => setConfirmNewPassword(e.target.value)}
-              />
-            </div>
-            <div className="auth-actions">
-              <button type="submit" className="action-btn-primary" disabled={busy}>
-                {busy ? "Guardando…" : "Guardar nueva contraseña"}
-              </button>
-              <button
-                type="button"
-                className="action-btn-outline"
-                disabled={busy}
-                onClick={() => {
-                  setChangingPassword(false);
-                  setNewPassword("");
-                  setConfirmNewPassword("");
-                }}
-              >
-                Cancelar
-              </button>
-            </div>
-          </form>
-        ) : null}
-
-        {(externalError || message) && (
-          <p className={externalError || failure ? "auth-message is-error" : "auth-message"} role="alert">
-            {externalError || message}
-          </p>
-        )}
-
-        <div className="auth-actions">
-          {!changingPassword && (
-            <button type="button" className="action-btn-outline" onClick={() => setChangingPassword(true)}>
-              Cambiar contraseña
-            </button>
-          )}
-          <button className="action-btn-outline" type="button" onClick={onSignOut}>
-            Cerrar sesión
-          </button>
-          {onClose && (
-            <button className="action-btn-primary" type="button" onClick={onClose}>
-              Volver al trabajo
-            </button>
-          )}
-        </div>
-      </section>
-    );
-
-    return onClose ? (
-      <div className="auth-modal-backdrop" role="dialog" aria-modal="true" aria-label="Mi cuenta" onClick={onClose}>
-        {accountCard}
-      </div>
-    ) : (
-      accountCard
-    );
-  }
 
   return (
     <div className="auth-minimal-stage">

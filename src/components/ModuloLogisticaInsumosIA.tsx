@@ -9,12 +9,24 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import {
-  LogisticaInsumosAiService,
+  LogisticaInsumosAiService, hasLogisticsProgress,
   PlanLogisticoOrden,
   ItemInsumoComprar,
   ItemLogisticaLlevar,
 } from "../services/logisticaInsumosAiService";
 import { CotizacionGuardadaRecord } from "../types/enterprise";
+
+import {quotationDurationHours} from "../../supabase/functions/_shared/quotationBudgetGate.ts";
+import {readQuoteBudget,readRequestedQuoteRows,formatPersonnelDuration} from "../services/quoteBudget";
+import {StockComparison,checkStock,quoteMaterials,limitPurchases,stockSnapshot} from "./StockComparison";
+import {quoteScope} from "../services/quoteScope";
+
+function supplies(cot:CotizacionGuardadaRecord){
+  const matrix=readQuoteBudget(cot.propuesta_economica_payload?.matriz_presupuesto);
+  const requested=readRequestedQuoteRows(cot.propuesta_tecnica_payload?.cantidades_ludica);
+  return quoteScope(matrix,requested,0).resources.filter(row=>row.kind==="material")
+    .map(row=>({nombre_insumo:row.description,cantidad:row.quantity??undefined}));
+}
 
 interface ModuloLogisticaInsumosIAProps {
   consecutivoSeleccionado?: string;
@@ -35,6 +47,9 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
     consecutivoSeleccionado || cotizaciones[0]?.codigo_consecutivo || ""
   );
   const [plan, setPlan] = useState<PlanLogisticoOrden | null>(null);
+  const [preview,setPreview]=useState<PlanLogisticoOrden|null>(null);
+  const request=React.useRef(0);
+  const stockStamp=React.useRef("");
   const [cargando, setCargando] = useState<boolean>(false);
   const [generandoIA, setGenerandoIA] = useState<boolean>(false);
   const [tabActiva, setTabActiva] = useState<"comprar" | "llevar" | "checklist">("comprar");
@@ -61,19 +76,46 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
   }, [cotizaciones, consecutivoActual]);
 
   const cargarPlan = async (codigo: string) => {
+    const seq=++request.current;
+    setPlan(null);setPreview(null);setMensajeBanner(null);setShowModalPrompt(false);setPromptPersonalizado("");setShowModalAgregar(false);
     if (!codigo) {
       setPlan(null);
       return;
     }
     setCargando(true);
     try {
-      await LogisticaInsumosAiService.purgarPlanesDemo(cotizaciones.map((c) => c.codigo_consecutivo));
-      const planCargado = await LogisticaInsumosAiService.obtenerPlanLogistico(codigo);
-      setPlan(planCargado || null);
-    } finally {
-      setCargando(false);
+      const loaded=await LogisticaInsumosAiService.obtenerPlanLogistico(codigo);
+      if(request.current===seq)setPlan(loaded);
+    }catch(e){
+      if(request.current===seq)showError(e);
+    }finally{
+      if(request.current===seq)setCargando(false);
     }
   };
+  function showError(e:unknown){
+    setMensajeBanner({tipo:"error",texto:e instanceof Error?e.message:"No se confirmó la operación."});
+  }
+  async function savePreview(){
+    if(!preview||preview.consecutivoCotizacion!==consecutivoActual||cargando)return;
+    if(plan&&hasLogisticsProgress(plan))return;
+    if(plan&&!window.confirm("¿Reemplazar el borrador logístico actual por esta sugerencia?"))return;
+    setCargando(true);
+    const seq=request.current;
+    try{
+      if(!cotizacionActual)throw Error("Selecciona una cotización.");
+      if(!stockStamp.current&&quoteMaterials(cotizacionActual).length)throw Error("Se añadieron materiales. Genera otra sugerencia.");
+      if(stockStamp.current){
+        const current=await checkStock(cotizacionActual);
+        if(stockSnapshot(current)!==stockStamp.current)throw Error("La lista o las existencias cambiaron. Actualiza y genera otra sugerencia.");
+      }
+      if(seq!==request.current)return;
+      await LogisticaInsumosAiService.guardarPlan(preview,plan?.actualizadoEn??null);
+      if(seq===request.current){
+        setPlan(preview);setPreview(null);setMensajeBanner({tipo:"exito",texto:"Borrador logístico guardado."});
+      }
+    }catch(e){if(seq===request.current)showError(e);}
+    finally{if(seq===request.current)setCargando(false);}
+  }
 
   useEffect(() => {
     if (consecutivoSeleccionado && consecutivoSeleccionado !== consecutivoActual) {
@@ -93,13 +135,13 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
 
   const handleIniciarPlanVacio = async () => {
     const codigo = consecutivoActual || cotizacionActual?.codigo_consecutivo;
-    if (!codigo) return;
+    if (!codigo||!cotizacionActual) return;
     const planVacio = await LogisticaInsumosAiService.crearPlanVacio({
       consecutivoCotizacion: codigo,
       empresaNombre: cotizacionActual?.empresa_nombre || "Sin empresa asignada",
       tematicaSst: cotizacionActual?.tematica || "Por definir",
-      aforoPersonas: cotizacionActual?.aforo || 1,
-      duracionHoras: cotizacionActual?.duracion_horas || 1,
+      aforoPersonas: cotizacionActual.aforo,
+      duracionHoras: quotationDurationHours(cotizacionActual.duracion_horas,cotizacionActual.propuesta_tecnica_payload)??0,
       facilitadorNombre: cotizacionActual?.facilitador_nombre || "Sin asignar",
       lugarDireccion: cotizacionActual?.activity_location?.label || cotizacionActual?.municipio_destino || "Por definir",
     });
@@ -110,6 +152,8 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
     cot: CotizacionGuardadaRecord,
     conInstrucciones: boolean = false
   ) => {
+    if(generandoIA||cargando)return;
+    const seq=request.current;
     if (!cot.empresa_nombre?.trim()) {
       setMensajeBanner({
         tipo: "error",
@@ -120,12 +164,15 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
     setGenerandoIA(true);
     setMensajeBanner({ tipo: "info", texto: "Google Gemini está estructurando el plan logístico para esta cotización..." });
     try {
+      const stock=quoteMaterials(cot).length?await checkStock(cot):null;
       const nuevoPlan = await LogisticaInsumosAiService.generarPlanLogisticoParaCotizacion({
         consecutivoCotizacion: cot.codigo_consecutivo,
         empresaNombre: cot.empresa_nombre.trim(),
         tematicaSst: cot.tematica || "Intervención SST",
-        aforoPersonas: cot.aforo || 1,
-        duracionHoras: cot.duracion_horas || 1,
+        aforoPersonas: cot.aforo,
+        duracionHoras: quotationDurationHours(cot.duracion_horas,cot.propuesta_tecnica_payload)??0,
+        insumosPropuesta:supplies(cot),
+        stock:stock?.items.flatMap(s=>s.gap===null?[]:[{nombre:s.name,unidad:s.unit,faltante:s.gap}]),
         facilitadorNombre: cot.facilitador_nombre?.trim() || "Sin asignar",
         lugarDireccion: cot.activity_location?.label || cot.municipio_destino || "Por definir",
         canal: cot.canal || "ARL_SURA",
@@ -134,14 +181,17 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
         cantidadEquiposTech: cot.cantidad_equipos_tech,
         customInstructions: conInstrucciones ? promptPersonalizado : undefined,
       });
-      setPlan(nuevoPlan);
+      if(seq!==request.current)return;
+      stockStamp.current=stock?stockSnapshot(stock):"";
+      setPreview(stock?limitPurchases(nuevoPlan,stock):nuevoPlan);
       setShowModalPrompt(false);
       setPromptPersonalizado("");
       setMensajeBanner({
-        tipo: "exito",
-        texto: "Plan logístico generado con Google Gemini AI.",
+        tipo: "info",
+        texto: "Revisa la sugerencia. El plan guardado sigue intacto.",
       });
     } catch (err: any) {
+      if(seq!==request.current)return;
       setMensajeBanner({
         tipo: "error",
         texto: `Error al generar plan: ${err.message || "Error inesperado"}`,
@@ -319,7 +369,7 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
           {cotizaciones.length > 0 && (
             <select
               className="input-clean"
-              value={consecutivoActual}
+              disabled={generandoIA||cargando} value={consecutivoActual}
               onChange={(e) => {
                 setConsecutivoActual(e.target.value);
                 if (onSeleccionarCotizacion) onSeleccionarCotizacion(e.target.value);
@@ -339,7 +389,7 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
               type="button"
               className="action-btn-primary"
               onClick={() => setShowModalPrompt(true)}
-              disabled={generandoIA || !cotizacionActual.empresa_nombre?.trim()}
+              disabled={generandoIA || cargando || !cotizacionActual.empresa_nombre?.trim()}
               title={!cotizacionActual.empresa_nombre?.trim() ? "Asigna el nombre de la empresa en la cotización antes de generar con IA" : undefined}
             >
               {generandoIA ? "Sintetizando IA..." : "Generar Plan con IA"}
@@ -422,6 +472,20 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
           </div>
         )}
 
+        {cotizacionActual&&quoteMaterials(cotizacionActual).length>0&&<StockComparison key={cotizacionActual.codigo_consecutivo}
+          quote={cotizacionActual} disabled={generandoIA||cargando} onChange={()=>setPreview(null)}/>}
+        {preview&&<section className="surface-card" style={{padding:16,marginBlock:12}}>
+          <h3>Sugerencia sin guardar · {formatPersonnelDuration(Math.round(preview.duracionHoras*60))} · {preview.aforoPersonas} personas</h3>
+          <p>{preview.resumenEjecutivoIA}</p>
+          <strong>Compras estimadas · $ {preview.presupuestoTotalCompras.toLocaleString("es-CO")} COP</strong>
+          <ul>{preview.itemsComprar.map(i=><li key={i.id}>{i.cantidad} {i.unidad} · {i.nombre} · $ {i.costoTotalEstimado.toLocaleString("es-CO")}</li>)}</ul>
+          <strong>Para llevar</strong>
+          <ul>{preview.itemsLlevar.map(i=><li key={i.id}>{i.cantidad} × {i.nombre}</li>)}</ul>
+          <details><summary>Tareas de campo</summary><ol>{preview.checklistOperativo.map(i=><li key={i.id}>{i.tarea}</li>)}</ol></details>
+          {plan&&hasLogisticsProgress(plan)?<p>El plan ya tiene avances. Puedes consultar las sugerencias y añadir elementos manualmente.</p>:
+            <button type="button" disabled={cargando||generandoIA} className="action-btn-primary" onClick={savePreview}>{plan?"Reemplazar borrador":"Guardar como borrador"}</button>}
+          <button type="button" disabled={cargando} className="action-btn-outline" onClick={()=>{setPreview(null);setMensajeBanner(null);}}>Descartar sugerencia</button>
+        </section>}
         {/* DETALLE PRINCIPAL */}
         {cargando ? (
           <div style={{ textAlign: "center", padding: "48px 20px", color: "var(--ink-muted)" }}>
@@ -453,7 +517,7 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
                 <button
                   type="button"
                   className="action-btn-outline"
-                  onClick={handleIniciarPlanVacio}
+                  disabled={generandoIA||!!preview} onClick={()=>void handleIniciarPlanVacio().catch(showError)}
                 >
                   + Iniciar Plan en Blanco (Manual)
                 </button>
@@ -619,7 +683,7 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
                             <input
                               type="checkbox"
                               checked={item.comprado}
-                              onChange={() => handleToggleComprado(item.id)}
+                              onChange={() => handleToggleComprado(item.id).catch(showError)}
                               style={{ cursor: "pointer", width: 16, height: 16, accentColor: "var(--area-color)" }}
                             />
                           </td>
@@ -724,7 +788,7 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
                               <button
                                 type="button"
                                 className={item.verificadoSalida ? "action-btn-primary" : "action-btn-outline"}
-                                onClick={() => handleToggleLlevarSalida(item.id, item.verificadoSalida)}
+                                onClick={() => handleToggleLlevarSalida(item.id, item.verificadoSalida).catch(showError)}
                                 style={{ fontSize: 11, padding: "4px 10px" }}
                               >
                                 {item.verificadoSalida ? "Salida Verificada" : "Marcar Salida"}
@@ -732,7 +796,7 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
                               <button
                                 type="button"
                                 className={item.verificadoRetorno ? "action-btn-primary" : "action-btn-outline"}
-                                onClick={() => handleToggleLlevarRetorno(item.id, item.verificadoRetorno)}
+                                onClick={() => handleToggleLlevarRetorno(item.id, item.verificadoRetorno).catch(showError)}
                                 style={{ fontSize: 11, padding: "4px 10px" }}
                               >
                                 {item.verificadoRetorno ? "Retornado a Bodega" : "Marcar Retorno"}
@@ -781,7 +845,7 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
                             <input
                               type="checkbox"
                               checked={paso.completado}
-                              onChange={() => handleToggleChecklist(paso.id)}
+                              onChange={() => handleToggleChecklist(paso.id).catch(showError)}
                               style={{ marginTop: 2, width: 15, height: 15, accentColor: "var(--area-color)" }}
                             />
                             <div style={{ flex: 1 }}>
@@ -818,7 +882,7 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
             <h3 style={{ margin: "0 0 14px 0", fontSize: 16, color: "var(--ink-primary)" }}>
               Añadir Ítem Manual ({tipoAgregar === "COMPRAR" ? "Compra" : "Empaque Bodega"})
             </h3>
-            <form onSubmit={handleGuardarManual} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <form onSubmit={e=>void handleGuardarManual(e).catch(showError)} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <div className="field-group">
                 <label className="field-label">Nombre del Ítem</label>
                 <input
@@ -916,10 +980,10 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
         <div className="modal-backdrop-clean" onClick={() => setShowModalPrompt(false)}>
           <div className="modal-surface-clean" onClick={(e) => e.stopPropagation()}>
             <h3 style={{ margin: "0 0 8px 0", fontSize: 16, color: "var(--ink-primary)" }}>
-              Regenerar Plan Logístico con Google Gemini
+              Preparar sugerencia logística
             </h3>
             <p style={{ color: "var(--ink-secondary)", fontSize: 12.5, margin: "0 0 14px 0" }}>
-              Indica cualquier condición especial del cliente, del auditorio o de la dinámica para que la IA adapte los consumibles y empaque.
+              Incluye las condiciones de la actividad sin nombres ni datos de contacto. Revisa la sugerencia antes de guardarla.
             </p>
 
             <textarea
@@ -942,7 +1006,7 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
               <button
                 type="button"
                 className="action-btn-primary"
-                onClick={() => cotizacionActual && ejecutarGeneracion(cotizacionActual, true)}
+                disabled={generandoIA} onClick={() => cotizacionActual && ejecutarGeneracion(cotizacionActual, true)}
               >
                 Ejecutar con Gemini
               </button>

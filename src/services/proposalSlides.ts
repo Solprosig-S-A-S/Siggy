@@ -35,7 +35,7 @@ export function presentationSlides(d:Draft,c:StudioContext):Slide[]{
     add(section,p.fase,p.objetivo_momento,[p.objetivo_momento,p.descripcion_vivencial].join("\n\n"));
     slides[slides.length-1].timing={from:p.minuto_inicio,to:p.minuto_fin,total:c.minutes};
   });
-  list("Preparación","Materiales previstos",c.resources??[]);
+  list("Preparación","Personal y materiales previstos",c.resources??[]);
   list("Preparación","Requerimientos de la empresa",d.requirements);
   if(d.legalReference.trim())add("Contexto","Marco de referencia",d.legalReference);
   for(const item of d.layout?.technical.customTexts??[]){

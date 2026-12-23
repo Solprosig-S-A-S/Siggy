@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { getSupabaseClient } from "../lib/supabase";
 import { setAccountScope } from "../lib/accountStorage";
 import { AuthenticatedIdentity, getCurrentSessionEmail, verifyCurrentIdentity } from "../services/authService";
+import { passwordComposition } from "../services/accountProfile";
 import { AuthGateModal } from "./AuthGateModal";
 import { ROLE_LABELS } from "../../supabase/functions/_shared/accessControl.ts";
 
@@ -189,7 +190,7 @@ export function AuthBoundary() {
 
   if (setup && (identity || sessionEmail)) {
     const hasMinLength = password.length >= 8;
-    const hasLettersAndDigits = /[A-Za-z]/.test(password) && /\d/.test(password);
+    const hasLettersAndDigits = passwordComposition(password);
     const matchesConfirmation = password.length > 0 && password === confirmation;
     const activeEmail = identity?.email || sessionEmail || "";
 
@@ -212,8 +213,8 @@ export function AuthBoundary() {
               <span>Mínimo 8 caracteres ({password.length}/8)</span>
             </li>
             <li data-ok={hasLettersAndDigits}>
-              <span>{hasLettersAndDigits ? "Recomendado" : "Sugerido"}</span>
-              <span>Combina letras y números para mayor seguridad</span>
+              <span>{hasLettersAndDigits ? "Cumple" : "Pendiente"}</span>
+              <span>Incluye mayúsculas, minúsculas y números</span>
             </li>
             <li data-ok={matchesConfirmation}>
               <span>{matchesConfirmation ? "Coincide" : "Pendiente"}</span>
@@ -227,6 +228,10 @@ export function AuthBoundary() {
               setError("");
               if (password.length < 8) {
                 setError("Utiliza al menos 8 caracteres.");
+                return;
+              }
+              if (!hasLettersAndDigits) {
+                setError("Incluye mayúsculas, minúsculas y números.");
                 return;
               }
               if (password !== confirmation) {
@@ -316,7 +321,7 @@ export function AuthBoundary() {
       </main>
     }>
       <SavedOptionsProvider key={identity.id + ":" + identity.role}>
-        <App identity={identity} onSignOut={logout} />
+        <App identity={identity} onSignOut={logout} onProfileName={name=>setIdentity(old=>old?.id===identity.id?{...old,displayName:name}:old)} />
       </SavedOptionsProvider>
     </React.Suspense>
   );

@@ -1,3 +1,4 @@
+import { activityRules } from "./activityConstraints";
 import { requestGemini } from "./geminiClient";
 import {experienceBrief} from "./experienceDesign";
 import { experienceGuidance } from "./experienceLibrary";
@@ -33,6 +34,7 @@ import {
   TipoLineaMisional,
   ZonaTransporte,
 } from "../types/enterprise";
+import {cleanAiText} from "./quoteAiContext";
 import { getLocalKnowledgeBase } from "./knowledgeIngestService";
 import { ProposalGenerationOptions } from "../types/proposal";
 import { generatedProposalSchema, normalizeProposalTimeline } from "./proposalStructure";
@@ -496,7 +498,7 @@ export async function runMultiAgentCognitivePipeline(params: {
             relevantDiffs
               .map(
                 (d, idx) =>
-                  `Ejemplo ${idx + 1} (${d.cambios_realizados_por}): Antes IA: "${d.salida_original_ia}" -> Corrección Líder: "${d.salida_corregida_humano}"`,
+                  `Ejemplo ${idx + 1} de corrección: "${d.salida_corregida_humano}"`,
               )
               .join("\n")
           : "";
@@ -509,7 +511,7 @@ export async function runMultiAgentCognitivePipeline(params: {
               .slice(0, 3)
               .map(
                 (k, idx) =>
-                  `[Ejemplo ${idx + 1} - ${k.nombreArchivo} (${k.tipo})]\nPatrón metodológico: ${k.resumenMetodologico}\nTexto base: ${k.textoClaveExtraido.slice(0, 500)}`,
+                  `[Ejemplo ${idx + 1}]\nPatrón metodológico: ${k.resumenMetodologico}`,
               )
               .join("\n---\n")
           : "";
@@ -553,8 +555,6 @@ Responde ÚNICAMENTE con un objeto JSON válido con esta estructura:
 }`;
 
       const userPrompt = `Diseña la propuesta técnica para:
-- Empresa Usuaria: ${params.empresaNombre} (NIT ${params.empresaNit})
-- Municipio: ${params.municipioZona}
 - Línea Misional: ${lineaMisional}
 - Temática SST: ${params.tematicaSst || "A definir por la IA según instrucciones"}
 - Aforo: ${params.aforoPersonas} personas
@@ -569,11 +569,14 @@ ${fewShotContext}${knowledgeContext}`;
 
       const editorial=params.tipoActividad==="NO_LUDICA"?"":proposalGuidance+
         " Salvo petición de brevedad, desarrolla la metodología en 350 a 550 palabras, con consignas precisas y un ejemplo de decisión por actividad.";
-      const { text: textOut, model } = await requestGeminiStructuredContent(systemPrompt+" "+editorial, userPrompt, params.onGenerationProgress);
+      const rules = activityRules(params.espacio, params.generationOptions?.instructions);
+      const { text: textOut, model } = await requestGeminiStructuredContent(cleanAiText(systemPrompt+" "+editorial+" "+rules.guidance,[params.empresaNombre,params.empresaNit]), cleanAiText(userPrompt,[params.empresaNombre,params.empresaNit]), params.onGenerationProgress);
       liveModel = model;
 
       if (textOut) {
         const parsed = generatedProposalSchema.parse(JSON.parse(textOut));
+        rules.requireValid(rules.accepts(parsed));
+        if (rules.specified) parsed.espacio_sugerido = rules.specified;
         aiGeneratedTitle = sanitizeMonetaryLeakageFromText(
           parsed.titulo_intervencion || aiGeneratedTitle,
         );
@@ -649,12 +652,6 @@ ${fewShotContext}${knowledgeContext}`;
 
   if (params.requireLiveAi && !usedLiveGemini) {
     throw new Error(`${generationIssue} Tu propuesta actual no fue reemplazada; puedes continuar en «Editar todo».`);
-  }
-
-  // Si hay correcciones humanas previas en `ai_training_diffs` y estamos en modo local,
-  // aplicamos la memoria cognitiva de la líder operativa automáticamente
-  if (!usedLiveGemini && relevantDiffs.length > 0) {
-    aiMethodologyNarrative = `${aiMethodologyNarrative} [Directriz Pedagógica Aprendida de ${relevantDiffs[0].cambios_realizados_por}: ${sanitizeMonetaryLeakageFromText(relevantDiffs[0].salida_corregida_humano)}]`;
   }
 
   logs.push({

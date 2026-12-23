@@ -106,5 +106,36 @@ try{
   assert.equal(await forms.first().locator("[name=minutes]").inputValue(),"30");
   assert.equal(await forms.first().locator("[name=hourly_rate]").inputValue(),"85");
   assert.equal(await forms.first().locator("[name=travel_estimate]").inputValue(),"20000");
-  console.log("OK · Selección, publicación individual, borradores simultáneos, conflicto y ancho reducido.");
+  await page.evaluate(()=>{
+    window.rpc=async()=>({data:{start_time:"2026-12-21T13:00:00Z",end_time:"2026-12-21T14:00:00Z",
+      team:[{worker:"first",primary:true,name:"Titular",revision:0,allowed:0}],
+      budget:{quote:"q",fees:60,travel:20000,minutes:30,other_minutes:0,other_travel:0,other_fee_minutes:0,
+        plan_revision:1,has_travel:true,proposed:[{worker:"first",kind:"personal",task:"Coordinar grupos",quantity:.5,cost:110}],
+        current_fee_minutes:0,current_travel:0,current_minutes:0}}});
+  });
+  page.once("dialog",d=>d.accept());
+  await page.getByRole("button",{name:"Actualizar",exact:true}).click();
+  await page.getByText(/tarea de Lúdica/).waitFor();
+  assert.equal(await forms.first().locator("[name=instructions]").inputValue(),"Coordinar grupos");
+  assert.equal(await forms.first().locator("[name=hourly_rate]").inputValue(),"110");
+  assert.equal(await forms.first().locator("[name=travel_estimate]").inputValue(),"");
+  await page.evaluate(()=>{
+    const previous=window.rpc;
+    window.rpc=async()=>{
+      const result=await previous();
+      const budget=result.data.budget;
+      Object.assign(budget,{event:"event",fees:165,travel:21001,minutes:90,
+        visits:[{id:"event",worker:"first",capacity:60},{id:"next",worker:"first",capacity:120}]});
+      budget.proposed[0].quantity=1.5;
+      budget.proposed.push({worker:"first",kind:"transporte",quantity:1,cost:21001});
+      return result;
+    };
+  });
+  page.once("dialog",d=>d.accept());
+  await page.getByRole("button",{name:"Actualizar",exact:true}).click();
+  await page.getByText(/saldo repartido entre 2 visitas/).waitFor({timeout:6000});
+  assert.equal(await forms.first().locator("[name=minutes]").inputValue(),"30");
+  assert.equal(await forms.first().locator("[name=hourly_rate]").inputValue(),"110");
+  assert.equal(await forms.first().locator("[name=travel_estimate]").inputValue(),"10501");
+  console.log("OK · Reparto en dos visitas, selección, publicación individual, borradores simultáneos, conflicto y ancho reducido.");
 } finally {await browser.close();}

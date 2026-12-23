@@ -1,0 +1,19 @@
+.line-prices,.proposal-scope,.plan-team{margin-block:14px;padding:14px 16px;border:1px solid var(--border-hairline,#c8dbe8);background:var(--bg-surface,#fff);border-radius:12px;min-width:0;color:inherit}
+.rate-actions,.plan-team-actions,.scope-list{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rate-actions>select{flex:1 1 225px;min-width:0;max-width:100%}
+.line-prices small{display:block;margin-top:8px;color:var(--ink-secondary);font-size:14px}
+.rate-edit{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px;margin-top:12px}
+.rate-edit label,.plan-team-actions label{display:grid;min-width:0;font-size:14px;gap:6px}
+.rate-edit label.rate-check{display:flex;align-items:center;gap:6px}
+.rate-edit .rate-actions{grid-column:1/-1}
+.plan-team-actions label{flex:1 1 180px}
+.plan-team-actions label input,.plan-team-actions label select{width:100%;min-width:0}
+.plan-team-actions{align-items:end;margin-block:12px;padding-bottom:12px;border-bottom:1px solid var(--border-hairline,#ccdae5)}
+.plan-team-actions strong,.plan-team-actions small{padding-block:9px}
+.plan-team-actions small{color:var(--ink-secondary)}
+.plan-team>summary,.proposal-scope>summary{font-weight:700;cursor:pointer}
+.scope-list{margin-block:10px}
+.scope-list>span{padding:8px 12px;border-radius:8px;background:var(--bg-surface-subtle,#edfaf8);flex:1 1 auto}
+.proposal-scope ul{padding-left:20px;line-height:1.6;overflow-wrap:anywhere}
+.proposal-scope p{margin-block:10px}
+.proposal-scope .rate-actions a{font-weight:600}

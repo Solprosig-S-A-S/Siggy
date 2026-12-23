@@ -26,9 +26,6 @@ const ModuloCuentasCobroFacilitador = React.lazy(() => import("./ModuloCuentasCo
 
 interface PortalFacilitadorExternoProps {
   homeSection?: HomeSectionRequest;
-  technicalProjects?: React.ReactNode;
-  technicalFocusKey?:string;
-  onOpenTechnical?: (workspaceId: string, assignmentId: string, executionId?: string) => void;
   lockedFacilitatorId?: string;
   facilitadores: FacilitadorConPila[];
   agendaServicios: FacilitatorAgendaItem[];
@@ -54,9 +51,6 @@ export const PortalFacilitadorExterno: React.FC<
   PortalFacilitadorExternoProps
 > = ({
   homeSection,
-  technicalProjects,
-  technicalFocusKey,
-  onOpenTechnical,
   lockedFacilitatorId,
   facilitadores,
   agendaServicios,
@@ -86,14 +80,13 @@ export const PortalFacilitadorExterno: React.FC<
   );
   const [isSubmittingEvidence, setIsSubmittingEvidence] =
     useState<boolean>(false);
-  const [portalSubTab, setPortalSubTab] = useState<"PILA_EVIDENCIAS" | "CUENTAS_COBRO" | "CARRITO_BODEGA" | "TECHNICAL_PROJECTS">("PILA_EVIDENCIAS");
+  const [portalSubTab, setPortalSubTab] = useState<"PILA_EVIDENCIAS" | "CUENTAS_COBRO" | "CARRITO_BODEGA">("PILA_EVIDENCIAS");
   const [portalBodegaPreset, setPortalBodegaPreset] = useState<{
     eventId?: string;
     consecutivoSiggy?: string;
     empresaNombre?: string;
     actividadTitulo?: string;
   } | null>(null);
-  useEffect(()=>{if(technicalFocusKey)setPortalSubTab("TECHNICAL_PROJECTS");},[technicalFocusKey]);
 
   useEffect(() => {
     if (homeSection) setPortalSubTab(homeSection.section === "PILA_OCR" ? "PILA_EVIDENCIAS" : homeSection.section);
@@ -230,12 +223,11 @@ export const PortalFacilitadorExterno: React.FC<
     }
   };
 
-  if (!facilitadorActual.id) return <div className="module-container"><section className="work-panel"><div className="panel-body"><h2>{lockedFacilitatorId !== undefined ? "Tu ficha de facilitador no está disponible" : "No hay facilitadores registrados"}</h2><p>{lockedFacilitatorId !== undefined ? "Pide a administración que vincule tu cuenta con una ficha activa para consultar tu agenda y subir soportes." : "Crea la ficha real desde Usuarios y permisos antes de asignar actividades."}</p></div></section>{technicalProjects}</div>;
+  if (!facilitadorActual.id) return <div className="module-container"><section className="work-panel"><div className="panel-body"><h2>{lockedFacilitatorId !== undefined ? "Tu ficha de facilitador no está disponible" : "No hay facilitadores registrados"}</h2><p>{lockedFacilitatorId !== undefined ? "Pide a administración que vincule tu cuenta con una ficha activa para consultar tu agenda y subir soportes." : "Crea la ficha real desde Usuarios y permisos antes de asignar actividades."}</p></div></section></div>;
 
   return (
     <div className="module-container">
       <nav className="module-subnav" aria-label="Secciones del Portal del Facilitador">
-        {technicalProjects&&<button type="button" className="module-subnav-btn" aria-pressed={portalSubTab === "TECHNICAL_PROJECTS"} onClick={()=>setPortalSubTab("TECHNICAL_PROJECTS")}>Mis proyectos técnicos</button>}
         <button
           type="button"
           className="module-subnav-btn" aria-pressed={portalSubTab === "PILA_EVIDENCIAS"}
@@ -259,7 +251,6 @@ export const PortalFacilitadorExterno: React.FC<
           <span>{lockedFacilitatorId !== undefined ? "03 · Materiales de mis actividades" : "03 · Bodega y pedidos"}</span>
         </button>
       </nav>
-      {portalSubTab === "TECHNICAL_PROJECTS" && technicalProjects}
 
       {ocrStatusText && (
         <div
@@ -571,7 +562,6 @@ export const PortalFacilitadorExterno: React.FC<
             currentFacilitadorId={facilitadorActual.id}
             facilitadores={facilitadores}
             calendarEvents={agendaProgramada}
-            onOpenTechnical={onOpenTechnical}
           />
         </React.Suspense>
         </div>

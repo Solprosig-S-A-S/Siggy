@@ -46,7 +46,7 @@ Es la puerta obligatoria (`AuthBoundary` + `AuthGateModal`) antes de montar la a
 - `admin_operaciones` (**Operaciones**): acceso comercial, agenda, línea técnica, auditoría PILA, cuentas de cobro, logística y portal operativo (sin gestión de usuarios ni gobernanza IA).
 - `ludica_vivencial` (**Línea A · Lúdica**): cotizador limitado a Línea A, lotes de su línea, agenda y catálogo lúdico (sin métricas económicas comerciales).
 - `tecnica_higiene` (**Línea B · Técnica**): cotizador limitado a Línea B, agenda de Línea B y módulo completo de operación técnica y consultores (sin márgenes comerciales).
-- `facilitador_externo` (**Facilitador**): aislado exclusivamente al **Portal del Facilitador**, viendo únicamente sus propios soportes, agenda y proyectos asignados.
+- `facilitador_externo` (**Facilitador**): accede al **Portal del Facilitador** para consultar su agenda y gestionar sus soportes, cuentas de cobro y solicitudes de materiales.
 
 **Controles visibles y funcionamiento:**
 - **Inicio de sesión / recuperación**: correo, contraseña (`Ver` para alternar visibilidad), `¿Olvidaste tu clave?` y `Continuar`. Al autenticar, `verifyCurrentIdentity()` consulta el RPC `get_my_app_access()` para verificar rol, estado `active = true` y ficha de facilitador vinculada.
@@ -317,7 +317,6 @@ Portal de campo (`PortalFacilitadorExterno`) diseñado con aislamiento estricto 
 - **Entendido** marca un aviso de cobro como leído. Los pendientes aparecen primero. Si la conexión falla, vuelve a intentar cuando SIGGY pueda confirmar la lectura.
 
 **Sub-pestañas adicionales visibles en la barra del portal:**
-- **`Mis proyectos técnicos`**: incrusta `TechnicalConsultantArea` para que el consultor reporte horas reales, avances y entregables en sus proyectos de Línea B asignados.
 - **`03 · Bodega, Códigos SKU y Carrito de Dotación`**: permite solicitar insumos o dotación requerida para sus jornadas.
 
 **Acceso por rol:** `Facilitador` (bloqueado a su propia cuenta), `Dirección` y `Operaciones` (con selector de facilitador para supervisión).
@@ -371,3 +370,15 @@ Panel administrativo exclusivo de **Dirección** (`UserAccessPanel` conectado a 
   - Permite filtrar por nombre/correo, rol y estado (`Activos`, `Suspendidos`, `Invitación pendiente`).
   - Permite cambiar perfil, cambiar o desvincular ficha de facilitador, reenviar enlace de clave (`resend_access_link`) y activar o **suspender/bloquear** una cuenta de inmediato: el bloqueo actualiza `app_user_access.active = false`, aplica `ban_duration` en Supabase Auth y cierra sesiones abiertas en tiempo real vía suscripción a `app_user_access` en `AuthBoundary`.
   - Incluye protección a nivel de trigger PostgreSQL (`guard_app_access_changes`) para impedir desactivar o eliminar la última cuenta activa de **Dirección**.
+
+## Piloto de planificación y gastos
+
+- **Operaciones → + Facilitador** guarda la ficha con documento, nombre, municipio, teléfono, correo, especialidad, línea y tarifa. La verificación de la PILA y la invitación de acceso desde Usuarios se hacen por separado.
+- **Cotizador → Datos del servicio** define la línea que recibe la aceptación. En **Presupuesto → Transporte y hospedaje**, agrega noches y costo en la tabla. Para convenios registra solo lo que la ARL informó. El cálculo limita la recuperación estimada al gasto del concepto. Las opciones de IA reciben los importes sin aumentar el límite disponible ni modificar el precio al cliente.
+- **Lúdica → Planificación y gastos** parte del costo directo y las horas de equipo de la cotización aceptada. Distribuye tareas, horas y tarifas por persona. Al guardar, las personas de las filas de personal se proponen en la solicitud pendiente. La agenda confirma quiénes tienen cuenta y habilitación. Para proyectos de **Técnica**, las asignaciones se confirman en el expediente. Su panel de gastos sirve para el seguimiento de la cotización.
+- Registra el pago real, valor reconocido por la ARL y dinero devuelto. Para legalizar o registrar devoluciones se requiere una referencia de soporte. El disponible descuenta el mayor entre el valor previsto y el pagado por fila y suma solo lo devuelto. Se conserva cada versión. Estos registros de planificación no emiten una cuenta, autorizan un pago ni reemplazan los movimientos de tesorería.
+- **Sugerencias** guarda reportes escritos de fallos e ideas junto con la sección abierta. La cuenta de desarrollo se verifica por separado y se configura en el servidor en `suggestion_destination`. Antes de configurarla cada persona ve solo sus mensajes. Tras la vinculación se muestran las conversaciones y un contador de pendientes a la cuenta elegida. El chat muestra los últimos cien mensajes por conversación.
+
+## Precios, facilitadores y propuestas
+
+Consulta el [recorrido de cotización a cobro](flujo-cotizacion-piloto.md). Mis precios permite crear, editar y retirar valores personales por línea y elegir una tarifa por hora para personal nuevo. Las sugerencias logísticas se revisan antes del guardado. Un plan con avances permite consultarlas sin sustituir el trabajo realizado.

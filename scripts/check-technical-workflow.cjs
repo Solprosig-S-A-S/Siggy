@@ -880,7 +880,8 @@ console.log("Reviewer routing checks passed: training, consulting, linked suppor
   const { technicalQuotationSource, canReceiveTechnicalQuote } = load("supabase/functions/_shared/technicalQuotationSource.ts");
   const acceptedEntry = { propuesta_tecnica_payload: { flujo_presupuesto: true }, estado: "DESPACHADO", linea_operativa: "LUDICA_VIVENCIAL" };
   assert.equal(canReceiveTechnicalQuote(acceptedEntry), false);
-  assert.equal(canReceiveTechnicalQuote({ ...acceptedEntry, aceptacion_confirmada: true }), true);
+  assert.equal(canReceiveTechnicalQuote({ ...acceptedEntry, aceptacion_confirmada: true }), false);
+  assert.equal(canReceiveTechnicalQuote({ ...acceptedEntry, linea_operativa:"TECNICA_HIGIENE", aceptacion_confirmada: true }), true);
   assert.equal(canReceiveTechnicalQuote({ ...acceptedEntry, aceptacion_confirmada: true, requires_financial_review: true }), false);
   const imported = technicalQuotationSource({}, 2, null, 399000, {
     rows: [{ kind: "material", description: "Insumo", quantity: 2, unitCost: 42000, category: "Viaje", commercialAmount: 189000 },

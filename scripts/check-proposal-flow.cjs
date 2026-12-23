@@ -153,6 +153,43 @@ function checkTransportBudget() {
     transportOrigin, transportDestination: transportDestinationKey(destination) };
   const travelBudget = readQuoteBudget({ clientAmount: null, rows: [transport], reviewed: true });
   assert.deepEqual(travelBudget.rows[0].transportOrigin, transportOrigin);
+  const {quoteScope,scaleQuotePhases,experiencePhases}=load("src/services/quoteScope.ts");
+  const {initialPlan,assignPerson}=load("src/services/linePlanning.ts");
+  const {travelEstimate}=load("src/services/quoteBudget.ts");
+  const {resource,planSummary}=load("src/services/linePlanning.ts");
+  const lodging={...newBudgetRow("otro"),description:"Noche",category:"Hospedaje",quantity:2,unitCost:100000};
+  const travelWithLodging=readQuoteBudget({...travelBudget,rows:[transport,lodging],coverage:{provider:"A",transport:transportTotals.total+1,lodging:60000}});
+  assert.equal(travelEstimate(travelWithLodging,"A").projectedRecovery,transportTotals.total+60000);
+  assert.equal(travelEstimate(travelWithLodging,"A").excess,true);
+  assert.equal(travelEstimate(travelWithLodging,"B").projectedRecovery,0);
+  assert.equal(budgetCosts(travelWithLodging,"ARL_SURA").financial.subtotalOperativo,transportTotals.total+200000);
+  const closing=planSummary([{...resource("personal"),quantity:1.5,cost:40000},{...resource("transporte"),cost:100000,paid:120000,recognized:80000,returned:50000},{...resource("hospedaje"),quantity:2,cost:100000,paid:200000,settled:true}]);
+  assert.equal(closing.minutes,90);
+  assert.equal(closing.planned,360000);
+  assert.equal(closing.net,270000);
+  assert.equal(closing.exposure,330000);
+  assert.equal(closing.pending,30000);
+  assert.equal(closing.unreported,120000);
+  const staffResource={kind:"personal",label:"Dirigir taller",quantity:2,minutes:91,rate:40000,cost:60667};
+  const unsplit=initialPlan({resources:[staffResource]});
+  const separated=assignPerson(assignPerson(unsplit,0,"first",999),1,"second",999);
+  assert.equal(planSummary(unsplit).planned,121334);
+  assert.equal(planSummary(separated).planned,121334);
+  assert.equal(planSummary(separated).minutes,182);
+  assert.deepEqual(separated.map(r=>r.person),["first","second"]);
+  assert.throws(()=>assignPerson([{...unsplit[0],paid:1}],0,"first"),/pagos/);
+  const preliminary=quoteScope(null,[{kind:"personal",description:"Facilitación",quantity:2}],90);
+  assert.equal(preliminary.teamMinutes,180);
+  assert.equal(preliminary.resources[0].minutesPerPerson,90);
+  const context=quoteScope({rows:[{...newBudgetRow("personal"),description:"Facilitar",quantity:2,unitCost:50000,staff:{minutes:75,hourlyRate:40000}},
+    {...newBudgetRow(),description:"Papel",quantity:12},{...newBudgetRow(),description:"COP 35.000"},transport,lodging]},[],90);
+  assert.equal(context.teamMinutes,150);assert.equal(context.resources.length,2);
+  assert.equal(context.omitted,1);
+  assert.doesNotMatch(JSON.stringify(context),/unitCost|hourlyRate|50000|40000|COP|transportOrigin|Noche/);
+  const phasesForTest=experiencePhases(["inicio","centro","cierre"],91);
+  assert.equal(phasesForTest.at(-1).minuto_fin,91);
+  const resized=scaleQuotePhases([{minuto_inicio:0,minuto_fin:1},{minuto_inicio:1,minuto_fin:120}],30);
+  assert.equal(resized[0].minuto_fin,1);assert.equal(resized[1].minuto_inicio,1);assert.equal(resized[1].minuto_fin,30);
   assert.deepEqual(invalidateMovedTransport(travelBudget, departure).rows[0].transportOrigin, transportOrigin);
   const { financial } = budgetCosts(travelBudget, "ARL_SURA");
   assert.equal(financial.costoTransporte, transportTotals.total);
@@ -411,6 +448,8 @@ function checkTransportBudget() {
     if (body.operation === "budget-market") return { ok: true, json: async () => ({ model: "datos-abiertos-colombia", text: JSON.stringify(marketReferences) }) };
     if (body.operation === "embed" || url.includes(":embedContent")) return { ok: true, json: async () => ({ model: "gemini-embedding-001", vector: Array(768).fill(.1), embedding: { values: Array(768).fill(.1) } }) };
     assert.ok(url.includes("gemini-gateway") || url.includes("/api/gemini") || url.includes(":generateContent"));
+    if (responseMode === "schemaLimit" && body.schema)
+      return {ok:false,status:400,json:async()=>({message:"HTTP 400. The specified schema produces a constraint that has too many states for serving."})};
     if (responseMode === "quota") return { ok: false, status: 429, json: async () => ({ message: "Límite de cuota alcanzado en Gemini." }) };
     if (responseMode === "truncated" && !JSON.parse(body.parts[0].text).camposPendientes) {
       return { ok: false, status: 422, json: async () => ({ code: "incomplete_response" }) };
@@ -421,13 +460,33 @@ function checkTransportBudget() {
         ? { fases_cronograma, titulo_intervencion: "El título de control debe ignorarse" } : {});
       return { ok: true, json: async () => ({ model: "gemini-test", text }) };
     }
-    const payloadText = JSON.stringify(responseMode === "ideas" ? { ideas:[{ title:"Ensayo", description:"Una pista" }] } :
-      responseMode === "budget" ? aiOptions : responseMode === "invalid" ? { titulo_intervencion: "Incompleta" } : generated);
+    const payloadText = JSON.stringify(responseMode === "logistics"?{
+      itemsComprar:[{nombre:"Pliegos de papel bond",categoria:"PAPELERIA",unidad:"pliegos",cantidad:3,costoUnitarioEstimado:1200}],
+      itemsLlevar:[],checklistOperativo:[{fase:"PREVIO_SALIDA",responsable:"FACILITADOR",tarea:"Revisar materiales"}]
+    }:responseMode === "ideas" ? { ideas:[{ title:"Ensayo", description:"Una pista" }] } :
+      ["budget","schemaLimit"].includes(responseMode) ? aiOptions : responseMode === "invalid" ? { titulo_intervencion: "Incompleta" } : generated);
     return { ok: true, json: async () => ({ model: "gemini-2.5-flash", text: payloadText, candidates: [{ content: { parts: [{ text: payloadText }] } }] }) };
   };
   try {
     responseMode = "budget";
     const { generateMethodologicalDraft, getBudgetMarketReferences, suggestBudgetOptions, suggestQuoteIdeas } = load("src/services/geminiProposalService.ts");
+    responseMode="logistics";
+    const {LogisticaInsumosAiService:logistics,hasLogisticsProgress}=load("src/services/logisticaInsumosAiService.ts");
+    setAccountScope("pilot","admin_operaciones");
+    const logisticsInput={consecutivoCotizacion:"TEST-CODE",empresaNombre:"PrivateCo",tematicaSst:"Trabajo en equipo",
+      aforoPersonas:18,duracionHoras:0.5,facilitadorNombre:"PrivateWorker",lugarDireccion:"PrivateHouse",
+      insumosPropuesta:[{nombre_insumo:"Papel",cantidad:3,costo_unitario:9876}]};
+    const logisticsPlan=await logistics.generarPlanLogisticoParaCotizacion(logisticsInput);
+    const logisticsCall=requests.shift().body;
+    assert.doesNotMatch(JSON.stringify(logisticsCall),/Private|9876|TEST-CODE/);
+    assert.equal(JSON.parse(logisticsCall.parts[0].text).minutos,30);
+    assert.equal(logisticsPlan.presupuestoTotalCompras,3600);
+    assert.equal(logisticsPlan.estadoPlan,"BORRADOR");
+    assert.equal(hasLogisticsProgress(logisticsPlan),false);
+    logisticsPlan.itemsComprar[0].comprado=true;
+    assert.equal(hasLogisticsProgress(logisticsPlan),true);
+    await assert.rejects(logistics.generarPlanLogisticoParaCotizacion({...logisticsInput,duracionHoras:0}),/duración/);
+    setAccountScope(null);
     responseMode = "ideas";
     await suggestQuoteIdeas({topic:"Extintores",participants:20,hours:1,space:"ABIERTO",line:"LUDICA",clientAmount:null});
     const ideaPrompt = requests.shift().body.system;
@@ -444,6 +503,24 @@ function checkTransportBudget() {
     assert.equal(generatedBudgets.length, 2);
     const budgetRequest = requests.shift().body;
     assert.match(budgetRequest.system, /Laboratorio creativo/);
+    assert.doesNotMatch(JSON.stringify(budgetRequest.schema),/maxItems|minItems/);
+    responseMode = "schemaLimit";
+    const budgetInput = {topic:budgetScope.topic,participants:35,hours:2,space:"ABIERTO",line:budgetScope.line,
+      channel:budgetScope.channel,clientAmount:350000,examples:comparable,marketReferences:references,transportCost:30000,
+      personnelHourlyRate:35000,experience:{title:"Idea elegida",description:"Prueba",steps:["Paso inicial"]}};
+    const recovered = await suggestBudgetOptions(budgetInput);
+    const primary = requests.shift().body, retry = requests.shift().body;
+    assert.ok(primary.schema);
+    assert.equal(retry.schema,undefined);
+    assert.deepEqual(retry.parts, primary.parts);
+    assert.deepEqual(JSON.parse(retry.parts[0].text).experience,budgetInput.experience);
+    assert.equal(recovered.length,2);
+    assert.ok(recovered.every(option=>option.rows.some(r=>r.kind==="personal"&&r.unitCost===70000)));
+    responseMode = "quota";
+    await assert.rejects(suggestBudgetOptions(budgetInput), /cuota/);
+    assert.equal(requests.length,1);
+    requests.shift();
+    responseMode = "budget";
     const budgetPrompt = JSON.parse(budgetRequest.parts[0].text);
     assert.equal(budgetPrompt.clientAmount, 350000);
     assert.deepEqual(budgetPrompt.marketReferences, marketReferences);
@@ -469,9 +546,19 @@ function checkTransportBudget() {
     await generateMethodologicalDraft({...methodologyInput,options:{},topic:"Cuidado de manos"});
     const auto = JSON.parse(requests.shift().body.parts[0].text);
     assert.match(auto.referencias,/herramientas/);
-    await generateMethodologicalDraft(methodologyInput);
+    await generateMethodologicalDraft({...methodologyInput,resourcesConfirmed:false,teamMinutes:180,
+      resources:[{kind:"personal",description:"Facilitación",quantity:2,minutesPerPerson:90,cost:86413,person:"privado"},
+        {kind:"transporte",description:"casa privada"}],
+      options:{...methodologyInput.options,instructions:"Empresa de prueba contacto@example.test 3011234567",currentDraft:{title:"desactualizado"}}});
     const methodologyRequest = requests.shift().body;
-    assert.deepEqual(JSON.parse(methodologyRequest.parts[0].text).experience, experience);
+    const projected=JSON.parse(methodologyRequest.parts[0].text);
+    assert.deepEqual(projected.experience, experience);
+    assert.equal(projected.minutes,120);
+    assert.equal(projected.teamMinutes,180);
+    assert.equal(projected.resourcesConfirmed,false);
+    assert.equal(projected.resources[0].minutesPerPerson,90);
+    assert.doesNotMatch(JSON.stringify(methodologyRequest.parts),/Empresa de prueba|contacto@|3011234567|desactualizado|86413|privad|Cartagena/);
+    for(const key of ["nit","company","location"])assert.ok(!(key in projected));
     const libraryText = JSON.parse(methodologyRequest.parts[0].text).referencias;
     assert.match(libraryText, /Rompecocos.*La Torre de Datos/);
     assert.doesNotMatch(libraryText, /\$|\bCOP\b|SOL-LUD|\.pdf/i);
@@ -579,7 +666,7 @@ function checkTransportBudget() {
     }
     const pdf = new TextDecoder().decode(generateBinaryPdfSalida1A(documentInput));
     for (const text of ["Titulo editado", "Objetivo editado", "Metodo editado", "Impacto editado", "Actividad editada en campo"]) assert.ok(pdf.includes(text), text);
-    const { budgetGenerationKey, composeLudicaDraft, composeManualTechnicalQuote, composeQuotationSnapshot } = load("src/services/quotationSnapshotService.ts");
+    const { budgetGenerationKey, composeLudicaDraft, composeManualTechnicalQuote, composeBudgetedDraft, composeQuotationSnapshot } = load("src/services/quotationSnapshotService.ts");
     const { budgetFromRequestedRows } = load("src/services/quoteBudget.ts");
     const quoteFromMatrix = { ...documentInput, quoteFromBudget: true, equipoPrevisto: ["2 × Facilitación · Profesional · Mañana"] };
     const quoteTopic = "Alimentación saludable";
@@ -591,6 +678,13 @@ function checkTransportBudget() {
     };
     const context = { input: { ...quoteFromMatrix, insumosIncluidos: inputSupplies }, budget, role: "admin_operaciones", line, topic: quoteTopic, supplies: inputSupplies };
     const saved = composeQuotationSnapshot(before, draft, context);
+    const linked = composeBudgetedDraft(undefined,{...draft,title:"Título editado después de generar"},context);
+    assert.equal(linked.estado,"BORRADOR_IA");
+    assert.equal(linked.requires_financial_review,false);
+    assert.match(JSON.stringify(linked.propuesta_tecnica_payload),/Título editado después de generar/);
+    assert.throws(()=>composeBudgetedDraft(undefined,draft,{...context,budget:null}),/Confirma el presupuesto/);
+    assert.throws(()=>composeBudgetedDraft(undefined,draft,{...context,budget:{...budget,reviewed:false}}),/Confirma el presupuesto/);
+    assert.throws(()=>composeBudgetedDraft(undefined,draft,{...context,role:"ludica_vivencial"}),/Confirma el presupuesto/);
     const transportPlan = { ...budget, rows: [{ ...transport, quantity: 2, unitCost: 157500 }] };
     const planForOrigin = latitude => ({
       ...transportPlan,

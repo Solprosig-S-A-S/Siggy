@@ -19,6 +19,7 @@ export interface BacklogOrderCard {
   durationMinutes: number;
   arl: string;
   facilitatorId?: string;
+  plannedPeople?: string[];
   facilitatorName?: string;
   materials?: string;
   estado_orden: "APROBADA_POR_CLIENTE" | "PENDIENTE_AGENDAMIENTO" | "AGENDADA_EN_CALENDARIO";

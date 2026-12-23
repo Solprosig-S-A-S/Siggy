@@ -27,7 +27,7 @@ export const proposalResponseSchema = {
       },
     },
     fases_cronograma: {
-      type: "array", minItems: 2, maxItems: 32,
+      type: "array",
       items: {
         type: "object",
         properties: {
