@@ -7,6 +7,12 @@ interface Conversation {
   threads:{peer:string; name:string; unread:number}[]|null;
   messages:{id:number; mine:boolean; kind:string; area:string; body:string; sent_at:string}[]|null;
 }
+const QUICK_REPLIES = [
+  { label: "Corregido", text: "Corregido. Recarga la página para probarlo." },
+  { label: "Añadido", text: "Añadido. Ya quedó disponible en SIGGY." },
+  { label: "En revisión", text: "Recibido, ya lo estoy revisando." },
+  { label: "¡Escríbeme!", text: "¡Escríbeme! Cuéntame un poco más de detalle o envíame captura." },
+] as const;
 export function SuggestionChat({area,hidden,openRequest}:{area:string;hidden:boolean;openRequest:number}){
   const [chat,setChat]=useState<Conversation>();
   const [open,toggle]=useState(false);
@@ -68,9 +74,13 @@ export function SuggestionChat({area,hidden,openRequest}:{area:string;hidden:boo
           <div>{m.body}</div></article>)}<div ref={end}/></div>
       {notice&&<p role="alert">{notice}</p>}
       {chat&&(!chat.inbox||peer)&&<form onSubmit={e=>{e.preventDefault();if(!sending&&message.trim())void sync(message.trim());}}>
+        {chat.inbox&&<div className="feedback-quick" role="group" aria-label="Respuestas rápidas">
+          {QUICK_REPLIES.map(item=><button key={item.label} type="button" className="action-btn-outline" disabled={sending}
+            onClick={()=>void sync(item.text)}>{item.label}</button>)}
+        </div>}
         {!chat.inbox&&<label>Tipo de reporte<select className="input-clean" value={kind} onChange={e=>setKind(e.target.value)}><option>Fallo</option><option>Sugerencia</option></select></label>}
-        <label>Mensaje<textarea className="input-clean" required maxLength={3000} rows={3} disabled={sending} value={message} onChange={e=>write(e.target.value)} placeholder="¿Qué hiciste y qué ocurrió?"/></label>
-        <small>Se incluye la sección actual. Evita contraseñas y datos personales.</small>
+        <label>{chat.inbox?"Nota breve":"Mensaje"}<textarea className="input-clean" required maxLength={3000} rows={chat.inbox?2:3} disabled={sending} value={message} onChange={e=>write(e.target.value)} placeholder={chat.inbox?"O escribe una nota rápida…":"¿Qué hiciste y qué ocurrió?"}/></label>
+        {!chat.inbox&&<small>Se incluye la sección actual. Evita contraseñas y datos personales.</small>}
         <button type="submit" className="action-btn-primary" disabled={sending||!message.trim()}>{sending?"Guardando…":chat.ready?"Enviar":"Guardar reporte"}</button>
       </form>}
     </section>}
