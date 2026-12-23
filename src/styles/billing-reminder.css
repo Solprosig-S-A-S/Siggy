@@ -1,0 +1,47 @@
+.sheet-dialog:has(> .billing-reminder) {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  border: 1px solid var(--border-hairline, #cad9e2);
+  border-radius: 14px;
+  background: var(--bg-surface, #fff);
+  color: inherit;
+  padding: 0;
+}
+.sheet-dialog:has(> .billing-reminder)::backdrop {
+  background: #17253680;
+}
+.sheet-dialog:has(> .billing-reminder) > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-hairline, #cad9e2);
+}
+.sheet-dialog:has(> .billing-reminder) > header h3 {
+  margin: 0;
+}
+.billing-reminder {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  max-width: 560px;
+}
+.billing-reminder :is(form, label) {
+  display: grid;
+  gap: 8px;
+}
+.billing-reminder :is(input, select) {
+  min-height: 40px;
+}
+.billing-reminder .billing-reminder-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.billing-reminder-status:empty {
+  display: none;
+}

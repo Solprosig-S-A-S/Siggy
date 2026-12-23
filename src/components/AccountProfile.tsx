@@ -127,7 +127,7 @@ export function AccountProfile({identity,onClose,onSignOut,onSaved,onOpenTutoria
   const capabilities:[string,boolean][]=[
     ["Generar y editar propuestas",hasPermission(identity.role,"generate")],
     ["Revisar costos comerciales",canSeeEconomics(identity.role,"LUDICA_VIVENCIAL")],
-    ["Verificar PILA",hasPermission(identity.role,"verify_pila")],
+    ["Verificar seguridad social",hasPermission(identity.role,"verify_pila")],
     ["Auditar la operación",hasPermission(identity.role,"audit")],
     ["Administrar usuarios",hasPermission(identity.role,"manage_users")],
   ];

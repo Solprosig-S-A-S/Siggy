@@ -183,7 +183,7 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
                   <span
                     className="nav-badge"
                     data-tone="danger"
-                    title={`${facilitadoresBloqueadosCount} facilitador(es) bloqueado(s) sin PILA`}
+                    title={`${facilitadoresBloqueadosCount} facilitador(es) con seguridad social por verificar`}
                   >
                     {facilitadoresBloqueadosCount}
                   </span>

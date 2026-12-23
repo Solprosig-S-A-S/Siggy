@@ -396,14 +396,14 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
       id: "HUMANA",
       categoria: "APOYO",
       titulo: "Gestión Humana",
-      subtitulo: "Facilitadores, Consultores, Verificación PILA y Accesos",
+      subtitulo: "Facilitadores, Consultores, Verificación de seguridad social y Accesos",
       lider: "Mesa de Control & Coordinación de Talento",
       normativa: "Decreto 1072 de 2015 Art. 2.2.4.6.8 / Ley 1562 de 2012 (Seguridad Social)",
       descripcion:
-        "Administra el talento operativo y técnico, sus cuentas de acceso y el candado preventivo de seguridad social: ningún facilitador es habilitado para campo sin planilla PILA vigente verificada.",
+        "Administra el talento operativo y técnico, sus cuentas de acceso y el candado preventivo de seguridad social: ningún facilitador es habilitado para campo sin planilla de seguridad social vigente verificada.",
       kpis: [
         {
-          etiqueta: "Pendientes de PILA",
+          etiqueta: "Pendientes de seguridad social",
           valor: facilitadoresBloqueadosCount > 0 ? `${facilitadoresBloqueadosCount} bloqueado(s)` : "0 bloqueados",
           tono: facilitadoresBloqueadosCount > 0 ? "danger" : "safe",
         },
@@ -419,7 +419,7 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
         },
       ],
       actividadesClave: [
-        "Recepción y validación OCR de planillas integradas de liquidación (PILA).",
+        "Recepción y validación OCR de planillas de seguridad social.",
         "Control del candado de habilitación antes de agendar actividades.",
         "Administración de cuentas, roles y vinculación de perfiles.",
         "Recepción de actas firmadas, evidencias y radicación de cuentas de cobro.",
@@ -432,7 +432,7 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
           targetModule: "FACILITADOR_PORTAL",
         },
         {
-          label: "Revisar Auditoría de PILA",
+          label: "Revisar seguridad social",
           action: () => onNavigateToModule("OPERACIONES_PILA_AUDITORIA"),
           targetModule: "OPERACIONES_PILA_AUDITORIA",
         },

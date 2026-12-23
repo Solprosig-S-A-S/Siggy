@@ -2,6 +2,8 @@ import { requestedSpace } from "../services/activityConstraints";
 import { editorialReview } from "../services/experienceDesign";
 import { knownClient, previousDeparture } from "../lib/knownClient";
 import { equipmentTypes } from "../lib/equipmentTypes";
+import { ActivityStart } from "./ActivityStart";
+import { getSupabaseClient } from "../lib/supabase";
 import { SavedInput, SavedSelect } from "./SavedOptions";
 import { DailyHistory } from "./DailyHistory";
 import { ExperienceLibrary } from "./ExperienceLibrary";
@@ -28,7 +30,7 @@ import { bogotaTime, LudicaCalendarEvent } from "../services/ludicaCalendarServi
 // COTIZADOR TRI-PANEL CONTINUO (SISTEMA INTEGRAL SST · GOOGLE GEMINI · SUPABASE CORE)
 // ========================================================================================
 // Arquitectura en 3 Paneles Continuos con Progressive Disclosure en Móviles:
-// - Panel 1: Inyección Paramétrica del Servicio y Reglas Tributarias (ARL SURA vs Particular)
+// - Panel 1: Inyección Paramétrica del Servicio y Reglas Tributarias (ARL vs Particular)
 // - Panel 2: Pipeline Multi-Agente, Cronograma Minuto a Minuto y Banco Fotográfico
 // - Panel 3: Salidas Oficiales (Salida 1A Cero Precios / Salida 1B Gestor SURA / Particular)
 // ========================================================================================
@@ -153,6 +155,7 @@ interface CotizadorTriPanelProps {
   budgetExamples: ReturnType<typeof budgetHistory>;
   dailyHistory?: React.ReactNode;
   onNewQuote: () => void;
+  onOpenLinePlan?: (quote: CotizacionGuardadaRecord) => void;
   quoteVersions?: React.ReactNode;
   catalogPhotos?: { count: number; loading: boolean; add: () => void };
   budgetFlow: boolean;
@@ -182,8 +185,10 @@ interface CotizadorTriPanelProps {
   financialBreakdown: FinancialBreakdownData;
   canSeeFinancials: boolean;
 
+  onFinishQuote:()=>void;
   handleDispatchDualQuote: () => void;
   handleApproveAndSaveToBacklog?: () => void;
+  experienceEvents?: LudicaCalendarEvent[];
   scheduledActivity?: LudicaCalendarEvent;
   onOpenAgenda?: () => void;
   handleBinaryPdfAction: (variant: "1A" | "1B", action: "DOWNLOAD" | "OPEN", orientation?: "portrait" | "landscape") => void;
@@ -200,7 +205,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
 
   canal,
   setCanal,
-  nombreArl = "ARL SURA",
+  nombreArl = "",
   setNombreArl = () => {},
   tipoActividad,
   setTipoActividad,
@@ -250,7 +255,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   buildDocumentInput,
   proposalDraft,
   dailyHistory,
-  serviceScope, quoteBudget, budgetCategories, budgetExamples, budgetFlow, budgetConfirmed, needsBudgetLink, quoteArchived, budgetLocked, onChangeBudget, onNewQuote, catalogPhotos, quoteVersions,
+  serviceScope, quoteBudget, budgetCategories, budgetExamples, budgetFlow, budgetConfirmed, needsBudgetLink, quoteArchived, budgetLocked, onChangeBudget, onNewQuote, onOpenLinePlan, catalogPhotos, quoteVersions,
   onUpdateProposal, onSaveManualTechnicalQuote, ludicaQuantities,
   generationOptions,
   onChangeGenerationOptions,
@@ -270,8 +275,9 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   financialBreakdown,
   canSeeFinancials,
 
-  handleDispatchDualQuote,
+  handleDispatchDualQuote, onFinishQuote,
   handleApproveAndSaveToBacklog,
+  experienceEvents=[],
   scheduledActivity,
   onOpenAgenda,
   handleBinaryPdfAction,
@@ -379,6 +385,29 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const currentSavedQuote = cotizacionesGuardadas.find(
     (quote) => quote.codigo_consecutivo === consecutivoActual
   );
+  const [acceptedId, setAcceptedId]=useState("");
+  const [refusedCode,setRefusedCode]=useState("");
+  useEffect(()=>{
+    let active=true;
+    setAcceptedId("");
+    setRefusedCode("");
+    if(currentSavedQuote && canDispatchQuote && currentSavedQuote.propuesta_tecnica_payload?.flujo_presupuesto===true){
+      const id=currentSavedQuote.id;
+      const check=async()=>{
+        try {
+          const result=await getSupabaseClient()?.rpc("quotation_acceptance_history",{p_code:currentSavedQuote!.codigo_consecutivo});
+          if(active && result && !result.error){
+            setAcceptedId(result.data?.accepted && result.data.resource!=null?id:"");
+            setRefusedCode(result.data?.decision===false?currentSavedQuote!.codigo_consecutivo:"");
+          }
+        } catch { if(active)setAcceptedId(""); }
+      };
+      void check();
+      window.addEventListener("focus",check);
+      window.addEventListener("siggy:quote-decision",check);
+      return ()=>{active=false;window.removeEventListener("focus",check);window.removeEventListener("siggy:quote-decision",check);};
+    }
+  },[currentSavedQuote?.id,currentSavedQuote?.estado,currentSavedQuote?.actualizado_en,canDispatchQuote]);
   const isCotizacionAprobada =
     currentSavedQuote?.estado === "APROBADO_LIDER" ||
     currentSavedQuote?.estado === "EJECUTADO_AUDITADO" ||
@@ -830,6 +859,16 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
             </button>
             <button type="button" className="action-btn-outline" disabled={isRunningPipeline} onClick={onNewQuote}>Nueva cotización</button>
             {dailyHistory}
+            {refusedCode && refusedCode===consecutivoActual && <strong role="status">No aprobada</strong>}
+            {canDispatchQuote && budgetFlow && currentSavedQuote && acceptedId!==currentSavedQuote.id && currentSavedQuote.estado!=="EJECUTADO_AUDITADO" &&
+              <button type="button" className="action-btn-primary" disabled={isRunningPipeline || (!quoteArchived&&!budgetConfirmed)} onClick={onFinishQuote}>
+                {quoteArchived || refusedCode===consecutivoActual?"Registrar respuesta":"Finalizar cotización"}
+              </button>}
+            {onOpenLinePlan && currentSavedQuote && (acceptedId===currentSavedQuote.id || !!scheduledActivity) &&
+              <button type="button" className="action-btn-outline" disabled={isRunningPipeline}
+                onClick={() => onOpenLinePlan(currentSavedQuote)}>
+                {currentSavedQuote.linea_operativa === "LUDICA_VIVENCIAL" ? "Abrir en Lúdica" : "Abrir en Técnica"}
+              </button>}
             {catalogPhotos && <button type="button" className="action-btn-outline" disabled={catalogPhotos.loading || isRunningPipeline}
               onClick={catalogPhotos.add}>{catalogPhotos.loading ? "Cargando fotos…" : "Añadir fotos del catálogo (" + catalogPhotos.count + ")"}</button>}
             <button type="button" className="action-btn-outline" onClick={handleViewDocument}>
@@ -867,7 +906,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 <span>· {(cot.empresa_nombre || "Sin empresa").slice(0, 24)}</span>
                 <span className="status-pill" data-tone="safe">
                   {cot.canal === "ARL_SURA"
-                    ? `${(cot.nombre_arl || "SURA").replace(/^ARL[\s_]*/i, "").slice(0, 8).toUpperCase()} 0%`
+                    ? `${(cot.nombre_arl || "ARL").replace(/^ARL[\s_]*/i, "").slice(0, 8).toUpperCase() || "ARL"} 0%`
                     : "PART 19%"}
                 </span>
               </button>
@@ -889,7 +928,21 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
       </div>
 
       {quoteVersions}
-      <ClientSheet key={clientSession ?? consecutivoActual} code={consecutivoActual} finance={canSeeFinancials}
+      <ActivityStart line={tipoActividad} canA={canUseLudica} canB={canUseTecnica} locked={budgetLocked || quoteArchived}
+        change={next=>{
+          setTipoActividad(next);
+          onChangeGenerationOptions({...generationOptions,baseDinamicaId:undefined,experienceIds:[],sourceMode:"nuevo"});
+          if (tematicaSst===tematicasChips[0] || tematicaSst===tematicasChips[3])
+            setTematicaSst(next==="LUDICA"?tematicasChips[0]:tematicasChips[3] || "");
+        }} quotes={visibleCotizaciones} events={experienceEvents} code={consecutivoActual}
+        minHours={FIELD_LIMITS.minHours} maxHours={FIELD_LIMITS.maxHours}
+        apply={entry=>{
+          setTematicaSst(entry.topic);setDuracionHoras(entry.minutes/60);
+          if(entry.space)setEspacio(entry.space);
+          if(entry.participants && entry.participants>0 && entry.participants<=FIELD_LIMITS.participants)setAforoPersonas(entry.participants);
+          onChangeGenerationOptions({...generationOptions,baseDinamicaId:undefined,experienceIds:[],sourceMode:"nuevo"});
+        }}/>
+      <ClientSheet route={tipoActividad==="LUDICA"?"Lúdica":"Técnica"} key={clientSession ?? consecutivoActual} code={consecutivoActual} finance={canSeeFinancials}
         quote={cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual)}
         nit={empresaNit} onUse={company => {
           setEmpresaNombre(company.name);
@@ -936,7 +989,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
       )}
       {budgetFlow && canSeeFinancials && <QuoteBudgetPlanner topic={tematicaSst} participants={aforoPersonas} code={consecutivoActual} company={empresaNombre} technical={tipoActividad!=="LUDICA"}
         key={JSON.stringify([consecutivoActual, tematicaSst, tipoActividad, aforoPersonas, duracionHoras, canal])} space={espacio}
-        provider={canal==="ARL_SURA" ? nombreArl.trim() : ""} plan={quoteBudget} channel={canal} categories={budgetCategories} readOnly={budgetLocked} onChange={onChangeBudget} durationHours={duracionHoras}
+        provider={canal==="ARL_SURA" ? nombreArl.trim() || "ARL" : ""} plan={quoteBudget} channel={canal} categories={budgetCategories} readOnly={budgetLocked} onChange={onChangeBudget} durationHours={duracionHoras}
         historyCount={budgetExamples.length}
         brief={generationOptions.instructions ?? ""}
         onBriefChange={instructions => {
@@ -953,7 +1006,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
           topic: tematicaSst, participants: aforoPersonas, hours: duracionHoras, space: espacio,
           line: tipoActividad, channel: canal, clientAmount, examples: budgetExamples, instructions: generationOptions.instructions, fitOnly, marketReferences,
           transportCost: quoteBudget ? financialBreakdown.costoTransporte : 0,
-          travel: travelEstimate(quoteBudget, canal==="ARL_SURA" ? nombreArl.trim() : ""),
+          travel: travelEstimate(quoteBudget, canal==="ARL_SURA" ? nombreArl.trim() || "ARL" : ""),
           personnelHourlyRate: rate??quoteBudget?.personnelHourlyRate??null,
         })}
         suggestIdeas={(clientAmount, marketReferences,evidence) => suggestQuoteIdeas({
@@ -1101,7 +1154,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                       label={`Correo del gestor ${nombreArl || "ARL"} (Opcional)`}
                       value={gestorSuraEmail}
                       onChange={setGestorSuraEmail}
-                      placeholder={getArlEmailPlaceholder(nombreArl || "ARL SURA")}
+                      placeholder={getArlEmailPlaceholder(nombreArl || "ARL")}
                     />
                   </div>
                 )}
@@ -1186,37 +1239,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                 )}
               </div>
 
-            {/* 3. LÍNEA DE SERVICIO (LISTA DESPLEGABLE LIMPIA, SIN TARJETAS DUPLICADAS) */}
             <div className="field-group">
-              <div className="field-label">
-                <span>3. ¿Quién recibe la cotización aceptada?</span>
-                <span className="mono-code text-muted" style={{ fontSize: 10.5 }}>
-                  {canUseMixta ? "LÍNEAS A + B HABILITADAS" : canUseLudica ? "EXCLUSIVO LÍNEA A" : "EXCLUSIVO LÍNEA B"}
-                </span>
-              </div>
-              
-              <select
-                className="input-clean"
-                aria-label="Línea de destino" value={tipoActividad}
-                onChange={(e) => {
-                  const next = e.target.value as TipoActividad;
-                  setTipoActividad(next);
-                  if(next!==tipoActividad)onChangeGenerationOptions({...generationOptions,baseDinamicaId:undefined,experienceIds:[],sourceMode:"nuevo"});
-                  if (!tematicaSst.trim() || tematicasChips.includes(tematicaSst)) {
-                    if (next === "LUDICA") setTematicaSst(tematicasChips[0]);
-                    else if (next === "NO_LUDICA") setTematicaSst(tematicasChips[3] || "Consultoría Técnica SG-SST");
-                  }
-                }}
-                style={{ fontWeight: 600, width: "100%" }}
-              >
-                <option value="LUDICA" disabled={!canUseLudica}>Línea A · Lúdica y agenda</option>
-                <option value="NO_LUDICA" disabled={!canUseTecnica}>Línea B: Consultoría técnica</option>
-                <option value="MIXTA" disabled={!canUseMixta}>Mixta · Recibe Técnica y coordina con Lúdica</option>
-              </select>
-            </div>
-
-            <div className="field-group">
-              <label className="field-label" htmlFor="quote-topic">4. Temática SST</label>
+              <label className="field-label" htmlFor="quote-topic">Temática SST</label>
               <div style={{ display: "flex", gap: 8 }}>
                 <SavedInput catalog="topic" options={tematicasChips} id="quote-topic" className="input-clean"
                   maxLength={100} value={tematicaSst} style={{ flex: 1, minWidth: 0 }}
@@ -1833,7 +1857,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
               {/* 9. ASIGNACIÓN DE FACILITADOR (FILTRO PILA) */}
               <div className="field-group" style={{ marginTop: 0, marginBottom: 12 }}>
                 <div className="field-label">
-                  <span>Asignación de Facilitador (Filtro PILA)</span>
+                  <span>Facilitador y seguridad social</span>
                   <span
                     className={`status-pill ${selectedFacilitador.id && !selectedFacilitador.verificado_por_operaciones ? "pulse-danger" : ""}`}
                     data-tone={!selectedFacilitador.id ? "neutral" : selectedFacilitador.verificado_por_operaciones ? "safe" : "danger"}
@@ -1843,12 +1867,12 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     ) : selectedFacilitador.verificado_por_operaciones ? (
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                         <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}><polyline points="20 6 9 17 4 12"/></svg>
-                        <span>PILA VERIFICADA</span>
+                        <span>SEGURIDAD SOCIAL VERIFICADA</span>
                       </span>
                     ) : (
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                         <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                        <span>BLOQUEADO SIN PILA</span>
+                        <span>SEGURIDAD SOCIAL PENDIENTE</span>
                       </span>
                     )}
                   </span>
@@ -1861,7 +1885,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   <option value="">Selecciona un facilitador registrado</option>
                   {facilitadores.map((f) => (
                     <option key={f.id} value={f.id}>
-                      {f.verificado_por_operaciones ? "[APTO PILA] " : "[BLOQUEADO PILA] "}
+                      {f.verificado_por_operaciones ? "[Habilitado] " : "[Bloqueado] "}
                       {f.nombre_completo}
                     </option>
                   ))}
@@ -1884,7 +1908,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   </div>
                 ) : (
                   <div style={{ marginTop: 8, padding: "8px 12px", background: "var(--bg-surface-subtle)", border: "1px dashed var(--border-hairline)", borderRadius: 6, fontSize: 11.5, color: "var(--ink-muted)" }}>
-                    Elige un facilitador para validar su PILA y calcular honorarios.
+                    Elige un facilitador para validar su seguridad social y calcular honorarios.
                   </div>
                 )}
               </div>
@@ -3265,7 +3289,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                             {selectedFacilitador.nombre_completo}
                           </div>
                           <small style={{ color: "var(--ink-secondary)", fontSize: 11, display: "block" }}>
-                            CC {selectedFacilitador.documento_identidad} · {selectedFacilitador.especialidad}
+                            {selectedFacilitador.documento_identidad && selectedFacilitador.documento_identidad+" · "}{selectedFacilitador.especialidad}
                           </small>
 
                           <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 6 }}>
@@ -3712,10 +3736,12 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                   Descargar PDF financiero ({canal === "ARL_SURA" ? "0% IVA" : "19% IVA"})
                 </button>
               )}
+              {canDispatchQuote && budgetFlow && !quoteArchived && <button type="button" className="action-btn-primary"
+                disabled={!budgetConfirmed||isRunningPipeline} onClick={onFinishQuote}>Finalizar cotización</button>}
               {canDispatchQuote ? (
                 <button
                   type="button"
-                  className="action-btn-primary"
+                  className="action-btn-outline"
                   disabled={budgetFlow && (budgetLocked || !budgetConfirmed)}
                   onClick={()=>{
                     if(reviewHints.length&&!window.confirm("Antes de enviar, revisa estas sugerencias\n\n• "+reviewHints.join("\n• ")+"\n\n¿Continuar con el envío?"))return;

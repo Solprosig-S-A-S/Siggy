@@ -13,7 +13,7 @@ export function batchRowToQuote(row: BatchRowItem, catalog: DinamicaRagItem[]): 
   const quote: CotizacionGuardadaRecord = {
     id: crypto.randomUUID(), codigo_consecutivo: row.consecutivo, empresa_nombre: row.empresaNombre, empresa_nit: row.nit,
     contacto_email: row.emailEmpresa, gestor_sura_email: "", canal: row.canal,
-    nombre_arl: row.nombreArl || (row.canal === "ARL_SURA" ? "ARL SURA" : undefined),
+    nombre_arl: row.nombreArl || (row.canal === "ARL_SURA" ? "ARL" : undefined),
     linea_operativa: row.linea === "NO_LUDICA" ? "TECNICA_HIGIENE" : "LUDICA_VIVENCIAL",
     tematica: row.tematica, espacio: row.espacio, aforo: row.aforo, duracion_horas: row.horas, municipio_destino: row.municipio,
     facilitador_id: "", facilitador_nombre: "",

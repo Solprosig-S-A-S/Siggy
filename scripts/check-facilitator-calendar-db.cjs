@@ -138,6 +138,80 @@ module.exports = async function checkFacilitatorCalendar(
   await db.query("SELECT public.technical_review_settings('{}'::jsonb)");
   await session(worker, "authenticated");
   let candidates = await items();
+
+  await db.exec("BEGIN");
+  try {
+    const reminder = async (action, eventId, workspace, execution, recipient, revision = 0) =>
+      (await db.query("SELECT public.billing_reminder($1,$2,$3,$4,$5,NULL,$6) AS result",
+        [action,eventId,workspace,execution,recipient,revision])).rows[0].result;
+    const cycle = async id => (await db.query("SELECT public.deliver_billing_reminders($1) AS count",[id])).rows[0].count;
+    const notices = async () => (await db.query("SELECT count(*)::int AS count FROM public.notificaciones_facilitador WHERE user_id=$1 AND titulo='Trabajo disponible para cobro'",[worker])).rows[0].count;
+    await db.exec("SAVEPOINT billing_reminder_test");
+    await assert.rejects(reminder("list",ordinary,null,null,null),/coordinación de Lúdica/);
+    await db.exec("ROLLBACK TO SAVEPOINT billing_reminder_test");
+    await session(admin,"authenticated");
+    assert.equal((await reminder("list",ordinary,null,null,null)).people[0].ready,false);
+    await db.query("INSERT INTO public.validaciones_seguridad_social VALUES($1,$2,true,false,'storage://test/reminder.pdf')",[person,period]);
+    const lead = (await reminder("list",ordinary,null,null,null)).people[0];
+    assert.equal(lead.id,person);
+    assert.equal(lead.ready,true);
+    const technical = (await reminder("list",null,project,first,null)).people[0];
+    assert.equal(technical.ready,true);
+    assert.equal((await reminder("list",null,project,payload.executions[2].id,null)).people[0].ready,false);
+    assert.equal((await reminder("list",future,null,null,null)).people[0].ready,false);
+
+    const initial = await notices();
+    assert.equal((await reminder("send",ordinary,null,null,person)).people[0].state,"sent");
+    assert.equal(await notices(),initial+1);
+    await db.exec("SAVEPOINT duplicate_billing_reminder");
+    await assert.rejects(reminder("send",ordinary,null,null,person),/cambió/);
+    await db.exec("ROLLBACK TO SAVEPOINT duplicate_billing_reminder");
+
+    const due = uuid(), delayed = uuid();
+    await db.query(
+      `INSERT INTO public.billing_reminders(id,event_id,execution_id,person_id,worker_id,period,notify_at,state,revision)
+      VALUES($1,$3,$4,$6,$7,$8,now()-interval '1 min','pending',1),
+            ($2,$3,$5,$6,$7,$8,now()+interval '1 day','pending',1)`,
+      [due,delayed,visit,first,second,person,worker,period],
+    );
+    await db.exec("SAVEPOINT changed_execution");
+    await db.query("UPDATE public.technical_workspaces SET payload=jsonb_set(payload,'{executions,0,recognizedHours}','0'::jsonb) WHERE id=$1",[project]);
+    const states=async()=> (await db.query("SELECT state FROM public.billing_reminders WHERE id IN ($1,$2) ORDER BY notify_at",[due,delayed])).rows.map(r=>r.state);
+    assert.deepEqual(await states(),["unavailable","pending"]);
+    await db.exec("ROLLBACK TO SAVEPOINT changed_execution");
+    const shift="UPDATE public.calendar_events SET start_time=start_time+interval '1 min',end_time=end_time+interval '1 min' WHERE id=$1";
+    await assert.rejects(db.query(shift,[visit]),/horario/);
+    await db.exec("ROLLBACK TO SAVEPOINT changed_execution");
+    assert.deepEqual(await states(),["pending","pending"]);
+    const scheduled=async()=> {
+      await db.query(`INSERT INTO public.billing_reminders(event_id,person_id,worker_id,period,notify_at,state,revision)
+        VALUES($1,$2,$3,$4,now()+interval '1 day','pending',1)`,[coworkerOnly,person,worker,period]);
+    };
+    const noticeState=async()=> (await db.query("SELECT state FROM public.billing_reminders WHERE event_id=$1",[coworkerOnly])).rows[0].state;
+    await scheduled();
+    await db.query(shift,[coworkerOnly]);
+    assert.equal(await noticeState(),"unavailable");
+    await db.exec("ROLLBACK TO SAVEPOINT changed_execution");
+    await scheduled();
+    await db.query("UPDATE public.calendar_events SET co_workers='{}' WHERE id=$1",[coworkerOnly]);
+    assert.equal(await noticeState(),"unavailable");
+    await db.exec("ROLLBACK TO SAVEPOINT changed_execution");
+    await session(null,"anon");
+    assert.equal(await cycle(due),1, "The scheduled check works without a signed-in user");
+    assert.equal(await cycle(due),0);
+    assert.equal(await cycle(delayed),0);
+    assert.equal(await notices(),initial+2);
+    await db.query("UPDATE public.billing_reminders SET notify_at=now()-interval '1 min' WHERE id=$1",[delayed]);
+    await db.query("DELETE FROM public.validaciones_seguridad_social WHERE facilitador_id=$1 AND soporte_pago_url='storage://test/reminder.pdf'",[person]);
+    assert.equal(await cycle(delayed),0);
+    assert.equal((await db.query("SELECT state FROM public.billing_reminders WHERE id=$1",[delayed])).rows[0].state,"unavailable");
+    assert.equal(await notices(),initial+2);
+    assert.equal((await db.query("SELECT has_function_privilege('authenticated','public.billable_work_internal(text,uuid,text)','execute') AS accessible")).rows[0].accessible,false);
+    console.log("Billing reminders passed: line scope, own eligible work, immediate delivery, due time, replay and eligibility recheck.");
+  } finally {
+    await db.exec("ROLLBACK");
+    await session(worker,"authenticated");
+  }
   assert.equal(
     candidates.length,
     3,
@@ -424,6 +498,22 @@ module.exports = async function checkFacilitatorCalendar(
     await db.query("UPDATE public.facilitadores SET linea_operativa='MIXTA' WHERE id=$1",[person]);
     const eligible=await plan("list");
     Object.assign(publish,{version:eligible.version,budget:eligible.budget});
+    await db.exec("SAVEPOINT field_authorization");
+    await db.query("INSERT INTO public.service_briefs(quote_id,resource,hours) VALUES($1,38,0.5)",[id]);
+    await assert.rejects(plan("publish",publish),/planes cambiaron/);
+    await db.exec("ROLLBACK TO SAVEPOINT field_authorization");
+    await db.query("INSERT INTO public.service_briefs(quote_id,resource,hours) VALUES($1,38,0.5)",[id]);
+    const brief=(await plan("list")).budget;
+    assert.equal(brief.minutes,30);
+    assert.equal(brief.resource,38);
+    await db.exec("SAVEPOINT limit_only");
+    await assert.rejects(plan("publish",{...publish,minutes:23,hourly_rate:100,budget:brief}),/presupuesto/);
+    await db.exec("ROLLBACK TO SAVEPOINT limit_only");
+    const exception=await plan("publish",{...publish,minutes:23,hourly_rate:100,budget:brief,confirm_overrun:true});
+    assert.equal(exception.budget.current_fee_minutes,2300);
+    const saved=await db.query("SELECT public.line_plan_list('LUDICA_VIVENCIAL') plans");
+    assert.deepEqual(saved.rows[0].plans.find(p=>p.id===id).field,{minutes:23,fees:38.33,travel:0});
+    await db.exec("ROLLBACK TO SAVEPOINT field_authorization");
     await db.exec("SAVEPOINT overrun");
     await assert.rejects(plan("publish",publish),/presupuesto/);
     await db.exec("ROLLBACK TO SAVEPOINT overrun");

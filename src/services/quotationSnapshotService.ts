@@ -59,7 +59,7 @@ export function composeBudgetedDraft(stored: CotizacionGuardadaRecord | undefine
 
 function emptyQuotationDraft({ input, line, topic }: QuotationSnapshotContext): CotizacionGuardadaRecord {
   const id = crypto.randomUUID();
-  const prefix = input.canal === "PARTICULAR" ? "PART" : input.nombreArl?.replace(/^ARL[\s_]*/i, "").replace(/[^a-z0-9]/gi, "").slice(0, 4).toUpperCase() || "SURA";
+  const prefix = input.canal === "PARTICULAR" ? "PART" : input.nombreArl?.replace(/^ARL[\s_]*/i, "").replace(/[^a-z0-9]/gi, "").slice(0, 4).toUpperCase() || "ARL";
   return {
     id, codigo_consecutivo: input.consecutivo || `COT-${prefix}-${id.slice(0, 8).toUpperCase()}`, creado_en: new Date().toISOString(),
     estado: "BORRADOR_IA", empresa_nombre: input.empresaNombre, empresa_nit: input.empresaNit, contacto_email: input.contactoEmail,
@@ -98,7 +98,7 @@ export function composeQuotationSnapshot(stored: CotizacionGuardadaRecord, draft
   if ((storedBudget || planningDraft) && (stored.estado === "DESPACHADO" || stored.estado === "EJECUTADO_AUDITADO")) return stored;
   const updated = updateQuoteProposal(stored, draft), { input, role, line, topic, supplies } = context;
   const technical = updated.propuesta_tecnica_payload, economic = updated.propuesta_economica_payload;
-  const resolvedArl = input.canal === "ARL_SURA" ? (input.nombreArl || stored.nombre_arl || "ARL SURA") : undefined;
+  const resolvedArl = input.canal === "ARL_SURA" ? (input.nombreArl || stored.nombre_arl || "ARL") : undefined;
   const budget = canSeeEconomics(role, line) ? repriceBudgetStaff(invalidateMovedTransport(context.budget ?? null, input.activityLocation ?? null), input.duracionHoras) : null;
   const pricedBudget = budget ? budgetCosts(budget, input.canal) : null;
   const financial = pricedBudget?.financial ?? input.liquidacion;

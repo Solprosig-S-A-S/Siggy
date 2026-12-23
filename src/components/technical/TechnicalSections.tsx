@@ -107,7 +107,7 @@ interface Props {
     id: string,
   ) => void;
   onSection: (section: TechnicalSection, recordId?: string) => void;
-  onOpenCalendar?: (id: string) => void;
+  onOpenCalendar?: (id: string, related?:boolean) => void;
   onRequestBodega?: (target: {
     consecutivoSiggy?: string;
     empresaNombre?: string;
@@ -471,7 +471,7 @@ export function TechnicalSections({
             <Detail label="Vigencia">
               {data.core.startDate} → {data.core.endDate}
             </Detail>
-            <Detail label="Tratamiento">{labels[data.core.kind]}</Detail>
+            <Detail label="Modalidad">{data.core.modality || labels[data.core.kind]}</Detail>
             <Detail label="Contacto">{data.core.contactEmail}</Detail>
           </dl>
           {editButton("details", data.core)}
@@ -494,7 +494,7 @@ export function TechnicalSections({
             .filter(
               (ev) =>
                 ev.status !== "cancelled" &&
-                ev.technical_workspace_id !== data.core.id &&
+                !ev.technical_workspace_id && (ev.category==="ludica_arl" || ev.category==="pausa_activa") &&
                 (ev.company_name_snapshot || "").trim().toLowerCase() === companyNorm,
             )
             .sort((a, b) => (b.start_time || "").localeCompare(a.start_time || ""))
@@ -505,7 +505,7 @@ export function TechnicalSections({
               <header>
                 <div>
                   <small>LÍNEA A · CONVENIO MIXTO / MISMA EMPRESA</small>
-                  <h3>Actividades Lúdicas vinculadas ({relatedLudica.length})</h3>
+                  <h3>Actividades de Lúdica con el mismo nombre de empresa ({relatedLudica.length})</h3>
                 </div>
               </header>
               <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
@@ -535,7 +535,7 @@ export function TechnicalSections({
                     {onOpenCalendar && (
                       <button
                         type="button"
-                        onClick={() => onOpenCalendar(ev.id)}
+                        onClick={() => onOpenCalendar(ev.id,true)}
                       >
                         Ver en Agenda →
                       </button>

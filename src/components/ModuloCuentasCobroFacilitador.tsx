@@ -646,10 +646,10 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
       return {
         status: "FALTA_PILA" as const,
         tone: "critical" as const,
-        label: "Sin Planilla PILA",
-        badge: "Sin PILA",
+        label: "Falta la planilla de seguridad social",
+        badge: "Sin soporte",
         title:
-          "No se ha registrado número ni soporte de planilla PILA obligatoria.",
+          "No se ha registrado número ni soporte de planilla de seguridad social obligatoria.",
       };
     }
 
@@ -661,9 +661,9 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
       return {
         status: "DESFASADA" as const,
         tone: "warning" as const,
-        label: "PILA Desfasada",
+        label: "Seguridad social de otro período",
         badge: "Desfasada",
-        title: `Planilla PILA (${pilaPeriodo}) es anterior al periodo cobrado (${periodoCuenta}).`,
+        title: `Planilla de seguridad social (${pilaPeriodo}) es anterior al periodo cobrado (${periodoCuenta}).`,
       };
     }
 
@@ -671,9 +671,9 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
       return {
         status: "VIGENTE" as const,
         tone: "safe" as const,
-        label: "PILA Vigente",
+        label: "Seguridad social vigente",
         badge: "Vigente",
-        title: `Planilla PILA verificada con archivo adjunto (N° ${cuenta.soporte_pila_numero || "Registrado"}).`,
+        title: `Planilla de seguridad social verificada con archivo adjunto (N° ${cuenta.soporte_pila_numero || "Registrado"}).`,
       };
     }
 
@@ -1254,7 +1254,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                   <th>Total Horas</th>
                   <th>Total Liquidado</th>
                   <th>Documentos</th>
-                  <th>PILA (Seg. Social)</th>
+                  <th>Seguridad social</th>
                   <th>Estado</th>
                   <th>Acción</th>
                 </tr>
@@ -1704,7 +1704,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                       >
                         <div>
                           <strong style={{ fontSize: 11.5, display: "block" }}>
-                            Planilla PILA del Mes
+                            Seguridad social del mes
                           </strong>
                           <small
                             style={{ color: "var(--ink-muted)", fontSize: 10 }}
@@ -1726,7 +1726,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                             onClick={() =>
                               void handleOpenSupportUrl(
                                 selectedCuenta.soporte_pila_url,
-                                `Soporte PILA - ${selectedCuenta.soporte_pila_numero || selectedCuenta.numero_consecutivo || selectedCuenta.id}`,
+                                `Soporte de seguridad social - ${selectedCuenta.soporte_pila_numero || selectedCuenta.numero_consecutivo || selectedCuenta.id}`,
                                 "PILA",
                                 "preview",
                               )
@@ -1743,13 +1743,13 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                             onClick={() =>
                               void handleOpenSupportUrl(
                                 selectedCuenta.soporte_pila_url,
-                                `Soporte PILA - ${selectedCuenta.soporte_pila_numero || selectedCuenta.numero_consecutivo || selectedCuenta.id}`,
+                                `Soporte de seguridad social - ${selectedCuenta.soporte_pila_numero || selectedCuenta.numero_consecutivo || selectedCuenta.id}`,
                                 "PILA",
                                 "tab",
                               )
                             }
                           >
-                            Ver PILA ↗
+                            Ver planilla de seguridad social ↗
                           </button>
                         </div>
                       ) : (
@@ -1809,7 +1809,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                               {arch.tamano_kb
                                 ? `${arch.tamano_kb} KB`
                                 : "Comprimido"}{" "}
-                              · {arch.tipo}
+                              · {arch.tipo === "PILA" ? "Seguridad social" : arch.tipo}
                             </small>
                           </div>
                         </div>
@@ -3176,7 +3176,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                           letterSpacing: "0.5px",
                         }}
                       >
-                        {previewSupport.tipo}
+                        {previewSupport.tipo === "PILA" ? "Seguridad social" : previewSupport.tipo}
                       </span>
                     </div>
                   </div>

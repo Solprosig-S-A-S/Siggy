@@ -30,6 +30,8 @@ async function check() {
     await db.exec(fs.readFileSync("supabase/migrations/20261219000005_work_center_links.sql", "utf8"));
     await db.exec("ALTER TABLE public.cotizaciones ADD COLUMN propuesta_economica_payload jsonb");
     await db.exec(fs.readFileSync("supabase/migrations/20261221000009_service_team_hours.sql","utf8"));
+    const library = fs.readFileSync("supabase/migrations/20261223000012_line_activity_library.sql","utf8");
+    await db.exec(library.split("-- Personal labels")[0]+"COMMIT;");
     const companyData = { name: "Ficha técnica de prueba", nit: "901001", email: "contacto@example.test", kind: "Empresa",
       municipality: "Cartagena", address: "Dirección ficticia", contactName: "Contacto ficticio",
       contactPosition: "Coordinación", contactPhone: "5550100", billingEmail: "facturas@example.test" };
@@ -69,7 +71,7 @@ async function check() {
       hours: 8,
       base: 1200000,
       vat: 228000,
-      withholding_pct: 5,
+      withholding_pct: 5, modality:"Programa anual",
     };
     const authorize = (data) =>
       value("select authorize_service_brief('CONTROL',null,$1::jsonb) as result", [JSON.stringify(data)]);
@@ -77,6 +79,7 @@ async function check() {
       JSON.stringify({ ...input, revision: 0 }),
     ]);
     assert.equal(scope.payer, payer);
+    assert.equal(scope.modality,input.modality);
     assert.equal(await value("select payer as result from service_work_links()"),payer);
     assert.equal(scope.base, undefined);
     await assert.rejects(authorize(input), /alcance/);
@@ -94,6 +97,7 @@ async function check() {
     await assert.rejects(authorize({...input,hours:8.0001}),/horas de personal/);
     const approved = await authorize(input);
     assert.equal(approved.payer, payer);
+    assert.equal(approved.modality,input.modality);
     assert.equal(await value("select count(*)::int as result from service_work_links() where beneficiary=$1",[beneficiary]),1);
     assert.equal(approved.vat, 228000);
     await assert.rejects(authorize(input), /ya fue confirmado/);

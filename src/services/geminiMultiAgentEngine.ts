@@ -446,7 +446,7 @@ export async function runMultiAgentCognitivePipeline(params: {
 
   let aiGeneratedTitle = `${bestCandidate.titulo} — Intervención Especializada ${params.empresaNombre}`;
   let aiGeneratedObjective = bestCandidate.objetivo_pedagogico;
-  const arlLabel = params.canal === "ARL_SURA" ? (params.nombreArl || "ARL SURA") : "empresa cliente";
+  const arlLabel = params.canal === "ARL_SURA" ? (params.nombreArl || "ARL") : "empresa cliente";
   let aiSpecificObjectives = [
     `Intervenir a ${params.aforoPersonas} colaboradores de ${params.empresaNombre} en ${params.tematicaSst} mediante metodología ${
       lineaMisional === "TECNICA_HIGIENE"
@@ -718,7 +718,7 @@ ${fewShotContext}${knowledgeContext}`;
   const valorMargen = Math.round(subtotalOperativo * (margenPorcentaje / 100));
   const baseGravable = subtotalOperativo + valorMargen;
 
-  // REGLA TRIBUTARIA INQUEBRANTABLE: ARL SURA = 0% IVA | PARTICULAR = 19% IVA
+  // REGLA TRIBUTARIA INQUEBRANTABLE: ARL = 0% IVA | PARTICULAR = 19% IVA
   const ivaPorcentaje = params.canal === "ARL_SURA" ? 0 : 19;
   const valorIva = Math.round(baseGravable * (ivaPorcentaje / 100));
   const totalPropuesta = baseGravable + valorIva;
@@ -800,11 +800,11 @@ ${fewShotContext}${knowledgeContext}`;
     },
   });
 
-  const arlTag = (params.nombreArl || "SURA")
+  const arlTag = (params.nombreArl || "ARL")
     .replace(/^ARL[\s_]*/i, "")
     .replace(/[^a-zA-Z0-9]/g, "")
     .slice(0, 4)
-    .toUpperCase() || "SURA";
+    .toUpperCase() || "ARL";
   const consecutivo =
     params.consecutivoExistente?.trim() ||
     `COT-${params.canal === "ARL_SURA" ? arlTag : "PART"}-${Date.now()

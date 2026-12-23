@@ -9,6 +9,7 @@ import { isDemoRecord } from "../lib/demoDataCleanup";
 export interface BacklogOrderCard {
   quoteId?: string;
   technicalPlanning?: boolean;
+  activityType?: string;
   id: string; // ej: 'backlog-SURA-2026-001'
   consecutivo_siggy: string;
   title: string;
@@ -47,6 +48,7 @@ export interface ProgramacionEventoPayload {
   co_workers?: string[];
   title: string;
   description?: string;
+  activity_type?: string | null;
   category: "ludica_arl" | "capacitacion" | "pausa_activa" | "reunion_coordinacion" | "inspeccion" | "auditoria" | "despacho";
   company_name_snapshot: string;
   assigned_worker_name: string;
@@ -180,7 +182,7 @@ export interface QuoteSchedulingInput {
 
 export function buildQuoteSchedulingRequest(params: QuoteSchedulingInput): BacklogOrderCard {
   if (!params.consecutivo || !params.empresaNombre.trim() || !(params.duracionHoras > 0)) throw new Error("Completa la propuesta antes de enviarla a la agenda.");
-  const arlLabel = params.nombreArl || (params.canal === "ARL_SURA" ? "ARL SURA" : "Particular");
+  const arlLabel = params.nombreArl || (params.canal === "ARL_SURA" ? "ARL" : "Particular");
   const card: BacklogOrderCard = {
     id: `backlog-${params.consecutivo}`,
     consecutivo_siggy: params.consecutivo,

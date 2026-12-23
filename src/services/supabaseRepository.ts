@@ -2,6 +2,7 @@ import { priceFromDirectCost } from "../../supabase/functions/_shared/quotationB
 import { scanPayloadForMonetaryLeakage } from "../types/enterprise";
 import { normalizeMapLocation } from "../../supabase/functions/_shared/location.ts";
 import { toStorageReference } from "../../supabase/functions/_shared/storageReferences.ts";
+import { socialSecurityMessage } from "../lib/errors";
 import { captureAccountGuard } from "../lib/accountStorage";
 import type { AuthenticatedIdentity } from "./authService";
 import type { FacilitatorAgendaItem } from "../types/enterprise";
@@ -100,9 +101,9 @@ async function edgeErrorMessage(error: any, fallback: string): Promise<string> {
   const assertAccount = captureAccountGuard();
   try {
     const data = await error?.context?.clone().json();
-    assertAccount(); return data?.message || fallback;
+    assertAccount(); return socialSecurityMessage(String(data?.message || fallback));
   } catch {
-    assertAccount(); return error?.message || fallback;
+    assertAccount(); return socialSecurityMessage(String(error?.message || fallback));
   }
 }
 
@@ -213,7 +214,7 @@ export const SupabaseEnterpriseRepository = {
       quote.total_propuesta ?? liquidacion.total_neto_pagar,
       Math.round((baseGravable + valorIva) * 100) / 100,
     );
-    const resolvedArl = quote.canal === "ARL_SURA" ? (quote.nombre_arl || "ARL SURA") : undefined;
+    const resolvedArl = quote.canal === "ARL_SURA" ? (quote.nombre_arl || "ARL") : undefined;
     const fields = {
         codigo_consecutivo: quote.codigo_consecutivo,
         facilitador_asignado_id: UUID_REGEX.test(quote.facilitador_id) ? quote.facilitador_id : null,
@@ -282,7 +283,7 @@ export const SupabaseEnterpriseRepository = {
         const stored = readLocal<DinamicaRagItem[]>(STORAGE_KEYS.BANCO_RAG, []);
         return stored && stored.length > 0 ? refreshCatalogReferences(stored) : BANCO_RAG_SEED;
       })(),
-      facilitadores: readLocal<FacilitadorConPila[]>(STORAGE_KEYS.FACILITADORES, []),
+      facilitadores: readLocal<FacilitadorConPila[]>(STORAGE_KEYS.FACILITADORES, []).filter(row => row.activo !== false && !isDemoRecord(row)),
       zonasTransporte: readLocal<ZonaTransporte[]>(STORAGE_KEYS.ZONAS, []).filter(row => !isDemoRecord(row)),
       catalogoInsumos: readLocal<InsumoHomologado[]>(STORAGE_KEYS.INSUMOS, []).filter(row => !isDemoRecord(row)),
       cotizaciones: readLocal<CotizacionGuardadaRecord[]>(STORAGE_KEYS.COTIZACIONES, []),
@@ -314,7 +315,7 @@ export const SupabaseEnterpriseRepository = {
       if (getAccountScope() !== identity.id) throw new Error("La cuenta activa cambio durante la consulta.");
       if (people.error || pila.error || agenda.error) throw new Error("No se pudo consultar tu agenda y tus soportes. No se cargaron datos de otras personas.");
       const period = bogotaDate().slice(0, 7);
-      const facilitadores = (people.data || []).map((person: any) => { const support = (pila.data || []).find((row: any) => row.facilitador_id === person.id && row.periodo_mes_anio === period); const payment = Array.isArray(payments.data) ? payments.data.find(row => row.id === person.id) : undefined; return { documento_identidad: "", ...person, ...payment, pila_periodo: support?.periodo_mes_anio || "", numero_planilla_pila: support?.numero_planilla_pila || "", arl_afiliada: support?.arl_afiliada || "", eps_afiliada: support?.eps_afiliada || "", soporte_pago_url: support?.soporte_pago_url || "", verificado_por_operaciones: !!support?.verificado_por_operaciones, bloqueado_para_servicio: !support || !!support.bloqueado_para_servicio }; });
+      const facilitadores = (people.data || []).map((person: any) => { const support = (pila.data || []).find((row: any) => row.facilitador_id === person.id && row.periodo_mes_anio === period); const payment = Array.isArray(payments.data) ? payments.data.find(row => row.id === person.id) : undefined; return { ...person, ...payment, documento_identidad: payment?.documento_identidad ?? person.documento_identidad ?? "", pila_periodo: support?.periodo_mes_anio || "", numero_planilla_pila: support?.numero_planilla_pila || "", arl_afiliada: support?.arl_afiliada || "", eps_afiliada: support?.eps_afiliada || "", soporte_pago_url: support?.soporte_pago_url || "", verificado_por_operaciones: !!support?.verificado_por_operaciones, bloqueado_para_servicio: !support || !!support.bloqueado_para_servicio }; });
       await Promise.all(facilitadores.map(async (person: FacilitadorConPila) => { if (!person.soporte_pago_url) return; try { person.soporte_pago_url = await resolveStoredFileUrl(person.soporte_pago_url); } catch { assertAccount(); } }));
       assertAccount();
       const facilitatorAgenda = (agenda.data || []) as FacilitatorAgendaItem[];
@@ -364,7 +365,7 @@ export const SupabaseEnterpriseRepository = {
       const people: FacilitadorConPila[] = actual(facilitadoresRes).map(row => {
         const pila = actual(pilaRes).find(item => item.facilitador_id === row.id && item.periodo_mes_anio === currentPeriod);
         return {
-          documento_identidad: "", ...row, ...paymentById.get(row.id), pila_periodo: pila?.periodo_mes_anio ?? "", numero_planilla_pila: pila?.numero_planilla_pila ?? "",
+          ...row, ...paymentById.get(row.id), documento_identidad:paymentById.get(row.id)?.documento_identidad ?? row.documento_identidad ?? "", pila_periodo: pila?.periodo_mes_anio ?? "", numero_planilla_pila: pila?.numero_planilla_pila ?? "",
           arl_afiliada: pila?.arl_afiliada ?? "", eps_afiliada: pila?.eps_afiliada ?? "", soporte_pago_url: isOpsOrAdmin ? (pila?.soporte_pago_url ?? "") : "",
           verificado_por_operaciones: Boolean(pila?.verificado_por_operaciones), bloqueado_para_servicio: !pila || Boolean(pila.bloqueado_para_servicio)
         };
@@ -376,7 +377,7 @@ export const SupabaseEnterpriseRepository = {
         const person = people.find(item => item.id === row.facilitador_asignado_id);
         return {
           ...row,
-          nombre_arl: row.nombre_arl ?? row.propuesta_tecnica_payload?.nombre_arl ?? row.propuesta_economica_payload?.nombre_arl ?? (row.canal === "ARL_SURA" ? "ARL SURA" : undefined),
+          nombre_arl: row.nombre_arl ?? row.propuesta_tecnica_payload?.nombre_arl ?? row.propuesta_economica_payload?.nombre_arl ?? (row.canal === "ARL_SURA" ? "ARL" : undefined),
           empresa_nombre: company.nombre_razon_social ?? row.propuesta_tecnica_payload?.empresa_usuaria?.razon_social ?? "",
           empresa_nit: company.nit ?? row.propuesta_tecnica_payload?.empresa_usuaria?.nit ?? "",
           contacto_email: company.contacto_email ?? "", gestor_sura_email: company.gestor_sura_email ?? "",
@@ -410,7 +411,8 @@ export const SupabaseEnterpriseRepository = {
       const state = {
         ...localState,
         bancoRag: merge(localState.bancoRag, [...refreshCatalogReferences(dynamics), ...technical]),
-        facilitadores: merge(localState.facilitadores, people),
+        // A successful empty directory is authoritative. Merging it revives deleted accounts.
+        facilitadores: facilitadoresRes.error ? localState.facilitadores : people,
         zonasTransporte: merge(localState.zonasTransporte, actual(zonasRes)),
         catalogoInsumos: merge(localState.catalogoInsumos, actual(insumosRes)),
         trainingDiffs: merge(localState.trainingDiffs, actual(diffsRes)),
@@ -500,7 +502,7 @@ export const SupabaseEnterpriseRepository = {
             items: nuevasCotizaciones.map((c) => ({
               cliente: {
                 canal: c.canal,
-                nombre_arl: c.canal === "ARL_SURA" ? (c.nombre_arl || "ARL SURA") : undefined,
+                nombre_arl: c.canal === "ARL_SURA" ? (c.nombre_arl || "ARL") : undefined,
                 empresa_usuaria_nombre: c.empresa_nombre,
                 nit: c.empresa_nit,
                 contacto_email: c.contacto_email,
@@ -585,7 +587,7 @@ export const SupabaseEnterpriseRepository = {
         params.canal === "ARL_SURA" ? params.gestorSuraEmail : undefined,
       asunto:
         params.canal === "ARL_SURA"
-          ? `[Despacho Dual ${params.nombreArl || "ARL SURA"} ${params.consecutivo}] 1A Ficha Pedagógica (Cero Precios) + 1B Liquidación 0% IVA`
+          ? `[Despacho Dual ${params.nombreArl || "ARL"} ${params.consecutivo}] 1A Ficha Pedagógica (Cero Precios) + 1B Liquidación 0% IVA`
           : `[Oferta Integral Particular ${params.consecutivo}] Propuesta Metodológica + Comercial (IVA 19%)`,
       sello_firewall_1a: "VERIFICADO_CERO_PRECIOS",
       estado_aprobacion_cliente: "ENVIADO_ESPERANDO_FIRMA",
@@ -624,7 +626,7 @@ export const SupabaseEnterpriseRepository = {
     };
   },
 
-  // 4. Radicar Paquete de Auditoría ante ARL SURA invocando el RPC `rpc_radicar_paquete_auditoria_sura`
+  // 4. Radicar Paquete de Auditoría ante ARL invocando el RPC `rpc_radicar_paquete_auditoria_sura`
   async radicarPaqueteAuditoriaSuraRpc(params: {
     consecutivo: string;
     empresaNombre: string;
@@ -854,7 +856,7 @@ export const SupabaseEnterpriseRepository = {
           return { syncedToCloud: true };
         }
         // The verified endpoint is the single path for PILA changes.
-        throw new Error(await edgeErrorMessage(fnError, "No se pudo registrar la planilla PILA."));
+        throw new Error(await edgeErrorMessage(fnError, "No se pudo registrar la planilla de seguridad social."));
       } catch (error) {
         assertAccount();
         if (actionKey) await deleteLocalRecord(actionKey).catch(() => {});

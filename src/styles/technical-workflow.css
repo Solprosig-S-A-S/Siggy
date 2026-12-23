@@ -1867,9 +1867,53 @@ fieldset.technical-record-table > legend {
   font-weight: 700;
   margin-inline-start: 0.25em;
 }
-.module-workspace .module-container.technical-planning-page:not(:has(> .technical-line-module > div:not([hidden]) > .service-book[data-start])) {
+/* El ancho ampliado se reserva para la hoja de un proyecto abierto. */
+.module-workspace .module-container.technical-planning-page:has(> .technical-line-module[data-view="operation"] > div:not([hidden]) > .service-book:not([data-start])) {
   max-width: none;
   padding-inline: clamp(6px, 1vw, 18px);
+}
+.technical-line-module:not(:has(> div:not([hidden]) > .service-book:not([data-start]))) {
+  width: min(100%, 1380px);
+  margin-inline: auto;
+}
+.technical-line-module:is([data-view="observations"],[data-view="directory"]) > .technical-workspace {
+  box-sizing: border-box;
+  background: var(--bg-surface, white);
+  border: 1px solid var(--technical-line);
+  border-radius: 12px;
+  padding: clamp(14px, 1.4vw, 22px);
+}
+.technical-line-module > .technical-workspace .technical-workspace-heading {
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.technical-line-module > .technical-workspace .technical-workspace-heading h2 {
+  font-size: 22px;
+  margin: 3px 0 5px;
+}
+.technical-line-module > .technical-workspace .technical-connection {
+  background: var(--bg-surface-elevated, #f6f9fc);
+  gap: 10px 16px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+}
+.technical-line-module[data-view="observations"] .technical-connection > label:not(.technical-check) {
+  flex: 1 1 145px;
+  min-width: 0;
+}
+.technical-line-module[data-view="observations"] .technical-connection > label:last-child {
+  flex: 2 1 250px;
+}
+.technical-line-module[data-view="observations"] .technical-connection :is(select,input[type="search"]) {
+  width: 100%;
+  box-sizing: border-box;
+}
+.technical-line-module > .technical-workspace .technical-directory-search {
+  display: grid;
+  gap: 5px;
+  max-width: 540px;
 }
 .technical-standalone { display: contents; }
 .technical-dock {

@@ -24,7 +24,7 @@ El flujo comparte los mismos registros:
 
 Sin conexión configurada, la persistencia es de este navegador. Los mensajes distinguen este estado de una escritura en Supabase; no se anuncia sincronización en vivo.
 
-El cotizador define la línea del servicio. Operaciones o Dirección confirma el presupuesto comercial. Al completarse la aceptación, Lúdica recibe sus solicitudes en **Por agendar** y **Planificación y gastos**. Allí se reparten las horas y tareas, se guarda el plan y se abre la agenda. La solicitud propone primero al responsable habilitado y luego al equipo de apoyo con cuenta y PILA vigentes. La asignación se confirma en agenda.
+El cotizador define la línea del servicio. Operaciones o Dirección confirma el presupuesto comercial. Al completarse la aceptación, las cotizaciones de Lúdica aparecen en **Presupuesto y equipo** y en **Por agendar**. Las de Técnica se reciben en **Entradas comerciales por recibir**. Allí se reparten las horas y tareas, se guarda el plan y se abre la agenda. La solicitud propone primero al responsable habilitado y luego al equipo de apoyo con cuenta y PILA vigentes. La asignación se confirma en agenda.
 
 Técnica recibe las cotizaciones técnicas y mixtas en **Recibir cotización de Técnica**. La programación sigue vinculada a su proyecto. Se conservan los expedientes anteriores que ya tienen trabajo.
 
@@ -60,3 +60,15 @@ Cada plaza cotizada conserva sus minutos por persona. La solicitud pendiente pro
 ## Reparto por visita de Lúdica
 
 El presupuesto de campo incorpora las visitas activas de la misma cotización. Se descuentan minutos y traslados publicados por persona. Los minutos disponibles se reparten según la duración de las visitas pendientes y el transporte asignado se divide en pesos enteros. Las visitas completadas no reciben nuevas sugerencias. Se valida la versión al publicar. Las asignaciones de proyectos técnicos se registran en el PDT.
+
+## Aviso de cobro
+
+- En Lúdica, abre una visita **completada** en la agenda y pulsa **Aviso de cobro**. Si participaron varias personas, elige a quién le corresponde el aviso.
+- En Técnica, abre **Actividades y cronograma** dentro del proyecto. Junto a la ejecución aprobada con horas reconocidas, pulsa **Aviso de cobro**.
+- Usa **Avisar ahora** o **Programar aviso** con fecha y hora de Cartagena. Desde la misma ventana puedes cambiar la hora o cancelar mientras esté programado. El facilitador ve el aviso en el buzón de cuentas de cobro en la web y en el calendario.
+- Al entregar el aviso, SIGGY comprueba las horas, la tarifa cuando corresponde, la seguridad social del período y que el trabajo siga disponible. Si se radicó antes, cambió la asignación o se retiró una aprobación requerida, el aviso queda marcado como no disponible. Las cuentas siguen el proceso de radicación y revisión.
+- Un traslado de horario o cambio de vinculación retira los avisos pendientes afectados, incluso si la nueva fecha pertenece al mismo mes. Cambiar horas reconocidas, revisión, fecha o asignación en Técnica retira el aviso de esa ejecución. Una vez verificados los cambios se puede programar otro aviso.
+
+## Recurso autorizado en campo
+
+La publicación en Lúdica contrasta los honorarios y el transporte con sus partidas y utiliza los minutos y el recurso del pase comercial cuando existe. Compara plan de gastos y publicaciones vigentes por concepto. Las devoluciones efectivas se descuentan una sola vez. Si todavía no se guardó un plan, conserva el subtotal de insumos como referencia. La confirmación de un exceso requiere el perfil de Operaciones o Dirección. La consulta de planificación devuelve a la línea únicamente minutos, honorarios y transporte agregados de campo. Consulta el [recorrido del piloto](flujo-cotizacion-piloto.md) para interpretar los saldos.

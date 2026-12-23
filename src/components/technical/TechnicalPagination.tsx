@@ -13,7 +13,7 @@ export function TechnicalPagination({
   return (
     <div className="technical-pagination">
       <span>
-        {count} registro(s) mostrado(s){hasMore ? " · Hay más resultados" : ""}
+        {count} {count===1?"registro":"registros"}{hasMore ? " · Hay más resultados" : ""}
       </span>
       {hasMore && (
         <button type="button" disabled={busy} onClick={onMore}>

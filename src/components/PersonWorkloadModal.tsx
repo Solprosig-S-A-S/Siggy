@@ -218,7 +218,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
     if (person.verificado_por_operaciones && isCurrentPeriod && hasPlanilla) {
       items.push({
         id: "pila",
-        label: `PILA ${currentPeriod} habilitada`,
+        label: `Seguridad social de ${currentPeriod} habilitada`,
         status: "ok",
         detail: `Planilla ${person.numero_planilla_pila}${person.arl_afiliada ? ` · ${person.arl_afiliada}` : ""}.`,
       });
@@ -230,10 +230,10 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
       if (!person.verificado_por_operaciones) missingParts.push("verificación de Operaciones");
       items.push({
         id: "pila",
-        label: `PILA ${currentPeriod} incompleta o bloqueada`,
+        label: `Seguridad social de ${currentPeriod} incompleta o bloqueada`,
         status: upcomingEvents.length > 0 ? "missing" : "warning",
         detail: `Falta: ${missingParts.join(", ")}.${upcomingEvents.length > 0 ? ` Tiene ${upcomingEvents.length} servicio(s) próximo(s).` : ""}`,
-        actionLabel: onOpenPila ? "Gestionar PILA ↗" : undefined,
+        actionLabel: onOpenPila ? "Gestionar seguridad social ↗" : undefined,
         onAction: onOpenPila,
       });
     }
@@ -355,7 +355,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
 
     // 6. Archivos y soportes sin cargar (actas, fotos de campo, PDF de cobro o PILA)
     const missingFiles: string[] = [];
-    if (!person.soporte_pago_url) missingFiles.push("soporte PDF/imagen de PILA");
+    if (!person.soporte_pago_url) missingFiles.push("soporte PDF/imagen de seguridad social");
     const billsWithoutPdf = bills.filter(
       (b) => b.estado !== "BORRADOR" && !b.soporte_cuenta_cobro_url,
     );
@@ -471,7 +471,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
               className="status-pill"
               data-tone={person.verificado_por_operaciones ? "safe" : "danger"}
             >
-              {person.verificado_por_operaciones ? "PILA Habilitado" : "PILA Bloqueado"}
+              {person.verificado_por_operaciones ? "Seguridad social verificada" : "Seguridad social bloqueada"}
             </span>
             <button type="button" className="action-btn-outline" onClick={onClose}>
               Cerrar
@@ -625,7 +625,7 @@ export const PersonWorkloadModal: React.FC<PersonWorkloadModalProps> = ({
                     >
                       <option value="EJECUCION">Ejecución en campo</option>
                       <option value="EVIDENCIAS">Actas y entregables</option>
-                      <option value="PILA">Seguridad social (PILA)</option>
+                      <option value="PILA">Seguridad social</option>
                       <option value="COBRO">Cuentas de cobro</option>
                       <option value="SATISFACCION_CLIENTE">Satisfacción cliente</option>
                       <option value="GESTION">Gestión / Puntualidad</option>

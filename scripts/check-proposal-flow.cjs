@@ -170,6 +170,17 @@ function checkTransportBudget() {
   assert.equal(closing.exposure,330000);
   assert.equal(closing.pending,30000);
   assert.equal(closing.unreported,120000);
+  const planned=[{...resource("personal"),quantity:1.5,cost:40000},
+    {...resource("transporte"),cost:100,paid:90,recognized:50,returned:10},{...resource("material"),cost:50}];
+  const linked=planSummary(planned,{minutes:95,fees:61000,travel:90});
+  assert.equal(linked.exposure,61140);
+  assert.equal(linked.minutes,95);
+  assert.equal(linked.minutesPlanned,90);
+  assert.equal(planSummary(planned,{minutes:60,fees:40000,travel:150}).exposure,60190);
+  assert.equal(planSummary(planned,{minutes:60,fees:40000}).minutes,90);
+  const flat=initialPlan({fees:1000,supplies:200});
+  assert.equal(planSummary(flat,{minutes:90,fees:1000,approvedFixed:300,reserve:50}).exposure,1350);
+  assert.equal(planSummary(flat,{minutes:90,fees:1100,approvedFixed:100,reserve:50}).exposure,1350);
   const staffResource={kind:"personal",label:"Dirigir taller",quantity:2,minutes:91,rate:40000,cost:60667};
   const unsplit=initialPlan({resources:[staffResource]});
   const separated=assignPerson(assignPerson(unsplit,0,"first",999),1,"second",999);
@@ -448,6 +459,10 @@ function checkTransportBudget() {
     if (body.operation === "budget-market") return { ok: true, json: async () => ({ model: "datos-abiertos-colombia", text: JSON.stringify(marketReferences) }) };
     if (body.operation === "embed" || url.includes(":embedContent")) return { ok: true, json: async () => ({ model: "gemini-embedding-001", vector: Array(768).fill(.1), embedding: { values: Array(768).fill(.1) } }) };
     assert.ok(url.includes("gemini-gateway") || url.includes("/api/gemini") || url.includes(":generateContent"));
+    if (responseMode === "transient") {
+      responseMode = "ideas";
+      return {ok:false,status:503,json:async()=>({message:"Temporarily unavailable"})};
+    }
     if (responseMode === "schemaLimit" && body.schema)
       return {ok:false,status:400,json:async()=>({message:"HTTP 400. The specified schema produces a constraint that has too many states for serving."})};
     if (responseMode === "quota") return { ok: false, status: 429, json: async () => ({ message: "Límite de cuota alcanzado en Gemini." }) };
@@ -490,6 +505,17 @@ function checkTransportBudget() {
     responseMode = "ideas";
     await suggestQuoteIdeas({topic:"Extintores",participants:20,hours:1,space:"ABIERTO",line:"LUDICA",clientAmount:null});
     const ideaPrompt = requests.shift().body.system;
+    const {activityRules, requestedSpace} = load("src/services/activityConstraints.ts");
+    const brief = "12 personas en un salón, sin compras";
+    assert.equal(requestedSpace(brief),"CERRADO");
+    assert.equal(requestedSpace("Salarios y trabajo de campo"),undefined);
+    const guard = activityRules("CERRADO",brief);
+    assert.ok(guard.noShopping && guard.accepts("Debate en parejas sin compras."));
+    for(const idea of ["Circuito al aire libre","Recorrido con ojos vendados","Comprar papel"])assert.equal(guard.accepts(idea),false);
+    responseMode = "transient";
+    await suggestQuoteIdeas({topic:"Comunicación",participants:12,hours:1,space:"CERRADO",instructions:brief,line:"LUDICA",clientAmount:null});
+    assert.equal(requests.length,2);
+    assert.deepEqual(requests.shift().body,requests.shift().body);
     assert.match(ideaPrompt,/rompecabezas/);
     assert.doesNotMatch(ideaPrompt,/\.pdf|SOL-LUD|Rompecocos/);
     responseMode = "budget";
@@ -730,7 +756,7 @@ function checkTransportBudget() {
     assert.deepEqual(budgetFromRequestedRows([], reviewed).rows, []);
     const manualContext = { ...context, line: "TECNICA_HIGIENE", input: { ...context.input, consecutivo: "", empresaNit: "900000001" } };
     const manual = composeManualTechnicalQuote(undefined, draft, manualContext);
-    assert.match(manual.codigo_consecutivo, /^COT-SURA-[A-F0-9]{8}$/);
+    assert.match(manual.codigo_consecutivo, /^COT-ARL-[A-F0-9]{8}$/);
     assert.equal(manual.propuesta_tecnica_payload.ficha_metodologica.metodologia_vivencial_detalle, draft.methodology);
     assert.equal(manual.requires_financial_review, false);
     assert.equal(manual.facilitador_id, "");

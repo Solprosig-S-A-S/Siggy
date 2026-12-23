@@ -4,10 +4,10 @@ import { APP_ROLES, AppRole, ROLE_LABELS } from "../../supabase/functions/_share
 import { emailError } from "../../supabase/functions/_shared/inputConstraints.ts";
 
 const ROLE_DESCRIPTIONS: Record<Exclude<AppRole, "gerencia_general">, string> = {
-  admin_operaciones: "Coordinación general, despacho, PILA y auditorías.",
+  admin_operaciones: "Coordinación general, despacho, seguridad social y auditorías.",
   ludica_vivencial: "Catálogo pedagógico y propuestas de Línea A · Lúdica.",
   tecnica_higiene: "Línea B · Consultoría Técnica: órdenes de servicio, proyectos y seguimiento técnico.",
-  facilitador_externo: "Agenda asignada, soporte PILA y actas de campo.",
+  facilitador_externo: "Agenda asignada, soporte de seguridad social y actas de campo.",
 };
 
 export function AccessRequestForm({ onBack }: { onBack: () => void }) {

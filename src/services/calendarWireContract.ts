@@ -21,6 +21,7 @@ export function calendarWirePayload(
     title: event.title,
     description: event.description,
     category: event.category,
+    activity_type: event.activity_type,
     company_name_snapshot: event.company_name_snapshot,
     location_name: event.location_name || event.company_name_snapshot,
     assigned_worker_id: event.assigned_worker_id || null,

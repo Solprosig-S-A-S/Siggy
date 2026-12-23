@@ -316,7 +316,7 @@ function Details({item:r,model,settings,change,open,resolve,see,loading,refresh}
       <h4>Posibles reemplazos</h4>
       <label>Margen de traslado<select value={settings.buffer} onChange={e=>change({...settings,buffer:+e.target.value})}>
         {[0,15,30,45,60,90,120].map(n=><option key={n} value={n}>{n} min</option>)}</select></label>
-      <small>Según línea, habilitación registrada y agenda visible. Confirma competencia, trayecto y PILA del período antes de asignar.</small>
+      <small>Según línea, habilitación registrada y agenda visible. Confirma competencia, trayecto y seguridad social del período antes de asignar.</small>
       {!people.length&&<p>Sin candidatos con estos criterios.</p>}
       {people.map(p=><button className="wc-link" key={p.id} onClick={()=>{const row=model.rows.find(x=>x.area==="person"&&x.id===p.id);if(row)see(row);}}>{p.nombre_completo} · {p.especialidad}</button>)}
     </>}

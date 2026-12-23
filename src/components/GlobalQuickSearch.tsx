@@ -26,10 +26,10 @@ interface GlobalQuickSearchProps {
 const MODULE_SHORTCUTS: Array<{ id: ActiveModule; label: string; group: string; keywords: string }> = [
   { id: "MAPA_PROCESOS", label: "Inicio y Mapa de Procesos", group: "Inicio", keywords: "inicio mapa resumen seguimiento" },
   { id: "COTIZADOR_TRI_PANEL", label: "Cotizador Tri-Panel", group: "Comercial", keywords: "cotizar propuesta pdf presupuesto" },
-  { id: "BATCH_MASIVO_SURA", label: "Lotes Masivos ARL SURA", group: "Comercial", keywords: "batch csv masivo sura" },
+  { id: "BATCH_MASIVO_SURA", label: "Lotes Masivos ARL", group: "Comercial", keywords: "batch csv masivo sura" },
   { id: "LUDICA_ESTUDIO_PEDAGOGICO", label: "Agenda y Línea A (Lúdica)", group: "Línea A", keywords: "calendario agenda ludica banco dinamicas" },
   { id: "TECNICA_CONSULTORIA_SST", label: "Línea B · Consultoría Técnica", group: "Línea B", keywords: "tecnica pdt gps-for-009 proyectos consultores" },
-  { id: "OPERACIONES_PILA_AUDITORIA", label: "Operaciones, PILA y Cuentas de Cobro", group: "Operaciones", keywords: "pila auditoria cuentas cobro pagos facilitadores" },
+  { id: "OPERACIONES_PILA_AUDITORIA", label: "Operaciones, seguridad social y cuentas de cobro", group: "Operaciones", keywords: "pila auditoria cuentas cobro pagos facilitadores" },
   { id: "LOGISTICA_TRANSPORTE", label: "Logística, Despachos y Bodega", group: "Logística", keywords: "bodega despachos transporte tarifas sku carrito" },
   { id: "FACILITADOR_PORTAL", label: "Portal del Facilitador", group: "Campo", keywords: "portal facilitador actas evidencias" },
   { id: "DIRECCION_GOBERNANZA_RAG", label: "Gobernanza, IA e Inventario Tech", group: "Dirección", keywords: "rag ia inventario vr tablets custodia" },
@@ -169,7 +169,7 @@ export const GlobalQuickSearch: React.FC<GlobalQuickSearchProps> = ({
                       data-tone={f.verificado_por_operaciones ? "safe" : "danger"}
                       style={{ fontSize: 10.5 }}
                     >
-                      {f.verificado_por_operaciones ? "PILA OK" : "PILA Bloq."}
+                      {f.verificado_por_operaciones ? "Seguridad social verificada" : "Seguridad social bloqueada"}
                     </span>
                   </button>
                 ))}

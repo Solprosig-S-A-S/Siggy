@@ -1,5 +1,5 @@
 import { WorkspaceIcon } from "./WorkspaceIcon";
-import { SavedInput } from "./SavedOptions";
+import { ModalityField, SavedInput } from "./SavedOptions";
 import { ActionMenu } from "./ActionMenu";
 import { ApprovedCompanies } from "./CompanyPair";
 import { DailyHistory } from "./DailyHistory";
@@ -55,6 +55,7 @@ import { PlanGrid, BudgetGrid, TrackingGrid } from "./TechnicalSheetGrids";
 import { useSheetBoard } from "./SheetBoard";
 import { ProjectModule, type LiveModuleDraft } from "./technical/ProjectModule";
 import { ModuleHistory } from "./technical/ModuleHistory";
+import { BillingReminderButton } from "./BillingReminder";
 import { CellSelectionBar, ModuleCellScope } from "./technical/ModuleCellMenu";
 import { ServiceMovements } from "./ServiceMovements";
 import { Gps009OfferEditor } from "./technical/Gps009OfferEditor";
@@ -92,12 +93,13 @@ type WorkbookProps = {
   onCommand: (command: TechnicalCommand) => Promise<void>;
   onMore?: () => Promise<void>;
   onManage: () => void;
+  quotationExpenses?: (team: import("../services/linePlanning").TeamCommitment) => React.ReactNode;
   operations: Operations;
 };
 
 export default function ServiceWorkbook({
   actor, records, team, selected, initialEntry, busy, notice, warning, saveError,
-  onClearError, onRefresh, onSelect, onCommand, onMore, onManage, operations,
+  onClearError, onRefresh, onSelect, onCommand, onMore, onManage, operations, quotationExpenses,
 }: WorkbookProps) {
   const people = team.filter((p) => p.active && p.facilitatorId);
   const directors = team.filter((p) => p.active && !p.facilitatorId);
@@ -377,7 +379,7 @@ export default function ServiceWorkbook({
                 <h3>{project.core.company}</h3>
                 <p>
                   {project.core.title} ·{" "}
-                  {project.core.kind === "single" ? "Servicio puntual" : "Proyecto fijo"} ·{" "}
+                  {project.core.modality || (project.core.kind === "single" ? "Servicio puntual" : "Proyecto fijo")} ·{" "}
                   {project.core.startDate} a {project.core.endDate}
                 </p>
               </div>
@@ -409,6 +411,7 @@ export default function ServiceWorkbook({
                     {directory.find((c) => c.id === brief.payer)?.name || "Consulta la ficha"}
                   </strong>{" "}
                   · {brief.service_type} · {brief.description}
+                  {brief.total!=null && brief.net!=null && <strong> · Total con IVA {money(brief.total)} · Total sin IVA {money(brief.net)}</strong>}
                 </p>
               ) : (
                 <p>
@@ -417,6 +420,7 @@ export default function ServiceWorkbook({
                 </p>
               )}
               <Planning
+                quotationExpenses={quotationExpenses}
                 projectActions={<>
                   <ActionMenu label="Proyecto">
                     <button type="button" disabled={busy} onClick={() => operations.open("overview")}>Resumen técnico</button>
@@ -643,7 +647,7 @@ function IncomingServices({
               entry.propuesta_tecnica_payload,
               entry.duracion_horas,
               entry.activity_location,
-              entry.subtotal_operativo,
+              brief.resource,
               entry.matriz_operativa,
             );
             const ok = await save({
@@ -653,7 +657,7 @@ function IncomingServices({
                 origin: "quotation",
                 quoteId: entry.id,
                 quoteReference: entry.codigo_consecutivo,
-                kind: brief.kind,
+                kind: brief.kind, modality: brief.modality || undefined,
                 company: entry.empresa_nombre,
                 companyNit: entry.empresa_nit,
                 servicePayerId: brief.payer,
@@ -681,7 +685,9 @@ function IncomingServices({
               : directory.find(c => c.id === brief.payer)}
           />
           <p>
-            {brief.description} · {brief.hours} h · {money(brief.resource)}
+            {brief.description} · {brief.hours} h · {brief.total!=null && brief.net!=null
+              ? <>Total con IVA {money(brief.total)} · Presupuesto sin IVA {money(brief.net)}</>
+              : money(brief.resource)}
           </p>
           <DirectorField directors={directors} />
           <label>
@@ -708,6 +714,8 @@ function NewProject({
 }: ProjectFormProps & { finance: boolean; onDirectory: (rows: Company[]) => void }) {
   const [company, setCompany] = useState<Company>();
   const [payer, setPayer] = useState<Company>();
+  const [kind,setKind]=useState<"single"|"project">("single");
+  const [modality,setModality]=useState<string>();
   return (
     <div className="sheet-body project-intake">
       <ClientSheet
@@ -729,7 +737,7 @@ function NewProject({
             id: uuid(),
             title: text("title"),
             scope: text("scope"),
-            kind: text("kind") === "single" ? "single" : "project",
+            kind, modality:modality?.trim() || undefined,
             origin: "provisional",
             arl: payer.kind === "ARL" ? payer.name : "",
             quoteId: null,
@@ -745,13 +753,7 @@ function NewProject({
           void save({ type: "create", core });
         }}
       >
-        <label>
-          Modalidad
-          <select name="kind">
-            <option value="single">Servicio puntual</option>
-            <option value="project">Proyecto fijo</option>
-          </select>
-        </label>
+        <ModalityField kind={kind} name={modality} change={(next,label)=>{setKind(next);setModality(label);}}/>
         <label>
           Servicio
           <SavedInput catalog="service-type" name="title" required maxLength={200} options={serviceTypes} />
@@ -935,6 +937,8 @@ function AssignmentProgress({ data, assignment, actor, operations, locked }: {
             {row.date} · {row.actualHours} h reales · {row.review === "approved"
               ? row.recognizedHours + " h reconocidas" : row.review === "returned" ? "Devuelta" : "En revisión"}
           </button>
+          {row.review === "approved" && (row.recognizedHours ?? 0) > 0 && canManageTechnical(actor) && !technicalSimulation &&
+            <BillingReminderButton source={{ projectId: data.core.id, executionId: row.id }}/>}
           {row.review === "pending" && canReviewTechnicalItem(actor, data, row) && (
             <button type="button" disabled={locked} onClick={() => operations.review("execution", row.id)}>
               Revisar ejecución
@@ -974,8 +978,9 @@ type PlanningProps = {
   directory: Company[];
   brief: Brief | null;
 };
-function Planning({ clientSheet, projectActions, zoomControls, viewOptions, ...props }: PlanningProps & {
+function Planning({ clientSheet, projectActions, zoomControls, viewOptions, quotationExpenses, ...props }: PlanningProps & {
   clientSheet: React.ReactNode;
+  quotationExpenses?: WorkbookProps["quotationExpenses"];
   projectActions: React.ReactNode;
   zoomControls: React.ReactNode;
   viewOptions: React.ReactNode;
@@ -1094,12 +1099,15 @@ function Planning({ clientSheet, projectActions, zoomControls, viewOptions, ...p
     period?.authorizedAmount == null
       ? null
       : period.authorizedAmount - period.fixedCosts - period.reserveAmount - committed;
+  const approvedMonths = data.periods.filter(row => row.approved);
+  const approvedFixed = approvedMonths.reduce((sum,row) => sum + row.fixedCosts, 0);
+  const reserve = approvedMonths.reduce((sum,row) => sum + row.reserveAmount, 0);
   const projectAvailable =
     resource == null
       ? null
       : resource -
         allocation.reduce((sum, row) => sum + row.hours * (row.assignment.hourlyPay ?? 0), 0) -
-        data.periods.reduce((sum, row) => sum + (row.approved ? row.reserveAmount + row.fixedCosts : 0), 0);
+        (approvedFixed + reserve);
   const assignmentLimit =
     available == null
       ? projectAvailable
@@ -1536,6 +1544,7 @@ function Planning({ clientSheet, projectActions, zoomControls, viewOptions, ...p
               </label>
             </div>
             {tour.hint("budget")}
+            {quotationExpenses?.({ minutes: Math.round(totalHours * 60), fees: totals.committed, missingRate: pendingProjectRate, approvedFixed, reserve })}
             <div className="sheet-summary">
               <span>
                 Mes · {period?.approved ? "Autorizado" : "Proyección"}{" "}

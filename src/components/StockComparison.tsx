@@ -11,9 +11,9 @@ export function quoteMaterials(q:CotizacionGuardadaRecord){
    readRequestedQuoteRows(q.propuesta_tecnica_payload?.cantidades_ludica);
  return rows.filter(r=>r.kind==="material").map(r=>({key:r.id,label:r.description,quantity:r.quantity}));
 }
-export async function checkStock(q:CotizacionGuardadaRecord,change?:object){
- const source=await pilotData<Warehouse&{materials:ReturnType<typeof quoteMaterials>}>("quote_stock",{p_code:q.codigo_consecutivo,p_link:change??null});
- const local=quoteMaterials(q);
+export async function checkStock(q:CotizacionGuardadaRecord|string,change?:object){
+ const source=await pilotData<Warehouse&{materials:ReturnType<typeof quoteMaterials>}>("quote_stock",{p_code:typeof q==="string"?q:q.codigo_consecutivo,p_link:change??null});
+ const local=typeof q==="string"?source.materials:quoteMaterials(q);
  if(local.length!==source.materials.length||local.some(m=>!source.materials.some(s=>s.key===m.key&&s.label===m.label&&s.quantity===m.quantity)))
    throw Error("La cotización cambió o aún no está sincronizada. Actualiza los datos antes de comparar.");
  return {...stockNeeds(local,source),source};
@@ -38,13 +38,13 @@ export function limitPurchases(plan:PlanLogisticoOrden,check:Check){
      "Revisa manualmente los faltantes sin precio compatible: "+missing.map(i=>i.name).join(", ")+".":"")};
 }
 
-export function StockComparison({quote,disabled,onChange}:{quote:CotizacionGuardadaRecord;disabled:boolean;onChange:()=>void}){
+export function StockComparison({quote,disabled,onChange}:{quote:CotizacionGuardadaRecord|string;disabled:boolean;onChange?:()=>void}){
  const [view,show]=useState<Check>(),[notice,say]=useState(""),[busy,wait]=useState(false);
  const seq=useRef(0);
  async function load(change?:object){
    const id=++seq.current;wait(true);say("");
    try{const value=await checkStock(quote,change);if(seq.current===id){
-     show(value);if(change){onChange();say("Vínculo guardado en la cotización.");}
+     show(value);if(change){onChange?.();say("Vínculo guardado en la cotización.");}
    }}catch(e){if(id===seq.current){show(undefined);say(problem(e));}}
    finally{if(id===seq.current)wait(false);}
  }

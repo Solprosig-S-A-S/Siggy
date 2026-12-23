@@ -9,7 +9,7 @@ import { proposalResponseSchema, normalizeProposalTimeline } from "../_shared/pr
 // Orquesta el motor RAG en pgvector, consulta el tarifario paramétrico de transporte,
 // ensambla el Kit de Insumos con entrega a domicilio (Cero Compras Manuales),
 // invoca a Gemini para estructurar la metodología vivencial/técnica,
-// aplica el Firewall Comercial Inquebrantable (ARL SURA vs Particular) y guarda en Supabase.
+// aplica el Firewall Comercial Inquebrantable (ARL vs Particular) y guarda en Supabase.
 // ========================================================================================
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
@@ -304,7 +304,7 @@ serve(async (req: Request) => {
         entregables_auditoria_operaciones: [
           "Planilla PILA verificada y vigente del facilitador asignado (Requisito Bloqueante superado)",
           "Registro físico/digital de asistencia firmado por los participantes",
-          "Informe técnico-pedagógico con registro fotográfico para radicación ARL SURA",
+          "Informe técnico-pedagógico con registro fotográfico para radicación ARL",
         ],
       });
 
@@ -336,7 +336,7 @@ serve(async (req: Request) => {
       PropuestaEconomicaPayloadSchema.parse({
         version_esquema: "4.5-FINANCIAL-CORE",
         canal_comercial: input.cliente.canal,
-        nombre_arl: input.cliente.canal === "ARL_SURA" ? (input.cliente.nombre_arl?.trim() || "ARL SURA") : undefined,
+        nombre_arl: input.cliente.canal === "ARL_SURA" ? (input.cliente.nombre_arl?.trim() || "ARL") : undefined,
         regimen_tributario_aplicado:
           input.cliente.canal === "ARL_SURA"
             ? "CONVENIO_INTERMEDIACION_ARL_SURA_SIN_IVA_0_PCT"
@@ -392,8 +392,8 @@ serve(async (req: Request) => {
       });
 
     // 10. Persistir Cotización Dual en PostgreSQL
-    const arlName = input.cliente.canal === "ARL_SURA" ? (input.cliente.nombre_arl?.trim() || "ARL SURA") : undefined;
-    const arlTag = arlName ? arlName.replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SURA" : "PART";
+    const arlName = input.cliente.canal === "ARL_SURA" ? (input.cliente.nombre_arl?.trim() || "ARL") : undefined;
+    const arlTag = arlName ? arlName.replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "ARL" : "PART";
     const codigoConsecutivo = `COT-${input.cliente.canal === "ARL_SURA" ? arlTag : "PART"}-${Date.now().toString().slice(-6)}`;
 
     const { data: savedCotizacion, error: cotErr } = await supabase

@@ -101,7 +101,7 @@ export function TechnicalDirectory({
         </div>
       </div>
 
-      <label style={{ display: "block", maxWidth: 380 }}>
+      <label className="technical-directory-search">
         Buscar consultor
         <input
           type="search"
@@ -277,7 +277,7 @@ export function TechnicalDirectory({
                   />
                 </label>
                 <p className="technical-muted">
-                  Desactivar conserva el historial. La habilitación PILA, los
+                  Desactivar conserva el historial. La habilitación de seguridad social, los
                   datos bancarios/legales y el acceso se administran desde sus
                   propios módulos.
                 </p>

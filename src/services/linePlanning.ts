@@ -7,11 +7,24 @@ export interface PlanRow {
   kind: Kind; label: string; quantity: number; cost: number; person: string;
   // An unsplit quotation may reserve the same time for several people.
   slots?: number;
+  // A flat fee has a known total but no confirmed hourly rate.
+  flatFee?: boolean;
   paid: number; recognized: number; returned: number; reference: string; settled: boolean;
 }
+export interface TeamCommitment {
+  minutes:number;
+  fees:number;
+  travel?:number;
+  missingRate?:boolean;
+  approvedFixed?:number;
+  reserve?:number;
+}
 export interface PlanSource {
+  field?:TeamCommitment;
   id: string; code: string; title: string; company: string; provider: string | null;
   budget: number; fees: number; travel: number; supplies: number; minutes: number | null; duration: number;
+  authorized?: boolean;
+  total?:number; net?:number;
   coverage?: { transport: number | null; lodging: number | null } | null;
   revision: number; items: PlanRow[] | null;
   resources: Array<{kind:Kind; label:string; category:string; quantity:number; cost:number; minutes:number|null; rate:number|null}> | null;
@@ -26,10 +39,11 @@ export function initialPlan(q:PlanSource):PlanRow[] {
     const hours = kind==="personal" && r.minutes && r.rate ? r.quantity*r.minutes/60 : null;
     return {...resource(kind==="personal" && !hours ? "otro" : kind),label:r.label,
       quantity:hours ? hoursFromMinutes(r.quantity*r.minutes!) : r.quantity, cost:hours ? r.rate! : r.cost,
+      ...(kind==="personal"&&!hours ? {flatFee:true} : {}),
       ...(hours && r.quantity>1 ? {slots:r.quantity} : {})};
   });
   if(!rows.length) {
-    if(q.fees) rows.push({...resource("otro"),label:"Honorarios por distribuir",cost:q.fees});
+    if(q.fees) rows.push({...resource("otro"),label:"Honorarios por distribuir",cost:q.fees,flatFee:true});
     if(q.travel) rows.push({...resource("transporte"),label:"Transporte",cost:q.travel});
     if(q.supplies) rows.push({...resource("material"),label:"Insumos por distribuir",cost:q.supplies});
   }
@@ -53,12 +67,25 @@ export function assignPerson(rows:PlanRow[],index:number,person:string,rate?:num
   const remaining={...row,slots:slots-1,quantity:hoursFromMinutes(minutes*(slots-1))};
   return [...rows.slice(0,index),{...assigned,quantity:hoursFromMinutes(minutes),slots:1},remaining,...rows.slice(index+1)];
 }
-export function planSummary(rows:PlanRow[]) {
+export function isFlatFee(r:PlanRow) {
+  return r.kind==="otro" && (r.flatFee===true || (r.flatFee==null && r.label==="Honorarios por distribuir"));
+}
+// Compare the whole service, independently of the month or order selected in the workbook.
+export function planSummary(rows:PlanRow[],team?:TeamCommitment) {
   const sum=(get:(row:PlanRow)=>number)=>Math.round(rows.reduce((total,r)=>total+get(r),0)*100)/100;
   const planned=sum(lineTotal), paid=sum(r=>r.paid), returned=sum(r=>r.returned);
   const recognized=sum(r=>Math.min(r.recognized,r.paid));
-  return {planned,paid,returned,recognized,net:sum(r=>r.paid-r.returned),pending:sum(r=>Math.min(r.paid,r.recognized)-r.returned),
-    unreported:sum(r=>r.settled?0:r.paid),minutes:rows.reduce((n,r)=>n+(r.kind==="personal"?staffMinutes(r):0),0),
-    exposure:sum(r=>Math.max(lineTotal(r),r.paid)-r.returned),
+  const gross=(r:PlanRow)=>Math.max(lineTotal(r),r.paid);
+  const fees=sum(r=>r.kind==="personal"||isFlatFee(r)?gross(r):0);
+  const travel=sum(r=>r.kind==="transporte"?gross(r):0);
+  const other=sum(r=>r.kind!=="personal"&&r.kind!=="transporte"&&!isFlatFee(r)?gross(r):0);
+  const minutesPlanned=rows.reduce((n,r)=>n+(r.kind==="personal"?staffMinutes(r):0),0);
+  const reservedFees=Math.max(fees,team?.fees??0);
+  const reservedTravel=Math.max(travel,team?.travel??0);
+  const netCosts=Math.round(reservedTravel*100)+Math.round(other*100)-Math.round(returned*100);
+  const exposure=(Math.round(reservedFees*100)+Math.max(netCosts,Math.round((team?.approvedFixed??0)*100))
+    +Math.round((team?.reserve??0)*100))/100;
+  return {planned,paid,returned,recognized,minutesPlanned,fees,travel,net:sum(r=>r.paid-r.returned),pending:sum(r=>Math.min(r.paid,r.recognized)-r.returned),
+    unreported:sum(r=>r.settled?0:r.paid),minutes:Math.max(minutesPlanned,team?.minutes??0),exposure,
     transport:sum(r=>r.kind==="transporte"?r.paid:0),lodging:sum(r=>r.kind==="hospedaje"?r.paid:0)};
 }

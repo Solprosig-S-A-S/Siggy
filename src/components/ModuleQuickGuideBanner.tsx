@@ -39,10 +39,10 @@ const MODULE_GUIDES: Record<string, ModuleGuideConfig> = {
     ],
   },
   OPERACIONES_PILA_AUDITORIA: {
-    eyebrow: "Guía rápida · Operaciones y PILA",
+    eyebrow: "Guía rápida · Operaciones y seguridad social",
     title: "Audita seguridad social, evidencias y cobros",
     steps: [
-      { label: "1. PILA", detail: "Verifica planilla, período y ARL para habilitar facilitadores." },
+      { label: "1. Seguridad social", detail: "Verifica planilla, período y ARL para habilitar facilitadores." },
       { label: "2. Evidencias", detail: "Revisa actas y fotos de campo antes de cerrar auditoría." },
       { label: "3. Cuentas de cobro", detail: "Revisa horas y viáticos. Solo los encargados designados autorizan el transporte." },
       { label: "4. Control", detail: "Confirma la habilitación vigente antes de nuevas asignaciones." },
@@ -60,9 +60,9 @@ const MODULE_GUIDES: Record<string, ModuleGuideConfig> = {
   },
   FACILITADOR_PORTAL: {
     eyebrow: "Guía rápida · Portal de Facilitadores",
-    title: "Gestiona tu PILA, agenda y cobros",
+    title: "Gestiona tu seguridad social, agenda y cobros",
     steps: [
-      { label: "1. Planilla PILA", detail: "Sube tu soporte vigente al inicio de cada mes." },
+      { label: "1. Planilla de seguridad social", detail: "Sube el comprobante de pago de salud, pensión y riesgos laborales del mes." },
       { label: "2. Agenda", detail: "Consulta visitas asignadas, horarios y evidencias." },
       { label: "3. Línea técnica", detail: "Reporta horas reales, avances y entregables." },
       { label: "4. Cobros", detail: "Comprueba las horas y el transporte ya incluido antes de radicar." },

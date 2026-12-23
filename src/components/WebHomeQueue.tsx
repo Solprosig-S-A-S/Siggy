@@ -56,7 +56,7 @@ export function WebHomeQueue({ role, identityId, facilitatorId, facilitators, or
   if (!external) cards.push({ label: "Solicitudes por agendar", count: remote?.counts.scheduling, module: "LUDICA_ESTUDIO_PEDAGOGICO" });
   if (operations || external) {
     const pila = external ? facilitators.filter(person => person.id === facilitatorId || person.user_id === identityId) : facilitators;
-    cards.push({ label: external ? "Soportes PILA por actualizar o validar" : "Soportes PILA por revisar",
+    cards.push({ label: external ? "Soportes de seguridad social por actualizar o validar" : "Soportes de seguridad social por revisar",
       count: enterpriseLoaded ? pila.filter(person => external ? person.bloqueado_para_servicio || !person.verificado_por_operaciones
         : Boolean(person.soporte_pago_url && !person.verificado_por_operaciones)).length : undefined,
       module: external ? "FACILITADOR_PORTAL" : "OPERACIONES_PILA_AUDITORIA", section: "PILA_OCR" });

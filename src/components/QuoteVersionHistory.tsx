@@ -9,7 +9,7 @@ type Version = { code: string; version_number: number; status: CotizacionGuardad
 const statusLabels: Record<Version["status"], string> = {
   BORRADOR_IA: "Borrador",
   APROBADO_LIDER: "Revisión interna",
-  DESPACHADO: "Enviada",
+  DESPACHADO: "Finalizada",
   EJECUTADO_AUDITADO: "Ejecutada",
 };
 

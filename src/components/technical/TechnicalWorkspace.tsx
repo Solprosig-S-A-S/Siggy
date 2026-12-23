@@ -1,4 +1,16 @@
 import ServiceWorkbook from "../ServiceWorkbook";
+import { LinePlanning } from "../LinePlanning";
+import { canLeaveLinePlan } from "../../services/linePlanning";
+
+function QuotationExpenses({ quoteId, people, team }: {
+  quoteId: string; people: FacilitadorConPila[]; team: import("../../services/linePlanning").TeamCommitment;
+}) {
+  const [opened, setOpened] = useState(false);
+  return <details className="tech-expenses" onToggle={event => { if (event.currentTarget.open) setOpened(true); }}>
+    <summary>Gastos y reembolsos de esta cotización</summary>
+    {opened && <LinePlanning fixedQuote={quoteId} technical people={people} projectTeam={team}/>}
+  </details>;
+}
 import { TechnicalReviewerSettings, loadTechnicalReviewSettings } from "./TechnicalReviewControls";
 import type { TechnicalReviewSettings } from "../../../supabase/functions/_shared/technicalReviewRouting.ts";
 import { useTechnicalDialog } from "./useTechnicalDialog";
@@ -105,7 +117,7 @@ interface Props {
   identity: AuthenticatedIdentity;
   quotes?: TechnicalQuotationEntry[];
   facilitators?: FacilitadorConPila[];
-  onOpenCalendar?: (id: string) => void;
+  onOpenCalendar?: (id: string, related?: boolean) => void;
   onRequestBodega?: (target: {
     consecutivoSiggy?: string;
     empresaNombre?: string;
@@ -785,9 +797,9 @@ export function TechnicalWorkspace({
     (section !== "finance" || financial);
   const showProjectTools = !sheetEnabled || !data || section === "overview";
   const goToCalendar = onOpenCalendar && (technicalSimulation || (record?.source === "cloud" && !record.pending.length))
-    ? (id: string) => {
+    ? (id: string, related?:boolean) => {
         setPanel(false);
-        onOpenCalendar(id);
+        onOpenCalendar(id,related);
       }
     : undefined;
   const closePanel = () => {
@@ -796,6 +808,7 @@ export function TechnicalWorkspace({
   const panelRef = useTechnicalDialog(closePanel, Boolean(sheetEnabled && panel && !form && !review && !comparing));
   const sheetNavigation = useRef<((id:string)=>void)|null>(null);
   const selectSheet = async (id: string) => {
+    if (id !== selected && !canLeaveLinePlan()) return;
     if (busy || busyRef.current) return;
     setBusy(true);
     setError("");
@@ -830,6 +843,8 @@ export function TechnicalWorkspace({
         onCommand={command}
         onMore={error && projects.nextCursor && !projects.loadingMore ? projects.loadMore : undefined}
         onManage={() => setPanel(true)}
+        quotationExpenses={!technicalSimulation && data?.core.quoteId ? team => <QuotationExpenses
+          key={data.core.quoteId} quoteId={data.core.quoteId!} people={facilitators} team={team}/> : undefined}
         operations={{
           sheetNavigation,
           open: (next, recordId) => openSection({ section: next, recordId }),
@@ -1123,7 +1138,7 @@ export function TechnicalWorkspace({
                   >
                     <span className="technical-project-card-header">
                       <small>
-                        {TECHNICAL_LABELS[project.core.kind]} ·{" "}
+                        {project.core.modality || TECHNICAL_LABELS[project.core.kind]} ·{" "}
                         {project.core.arl ||
                           TECHNICAL_LABELS[project.core.origin]}
                       </small>
@@ -1173,7 +1188,7 @@ export function TechnicalWorkspace({
         <>
           {showProjectTools && <div className="technical-project-context">
             <TechnicalStatus value={data.state} />
-            <span>{TECHNICAL_LABELS[data.core.kind]}</span>
+            <span>{data.core.modality || TECHNICAL_LABELS[data.core.kind]}</span>
             <span>
               Director:{" "}
               {people.find((person) => person.id === data.core.directorId)

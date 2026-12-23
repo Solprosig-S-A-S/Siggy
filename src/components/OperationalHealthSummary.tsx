@@ -40,8 +40,8 @@ export function OperationalHealthSummary({
   }));
   if (tasks.missingPila && onOpenPila) {
     items.push({
-      id: "pila-personal", category: "PILA", title: "Carga tu soporte de pago",
-      detail: "Tu ficha todavía no tiene un soporte PILA adjunto.",
+      id: "pila-personal", category: "Seguridad social", title: "Carga tu soporte de pago",
+      detail: "Tu ficha todavía no tiene un soporte de seguridad social adjunto.",
       actionLabel: "Cargar soporte", onAction: onOpenPila,
     });
   }

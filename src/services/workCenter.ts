@@ -333,7 +333,7 @@ export function buildWork(source:WorkSource, extra:Supplement, today:string, now
   for(const row of result)if(row.area==="bill"&&repeated.has(row.id)&&!row.issues.includes("Posible duplicado"))row.issues.push("Posible duplicado");
   for(const p of people.filter(p=>p.activo!==false)){
     const booked=(calendars.get(p.id)||[]).filter(e=>localDay(e.start_time)===today);
-    const issues=finance||external?p.bloqueado_para_servicio||!p.verificado_por_operaciones?["Revisar PILA"]:[]:[];
+    const issues=finance||external?p.bloqueado_para_servicio||!p.verificado_por_operaciones?["Revisar seguridad social"]:[]:[];
     add({area:"person",id:p.id,title:p.nombre_completo,subtitle:p.especialidad||"",companies:[],day:today,
       issues,state:booked.length+" hoy",hours:booked.reduce((total,e)=>total+(Date.parse(e.end_time)-Date.parse(e.start_time))/3600000,0)});
   }
@@ -350,7 +350,7 @@ export function buildWork(source:WorkSource, extra:Supplement, today:string, now
 export const triggers={
   follow:"Días desde el envío pendiente de respuesta",due:"Días hasta vencer el proyecto",bill:"Días desde la radicación sin revisar",
   pending:"Días de despacho pendiente",visit:"Días hasta una actividad",conflict:"Cruces de agenda",duplicate:"Posibles cobros repetidos",
-  unassigned:"Actividades sin asignar",charge:"Facturas por cobrar en COP",docs:"Documentos vencidos",pila:"PILA por revisar",message:"Solicitud del cliente sin atender",
+  unassigned:"Actividades sin asignar",charge:"Facturas por cobrar en COP",docs:"Documentos vencidos",pila:"Seguridad social por revisar",message:"Solicitud del cliente sin atender",
 };
 export type Trigger=keyof typeof triggers;
 export const triggerArea:Record<Trigger,Area>={follow:"quote",due:"project",bill:"bill",pending:"order",visit:"visit",conflict:"visit",duplicate:"bill",unassigned:"visit",charge:"project",docs:"project",pila:"person",message:"message"};
@@ -377,7 +377,7 @@ export function matchWatch(w:Watch,row:Item,today:string){
     case "conflict":return row.issues.includes("Cruce de horario");
     case "unassigned":return row.issues.includes("Sin asignar");
     case "duplicate":return row.issues.includes("Posible duplicado");
-    case "pila":return row.issues.includes("Revisar PILA");
+    case "pila":return row.issues.includes("Revisar seguridad social");
     case "docs":return row.issues.includes("Documento vencido");
     case "message":return !row.finished;
   }

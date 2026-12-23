@@ -28,12 +28,12 @@ export function SharedRates({technical,company="",agreement="",disabled,canAdd,o
    say("Referencia aplicada. Revisa la cantidad, la vigencia y el valor.");
  }
  return <details className="op-links" onToggle={e=>{if(e.currentTarget.open&&!data&&!busy)void refresh();}}>
-   <summary>Tarifas compartidas · {technical?"Técnica":"Lúdica"}</summary>
-   <p>Primero se muestran las tarifas generales y las del cliente o convenio. Los valores se copian al aplicarlos.</p>
+   <summary>Precios del equipo · {technical?"Técnica":"Lúdica"}</summary>
+   <p>Son precios de referencia para todos los que trabajan en esta línea. Revisa el cliente, el convenio y la vigencia antes de usarlos. Cambiar un precio aquí conserva los presupuestos anteriores.</p>
    <fieldset disabled={busy||disabled} onKeyDown={e=>{if(e.key==="Enter"&&e.target instanceof HTMLInputElement)e.preventDefault();}}>
      {!draft&&<div className="op-links-row"><label>Buscar<input value={search} placeholder="Nombre, empresa, convenio o proveedor" onChange={e=>filter(e.target.value)}/></label>
       <button className="action-btn-outline" type="button" onClick={()=>refresh()}>Actualizar</button>
-      {data?.manage&&<button className="action-btn-outline" type="button" onClick={()=>edit({kind:"personal",company,agreement,valid_from:new Date().toLocaleDateString("sv-SE",{timeZone:"America/Bogota"})})}>+ Tarifa compartida</button>}</div>}
+      {data?.manage&&<button className="action-btn-outline" type="button" onClick={()=>edit({kind:"personal",company,agreement,valid_from:new Date().toLocaleDateString("sv-SE",{timeZone:"America/Bogota"})})}>+ Guardar para el equipo</button>}</div>}
      {draft&&data?.manage?<><div className="op-links-row">
        <label>Tipo<select value={draft.kind} onChange={e=>edit({...draft,kind:e.target.value as Rate["kind"]})}>
         {Object.entries(units).map(([k,name])=><option key={k} value={k}>{name}</option>)}</select></label>
@@ -53,7 +53,7 @@ export function SharedRates({technical,company="",agreement="",disabled,canAdd,o
         {r.current&&canAdd&&<button type="button" className="action-btn-outline" onClick={()=>use(r)}>+ Partida</button>}
         {r.current&&onRate&&r.kind==="personal"&&<button type="button" className="action-btn-outline" onClick={()=>use(r,true)}>Usar por hora</button>}
         {data?.manage&&<button type="button" className="action-btn-outline" onClick={()=>edit(r)}>Editar</button>}
-     </div>)}{data&&!rows.length&&<p>Sin tarifas para esta búsqueda.</p>}</div>}
+     </div>)}{data&&!rows.length&&<p>No hay precios para esta búsqueda. También puedes escribir el valor directamente en el presupuesto.</p>}</div>}
    </fieldset>
    <span role="status">{busy?"Consultando…":message}</span>
  </details>;

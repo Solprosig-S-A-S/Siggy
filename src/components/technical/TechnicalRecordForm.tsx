@@ -1,3 +1,4 @@
+import { ModalityField } from "../SavedOptions";
 import { SavedInput } from "../SavedOptions";
 import { DailyHistory } from "../DailyHistory";
 import type { TechnicalReport } from "../../services/technicalWorkflowService";
@@ -282,6 +283,11 @@ export function TechnicalRecordForm({
   const linkedOrder = kind === "finance" && item.assignmentId && data
     ? data.orders.find(order => order.id === item.orderId) : undefined;
   const renderField = (field: (typeof fields)[number]) => {
+    if (field.key==="kind" && (kind==="create" || kind==="details")) {
+      return <ModalityField key={field.key} kind={item.kind==="single"?"single":"project"}
+        name={typeof item.modality==="string"?item.modality:undefined}
+        change={(next,label)=>setItem(previous=>({...previous,kind:next,modality:label}))}/>;
+    }
     const amount = kind === "finance" && field.key === "amount" && !cancellingMovement;
     const scheduled = field.key === "scheduledDate" && activityDates;
     const value = item[field.key],

@@ -1,3 +1,7 @@
+import type { TechnicalQuotationEntry } from "../services/technicalWorkflowService";
+import { SavedInput } from "./SavedOptions";
+import { agendaLine, isLudicCategory, type AgendaScope } from "../services/lineAgenda";
+import type { ServiceAgenda } from "./ServiceVisits";
 import { DailyHistory } from "./DailyHistory";
 import { FieldCoordination } from "./FieldCoordination";
 import { protectEditor } from "../services/moduleHistory";
@@ -45,6 +49,9 @@ import {
 import { CuentasCobroService } from "../services/cuentasCobroService";
 
 interface Props {
+  quotes?: readonly TechnicalQuotationEntry[];
+  scope?: AgendaScope;
+  servicePanel?: (context: ServiceAgenda) => React.ReactNode;
   currentRole: RolSistema;
   catalogoDinamicas?: DinamicaRagItem[];
   facilitadores?: FacilitadorConPila[];
@@ -57,6 +64,7 @@ interface Props {
   logisticsOrders?: ReadonlyArray<Pick<OrdenLogisticaRecord, "cotizacion_codigo" | "estado_logistica">>;
   onOpenTechnical?: (workspaceId: string, assignmentId: string) => void;
   onPlanAcceptedQuote?: (quoteId: string) => void;
+  onPlanLudicService?: (code: string, id?: string) => void;
   onRequestBodega?: (event: LudicaCalendarEvent) => void;
 }
 type EventForm = {
@@ -75,6 +83,7 @@ type EventForm = {
   quote: string;
   arlName: string;
   reason: string;
+  activityType?: string;
   category: LudicaCalendarEvent["category"];
   status: LudicaCalendarEvent["status"];
   backlogId?: string;
@@ -100,6 +109,9 @@ function shiftMonth(day: string, offset: number) {
 
 export const LudicaCalendar: React.FC<Props> = ({
   currentRole,
+  quotes = [],
+  scope = "all",
+  servicePanel,
   catalogoDinamicas = [],
   facilitadores = [],
   actorName,
@@ -111,6 +123,7 @@ export const LudicaCalendar: React.FC<Props> = ({
   logisticsOrders,
   onOpenTechnical,
   onPlanAcceptedQuote,
+  onPlanLudicService,
   onRequestBodega,
 }) => {
   const [events, setEvents] =
@@ -126,7 +139,7 @@ export const LudicaCalendar: React.FC<Props> = ({
           if (name && !map.has(name.toLowerCase())) {
             map.set(name.toLowerCase(), {
               name,
-              arl: q.nombre_arl || (q.canal === "ARL_SURA" ? "ARL SURA" : undefined),
+              arl: q.nombre_arl || (q.canal === "ARL_SURA" ? "ARL" : undefined),
             });
           }
         }
@@ -222,8 +235,17 @@ export const LudicaCalendar: React.FC<Props> = ({
   const refreshRevision = useRef(0);
   const [connectionRevision, setConnectionRevision] = useState(0);
   const role = normalizeRole(currentRole);
+  const [combined, setCombined] = useState(false);
+  const manager = role === "admin_operaciones" || role === "gerencia_general";
+  const target = focusActivityId ? events.find(e=>e.id===focusActivityId || e.technical_assignment_id===focusActivityId)
+    : requestQuote ? backlog.find(r=>r.consecutivo_siggy===requestQuote) : undefined;
+  const line = manager && !servicePanel && combined ? "all" : scope;
+  useEffect(()=>{
+    if (manager && !servicePanel && target && scope !== "all") setCombined(agendaLine(target)!==scope);
+  },[focusActivityId,requestQuote,target?.id,scope,manager,!!servicePanel]);
+  const scopedEvents=events.filter(event=>line==="all"||agendaLine(event)===line);
   const canEditCategory = (category: string) =>
-    Boolean(role && canManageCalendarCategory(role, category));
+    Boolean(role && (line==="all" || isLudicCategory(category)===(line==="ludic")) && canManageCalendarCategory(role, category));
   const canManage = ALL_CALENDAR_CATEGORIES.some(canEditCategory);
   const actualCatalog = catalogoDinamicas.filter((row) =>
     currentRole === "tecnica_higiene"
@@ -233,8 +255,11 @@ export const LudicaCalendar: React.FC<Props> = ({
         : true,
   );
   const quoteCodes = new Set(visibleQuoteCodes);
-  const visibleBacklog = backlog.filter(row => canEditCategory(row.category) ||
-    (row.technicalPlanning && quoteCodes.has(row.consecutivo_siggy)));
+  const visibleBacklog = backlog.filter(row => (line==="all" || agendaLine(row)===line) &&
+    (canEditCategory(row.category) || (row.technicalPlanning && quoteCodes.has(row.consecutivo_siggy))))
+    .sort((a,b)=>Number(b.consecutivo_siggy===requestQuote)-Number(a.consecutivo_siggy===requestQuote));
+  const otherQuotes = quotes.filter(q=>(line==="all" || (q.linea_operativa==="LUDICA_VIVENCIAL")===(line==="ludic")) &&
+    !visibleBacklog.some(o=>o.quoteId ? o.quoteId===q.id : o.consecutivo_siggy===q.codigo_consecutivo));
   const refresh = async () => {
     const revision = ++refreshRevision.current;
     setLoading(true);
@@ -330,11 +355,14 @@ export const LudicaCalendar: React.FC<Props> = ({
     if (form && dialog.current && !dialog.current.open)
       dialog.current.showModal();
   }, [Boolean(form)]);
-  const focusedActivity = focusActivityId ? events.find(row =>
-    row.id === focusActivityId || row.technical_assignment_id === focusActivityId) : undefined;
+  const focusedActivity = focusActivityId ? scopedEvents.find(row =>
+    row.id === focusActivityId || row.technical_assignment_id === focusActivityId) :
+    requestQuote && !visibleBacklog.some(row=>row.consecutivo_siggy===requestQuote) ?
+      scopedEvents.filter(row=>row.consecutivo_siggy===requestQuote && row.status!=="cancelled")
+        .sort((a,b)=>b.start_time.localeCompare(a.start_time))[0] : undefined;
   useEffect(() => {
-    if (!focusedActivity || revealedActivityId.current === focusActivityId) return;
-    revealedActivityId.current = focusActivityId ?? null;
+    if (!focusedActivity || revealedActivityId.current === focusedActivity.id) return;
+    revealedActivityId.current = focusedActivity.id;
     setFocusDate(bogotaDate(new Date(focusedActivity.start_time)));
     setSearch("");
     setFacilitatorFilter("");
@@ -416,7 +444,7 @@ export const LudicaCalendar: React.FC<Props> = ({
         initialFacilitator.verificado_por_operaciones &&
         !initialFacilitator.bloqueado_para_servicio,
     );
-    setShowFullDetails(!order && (Boolean(event) || visibleBacklog.length === 0));
+    setShowFullDetails(Boolean(event));
     setShowLocationEditor(!order || !hasCoordinates(point));
     setForm({
       original: event,
@@ -434,10 +462,11 @@ export const LudicaCalendar: React.FC<Props> = ({
       quote: event?.consecutivo_siggy ?? order?.consecutivo_siggy ?? "",
       arlName: event?.arl_name ?? order?.arl ?? "",
       reason: "",
+      activityType:event?.activity_type ?? order?.activityType ?? "",
       category:
         event?.category ??
         order?.category ??
-        (currentRole === "tecnica_higiene" ? "capacitacion" : "ludica_arl"),
+        (scope === "technical" || currentRole === "tecnica_higiene" ? "capacitacion" : "ludica_arl"),
       status: event?.status ?? (order && initialFacilitatorReady ? "scheduled" : "pending"),
       backlogId: order?.id,
     });
@@ -490,6 +519,7 @@ export const LudicaCalendar: React.FC<Props> = ({
         title: form.title.trim(),
         company_name_snapshot: form.company.trim(),
         location_address: form.address.trim(),
+        activity_type:form.activityType?.trim() || null,
         category: form.category,
         description: form.description.trim(),
         start_time: calendarTimestamp(form.date, form.start),
@@ -598,6 +628,7 @@ export const LudicaCalendar: React.FC<Props> = ({
         title: form.title.trim(),
         company_name_snapshot: form.company.trim(),
         location_address: form.address.trim(),
+        activity_type:form.activityType?.trim() || null,
         category: form.category,
         description: form.description.trim(),
         start_time: calendarTimestamp(form.date, form.start),
@@ -649,7 +680,7 @@ export const LudicaCalendar: React.FC<Props> = ({
     }
   };
   const today = bogotaDate();
-  const filtered = events.filter(
+  const filtered = scopedEvents.filter(
     (event) =>
       (includeCancelled || event.status !== "cancelled") &&
       (!facilitatorFilter ||
@@ -657,7 +688,7 @@ export const LudicaCalendar: React.FC<Props> = ({
         event.assigned_worker_id ===
           facilitadores.find((person) => person.id === facilitatorFilter)
             ?.user_id) &&
-      `${event.title} ${event.company_name_snapshot}`
+      `${event.title} ${event.company_name_snapshot} ${event.consecutivo_siggy??""}`
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
@@ -666,13 +697,19 @@ export const LudicaCalendar: React.FC<Props> = ({
     days.some((day) => layoutDayEvents([event], day).length),
   ).length;
   return (
-    <section className="ludica-calendar" aria-label="Agenda de Línea A">
+    <section className="ludica-calendar" aria-label={line==="technical"?"Agenda de Técnica":line==="ludic"?"Agenda de Lúdica":"Agenda operativa"}>
+      {servicePanel ? servicePanel({
+        events:scopedEvents, requests:visibleBacklog, loading, online:source==="cloud", refresh,
+        schedule:order=>openForm(today,undefined,order),
+        edit:event=>openForm(bogotaDate(new Date(event.start_time)),event),
+        supplies:onRequestBodega,
+      }) : <>
       <header className="ludica-calendar-heading">
         <div>
           <span className="ludica-calendar-eyebrow">
-            {currentRole === "tecnica_higiene"
+            {line==="technical" || currentRole === "tecnica_higiene"
               ? "PLANIFICACIÓN · LÍNEA B"
-              : currentRole === "ludica_vivencial"
+              : line==="ludic" || currentRole === "ludica_vivencial"
                 ? "PLANIFICACIÓN · LÍNEA A"
                 : "PLANIFICACIÓN · MULTILÍNEA A + B"}
           </span>
@@ -680,6 +717,9 @@ export const LudicaCalendar: React.FC<Props> = ({
           <p>Fechas, responsables y solicitudes en un mismo lugar.</p>
         </div>
         <div className="ludica-calendar-actions">
+          {manager && scope!=="all" && <button type="button" aria-pressed={combined} onClick={()=>setCombined(!combined)}>
+            {combined?"Solo esta línea":"Ver ambas líneas"}
+          </button>}
           {canManage && <DailyHistory<NonNullable<typeof calendarCopy>> section="agenda" label="Agenda de actividades"
             title={form ? form.date + " · " + (form.title || form.company || "Actividad") : "Agenda"}
             snapshot={form && (form.title || form.description || form.company || form.address) ? calendarCopy : null}
@@ -706,7 +746,7 @@ export const LudicaCalendar: React.FC<Props> = ({
             className="action-btn-outline"
             onClick={() =>
               CuentasCobroService.exportarAgendaAExcel(
-                events,
+                scopedEvents,
                 facilitadores,
                 focusDate.slice(0, 7),
               )
@@ -726,7 +766,8 @@ export const LudicaCalendar: React.FC<Props> = ({
           )}
         </div>
       </header>
-      {(role === "admin_operaciones" || role === "gerencia_general") && <FieldCoordination events={events} focusDate={focusDate} facilitadores={facilitadores} getFieldBudget={getFieldBudget} />}
+      {manager && line!=="technical" && <FieldCoordination events={scopedEvents} focusDate={focusDate} facilitadores={facilitadores} getFieldBudget={getFieldBudget} />}
+      </>}
       {notice && (
         <div className="ludica-calendar-notice" role="status">
           <p>{notice}</p>
@@ -739,6 +780,8 @@ export const LudicaCalendar: React.FC<Props> = ({
           </button>
         </div>
       )}
+      {!servicePanel && <>
+      <div className="calendar-navigation">
       <div className="ludica-calendar-controls">
         <div className="ludica-calendar-period">
           <h3>
@@ -800,7 +843,7 @@ export const LudicaCalendar: React.FC<Props> = ({
         <input
           type="search"
           aria-label="Buscar actividad o empresa"
-          placeholder="Buscar actividad o empresa"
+          placeholder="Actividad, empresa o consecutivo"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
@@ -825,6 +868,7 @@ export const LudicaCalendar: React.FC<Props> = ({
           Incluir canceladas
         </label>
       </div>
+      </div>
       <LudicaCalendarView
         events={filtered}
         backlog={visibleBacklog}
@@ -834,6 +878,7 @@ export const LudicaCalendar: React.FC<Props> = ({
         canEditEvent={(event) => canEditCategory(event.category)}
         requestQuote={requestQuote}
         canPlanAcceptedQuote={Boolean(onPlanAcceptedQuote)}
+        canNotifyBilling={role === "ludica_vivencial" || role === "admin_operaciones" || role === "gerencia_general"}
         focusedEventId={focusedActivity?.id}
         onOpenTechnical={onOpenTechnical}
         onSelectDate={setFocusDate}
@@ -841,6 +886,7 @@ export const LudicaCalendar: React.FC<Props> = ({
         onEdit={(event) =>
           openForm(bogotaDate(new Date(event.start_time)), event)
         }
+        onPlanLudicService={onPlanLudicService}
         onSchedule={(order) => openForm(focusDate, undefined, order)}
         onOpenQuote={onOpenQuote}
         onRequestBodega={onRequestBodega}
@@ -861,6 +907,7 @@ export const LudicaCalendar: React.FC<Props> = ({
           </button>
         </div>
       </footer>
+      </>}
       {form && (
         <dialog
           ref={dialog}
@@ -894,25 +941,28 @@ export const LudicaCalendar: React.FC<Props> = ({
               </button>
             </div>
             <div className="ludica-event-fields">
-              {!form.original && visibleBacklog.length > 0 && (
+              {!servicePanel && !form.original && (
                 <label>
-                  Elegir una actividad ya lista (sin llenar formulario completo)
-                  <select
-                    value={form.backlogId || ""}
-                    onChange={(event) => {
-                      const order = visibleBacklog.find(
-                        (row) => row.id === event.target.value,
-                      );
-                      if (order) openForm(form.date, undefined, order, form.start);
-                    }}
-                  >
-                    <option value="">Selecciona una actividad lista…</option>
-                    {visibleBacklog.map((order) => (
-                      <option key={order.id} value={order.id}>
-                        {order.technicalPlanning ? "[Línea Técnica] " : ""}
-                        {order.consecutivo_siggy} · {order.company} · {order.title}
-                      </option>
-                    ))}
+                  Cotización relacionada
+                  <select value={form.backlogId || ""} onChange={event=>{
+                    const order = visibleBacklog.find(row=>row.id===event.target.value);
+                    if(order?.technicalPlanning && order.quoteId && onPlanAcceptedQuote) setForm(null);
+                    if(order) openForm(form.date,undefined,order,form.start);
+                    else if(!event.target.value) openForm(form.date,undefined,undefined,form.start);
+                  }}>
+                    <option value="">Selecciona una solicitud aceptada…</option>
+                    {visibleBacklog.length>0 && <optgroup label="Pendientes de programar">
+                      {visibleBacklog.map(order=><option key={order.id} value={order.id}>
+                        {order.consecutivo_siggy} · {order.company} · {order.title} · {order.technicalPlanning?"Planificar en Técnica":order.durationMinutes+" min"}
+                      </option>)}
+                    </optgroup>}
+                    {otherQuotes.length>0 && <optgroup label="Sin solicitud pendiente">
+                      {otherQuotes.map(q=><option disabled key={q.id} value={"quote-"+q.id}>
+                        {q.codigo_consecutivo} · {q.empresa_nombre} · {q.tematica} · {scopedEvents.some(e=>e.status!=="cancelled" &&
+                          (e.cotizacion_id ? e.cotizacion_id===q.id : e.consecutivo_siggy===q.codigo_consecutivo))?"Agendada":
+                          q.estado==="BORRADOR_IA"?"Borrador":q.estado==="EJECUTADO_AUDITADO"?"Ejecutada":q.estado==="DESPACHADO"?"Enviada":"Revisar aceptación"}
+                      </option>)}
+                    </optgroup>}
                   </select>
                 </label>
               )}
@@ -933,7 +983,7 @@ export const LudicaCalendar: React.FC<Props> = ({
                   }}
                 >
                   <span>
-                    Elige arriba una actividad lista para asignarle fecha, horario y consultor sin llenar todo el formulario.
+                    {visibleBacklog.length ? "Selecciona la solicitud para recuperar los datos de la actividad." : "Crea la actividad en el cotizador. Cuando se acepte, aparecerá en la línea elegida."}
                   </span>
                   <button
                     type="button"
@@ -943,7 +993,7 @@ export const LudicaCalendar: React.FC<Props> = ({
                       setShowLocationEditor(true);
                     }}
                   >
-                    Crear actividad manual
+                    Evento interno sin cotización
                   </button>
                 </div>
               )}
@@ -1083,7 +1133,7 @@ export const LudicaCalendar: React.FC<Props> = ({
                     ARL / Convenio (opcional)
                     <input
                       maxLength={150}
-                      placeholder="Ej. ARL SURA, Colmena, Positiva o Particular"
+                      placeholder="Nombre de la ARL o convenio"
                       value={form.arlName}
                       onChange={(event) =>
                         updateForm({ arlName: event.target.value })
@@ -1129,9 +1179,13 @@ export const LudicaCalendar: React.FC<Props> = ({
                     type="time"
                     required
                     value={form.start}
-                    onChange={(event) =>
-                      updateForm({ start: event.target.value })
-                    }
+                    onChange={event=>{
+                      const start=event.target.value;
+                      const order=visibleBacklog.find(o=>o.id===form.backlogId);
+                      if(!order || !start) return updateForm({start});
+                      const end=minutes(start)+order.durationMinutes;
+                      updateForm({start,end:end>=1440?"":String(Math.floor(end/60)).padStart(2,"0")+":"+String(end%60).padStart(2,"0")});
+                    }}
                   />
                 </label>
                 <label>
@@ -1206,7 +1260,7 @@ export const LudicaCalendar: React.FC<Props> = ({
                   margin: "4px 0 10px",
                 }}
               >
-                Sin facilitador habilitado por PILA, la actividad se guarda como
+                Sin facilitador con seguridad social verificada, la actividad se guarda como
                 pendiente; no se confirma su ejecución. El facilitador debe
                 estar vinculado para sincronizarse con la aplicación de campo.
               </p>
@@ -1215,12 +1269,13 @@ export const LudicaCalendar: React.FC<Props> = ({
               {showFullDetails && (
                 <>
                   <label>
-                    Tipo de actividad / Categoría
+                    Grupo de actividad
                     <select
+                      disabled={Boolean(form.quote)}
                       value={form.category}
                       onChange={(event) =>
                         updateForm({
-                          category: event.target
+                          activityType:"", category: event.target
                             .value as LudicaCalendarEvent["category"],
                         })
                       }
@@ -1283,16 +1338,13 @@ export const LudicaCalendar: React.FC<Props> = ({
                     </select>
                   </label>
                   <label>
-                    Cotización relacionada (opcional)
-                    <input
-                      readOnly={Boolean(form.backlogId)}
-                      maxLength={50}
-                      value={form.quote}
-                      onChange={(event) =>
-                        updateForm({ quote: event.target.value })
-                      }
-                    />
+                    Tipo de actividad
+                    <SavedInput catalog={isLudicCategory(form.category)?"activity-ludic":"activity-technical"}
+                      options={isLudicCategory(form.category)?["Dinámica lúdica vivencial","Pausa activa lúdica"]:["Capacitación","Inspección","Auditoría","Consultoría"]}
+                      maxLength={160} value={form.activityType??""} placeholder="Selecciona o escribe un tipo nuevo"
+                      onChange={e=>updateForm({activityType:e.target.value})}/>
                   </label>
+                  {form.quote && <p>Cotización vinculada · {form.quote}</p>}
                   <label>
                     Indicaciones y materiales
                     <textarea

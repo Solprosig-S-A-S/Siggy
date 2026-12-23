@@ -60,6 +60,7 @@ export function LinePrices({technical,company,agreement,onAdd,disabled,canAdd=tr
   },[technical]);
   const locked=busy||disabled;
   return <div className="line-prices">
+    <p>Guarda aquí los valores que usas con frecuencia. Solo aparecen en tu cuenta y en esta línea. Al añadir un precio se copia el valor y puedes ajustar la cantidad.</p>
     <div className="rate-actions">
       <strong>Mis precios · {technical?"Técnica":"Lúdica"}</strong>
       {prices.length>0&&<select aria-label="Mis precios guardados" className="input-clean" disabled={locked||!!editing}

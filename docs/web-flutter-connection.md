@@ -120,3 +120,16 @@ En Lúdica, guardar el plan de equipo actualiza las fichas previstas de la solic
 Agendar da acceso a la visita. Para entregar las instrucciones, minutos, tarifa y transporte de Lúdica, Operaciones o Dirección debe publicar el plan de cada persona. En Campo y cobros abre la fecha y revisa Mi tarea. Confirmar lectura solo corresponde a esa versión. El transporte previsto no se suma a la cuenta sin autorización y registro del gasto. En Técnica, el cobro se basa en la ejecución reconocida.
 
 Para reproducir la prueba sin usar cuentas reales, define SIGGY_FIELD_BRIDGE=1 en ambos procesos. Desde SIGGY ejecuta node scripts/check-technical-db.cjs para generar tmp/verification/field-pair.json en la base aislada. Desde el repositorio hermano de Flutter ejecuta flutter test --no-pub test/web_flutter_connection_test.dart test/technical_journey_test.dart. Se usan las respuestas SQL de titular y apoyo con transporte HTTP local simulado. El ensayo no mide entrega de notificaciones ni la red de un teléfono.
+
+
+### Buzón y agenda web
+
+En SIGGY, abre Sugerencias desde el botón de escritorio o el menú móvil. En el calendario, usa el botón de sugerencias. Elige el apartado y la acción.
+
+- **Sugerir mejora** envía un mensaje privado en SIGGY. La cuenta de desarrollo recibe el aviso en su buzón y puede contestar en el mismo hilo.
+- **Reportar fallo** prepara el apartado y el texto para WhatsApp. La persona revisa el mensaje y confirma el envío en WhatsApp. El fallo no se duplica en el buzón. Evita datos privados y contraseñas.
+- La función `suggestion_chat` recibe la identidad de la sesión. El destino se configura en `suggestion_destination`. El contacto de WhatsApp se entrega a cuentas activas que abren el buzón, sin incluirlo en los archivos públicos.
+
+Para publicar en el mismo origen autorizado, compila el calendario desde su proyecto con `flutter build web --no-pub --no-wasm-dry-run --base-href /calendario/ --no-web-resources-cdn`. Copia el contenido público de build/web en tmp/calendar-release de SIGGY antes de desplegar con npm run deploy:cloudflare. El despliegue valida la ruta y el proyecto Supabase. El Worker habilita la base local y WebAssembly únicamente en la página de arranque del calendario. La aplicación principal conserva sus cabeceras y el servidor conserva los orígenes autorizados.
+
+Las cuentas activas de Técnica, Operaciones y Gerencia pueden asignar horas disponibles de una actividad planeada. Una cancelación conserva las horas ya reconocidas. El personal consulta sus propias visitas y pendientes desde la agenda. Al confirmar una versión del plan se cierra el aviso de esa persona y esa versión.

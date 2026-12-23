@@ -6,9 +6,13 @@ import type { TechnicalQuotationEntry } from "../../services/technicalWorkflowSe
 import { TechnicalWorkspace, type TechnicalWorkspaceFocus } from "./TechnicalWorkspace";
 import { TechnicalDirectory } from "./TechnicalDirectory";
 import { TechnicalObservations } from "./TechnicalObservations";
+import { canLeaveLinePlan } from "../../services/linePlanning";
+import type { LudicaCalendar } from "../LudicaCalendar";
+const Agenda = React.lazy(()=>import("../LudicaCalendar").then(m=>({default:m.LudicaCalendar})));
 import { TechnicalQuickGuide } from "./TechnicalQuickGuide";
 
 interface Props {
+  calendar?: Pick<React.ComponentProps<typeof LudicaCalendar>, "actorName"|"catalogoDinamicas"|"logisticsOrders"|"onOpenTechnical"|"onPlanAcceptedQuote"|"onOpenQuote"|"onRequestBodega">;
   identity: AuthenticatedIdentity;
   quotes: TechnicalQuotationEntry[];
   facilitators?: FacilitadorConPila[];
@@ -27,6 +31,7 @@ const TECHNICAL_TUTORIAL_DISMISSED_KEY = "siggy_technical_tutorial_dismissed";
 
 export function TechnicalLineModule({
   identity,
+  calendar,
   quotes,
   facilitators,
   onOpenCalendar,
@@ -35,6 +40,7 @@ export function TechnicalLineModule({
   focusWorkspace,
 }: Props) {
   const [view, setView] = useState<string>(focusWorkspace?.tab || "operation");
+  const [activity,focusActivity]=useState<string>();
   const [tutorialOpen, setTutorialOpen] = useState(false);
   useEffect(() => {
     if (focusWorkspace) setView(focusWorkspace.tab || "operation");
@@ -56,13 +62,14 @@ export function TechnicalLineModule({
     setTutorialOpen(false);
   };
   return (
-    <div className="technical-line-module">
+    <div className="technical-line-module" data-view={view}>
       <nav
         className="technical-line-nav"
         aria-label="Áreas de la línea técnica"
       >
         {[
           ["operation", "Operación y proyectos"],
+          ...(calendar?[["calendar","Agenda técnica"]]:[]),
           ["observations", "Observaciones y alertas"],
           ["directory", "Consultores"],
         ].map(([id, label]) => (
@@ -70,7 +77,7 @@ export function TechnicalLineModule({
             type="button"
             key={id}
             aria-current={view === id ? "page" : undefined}
-            onClick={() => setView(id)}
+            onClick={() => { if(id==="calendar")focusActivity(undefined);setView(id); }}
           >
             {label}
           </button>
@@ -98,10 +105,19 @@ export function TechnicalLineModule({
           identity={identity}
           quotes={quotes}
           facilitators={facilitators}
-          onOpenCalendar={onOpenCalendar}
+          onOpenCalendar={calendar ? (id, related) => {
+            if(related){onOpenCalendar?.(id);return;}
+            focusActivity(id);setView("calendar");
+          } : onOpenCalendar}
           onRequestBodega={onRequestBodega}
         />
       </div>
+      {view==="calendar" && calendar && <React.Suspense fallback={<p role="status">Consultando agenda…</p>}>
+        <Agenda {...calendar} scope="technical" currentRole={identity.role} facilitadores={facilitators}
+          focusActivityId={activity} quotes={quotes} visibleQuoteCodes={quotes.map(q=>q.codigo_consecutivo)}
+          onOpenTechnical={(id,assignment)=>{if(canLeaveLinePlan())calendar.onOpenTechnical?.(id,assignment);}}
+          onPlanAcceptedQuote={id=>{if(canLeaveLinePlan())calendar.onPlanAcceptedQuote?.(id);}}/>
+      </React.Suspense>}
       {view === "directory" ? (
         <TechnicalDirectory identity={identity} />
       ) : view === "observations" && (
