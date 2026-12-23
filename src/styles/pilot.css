@@ -21,6 +21,8 @@
 .feedback-launch b{background:#b62435;color:white;border-radius:10px;padding:2px 6px}
 .feedback-chat{bottom:76px;max-height:calc(100dvh - 108px);width:min(400px,94vw);display:flex;flex-direction:column;overflow:auto;margin:0}
 .feedback-chat form{display:grid;gap:8px}
+.feedback-quick{display:flex;flex-wrap:wrap;gap:6px}
+.feedback-quick button{padding:5px 10px;font-size:12.5px}
 .feedback-chat textarea{width:100%;resize:vertical}
 .feedback-log{overflow:auto;min-height:60px;max-height:35dvh;margin-block:10px}
 .feedback-log article{padding:10px;border-radius:12px;background:#698ca622;overflow-wrap:anywhere;white-space:pre-wrap;margin:8px 16px 8px 0}
