@@ -1,4 +1,4 @@
-import { SavedInput, companyKinds } from "./SavedOptions";
+import { ModalityField, SavedInput, companyKinds } from "./SavedOptions";
 import { CompanyPair } from "./CompanyPair";
 import React, { useEffect, useState } from "react";
 import { DailyHistory } from "./DailyHistory";
@@ -35,9 +35,11 @@ export function normalizeCompanyNit(value: string) {
   return value.replace(/\D/g, "");
 }
 export type Brief = {
+  total?:number; net?:number;
   payer: string;
   beneficiary: string;
   kind: "project" | "single";
+  modality?: string | null;
   service_type: string;
   description: string;
   hours: number;
@@ -46,7 +48,7 @@ export type Brief = {
   vat?: number;
   withholding_pct?: number;
 };
-type Scope = Pick<Brief, "payer" | "beneficiary" | "service_type" | "kind" | "description"> & {
+type Scope = Pick<Brief, "payer" | "beneficiary" | "service_type" | "kind" | "modality" | "description"> & {
   revision: number;
 };
 export const serviceTypes = ["Auditoría", "Capacitación", "Formación", "Diagnóstico", "Consultoría"];
@@ -232,6 +234,7 @@ function InlineDirectory({
 }
 
 export function ClientSheet({
+  route,
   quote,
   code,
   core,
@@ -243,6 +246,7 @@ export function ClientSheet({
   onPayer,
   onSimulate,
 }: {
+  route?: "Lúdica" | "Técnica";
   quote?: CotizacionGuardadaRecord;
   code: string;
   core?: TechnicalCore;
@@ -254,6 +258,8 @@ export function ClientSheet({
   onPayer?: (company?: Company) => void;
   onSimulate?: (brief: Brief, user: Company, duration: number) => Promise<void>;
 }) {
+  const destination = core || technicalSimulation ? "Técnica" : route || (quote?.linea_operativa === "LUDICA_VIVENCIAL" ? "Lúdica" : quote ? "Técnica" : "la línea");
+  const routeChanged=!!quote && !!route && (quote.linea_operativa==="LUDICA_VIVENCIAL")!==(route==="Lúdica");
   const preparing = technicalSimulation && Boolean(onSimulate);
   const intake = preparing || Boolean(onPayer);
   const [open, setOpen] = useState(intake);
@@ -273,6 +279,7 @@ export function ClientSheet({
   const [newNit, setNewNit] = useState("");
   const [email, setEmail] = useState("");
   const [type, setType] = useState("");
+  const [modality, setModality] = useState<string | undefined>(core?.modality);
   const [kind, setKind] = useState(core?.kind || "single");
   const [service, setService] = useState(core?.title || "");
   const [description, setDescription] = useState(core?.scope || quote?.tematica || "");
@@ -352,7 +359,7 @@ export function ClientSheet({
     if (initial) {
       setPayer(initial.payer);
       setIndirect(initial.payer !== initial.beneficiary);
-      setKind(initial.kind);
+      setKind(initial.kind); setModality(initial.modality ?? undefined);
       setService(initial.service_type);
       setDescription(initial.description);
     } else if (core?.servicePayerId) {
@@ -448,7 +455,7 @@ export function ClientSheet({
       p_change: {
         payer: customer.id,
         beneficiary: user.id,
-        kind,
+        kind, modality: modality?.trim() || null,
         service_type: service.trim(),
         description: description.trim(),
         revision,
@@ -458,6 +465,7 @@ export function ClientSheet({
     setMessage("Clientes y alcance guardados en la cotización. Pendiente de autorización comercial.");
   }
   async function authorize() {
+    if(routeChanged) throw new Error("Guarda la nueva línea y vuelve a revisar el presupuesto antes de autorizar.");
     if(allocation&&Number(hours)>allocation.hours)
       throw new Error("Las horas del pase superan las horas de personal de la matriz aprobada. Revisa el alcance antes de confirmar.");
     if (!user || !customer || user.nit !== nit || (indirect && customer.id === user.id))
@@ -497,7 +505,7 @@ export function ClientSheet({
     const brief: Brief = {
       payer: customer.id,
       beneficiary: user.id,
-      kind,
+      kind, modality: modality?.trim() || null,
       service_type: service.trim(),
       description: description.trim(),
       hours: Number(hours),
@@ -554,7 +562,7 @@ export function ClientSheet({
           if (!open && !ready) void run(load);
         }}
       >
-        Clientes y alcance del servicio <span>{open ? "Cerrar" : "Abrir directorio"}</span>
+        Clientes y alcance del servicio{finance && route ? " · Presupuesto y horas para "+route : ""} <span>{open ? "Cerrar" : "Abrir ficha"}</span>
       </button>}
       {open && (
         <Directory title="Clientes y alcance del servicio" busy={busy} onDismiss={() => setOpen(false)}>
@@ -707,7 +715,7 @@ export function ClientSheet({
                 {saved ? (
                   <div className="sheet-summary">
                     <strong>
-                      {saved.kind === "project" ? "Proyecto fijo" : "Servicio puntual"} · {saved.service_type}
+                      {saved.modality || (saved.kind === "project" ? "Proyecto fijo" : "Servicio puntual")} · {saved.service_type}
                     </strong>
                     <span>{saved.description}</span>
                     <span>
@@ -717,31 +725,22 @@ export function ClientSheet({
                 ) : (
                   ((!core && !onPayer) || (direct && finance)) && (
                     <>
-                      <h3>Alcance y recursos para Técnica</h3>
+                      <h3>Alcance y recursos del servicio</h3>
                       <DailyHistory section={"brief:" + JSON.stringify([core?.id,code,nit,finance])}
                         label="Alcance y recursos" title={service || description || "Alcance"}
-                        disabled={busy} snapshot={{service,description,kind,hours,duration,baseInput,taxInput,retention,amount}}
+                        disabled={busy} snapshot={{service,description,kind,modality,hours,duration,baseInput,taxInput,retention,amount}}
                         hint="Comprueba las horas y los valores antes de guardar. Se conserva el pagador actual."
                         recover={copy => {
                           setService(copy.service); setDescription(copy.description);
-                          if (!core) setKind(copy.kind);
+                          if (!core) { setKind(copy.kind); setModality(copy.modality); }
                           if (finance) {
                             setHours(copy.hours); setDuration(copy.duration); setRetention(copy.retention); setAmount(copy.amount);
                             if (direct) { setBaseInput(copy.baseInput); setTaxInput(copy.taxInput); }
                           }
                         }} />
                       <div className="sheet-fields">
-                        <label>
-                          Modalidad
-                          <select
-                            value={kind}
-                            disabled={!!core}
-                            onChange={(e) => setKind(e.target.value as Brief["kind"])}
-                          >
-                            <option value="project">Proyecto fijo</option>
-                            <option value="single">Servicio puntual</option>
-                          </select>
-                        </label>
+                        <ModalityField kind={kind} name={modality} disabled={!!core}
+                          change={(next,label)=>{setKind(next);setModality(label);}} />
                         <label>
                           Tipo de servicio
                           <SavedInput catalog="service-type" maxLength={160} options={types}
@@ -779,10 +778,10 @@ export function ClientSheet({
                             </label>
                           </>
                         )}
-                        {finance && (
+                        {finance && direct && (
                           <>
                             <label>
-                              Retención sobre la base (%)
+                              Retención comercial sin IVA (%)
                               <input
                                 type="number"
                                 min="0"
@@ -823,7 +822,7 @@ export function ClientSheet({
                             </div>}
                             {!direct&&!allocation&&quote&&<small>Confirma las horas del equipo. Falta una matriz revisada con minutos para todo el personal.</small>}
                             <label>
-                              Recurso para Técnica (COP)
+                              Presupuesto para {destination} (COP)
                               <input
                                 type="number"
                                 min="0"
@@ -847,35 +846,18 @@ export function ClientSheet({
                 )}
                 {finance && (saved || direct || quote) && (
                   <div className="sheet-summary">
-                    <span>Base {money(base)}</span>
+                    <span>Total con IVA {money(round(Number(base)+Number(vat)))}</span>
+                    <strong>Total sin IVA {money(base)}</strong>
                     <span>IVA {money(vat)}</span>
-                    <span>Retención {retention || saved ? money(withheld) : "pendiente"}</span>
-                    <span>Cobro neto {retention || saved ? money(base + vat - withheld) : "pendiente"}</span>
-                    {!saved && <strong>Máximo operativo {retention ? money(limit) : "pendiente"}</strong>}
+                    {(direct || saved?.withholding_pct!=null) && <span>Retención {retention || saved ? money(withheld) : "pendiente"}</span>}
+                    {direct && !saved && <strong>Máximo operativo {retention ? money(limit) : "pendiente"}</strong>}
+                    {!direct && !saved && <span>Al finalizar y aprobar, {destination} recibe el total sin IVA para planificar.</span>}
                   </div>
                 )}
-                {finance && !onPayer && !saved && (!core || direct) && (
-                  <>
-                    {quote && (quote.requires_financial_review || quote.estado === "BORRADOR_IA") && (
-                      <p>
-                        Completa la revisión financiera y la aprobación de la cotización antes de confirmar el
-                        pase.
-                      </p>
-                    )}
-                    <button
-                      type="button"
-                      className="sheet-primary"
-                      disabled={
-                        !direct &&
-                        (!quote ||
-                          quote.requires_financial_review ||
-                          !["APROBADO_LIDER", "DESPACHADO"].includes(quote.estado))
-                      }
-                      onClick={() => void run(authorize)}
-                    >
-                      Confirmar pase comercial de esta versión
-                    </button>
-                  </>
+                {finance && !onPayer && !saved && direct && (
+                  <button type="button" className="sheet-primary" onClick={()=>void run(authorize)}>
+                    Autorizar presupuesto y horas para {destination}
+                  </button>
                 )}
               </fieldset>
             )}

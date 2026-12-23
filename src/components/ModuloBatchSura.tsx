@@ -2,11 +2,11 @@ import { DailyHistory } from "./DailyHistory";
 import { appStorage as localStorage } from "../lib/accountStorage";
 import { quoteFieldErrors } from "../../supabase/functions/_shared/inputConstraints.ts";
 // ========================================================================================
-// PROCESADOR MASIVO POR LOTES PARA SOLICITUDES DE ARL SURA (CIERRE DE BRECHA #4)
+// PROCESADOR MASIVO POR LOTES PARA SOLICITUDES DE ARL (CIERRE DE BRECHA #4)
 // ========================================================================================
 // Cumple la directriz de la Sección III:
 // "El pipeline de cotizaciones debe responder instantáneamente ante solicitudes masivas de
-// ARL SURA y empresas particulares".
+// ARL y empresas particulares".
 // Permite a Coordinación de Operaciones o Gerencia pegar o cargar un archivo CSV/TSV con decenas de órdenes de
 // servicio de SURA, procesándolas en lote con:
 // - Asignación automática de tarifa de transporte fijo según municipio.
@@ -149,7 +149,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
     const lines = processedRows.map((r) =>
       [
         escapeCsv(r.consecutivo),
-        escapeCsv(r.canal === "ARL_SURA" ? (r.nombreArl || "ARL SURA") : "PARTICULAR"),
+        escapeCsv(r.canal === "ARL_SURA" ? (r.nombreArl || "ARL") : "PARTICULAR"),
         escapeCsv(r.empresaNombre),
         escapeCsv(r.nit),
         escapeCsv(r.emailEmpresa),
@@ -228,7 +228,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
         ((parts[0] || "").trim().toUpperCase() === "PARTICULAR" ? "PARTICULAR" : "ARL_SURA");
       const rawCanal = (parts[0] || "").replace(/_/g, " ").trim();
       const detectedArl = canal === "ARL_SURA"
-        ? (/^ARL/i.test(rawCanal) ? rawCanal : (rawCanal && rawCanal.toUpperCase() !== "CONVENIO" ? `ARL ${rawCanal}` : "ARL SURA"))
+        ? (/^ARL/i.test(rawCanal) ? rawCanal : (rawCanal && rawCanal.toUpperCase() !== "CONVENIO" ? `ARL ${rawCanal}` : "ARL"))
         : undefined;
       const empresaNombre = parts[1], nit = parts[2], emailEmpresa = parts[3], municipio = parts[4];
       const linea: "LUDICA" | "NO_LUDICA" = parts[5]?.toUpperCase() === "NO_LUDICA" ? "NO_LUDICA" : "LUDICA";
@@ -274,7 +274,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
       const totalPropuesta = baseGravable + valorIva;
 
       const arlTag = canal === "ARL_SURA"
-        ? ((detectedArl || "SURA").replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SURA")
+        ? ((detectedArl || "ARL").replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "ARL")
         : "PART";
       out.push({
         consecutivo: `COT-${arlTag}-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
@@ -345,7 +345,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
 
     const compilerInput: DualDocumentCompilerInput = {
       consecutivo: row.consecutivo,
-      nombreArl: row.canal === "ARL_SURA" ? (row.nombreArl || "ARL SURA") : "Particular",
+      nombreArl: row.canal === "ARL_SURA" ? (row.nombreArl || "ARL") : "Particular",
       canal: row.canal,
       empresaNombre: row.empresaNombre,
       empresaNit: row.nit,
@@ -498,7 +498,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
                       </td>
                       <td>
                         <span className="status-pill" data-tone="safe">
-                          {r.canal === "ARL_SURA" ? (r.nombreArl || "ARL SURA") : "PARTICULAR"} · {r.linea}
+                          {r.canal === "ARL_SURA" ? (r.nombreArl || "ARL") : "PARTICULAR"} · {r.linea}
                         </span>
                       </td>
                       <td>

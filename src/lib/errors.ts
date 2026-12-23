@@ -25,11 +25,17 @@ function extractRawMessage(error: unknown): string {
   return "";
 }
 
+// Older server validations still refer to the form by its internal name.
+export function socialSecurityMessage(text: string): string {
+  return text.replace(/\b(planilla|soporte|período|validación|pago|comprobante|número de planilla) PILA\b/gi, "$1 de seguridad social")
+    .replace(/\bPILA\b/g, "seguridad social");
+}
+
 export function errorMessage(error: unknown, fallback = "No se pudo completar la operación."): string {
   const raw = extractRawMessage(error);
   if (!raw) return fallback;
   for (const [pattern, friendly] of FRIENDLY_ERROR_RULES) {
     if (pattern.test(raw)) return friendly;
   }
-  return raw;
+  return socialSecurityMessage(raw);
 }

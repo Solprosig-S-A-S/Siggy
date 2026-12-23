@@ -18,6 +18,8 @@ type Budget={
   event?:string;visits?:VisitSlot[];
   proposed?:Array<{worker:string;kind:"personal"|"transporte";task:string;quantity:number;cost:number}>;
   plan_revision?:number;
+  resource?:number;
+  reserves?:{fees:number;travel:number;returned:number;other:number};
   has_travel?:boolean;
   quote:string;fees:number;travel:number;minutes:number|null;
   other_fee_minutes:number;other_travel:number;other_minutes:number;
@@ -62,7 +64,13 @@ function forecast(b:Budget,team:Member[],drafts:Drafts){
     travel+=draft.travel_estimate-(replace?Number(person.travel_estimate):0);
     minutes+=draft.minutes-(replace?Number(person.minutes):0);
   }
+  const reserve=b.reserves;
+  // Match field_resource_used. Compare each category before subtracting refunds.
+  const exposure=reserve ? (Math.max(Math.round(weighted*100/60),Math.round(reserve.fees*100))
+    + Math.round(Math.max(travel,reserve.travel)*100)
+    + Math.round(reserve.other*100)-Math.round(reserve.returned*100))/100 : null;
   return [
+    ...(exposure!=null && b.resource!=null?[{name:"Recurso autorizado",used:exposure,limit:b.resource,format:preciseMoney}]:[]),
     {name:"Honorarios",used:weighted/60,limit:b.fees,format:preciseMoney},
     {name:"Transporte",used:travel,limit:b.travel,format:preciseMoney},
     ...(b.minutes==null?[]:[{name:"Tiempo del equipo",used:minutes,limit:b.minutes,format:(n:number)=>n+" min"}]),
@@ -79,6 +87,8 @@ function BudgetPreview({budget,team,drafts}:{budget:Budget;team:Member[];drafts:
         <meter aria-label={name} min={0} max={Math.max(limit,1)} value={Math.min(used,Math.max(limit,1))}/>
         <b>{used>limit?"Exceso ":"Disponible "}{format(Math.abs(limit-used))}</b>
       </div>)}</div>
+    {budget.reserves && <p>Otros gastos reservados {preciseMoney(budget.reserves.other)} · Transporte devuelto {preciseMoney(budget.reserves.returned)}.
+      Para personal y transporte se toma el mayor importe por concepto entre el plan de Lúdica y las visitas. Las horas vienen del pase comercial.</p>}
     <small>Incluye los planes de campo vigentes y las ediciones completas de esta visita. Cada botón publica solo el plan de esa persona. Los gastos de Técnica y los pagos se consultan en el cierre.</small>
   </section>;
 }

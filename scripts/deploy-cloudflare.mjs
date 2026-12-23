@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { cpSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
@@ -48,4 +48,19 @@ run("node_modules/vite/bin/vite.js", ["build", "--configLoader", "runner"]);
 if (readFileSync(resolve(root, "dist/_headers"), "utf8") !== readFileSync(resolve(root, "public/_headers"), "utf8")) {
   throw new Error("Las cabeceras de seguridad no se copiaron correctamente. No se publicó ningún cambio.");
 }
+// Keep the calendar on the same authorized origin. Only stage compiled public assets.
+const calendar = resolve(root,"tmp/calendar-release");
+if (!readFileSync(resolve(calendar,"index.html"),"utf8").includes('<base href="/calendario/">') ||
+    !readFileSync(resolve(calendar,"main.dart.js"),"utf8").includes(new URL(env.VITE_SUPABASE_URL).hostname)) {
+  throw new Error("Comprueba la ruta /calendario/ y el proyecto Supabase de Flutter Web.");
+}
+cpSync(calendar, resolve(root, "dist/calendario"), {
+  recursive: true,
+  filter(path) {
+    const file = path.slice(calendar.length+1).replaceAll("\\","/");
+    if (!file || /^(?:assets|canvaskit|icons)(?:\/|$)/.test(file) &&
+        !/(?:^|\/)\.|\.(?:symbols|map|env|pem|key)$/.test(file)) return true;
+    return /^(?:index\.html|favicon\.png|(?:manifest|version)\.json|main\.dart\.js|flutter(?:_bootstrap|_service_worker)?\.js)$/.test(file);
+  },
+});
 run("node_modules/wrangler/bin/wrangler.js", ["deploy", ...(args.includes("--dry-run") ? ["--dry-run", "--outdir", "tmp/cloudflare-dry-run"] : [])]);

@@ -312,12 +312,12 @@ export function QuoteBudgetPlanner({ space, technical=false, company,topic="",pa
           </div>
         </div>
         <details className="travel-summary">
-          <summary>Transporte y hospedaje · {travel.incomplete ? "Faltan importes" : cop.format(travel.transport + travel.lodging)}{provider ? " · " + provider : ""}</summary>
+          <summary>Transporte y hospedaje · {travel.incomplete ? "Faltan importes" : cop.format(travel.transport + travel.lodging)}{channel==="ARL_SURA" ? " · ARL" : ""}</summary>
           <p>Transporte {cop.format(travel.transport)} · Hospedaje {cop.format(travel.lodging)}. Registra las noches y el valor por noche en la tabla.</p>
           <button type="button" className="action-btn-outline" disabled={current.rows.length>=100 || !!pending}
             onClick={()=>{ setOptions([]); addRow({...newBudgetRow("otro"),category:"Hospedaje",description:"Hospedaje por noche"}); }}>+ Hospedaje</button>
           {provider && <div className="grid-two-columns">{(["transport","lodging"] as const).map(key=>
-            <label key={key}>ARL prevista por {key==="transport"?"transporte":"hospedaje"} (COP)
+            <label key={key}>Reembolso previsto de la ARL por {key==="transport"?"transporte":"hospedaje"} (COP)
               <input className="input-clean" type="number" min="0" step="1" placeholder="Sin informar" disabled={!!pending}
                 value={travel.coverage?.[key] ?? ""} onChange={e=>{
                   setOptions([]);

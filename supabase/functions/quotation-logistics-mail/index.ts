@@ -1,3 +1,4 @@
+import { hasConfirmedQuotationBudget } from "../_shared/quotationBudgetGate.ts";
 import { requireAccess, AccessError } from "../_shared/authorization.ts";
 import { handleCorsPreflight, jsonResponse } from "../_shared/cors.ts";
 import { readRequestText } from "../_shared/requestBody.ts";
@@ -32,6 +33,23 @@ Deno.serve(async request => {
       } catch (failure) {
         return jsonResponse({ message: failure instanceof AccessError ? failure.message : "No se pudo importar la transcripción y preparar el acta." });
       }
+    }
+    if(input.action==="decide"){
+      if(typeof input.approved!=="boolean" || typeof input.revision!=="string" ||
+        !Number.isInteger(input.scopeRevision) || !/^[a-f0-9-]{36}$/i.test(input.quoteId) ||
+        (input.retention!=null && (!Number.isFinite(input.retention)||input.retention<0||input.retention>100))){
+        return jsonResponse({message:"Revisa la versión y los datos del pase."});
+      }
+      const {data:quote,error:readError}=await admin.from("cotizaciones").select(
+        "id,canal,propuesta_tecnica_payload,duracion_horas,activity_location,requires_financial_review,subtotal_operativo,subtotal_insumos,subtotal_honorarios,costo_transporte,total_propuesta,base_gravable,iva_porcentaje,margen_comercial_porcentaje,valor_margen_comercial,valor_iva,propuesta_economica_payload"
+      ).eq("id",input.quoteId).eq("actualizado_en",input.revision).maybeSingle();
+      if(readError||!quote)return jsonResponse({message:"La cotización cambió. Actualiza e inténtalo de nuevo."});
+      if(input.approved && (!hasConfirmedQuotationBudget(quote) || (quote.canal==="ARL_SURA" && input.arlConfirmed!==true)))
+        return jsonResponse({message:"Revisa la matriz confirmada y las aprobaciones correspondientes."});
+      const {data,error}=await admin.rpc("decide_quote",{p_id:quote.id,p_revision:input.revision,p_actor:user.id,
+        p_approved:input.approved,p_hours:input.hours??null,p_retention:input.retention??null,p_scope_revision:input.scopeRevision});
+      if(error)return jsonResponse({message:error.code==="P0001"?error.message:"No se pudo guardar la respuesta. Revisa la versión y sus datos."});
+      return jsonResponse({saved:true,...data});
     }
     let quoteId = input.quoteId;
     if (input.action === "accept") {

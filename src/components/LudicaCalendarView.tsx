@@ -1,5 +1,6 @@
 import { googleMapsDirectionsUrl, hasCoordinates } from "../../supabase/functions/_shared/location.ts";
 import React, { useEffect, useRef, useState } from "react";
+import { BillingReminderButton } from "./BillingReminder";
 import { BacklogOrderCard } from "../services/calendarBridgeService";
 import { bogotaDate, bogotaTime, calendarDays, layoutDayEvents, LudicaCalendarEvent } from "../services/ludicaCalendarService";
 
@@ -10,16 +11,18 @@ interface Props {
   focusDate: string; view: "week" | "month"; canManage: boolean; canEditEvent?: (event: LudicaCalendarEvent) => boolean; requestQuote?: string | null;
   focusedEventId?: string;
   canPlanAcceptedQuote?: boolean;
+  canNotifyBilling?: boolean;
   onOpenTechnical?: (workspaceId: string, assignmentId: string) => void;
   onSelectDate: (day: string) => void;
   onCreate: (day: string, time?: string) => void;
   onEdit: (event: LudicaCalendarEvent) => void;
   onSchedule: (order: BacklogOrderCard) => void;
+  onPlanLudicService?: (code: string, id?: string) => void;
   onOpenQuote?: (code: string) => void;
   onRequestBodega?: (event: LudicaCalendarEvent) => void;
 }
 
-export function LudicaCalendarView({ events, backlog, focusDate, view, canManage, canEditEvent, requestQuote, focusedEventId, canPlanAcceptedQuote, onOpenTechnical, onSelectDate, onCreate, onEdit, onSchedule, onOpenQuote, onRequestBodega }: Props) {
+export function LudicaCalendarView({ events, backlog, focusDate, view, canManage, canEditEvent, requestQuote, focusedEventId, canPlanAcceptedQuote, canNotifyBilling, onOpenTechnical, onSelectDate, onCreate, onEdit, onSchedule, onPlanLudicService, onOpenQuote, onRequestBodega }: Props) {
   const [panel, setPanel] = useState<"day" | "pending">(requestQuote ? "pending" : "day");
   const focusedCard = useRef<HTMLElement>(null);
   const scrolledEventId = useRef<string>();
@@ -81,7 +84,7 @@ export function LudicaCalendarView({ events, backlog, focusDate, view, canManage
           className={`ludica-agenda-card${event.id === focusedEventId ? " is-highlighted" : ""}`}
           tabIndex={event.id === focusedEventId ? -1 : undefined} ref={event.id === focusedEventId ? focusedCard : undefined}>
           <div className="ludica-agenda-time"><time>{bogotaTime(event.start_time)}–{bogotaTime(event.end_time)}</time><span data-status={event.status}>{STATUS[event.status]}</span></div>
-          <h3>{event.title}</h3><p>{event.company_name_snapshot}</p><dl>{event.arl_name && <div><dt>ARL</dt><dd>{event.arl_name}</dd></div>}<div><dt>Facilitador</dt><dd>{event.assigned_worker_name || "Pendiente de asignar"}</dd></div><div><dt>Lugar</dt><dd>{event.location_address}</dd></div></dl>
+          <h3>{event.title}</h3>{event.activity_type && <p>{event.activity_type}</p>}<p>{event.company_name_snapshot}</p><dl>{event.arl_name && <div><dt>ARL</dt><dd>{event.arl_name}</dd></div>}<div><dt>Facilitador</dt><dd>{event.assigned_worker_name || "Pendiente de asignar"}</dd></div><div><dt>Lugar</dt><dd>{event.location_address}</dd></div></dl>
           <div className="ludica-agenda-card-actions">
             {hasCoordinates(event) && <a className="ludica-text-button" href={googleMapsDirectionsUrl(event)} target="_blank" rel="noopener noreferrer">Cómo llegar (Google Maps) ↗</a>}
             {event.technical_workspace_id ? (event.technical_assignment_id && onOpenTechnical &&
@@ -89,6 +92,12 @@ export function LudicaCalendarView({ events, backlog, focusDate, view, canManage
                 onClick={() => onOpenTechnical(event.technical_workspace_id!, event.technical_assignment_id!)}>Ver asignación técnica</button>
             ) : ((canEditEvent ? canEditEvent(event) : canManage) &&
               <button type="button" className="action-btn-outline" onClick={() => onEdit(event)}>Editar actividad</button>)}
+            {canNotifyBilling && !event.technical_workspace_id && event.status === "completed" &&
+              (event.category === "ludica_arl" || event.category === "pausa_activa") &&
+              <BillingReminderButton source={{ eventId: event.id }}/>}
+            {event.consecutivo_siggy && !event.technical_workspace_id && onPlanLudicService &&
+              (event.category==="ludica_arl" || event.category==="pausa_activa") &&
+              <button type="button" className="action-btn-outline" onClick={()=>onPlanLudicService(event.consecutivo_siggy!,event.cotizacion_id??undefined)}>Presupuesto y equipo</button>}
             {event.consecutivo_siggy && onOpenQuote && <button type="button" className="ludica-text-button" onClick={() => onOpenQuote(event.consecutivo_siggy!)}>Ver propuesta ↗</button>}
             {onRequestBodega && event.status !== "cancelled" && <button type="button" className="ludica-text-button" onClick={() => onRequestBodega(event)}>Solicitar kit en Bodega ↗</button>}
           </div>
@@ -100,6 +109,9 @@ export function LudicaCalendarView({ events, backlog, focusDate, view, canManage
             <button type="button" className="action-btn-primary" onClick={() => onSchedule(order)}>
               {order.technicalPlanning ? "Asignar desde Técnica" : "Elegir fecha y hora"}
             </button>}
+          {!order.technicalPlanning && order.quoteId && onPlanLudicService &&
+            <button type="button" className="action-btn-outline"
+              onClick={() => onPlanLudicService(order.consecutivo_siggy,order.quoteId)}>Presupuesto y equipo</button>}
           {onOpenQuote && <button type="button" className="ludica-text-button" onClick={() => onOpenQuote(order.consecutivo_siggy)}>Ver propuesta ↗</button>}
         </div>
       </article>)}</div>}

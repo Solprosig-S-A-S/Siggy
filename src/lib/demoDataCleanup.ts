@@ -159,6 +159,7 @@ const LEGACY_KEYS = [
 export function isDemoRecord(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
   const row = value as Record<string, unknown>;
+  if (!row.user_id && typeof row.nombre_completo === "string" && /^00000000-0000-4000-8000-00000000010[1-5]$/.test(String(row.id))) return true;
 
   if (
     ["aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", "cccccccc-cccc-cccc-cccc-cccccccccccc", "dddddddd-dddd-dddd-dddd-dddddddddddd"].includes(String(row.id)) &&

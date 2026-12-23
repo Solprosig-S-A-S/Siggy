@@ -7,7 +7,7 @@ import { SavedInput } from "./SavedOptions";
 // LÍNEA MISIONAL A: ESTUDIO PEDAGÓGICO Y VECTORIZADOR RAG DE DINÁMICAS LÚDICAS (LÍNEA LÚDICA VIVENCIAL)
 // ========================================================================================
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   DinamicaRagItem,
   FacilitadorConPila,
@@ -40,6 +40,7 @@ interface LineaLudicaStudioProps {
   currentRole?: RolSistema;
   actorName?: string | null;
   requestQuote?: string | null;
+  planFocus?: { code: string; quoteId?: string; request: string } | null;
   visibleQuoteCodes?: readonly string[];
   getFieldBudget?: (quoteId: string) => import("../services/quoteBudget").QuoteBudget | null;
   focusActivityId?: string | null;
@@ -67,6 +68,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
   currentRole = "ludica_vivencial",
   actorName,
   requestQuote,
+  planFocus,
   getFieldBudget,
   visibleQuoteCodes,
   focusActivityId,
@@ -80,8 +82,20 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
   const canSeeLudicaCatalog = canUseLine(normalizedRole, "LUDICA");
   const canEditLudicaCatalog = hasPermission(normalizedRole, "ludica_catalog");
   const canEditLudicaRates = canSeeEconomics(normalizedRole, "LUDICA");
-  const [view, setView] = useState<"agenda" | "catalogo" | "plan">("agenda");
+  const [view, setView] = useState<"agenda" | "catalogo" | "plan">(
+    canSeeLudicaCatalog && (planFocus || (!focusActivityId && !requestQuote)) ? "plan" : "agenda");
+  const [selection,setSelection] = useState<{code:string; id?:string} | undefined>(
+    planFocus ? {code:planFocus.code,id:planFocus.quoteId} : undefined);
   const [plannedCode,setPlannedCode] = useState<string>();
+  useEffect(() => {
+    if (planFocus && canSeeLudicaCatalog) {
+      setSelection({code:planFocus.code,id:planFocus.quoteId});
+      setView("plan");
+    } else if (focusActivityId || requestQuote) {
+      setPlannedCode(undefined);
+      setView("agenda");
+    }
+  }, [planFocus?.request,focusActivityId,requestQuote,canSeeLudicaCatalog]);
   const [titulo, setTitulo] = useState("");
   const [tematica, setTematica] = useState(
     "Trabajo en Equipo y Prevención de Accidentes",
@@ -271,6 +285,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
         className="ludica-workspace-tabs"
         aria-label="Secciones de Agenda y Línea A"
       >
+        {canSeeLudicaCatalog && <button type="button" aria-pressed={view==="plan"} onClick={()=>setView("plan")}>Presupuesto y equipo</button>}
         <button
           type="button"
           aria-pressed={view === "agenda" || !canSeeLudicaCatalog}
@@ -278,7 +293,6 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
         >
           Agenda y programación
         </button>
-        {canSeeLudicaCatalog && <button type="button" aria-pressed={view==="plan"} onClick={()=>setView("plan")}>Planificación y gastos</button>}
         {canSeeLudicaCatalog && (
           <button
             type="button"
@@ -289,18 +303,24 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
           </button>
         )}
       </nav>
-      {canSeeLudicaCatalog && view==="plan" ? <LinePlanning people={facilitadores} onAgenda={code=>{setPlannedCode(code); setView("agenda");}}/> : view === "agenda" || !canSeeLudicaCatalog ? (
-        <LudicaCalendar
+      {view !== "catalogo" || !canSeeLudicaCatalog ? (
+        <LudicaCalendar quotes={quotes}
+          scope={canSeeLudicaCatalog ? "ludic" : "technical"}
+          servicePanel={canSeeLudicaCatalog && view==="plan" ? agenda=>
+            <LinePlanning key={planFocus?.request??"ludic"} initialCode={selection?.code} initialId={selection?.id}
+              onSelected={setSelection} people={facilitadores} agenda={agenda}
+              onOpenQuote={onOpenQuote} onAgenda={code=>{setPlannedCode(code);setView("agenda");}}/> : undefined}
           currentRole={currentRole}
           actorName={actorName}
           requestQuote={plannedCode ?? requestQuote}
           visibleQuoteCodes={visibleQuoteCodes}
           getFieldBudget={getFieldBudget}
-          focusActivityId={focusActivityId}
+          focusActivityId={plannedCode?null:focusActivityId}
           logisticsOrders={logisticsOrders}
           onOpenQuote={onOpenQuote}
           onOpenTechnical={onOpenTechnical}
           onPlanAcceptedQuote={onPlanAcceptedQuote}
+          onPlanLudicService={canSeeLudicaCatalog ? (code,id) => { setSelection({code,id}); setView("plan"); } : undefined}
           onRequestBodega={onRequestBodega}
           catalogoDinamicas={catalogoDinamicas}
           facilitadores={facilitadores}

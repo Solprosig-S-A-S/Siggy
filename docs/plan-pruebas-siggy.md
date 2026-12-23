@@ -117,7 +117,8 @@ El análisis opcional de sintaxis SQL se ejecuta con `python scripts/check-techn
 3. Desde trabajo efectivamente ejecutado y aceptado, prepara una cuenta de cobro PRUEBA.
 4. Compara horas reconocidas × tarifa original de la asignación con el valor calculado. Las horas planificadas no bastan para generar el cobro.
 5. Intenta incluir de nuevo la misma ejecución y comprueba que evita el duplicado.
-6. Revisa devolución, corrección, recepción y archivo usando únicamente los registros de prueba.
+6. Desde una ejecución cobrable de cada línea, abre **Aviso de cobro**. Programa, cambia la hora y cancela un aviso. Envía otro de inmediato y comprueba que llegue a la persona elegida en SIGGY y Flutter. En un tercero, radica antes de la hora programada y confirma que el aviso quede como no disponible.
+7. Revisa devolución, corrección, recepción y archivo usando únicamente los registros de prueba.
 
 **Resultado esperado:** respeta identidad, PILA del período, tarifa pactada y horas reconocidas. No genera cobros duplicados ni presenta como compartido un guardado fallido.
 

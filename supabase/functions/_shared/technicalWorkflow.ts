@@ -62,6 +62,7 @@ export interface TechnicalCore {
   companyNit: string;
   contactEmail: string;
   kind: "project" | "single";
+  modality?: string;
   origin: "quotation" | "arl" | "provisional";
   arl: string;
   quoteId: string | null;
@@ -541,6 +542,7 @@ export function validateTechnicalWorkspace(data: TechnicalWorkspace): void {
     "Escribe un correo válido.",
   );
   oneOf(core.kind, ["project", "single"]);
+  if(core.modality!=null) string(core.modality, "Modalidad", 100, true);
   oneOf(core.origin, ["quotation", "arl", "provisional"]);
   string(core.arl, "ARL", 150);
   string(core.quoteReference, "Referencia", 120);

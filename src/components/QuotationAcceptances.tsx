@@ -4,7 +4,7 @@ import { getSupabaseClient } from "../lib/supabase";
 
 type Recipient = "empresa" | "arl";
 type Entry = { recipient_kind: Recipient; method: "interno" | "enlace"; evidence: string | null; accepted_at: string };
-type History = { accepted: boolean; available: boolean; responses: Entry[] };
+type History = { manual?:boolean; decision?:boolean; line?:string; accepted: boolean; available: boolean; responses: Entry[] };
 
 export function QuotationAcceptances({ code, requiresArl }: { code: string; requiresArl: boolean }) {
   const [history, setHistory] = useState<History | null>(null);
@@ -41,10 +41,11 @@ export function QuotationAcceptances({ code, requiresArl }: { code: string; requ
   const selected = waiting.includes(kind) ? kind : waiting[0];
   return <section aria-label="Aceptación de la versión">
     <h3>Aceptación de la versión</h3>
+    {history?.manual && <p>Aprobación manual registrada en el cotizador.</p>}
     {error && <p role="alert">{error}</p>}
     {!history && !error && <p role="status">Consultando aceptaciones…</p>}
     {history && <>
-      <p>{history.accepted ? "Aceptada · Disponible para Línea B" : history.available ? "Pendiente de aceptación" : "Versión cerrada para aceptación"}</p>
+      <p>{history.accepted ? "Aceptada · Disponible para "+(history.line==="LUDICA_VIVENCIAL"?"Lúdica":"Técnica") : history.decision===false?"No aprobada": history.available ? "Pendiente de aceptación" : "Versión cerrada para aceptación"}</p>
       <ul>{recipients.map(recipient => {
         const entry = history.responses.find(response => response.recipient_kind === recipient);
         return <li key={recipient}>{recipientName(recipient)} · {entry

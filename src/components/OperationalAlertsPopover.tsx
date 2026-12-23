@@ -65,7 +65,7 @@ export const OperationalAlertsPopover: React.FC<OperationalAlertsPopoverProps> =
           list.push({
             id: `pila-${f.id}`,
             tone: "danger",
-            title: `${f.nombre_completo} · PILA bloqueada`,
+            title: `${f.nombre_completo} · Seguridad social bloqueada`,
             detail: `Tiene ${upcoming.length} servicio(s) próximo(s) en agenda.`,
             action: () => onOpenPerson(f),
           });
@@ -125,7 +125,7 @@ export const OperationalAlertsPopover: React.FC<OperationalAlertsPopoverProps> =
         list.push({
           id: "missing-pila-files",
           tone: "warning",
-          title: `${missingPilaFiles.length} facilitador(es) sin soporte PILA cargado`,
+          title: `${missingPilaFiles.length} facilitador(es) sin soporte de seguridad social cargado`,
           detail: `${missingPilaFiles[0].nombre_completo}${missingPilaFiles.length > 1 ? ` y ${missingPilaFiles.length - 1} más` : ""}`,
           action: onOpenPila,
         });
@@ -151,7 +151,7 @@ export const OperationalAlertsPopover: React.FC<OperationalAlertsPopoverProps> =
         list.push({
           id: "pila-general",
           tone: "info",
-          title: `${blockedCount} facilitador(es) sin PILA verificada`,
+          title: `${blockedCount} facilitador(es) sin seguridad social verificada`,
           detail: "Revisa y habilita planillas en Operaciones.",
           action: onOpenPila,
         });

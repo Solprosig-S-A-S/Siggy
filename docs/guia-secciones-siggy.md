@@ -15,7 +15,7 @@ La línea de color indica el módulo activo. Si los módulos no caben en la barr
 Documento de referencia operativa y técnica sobre cada pantalla visible de `http://localhost:5173/`. Todas las capturas fueron tomadas en modo de solo lectura bajo sesión autenticada de **Dirección** (`gerencia_general`).
 
 Flujo transversal de la operación:
-`Propuesta -> Aceptación -> Proyecto / Agenda -> Presupuesto y Bodega -> Compras, Pagos PILA y Cierre`
+`Propuesta -> Aceptación -> Proyecto / Agenda -> Presupuesto y Bodega -> Compras, pagos de seguridad social y Cierre`
 
 ---
 
@@ -43,7 +43,7 @@ Es la puerta obligatoria (`AuthBoundary` + `AuthGateModal`) antes de montar la a
 
 **Roles y reglas de acceso:**
 - `gerencia_general` (**Dirección**): acceso total a los 10 módulos, finanzas, gobernanza IA y gestión de usuarios.
-- `admin_operaciones` (**Operaciones**): acceso comercial, agenda, línea técnica, auditoría PILA, cuentas de cobro, logística y portal operativo (sin gestión de usuarios ni gobernanza IA).
+- `admin_operaciones` (**Operaciones**): acceso comercial, agenda, línea técnica, revisión de seguridad social, cuentas de cobro, logística y portal operativo (sin gestión de usuarios ni gobernanza IA).
 - `ludica_vivencial` (**Línea A · Lúdica**): cotizador limitado a Línea A, lotes de su línea, agenda y catálogo lúdico (sin métricas económicas comerciales).
 - `tecnica_higiene` (**Línea B · Técnica**): cotizador limitado a Línea B, agenda de Línea B y módulo completo de operación técnica y consultores (sin márgenes comerciales).
 - `facilitador_externo` (**Facilitador**): accede al **Portal del Facilitador** para consultar su agenda y gestionar sus soportes, cuentas de cobro y solicitudes de materiales.
@@ -68,7 +68,7 @@ Funciona como tablero ejecutivo de entrada (`MapaProcesosSolprosig`) bajo enfoqu
   - `Gestión estratégica y comercial`: enlaza hacia la planeación comercial, cotización y control estratégico.
   - `Gestión de mejora`: seguimiento a calidad, aprendizaje continuo de la IA (`ai_training_diffs`) y actualización documental.
 - **Proceso Misional (`Prestación de servicios`)**: núcleo operativo que articula tanto **Línea A · Lúdica vivencial** como **Línea B · Consultoría técnica**.
-- **Procesos de Apoyo**: `Gestión administrativa` (logística, inventario, presupuestos, despachos) y `Gestión humana` (habilitación PILA, consultores, cuentas de cobro).
+- **Procesos de Apoyo**: `Gestión administrativa` (logística, inventario, presupuestos, despachos) y `Gestión humana` (verificación de seguridad social, consultores, cuentas de cobro).
 - **Salidas (columna derecha)**: `SATISFACCIÓN`, `RESULTADOS` y `Productos y servicios`.
 - **Acciones y métricas en vivo**: incluye botón superior `+ Crear cotización`, visualización de indicadores reales calculados desde `App.tsx` (cotizaciones por línea/canal, ARL distintas, PDFs emitidos, facilitadores habilitados, agenda activa) y objetivos editables por proceso guardados en el navegador (`siggy_process_objectives_v1`).
 - **Pendientes y Seguimiento de servicios (`WebHomeQueue` + `ServiceLifecycleTracker`)**: justo encima del mapa, muestra los pendientes accionables del perfil activo y una vista por servicio con buscador y filtro por etapa. Cada fila señala quién tiene el siguiente paso y qué falta para avanzar. **Ver expediente** reúne las citas vinculadas, los responsables y los soportes disponibles. Los perfiles autorizados consultan allí las aceptaciones, los movimientos de bodega y las cuentas de cobro. Una actividad con varias visitas pasa a ejecutada cuando finalizan todas las visitas activas.
@@ -99,7 +99,7 @@ Es el núcleo comercial (`CotizadorTriPanel`). Construye propuestas duales separ
    - **Canal y ARL**: permite escoger convenio ARL (incluyendo `ARL SURA` o ARL editable) o cliente `PARTICULAR` (con cálculo automático de IVA 19% en particular vs exento 0% en ARL).
    - **Empresa y contacto**: Razón Social, NIT, correo de empresa y correo del gestor ARL cuando aplica.
    - **Parámetros técnicos**: línea (`Lúdica` o `Técnica`), temática SST libre o sugerida desde catálogo, espacio (`ABIERTO`, `CERRADO`, `MIXTO`), aforo, duración en horas, ubicación geográfica con mapa y cálculo de tarifa de transporte por zona, insumos y tecnología (por ejemplo visores VR).
-   - **Asignación de facilitador con bloqueo PILA**: impide compilar/despachar si el facilitador seleccionado tiene `bloqueado_para_servicio = true` o no está verificado en Operaciones.
+   - **Asignación de facilitador y verificación de seguridad social**: impide compilar/despachar si el facilitador seleccionado tiene `bloqueado_para_servicio = true` o no está verificado en Operaciones.
 3. **Panel 02 · Asistente Gemini (`Propuesta Metodológica`)**:
    - Genera títulos, objetivo general, objetivos específicos, metodología, impacto esperado, requerimientos, referencia legal y cronograma minuto a minuto.
    - Permite escoger modo de origen (crear propuesta nueva, apoyarse en catálogo existente o mejorar propuesta actual), nivel de estrictez de IA (`strict_params` vs `ai_flexible`) y edición manual por bloques.
@@ -133,6 +133,15 @@ Módulo de ingesta rápida (`ModuloBatchSura`) pensado para recibir listados ext
 
 ---
 
+### Paso de Comercial a operación
+
+Comercial fija la línea en la cotización y registra los datos de las empresas, el alcance y los valores aprobados. Desde una cotización guardada, **Abrir en Lúdica** o **Abrir en Técnica** lleva al servicio correspondiente. Las entradas operativas requieren la aceptación aplicable.
+
+- En **Lúdica → Presupuesto y equipo**, elige un servicio para distribuir horas, tareas y gastos. El resumen muestra el recurso y las horas autorizados por Comercial si existe un pase. En las cotizaciones históricas sin pase muestra el recurso estimado. Desde la agenda asigna la visita y desde la coordinación de campo publica las condiciones para el facilitador.
+- En la misma ficha, **Tablas y cálculos del servicio** permite crear módulos con fórmulas y guardar versiones compartidas. Un servicio sin módulos puede copiar los datos y fórmulas de otro servicio lúdico. Estos cuadros sirven para cálculos internos.
+- En **Técnica**, recibe la entrada comercial y abre su proyecto. **Presupuesto y cobros** reúne el control 009 y el acceso a los gastos y reembolsos de esa cotización. Usa el PDT para órdenes, actividades, horas, consultores y entregables.
+- **Mixta** entra por Técnica. Si ambas líneas van a ejecutar y controlar recursos por separado, emite un servicio por línea con sus propios recursos y horas.
+
 ## 4. Línea A · Lúdica (`Experiencias y agenda`)
 
 Módulo dedicado a la gestión pedagógica de dinámicas experienciales y a la programación unificada de actividades en calendario (`LineaLudicaStudio`).
@@ -144,7 +153,7 @@ Módulo dedicado a la gestión pedagógica de dinámicas experienciales y a la p
 **Qué resuelve a profundidad:**
 - **Calendario unificado multílínea (`LudicaCalendar`)**: muestra en vistas `Mes` y `Semana` (en zona horaria `America/Bogota`) las actividades programadas tanto de Línea A como de Línea B, sincronizadas en tiempo real con PostgreSQL (`calendar_events`) y la app móvil Flutter.
 - **Bandeja `Por agendar`**: recibe solicitudes enviadas desde el Cotizador (`activity_scheduling_requests`), permitiendo tomarlas para fijar fecha, hora inicio/fin, facilitador habilitado y ubicación exacta en mapa (`latitude`, `longitude`, dirección).
-- **Validaciones en base de datos**: triggers de PostgreSQL (`guard_calendar_facilitator_compliance` y `guard_calendar_past_schedule`) impiden agendar en fechas pasadas o asignar facilitadores sin PILA verificada del período correspondiente.
+- **Validaciones en base de datos**: triggers de PostgreSQL (`guard_calendar_facilitator_compliance` y `guard_calendar_past_schedule`) impiden agendar en fechas pasadas o asignar facilitadores sin seguridad social verificada del período correspondiente.
 - **Edición, cancelación y exportación**: permite reprogramar o cancelar registrando motivo obligatorio (`event_reschedule_logs`) y descargar la programación en CSV.
 
 ### 4.2 Sub-pestaña `Banco de experiencias (Línea A)`
@@ -162,7 +171,7 @@ Módulo dedicado a la gestión pedagógica de dinámicas experienciales y a la p
 
 ## 5. Línea B · Técnica (`Operación técnica y proyectos`)
 
-Al entrar en Línea Técnica se abre **Planeación por cliente**. Elige un proyecto, crea un servicio directo o consulta los pases aceptados de Línea A. Para un servicio directo, registra el pagador y los valores autorizados en **Clientes y alcance**. En la hoja puedes agregar órdenes con vigencia, horas y tope por hora, filtrar por mes y revisar los cobros vinculados a cada orden.
+Al entrar en Línea Técnica se abre **Planeación por cliente**. Elige un proyecto, crea un servicio directo o consulta las cotizaciones aceptadas que Comercial destinó a Técnica. Para un servicio directo, registra el pagador y los valores autorizados en **Clientes y alcance**. En la hoja puedes agregar órdenes con vigencia, horas y tope por hora, filtrar por mes y revisar los cobros vinculados a cada orden.
 
 Pulsa **Recorrido guiado** con el proyecto abierto. Usa **Siguiente** y **Anterior** dentro del cuadro resaltado o elige una sección de la barra. La guía explica los ocho cuadros y, para perfiles financieros, vuelve al presupuesto para revisar movimientos. Avanzar o salir de la guía no guarda datos. Los botones de edición y guardado siguen operativos.
 
@@ -252,12 +261,14 @@ La recuperación de soportes requiere la migración `20261218000002_billing_dail
 - **Revisión** comprueba la versión al aprobar, rechazar o devolver. Si otra persona cambió la cuenta, incluso si solo reemplazó un soporte y el importe sigue igual, actualiza la lista y revisa la nueva versión. Si el aviso falla después de confirmar la revisión, comprueba el estado guardado antes de repetir una acción.
 - **Descargar agenda (.csv)** descarga la agenda del período elegido en CSV. **Retención y Purga** se aplica a los soportes de las cuentas pagadas que cumplen el plazo, independientemente del mes mostrado.
 
-### 6.2 Sub-pestaña `Auditoría PILA y Facilitadores`
+### 6.2 Sub-pestaña `Seguridad social y facilitadores`
 
-![Operaciones - Auditoría PILA y Facilitadores](./screenshots/06b_operaciones_pila.png)
+El soporte de seguridad social es el comprobante de pago de la planilla integrada de liquidación de aportes (PILA) del período correspondiente.
+
+![Operaciones - Seguridad social y facilitadores](./screenshots/06b_operaciones_pila.png)
 
 **Qué resuelve a profundidad:**
-- **Lectura documental con IA (`Planillas y evidencias de campo`)**: mediante `Subir Archivo para Auditoría`, Gemini Vision analiza planillas PILA (PDF o imagen) para extraer cotizante, cédula, número de planilla, período, EPS, ARL, clase de riesgo y estado de pago.
+- **Lectura documental con IA (`Planillas y evidencias de campo`)**: mediante `Subir Archivo para Auditoría`, Gemini Vision analiza planillas de seguridad social (PDF o imagen) para extraer cotizante, cédula, número de planilla, período, EPS, ARL, clase de riesgo y estado de pago.
 - **Habilitación o bloqueo en PostgreSQL (`Habilitación de facilitadores`)**: tabla maestra donde Operaciones puede registrar nuevos facilitadores (`+ Registrar Facilitador`), habilitar una planilla vigente tras verificar soporte en Storage (`verify-pila-compliance`) o **revocar/bloquear** inmediatamente al facilitador en `validaciones_seguridad_social` (`bloqueado_para_servicio = true`), bloqueando su asignación tanto en Cotizador como en Agenda.
 
 ### 6.3 Sub-pestaña `Bandeja Despachos y Paquetes ARL`
@@ -266,7 +277,7 @@ La recuperación de soportes requiere la migración `20261218000002_billing_dail
 
 **Qué resuelve a profundidad:**
 - **Trazabilidad de correos y aprobaciones (`Bandeja de operaciones`)**: registra qué propuesta fue despachada al cliente (Salida 1A cero precios), qué copia recibió el gestor ARL (Salida 1B), identificador de aprobación del cliente y fecha de despacho.
-- **Radicación de paquetes de auditoría (`Registrar auditoría`)**: compila actas de asistencia firmadas, evidencias fotográficas y planilla PILA vigente del facilitador para generar paquetes auditables exigidos por la ARL.
+- **Radicación de paquetes de auditoría (`Registrar auditoría`)**: compila actas de asistencia firmadas, evidencias fotográficas y planilla de seguridad social vigente del facilitador para generar paquetes auditables exigidos por la ARL.
 
 **Acceso por rol:** `Dirección` y `Operaciones`.
 
@@ -300,12 +311,12 @@ Módulo de cadena de suministro física, tarifas geográficas y bodega (`ModuloL
 
 Portal de campo (`PortalFacilitadorExterno`) diseñado con aislamiento estricto de privacidad: cuando ingresa un `facilitador_externo`, solo ve su propia ficha, sus propios soportes y sus actividades asignadas, sin acceso a tarifas de venta al cliente ni márgenes de la empresa.
 
-### 8.1 Sub-pestaña `01 · Seguridad Social PILA y Evidencias`
+### 8.1 Sub-pestaña `01 · Seguridad social y evidencias`
 
-![Portal del Facilitador - PILA y Evidencias](./screenshots/08a_portal_facilitador_pila.png)
+![Portal del Facilitador - Seguridad social y evidencias](./screenshots/08a_portal_facilitador_pila.png)
 
 **Qué resuelve a profundidad:**
-- **Presentación de PILA (`01 · SEGURIDAD SOCIAL`)**: el facilitador selecciona período, número de planilla, ARL y sube su comprobante en PDF o imagen al bucket privado `auditoria-operaciones` mediante `verify-pila-compliance`. Por seguridad, la carga propia del facilitador deja la planilla pendiente de revisión (`verificado_por_operaciones = false`) hasta que Operaciones la apruebe.
+- **Presentación del soporte de seguridad social (`01 · SEGURIDAD SOCIAL`)**: el facilitador selecciona período, número de planilla, ARL y sube su comprobante en PDF o imagen al bucket privado `auditoria-operaciones` mediante `verify-pila-compliance`. Por seguridad, la carga propia del facilitador deja la planilla pendiente de revisión (`verificado_por_operaciones = false`) hasta que Operaciones la apruebe.
 - **Cierre de servicio en campo (`02 · CIERRE DEL SERVICIO`)**: carga el listado/acta de asistencia firmada y la evidencia fotográfica real ligada al consecutivo ejecutado.
 
 ### 8.2 Sub-pestaña `02 · Mis Cuentas de Cobro y Liquidación`
@@ -373,7 +384,7 @@ Panel administrativo exclusivo de **Dirección** (`UserAccessPanel` conectado a 
 
 ## Piloto de planificación y gastos
 
-- **Operaciones → + Facilitador** guarda la ficha con documento, nombre, municipio, teléfono, correo, especialidad, línea y tarifa. La verificación de la PILA y la invitación de acceso desde Usuarios se hacen por separado.
+- **Operaciones → + Facilitador** guarda la ficha con documento, nombre, municipio, teléfono, correo, especialidad, línea y tarifa. La verificación de la seguridad social y la invitación de acceso desde Usuarios se hacen por separado.
 - **Cotizador → Datos del servicio** define la línea que recibe la aceptación. En **Presupuesto → Transporte y hospedaje**, agrega noches y costo en la tabla. Para convenios registra solo lo que la ARL informó. El cálculo limita la recuperación estimada al gasto del concepto. Las opciones de IA reciben los importes sin aumentar el límite disponible ni modificar el precio al cliente.
 - **Lúdica → Planificación y gastos** parte del costo directo y las horas de equipo de la cotización aceptada. Distribuye tareas, horas y tarifas por persona. Al guardar, las personas de las filas de personal se proponen en la solicitud pendiente. La agenda confirma quiénes tienen cuenta y habilitación. Para proyectos de **Técnica**, las asignaciones se confirman en el expediente. Su panel de gastos sirve para el seguimiento de la cotización.
 - Registra el pago real, valor reconocido por la ARL y dinero devuelto. Para legalizar o registrar devoluciones se requiere una referencia de soporte. El disponible descuenta el mayor entre el valor previsto y el pagado por fila y suma solo lo devuelto. Se conserva cada versión. Estos registros de planificación no emiten una cuenta, autorizan un pago ni reemplazan los movimientos de tesorería.
@@ -382,3 +393,12 @@ Panel administrativo exclusivo de **Dirección** (`UserAccessPanel` conectado a 
 ## Precios, facilitadores y propuestas
 
 Consulta el [recorrido de cotización a cobro](flujo-cotizacion-piloto.md). Mis precios permite crear, editar y retirar valores personales por línea y elegir una tarifa por hora para personal nuevo. Las sugerencias logísticas se revisan antes del guardado. Un plan con avances permite consultarlas sin sustituir el trabajo realizado.
+
+
+### Buzón y agenda web
+
+En SIGGY, abre Sugerencias desde el botón de escritorio o el menú móvil. En el calendario, usa el botón de sugerencias. Elige el apartado y la acción.
+
+- **Sugerir mejora** envía un mensaje privado en SIGGY. La cuenta de desarrollo recibe el aviso en su buzón y puede contestar en el mismo hilo.
+- **Reportar fallo** prepara el apartado y el texto para WhatsApp. La persona revisa el mensaje y confirma el envío en WhatsApp. El fallo no se duplica en el buzón. Evita datos privados y contraseñas.
+- La función `suggestion_chat` recibe la identidad de la sesión. El destino se configura en `suggestion_destination`. El contacto de WhatsApp se entrega a cuentas activas que abren el buzón, sin incluirlo en los archivos públicos.

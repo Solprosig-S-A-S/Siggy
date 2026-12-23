@@ -5,7 +5,7 @@ import { getSupabaseClient } from "../lib/supabase";
 
 import "./SavedOptions.css";
 
-type Catalog = "topic" | "company-kind" | "service-type" | "expense-category" | "expense-concept"
+type Catalog = "service-modality" | "activity-ludic" | "activity-technical" | "topic" | "company-kind" | "service-type" | "expense-category" | "expense-concept"
   | "budget-category" | "group" | "level" | "shift" | "stock-category" | "stock-unit"
   | "equipment-model" | "inventory-location" | "insurer-format" | "agreement" | "resource" | "bank" | "equipment-name";
 type Entry = { catalog: Catalog; label: string };
@@ -146,6 +146,32 @@ export function SavedInput({catalog, options = [], onBlur, onChange, onKeyDown, 
       }}
       onBlur={e => { remember(e.currentTarget); onBlur?.(e); }} />
     <datalist id={id}>{Array.from(choices.values(), value => <option key={value} value={value}/>)}</datalist>
+  </>;
+}
+
+export function ModalityField({kind, name, disabled, change}: {
+  kind: "project" | "single"; name?: string | null; disabled?: boolean;
+  change: (kind:"project" | "single", name?:string)=>void;
+}) {
+  const labels = {project:"Proyecto fijo", single:"Servicio puntual"};
+  const value = name ?? labels[kind];
+  return <>
+    <label>Modalidad
+      <SavedInput catalog="service-modality" maxLength={100} disabled={disabled}
+        value={value} options={Object.values(labels)}
+        onBlur={()=>{if(!value.trim()) change(kind)}}
+        onChange={e=>{
+          const next=e.target.value;
+          const mode=(Object.keys(labels) as (keyof typeof labels)[]).find(k=>fold(labels[k])===fold(next));
+          if(mode) change(mode);
+          else change(kind,next);
+        }}/>
+    </label>
+    {name?.trim() && <label>Se gestiona como
+      <select value={kind} disabled={disabled} onChange={e=>change(e.target.value as typeof kind,name)}>
+        <option value="single">Servicio puntual</option><option value="project">Proyecto fijo</option>
+      </select>
+    </label>}
   </>;
 }
 

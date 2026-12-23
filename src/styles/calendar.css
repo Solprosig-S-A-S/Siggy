@@ -127,3 +127,58 @@
 .ludica-month-date:disabled, .ludica-day-heading:disabled { opacity:.4; cursor:not-allowed; }
 .ludica-month-item:disabled,.ludica-month-more:disabled { opacity:.45; cursor:not-allowed; }
 .ludica-period-buttons button:disabled { opacity:.35; cursor:not-allowed; }
+
+
+/* El proyecto puede usar todo el ancho. La agenda de Técnica conserva los márgenes del panel. */
+.calendar-navigation { display:contents; }
+.technical-line-module .ludica-calendar .ludica-calendar-heading {
+  padding:10px 18px;
+  gap:10px 18px;
+  flex-wrap:wrap;
+}
+.technical-line-module .ludica-calendar-heading h2 { margin:0; }
+.technical-line-module .ludica-calendar-heading p { display:none; }
+.technical-line-module .ludica-calendar-actions {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+  flex-shrink:1;
+}
+.technical-line-module .calendar-navigation {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px 24px;
+  padding:10px 18px;
+}
+.technical-line-module .calendar-navigation :is(.ludica-calendar-controls,.ludica-calendar-filters) {
+  padding:0;
+  min-width:0;
+  gap:10px;
+}
+.technical-line-module .ludica-calendar-controls { flex:1 1 470px; }
+.technical-line-module .ludica-calendar-period { gap:12px; }
+.technical-line-module .ludica-calendar-filters { flex:1 1 630px; }
+.technical-line-module .ludica-calendar-filters > select { width:min(100%,210px); }
+.technical-line-module .ludica-calendar-footer { padding:8px 16px; }
+.technical-line-module .ludica-day-empty { padding:16px 6px; }
+@media (min-width:601px) {
+  .technical-line-module .ludica-month-label { padding:7px 4px; }
+  .technical-line-module .ludica-month-day {
+    box-sizing:border-box;
+    min-height:clamp(56px, calc((100dvh - 360px) / 6), 88px);
+    padding:4px 6px;
+  }
+  .technical-line-module .ludica-month-items { gap:2px; margin-top:2px; }
+  .technical-line-module .ludica-month-item { padding:2px 4px; flex-wrap:nowrap; }
+  .technical-line-module .ludica-month-more { margin-top:2px; }
+  .technical-line-module .ludica-calendar-scroll.is-week { max-height:clamp(340px,calc(100dvh - 305px),660px); }
+}
+@media (min-width:961px) {
+  .technical-line-module .ludica-agenda-panel { display:flex; flex-direction:column; min-height:0; }
+  .technical-line-module .ludica-panel-content { flex:1 1 0; min-height:0; padding:14px; }
+}
+@media (max-width:600px) {
+  .technical-line-module .ludica-calendar-filters > select { width:100%; }
+}

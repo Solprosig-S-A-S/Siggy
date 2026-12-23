@@ -60,13 +60,15 @@ Deno.serve(async req => {
     if (input.action === "create_facilitator") {
       const fields = input.facilitator || {};
       const format = emailError(String(fields.email || ""), true);
-      if (format || !fields.nombre_completo?.trim() || !fields.documento_identidad?.trim() || !fields.telefono?.trim() || !fields.especialidad?.trim() || !fields.municipio_base?.trim() || !["LUDICA_VIVENCIAL", "TECNICA_HIGIENE", "MIXTA"].includes(fields.linea_operativa) || !Number.isFinite(fields.tarifa_hora) || fields.tarifa_hora <= 0) throw new AccessError(format || "Completa la ficha con identificación, contacto, especialidad, municipio y tarifa reales.", 400);
-      if (fields.nombre_completo.length > 150 || fields.documento_identidad.length > 40 || fields.telefono.length > 50 || fields.especialidad.length > 150 || fields.municipio_base.length > 100 || (fields.licencia_sst_numero || "").length > 80) throw new AccessError("Hay campos que superan la longitud permitida.", 400);
+      if (format || !fields.nombre_completo?.trim() || !fields.telefono?.trim() || !fields.especialidad?.trim() || !fields.municipio_base?.trim() || !["LUDICA_VIVENCIAL", "TECNICA_HIGIENE", "MIXTA"].includes(fields.linea_operativa) || !Number.isFinite(fields.tarifa_hora) || fields.tarifa_hora <= 0) throw new AccessError(format || "Completa la ficha con nombre, contacto, especialidad, municipio y tarifa reales.", 400);
+      const doc=String(fields.documento_identidad??"").trim();
+      if(doc && (doc.length<2 || !/[A-Za-z0-9]/.test(doc)))throw new AccessError("Revisa el documento o déjalo en blanco.",400);
+      if (fields.nombre_completo.length > 150 || doc.length > 20 || fields.telefono.length > 50 || fields.especialidad.length > 150 || fields.municipio_base.length > 100 || (fields.licencia_sst_numero || "").length > 80) throw new AccessError("Hay campos que superan la longitud permitida.", 400);
       const cleanStr = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
       const { error } = await context.admin.from("facilitadores").insert({
         nombre_completo: fields.nombre_completo.trim(),
         tipo_documento: cleanStr(fields.tipo_documento, 20) || "CC",
-        documento_identidad: fields.documento_identidad.trim(),
+        documento_identidad: doc || null,
         telefono: fields.telefono.trim(),
         email: fields.email.trim(),
         especialidad: fields.especialidad.trim(),
@@ -85,7 +87,7 @@ Deno.serve(async req => {
         afp_nombre: cleanStr(fields.afp_nombre, 80),
         activo: true,
       });
-      if (error) throw new Error("No se pudo crear la ficha. Comprueba que la identificación no esté registrada.");
+      if (error) throw new Error("No se pudo crear la ficha. Comprueba si el correo o el documento ya están registrados.");
       return jsonResponse({ status: "FACILITATOR_CREATED", message: "Ficha creada con sus datos bancarios y legales. Ya puedes vincularla al aprobar la cuenta." });
     }
     if (input.action === "update_facilitator") {
@@ -114,7 +116,14 @@ Deno.serve(async req => {
         if (!Number.isFinite(rate) || rate <= 0) throw new AccessError("La tarifa por hora debe ser un número mayor a cero.", 400);
         updatePayload.tarifa_hora = rate;
       }
-      const { error } = await context.admin.from("facilitadores").update(updatePayload).eq("id", facilitatorId);
+      const document = String(fields.new_document ?? "").trim();
+      if (document && (document.length<2 || document.length>20 || !/[A-Za-z0-9]/.test(document))) throw new AccessError("Revisa el documento o déjalo en blanco.",400);
+      if (document) updatePayload.documento_identidad=document;
+      let update=context.admin.from("facilitadores").update(updatePayload).eq("id",facilitatorId);
+      if(document) update=update.is("documento_identidad",null);
+      const {data:updated,error}=await update.select("id").maybeSingle();
+      if(error?.code==="23505")throw new AccessError("El documento ya está registrado.",409);
+      if(!error&&!updated)throw new AccessError("La ficha cambió. Actualiza el directorio.",409);
       if (error) throw new Error("No se pudo actualizar la ficha del facilitador.");
       return jsonResponse({ status: "FACILITATOR_UPDATED", message: "Ficha bancaria, tributaria y legal actualizada correctamente." });
     }

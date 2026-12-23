@@ -24,6 +24,7 @@ export interface ProjectModuleProps {
   prefix: string;
   locked: boolean;
   finance: boolean;
+  teamLabel?: string;
   source?: TechnicalModule;
   save: (command: TechnicalCommand) => Promise<boolean>;
   close?: () => void;
@@ -46,7 +47,7 @@ export function readableDraft(m: TechnicalModule) {
         Array.isArray(f.refs) && f.refs.every(ref => typeof ref?.row === "string" && typeof ref.field === "string"))));
 }
 
-export function ProjectModule({ project, prefix, locked, finance, source, save, close, modules, recovery, recoveryKey, drafts }: ProjectModuleProps) {
+export function ProjectModule({ project, prefix, locked, finance, source, save, close, modules, recovery, recoveryKey, drafts, teamLabel = "Equipo técnico interno" }: ProjectModuleProps) {
   const [initial] = useState(() => source || recovery || blankModule());
   const [editing, setEditing] = useState(!source);
   const [dataOnly, setDataOnly] = useState(false);
@@ -299,7 +300,7 @@ export function ProjectModule({ project, prefix, locked, finance, source, save, 
                 <option value="team">Equipo técnico interno</option>
                 <option value="restricted">Dirección y Operaciones</option>
               </select>
-            </label> : <small>Compartido con el equipo técnico interno</small>}
+            </label> : <small>Acceso para {teamLabel}</small>}
           </div>
           <ModuleFields model={model} modules={modules} change={edit} />
           </div>

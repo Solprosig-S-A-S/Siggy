@@ -495,7 +495,7 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
                   <option value="">Seleccionar facilitador…</option>
                   {facilitadoresList.map((f) => (
                     <option key={f.id} value={f.id}>
-                      {f.nombre_completo} · CC {f.documento_identidad}
+                      {f.nombre_completo}{f.documento_identidad && " · "+f.documento_identidad}
                     </option>
                   ))}
                 </select>

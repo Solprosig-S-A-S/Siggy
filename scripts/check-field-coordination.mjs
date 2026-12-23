@@ -126,6 +126,8 @@ try{
       const budget=result.data.budget;
       Object.assign(budget,{event:"event",fees:165,travel:21001,minutes:90,
         visits:[{id:"event",worker:"first",capacity:60},{id:"next",worker:"first",capacity:120}]});
+      budget.resource=21200;
+      budget.reserves={fees:165,travel:21001,returned:20,other:100};
       budget.proposed[0].quantity=1.5;
       budget.proposed.push({worker:"first",kind:"transporte",quantity:1,cost:21001});
       return result;
@@ -137,5 +139,9 @@ try{
   assert.equal(await forms.first().locator("[name=minutes]").inputValue(),"30");
   assert.equal(await forms.first().locator("[name=hourly_rate]").inputValue(),"110");
   assert.equal(await forms.first().locator("[name=travel_estimate]").inputValue(),"10501");
+  const authorized=panel.locator(".field-balance").filter({hasText:"Recurso autorizado"});
+  await authorized.getByText("Exceso 46",{exact:true}).waitFor();
+  await forms.first().locator("[name=travel_estimate]").fill("21101");
+  await authorized.getByText("Exceso 146",{exact:true}).waitFor();
   console.log("OK · Reparto en dos visitas, selección, publicación individual, borradores simultáneos, conflicto y ancho reducido.");
 } finally {await browser.close();}

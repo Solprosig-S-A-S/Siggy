@@ -22,7 +22,7 @@
 .module-workspace .document-sheet-preview .doc-masthead { border-color:#314866; }
 .module-workspace .document-sheet-preview :is(.badge,.status-pill) { color:#344256; background:#f5f7fa; border-color:#d8e0e8; }
 .module-workspace .document-sheet-preview [contenteditable="true"]:focus { outline:2px solid #718ba9; outline-offset:4px; }
-.module-workspace dialog:where(:not(.wc)) { max-width:min(760px,calc(100vw - 32px)); max-height:calc(100dvh - 40px); overflow-y:auto; overscroll-behavior:contain; }
+.module-workspace dialog:where(:not(.wc,.el-dialog)) { max-width:min(760px,calc(100vw - 32px)); max-height:calc(100dvh - 40px); overflow-y:auto; overscroll-behavior:contain; }
 .connection-server-note { min-width:0; padding:12px 14px; border-left:3px solid var(--area-color,var(--sura-blue)); background:var(--bg-surface-subtle); font-size:13px; line-height:1.6; border-radius:6px; }
 .connection-server-note p { margin:5px 0 0; color:var(--ink-muted); }
 .site-offline-banner {

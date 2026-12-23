@@ -29,7 +29,7 @@ Deno.serve(async req => {
     const apiKey = Deno.env.get("RESEND_API_KEY"), sender = Deno.env.get("RESEND_FROM");
     if (!apiKey || !sender) throw new Error("Configura RESEND_API_KEY y RESEND_FROM con un remitente verificado. No se envió ningún correo.");
     assertZeroMonetaryLeakage(quote.propuesta_tecnica_payload);
-    const arlName = quote.nombre_arl || quote.propuesta_tecnica_payload?.nombre_arl || quote.propuesta_economica_payload?.nombre_arl || "ARL SURA";
+    const arlName = quote.nombre_arl || quote.propuesta_tecnica_payload?.nombre_arl || quote.propuesta_economica_payload?.nombre_arl || "ARL";
     const company = quote.empresas || {}, gestor = input.gestor_sura_email_override || company.gestor_sura_email;
     if (!validEmail(company.contacto_email) || (quote.canal === "ARL_SURA" && !validEmail(gestor))) throw new Error("Completa los correos válidos de todos los destinatarios antes de enviar.");
     if (![quote.pdf_tecnico_url, quote.pdf_economico_url].every(url => typeof url === "string" && url.startsWith("https://"))) throw new Error("Genera y guarda ambos documentos antes de enviarlos.");

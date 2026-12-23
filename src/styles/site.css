@@ -247,7 +247,7 @@
     .module-heading, .module-quick-guide, .app-tutorial,
     .work-shortcuts, .home-work-queue, .service-lifecycle-panel,
     .operation-banner, .site-offline-banner, .connection-settings,
-    .quote-toolbar, .quote-version-history, .service-sheet, .quote-location-panel,
+    .quote-toolbar, .activity-start, .quote-version-history, .service-sheet, .quote-location-panel,
     .quote-budget, .quote-budget-gate, .mobile-panel-tabs
   ),
   .enterprise-shell[data-module="MAPA_PROCESOS"] > .module-container {

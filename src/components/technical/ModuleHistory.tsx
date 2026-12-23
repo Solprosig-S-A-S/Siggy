@@ -11,6 +11,7 @@ import { ProjectModule, readableDraft, type ProjectModuleProps } from "./Project
 import "./ModuleHistory.css";
 
 interface Props extends ProjectModuleProps {
+  localOnly?: boolean;
   restoreNote:(text:string) => void;
   dismiss:() => void;
 }
@@ -19,7 +20,7 @@ function moduleDraft(project:string, id:string) {
   return sessionStorage.getItem("siggy-sheet:" + getAccountStorageScope() + ":module:" + project + ":" + id);
 }
 
-export function ModuleHistory({ dismiss, restoreNote, ...props }:Props) {
+export function ModuleHistory({ dismiss, restoreNote, localOnly = false, ...props }:Props) {
   const { modules, finance, locked, project, save, prefix, drafts } = props;
   const [today,setToday] = useState(() => historyDay());
   const section="book:"+project;
@@ -67,7 +68,7 @@ export function ModuleHistory({ dismiss, restoreNote, ...props }:Props) {
     let active = true;
     setLoading(true);
     setWarning("");
-    Promise.allSettled([localModuleHistory(project),readModuleHistory(project)]).then(results => {
+    Promise.allSettled([localModuleHistory(project),localOnly ? Promise.resolve([]) : readModuleHistory(project)]).then(results => {
       if (!active || today !== historyDay()) return;
       const all = results.flatMap(r => r.status === "fulfilled" ? r.value : []);
       setEntries(all.sort((a,b) => b.at-a.at));
@@ -76,7 +77,7 @@ export function ModuleHistory({ dismiss, restoreNote, ...props }:Props) {
       setLoading(false);
     });
     return () => { active = false; };
-  },[today,project]);
+  },[today,project,localOnly]);
 
   async function recover(entry:HistoryEntry, merge = false) {
     if (working || locked) return;

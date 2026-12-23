@@ -239,7 +239,7 @@ export const LineProgressStrip: React.FC<LineProgressStripProps> = ({
                 borderColor: !person.verificado_por_operaciones && upcomingCount > 0 ? "rgba(220, 38, 38, 0.45)" : undefined,
               }}
               onClick={() => onOpenPerson(person)}
-              title="Ver agenda, proyectos, equipos y estado PILA de esta persona"
+              title="Ver agenda, proyectos, equipos y estado de seguridad social de esta persona"
             >
               <span>{person.nombre_completo}</span>
               <strong style={{ fontSize: 11, color: !person.verificado_por_operaciones && upcomingCount > 0 ? "#b91c1c" : "#0f766e" }}>

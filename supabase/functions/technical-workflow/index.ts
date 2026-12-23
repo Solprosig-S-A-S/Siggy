@@ -327,7 +327,10 @@ Deno.serve(async (req) => {
       if (collection === "entries" && rows.length) {
         const { data: amounts, error: amountError } = await context.admin.from("cotizaciones").select("id,subtotal_operativo").in("id", rows.map((r: {id:string}) => r.id));
         if (amountError) throw new AccessError("No se pudo recuperar el recurso operativo aprobado.", 503);
+        const briefs=await context.admin.from("service_briefs").select("quote_id,resource").eq("full_net_handoff",true).in("quote_id",rows.map((r:{id:string})=>r.id));
+        if(briefs.error)throw new AccessError("No se pudo consultar el presupuesto autorizado.",503);
         const byId = new Map((amounts || []).map((q: {id:string; subtotal_operativo:number | null}) => [q.id, q.subtotal_operativo]));
+        for(const brief of briefs.data??[])byId.set(brief.quote_id,Number(brief.resource));
         for (const r of rows) r.payload.subtotal_operativo = byId.get(r.id) ?? null;
       }
       const records = rows.map((row: any) =>
@@ -813,14 +816,19 @@ Deno.serve(async (req) => {
         if (budgetQuote && !hasConfirmedQuotationBudget(quote)) {
           throw new AccessError("La matriz de la cotización no coincide con sus totales. Revisa la versión aprobada antes de recibirla en Técnica.", 409);
         }
+        if(budgetQuote && !["TECNICA_HIGIENE","MIXTA"].includes(quote.linea_operativa))
+          throw new AccessError("Recibe las actividades de Lúdica desde su propia línea.",400);
+        const brief=await context.admin.from("service_briefs").select("resource,kind,modality").eq("quote_id",quote.id).eq("full_net_handoff",true).maybeSingle();
+        if(brief.error)throw new AccessError("No se pudo consultar el presupuesto de la cotización.",503);
         if (quote.base_gravable != null && quote.iva_porcentaje != null) quotationPricing = { base: Number(quote.base_gravable), ivaPct: Number(quote.iva_porcentaje) };
         command.core = {
           ...command.core,
+          ...(brief.data?{kind:brief.data.kind,modality:brief.data.modality||undefined}:{}),
           sourceTechnical: technicalQuotationSource(
             quote.propuesta_tecnica_payload,
             Number(quote.duracion_horas),
             quote.activity_location,
-            quote.subtotal_operativo == null ? undefined : Number(quote.subtotal_operativo),
+            brief.data ? Number(brief.data.resource) : quote.subtotal_operativo == null ? undefined : Number(quote.subtotal_operativo),
             budgetQuote ? quote.propuesta_economica_payload?.matriz_presupuesto : undefined,
           ),
         };

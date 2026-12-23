@@ -71,8 +71,8 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
     e.preventDefault();
     if (creating || !onSaveFacilitador) return;
     setRegistrationError("");
-    if (!formNombre.trim() || !formDoc.trim() || !formEspecialidad.trim() || !base.trim()) {
-      setRegistrationError("Completa el nombre, documento, especialidad y municipio.");
+    if (!formNombre.trim() || !formEspecialidad.trim() || !base.trim()) {
+      setRegistrationError("Completa el nombre, la especialidad y el municipio.");
       return;
     }
     const nuevo: FacilitadorConPila = {
@@ -204,7 +204,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
       return;
     }
     if (!pilaModalFile) {
-      setPilaModalError("Adjunta el PDF o imagen del soporte de pago PILA del mes actual.");
+      setPilaModalError("Adjunta el PDF o imagen del soporte de pago de seguridad social del mes actual.");
       return;
     }
     setPilaModalSaving(true);
@@ -216,7 +216,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
         pilaModalFile
       );
       if (!upload.uploadedToCloud) {
-        throw new Error("No se pudo subir el soporte PILA al servidor. Verifica tu conexión o permisos.");
+        throw new Error("No se pudo subir el soporte de seguridad social al servidor. Verifica tu conexión o permisos.");
       }
       const updatedFacilitator: FacilitadorConPila = {
         ...pilaModalFacilitator,
@@ -234,7 +234,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
       });
       setPilaModalFacilitator(null);
     } catch (error) {
-      setPilaModalError(errorMessage(error, "No se pudo verificar y habilitar la planilla PILA."));
+      setPilaModalError(errorMessage(error, "No se pudo verificar y habilitar la planilla de seguridad social."));
     } finally {
       setPilaModalSaving(false);
     }
@@ -325,7 +325,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
           className="module-subnav-btn" aria-pressed={activeSubTab === "PILA_OCR"}
           onClick={() => setActiveSubTab("PILA_OCR")}
         >
-          <span>Auditoría PILA y Facilitadores</span>
+          <span>Seguridad social y facilitadores</span>
           <span className="module-subnav-badge">{facilitadores.length}</span>
         </button>
         <button
@@ -435,7 +435,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                           <td>
                             <strong>{person.nombre_completo}</strong>
                             <div className="text-muted" style={{ fontSize: 11 }}>
-                              {person.especialidad || "Sin especialidad"} · CC {person.documento_identidad}
+                              {person.especialidad || "Sin especialidad"}{person.documento_identidad && " · "+person.documento_identidad}
                             </div>
                           </td>
                           <td style={{ minWidth: 150 }}>
@@ -642,7 +642,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
 
         <div className="panel-body">
           <p className="text-muted">
-            Ningún facilitador puede ser asignado ni asistir a una empresa usuaria si su planilla PILA del mes en curso ({currentPeriod}) no ha sido validada por Operaciones. El sistema bloquea automáticamente cualquier programación sin soporte vigente.
+            Revisa el comprobante de pago de salud, pensión y riesgos laborales del período {currentPeriod}. Comprueba que corresponda al facilitador antes de habilitarlo.
           </p>
 
           {pilaTableNotice && (
@@ -693,9 +693,9 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                   <th>Facilitador / Consultor</th>
                   <th>Especialidad</th>
                   <th>Licencia SST</th>
-                  <th>Periodo PILA</th>
+                  <th>Período de la planilla</th>
                   <th>Planilla / ARL / Soporte</th>
-                  <th>Estado PILA</th>
+                  <th>Seguridad social</th>
                   <th>Acción</th>
                 </tr>
               </thead>
@@ -739,7 +739,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                         <strong>{f.nombre_completo}</strong>
                       )}
                       <div className="text-muted" style={{ fontSize: 11 }}>
-                        CC {f.documento_identidad} · {f.email}
+                        {f.documento_identidad && f.documento_identidad+" · "}{f.email}
                       </div>
                       {(() => {
                         const load = facilitatorLoadMap.get(f.id);
@@ -827,10 +827,10 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                         onClick={() => void handleFacilitatorPilaAction(f)}
                       >
                         {f.verificado_por_operaciones
-                          ? "Bloquear PILA"
+                          ? "Bloquear habilitación"
                           : hasCurrentPeriodPila(f)
                             ? "Verificar y habilitar"
-                            : "Cargar PILA y habilitar"}
+                            : "Verificar seguridad social"}
                       </button>
                     </td>
                   </tr>
@@ -856,7 +856,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
           >
             <div className="panel-header">
               <div>
-                <span className="panel-step-badge">HABILITACIÓN PILA · {currentPeriod}</span>
+                <span className="panel-step-badge">SEGURIDAD SOCIAL · {currentPeriod}</span>
                 <h3 style={{ margin: "4px 0 0 0" }}>
                   {pilaModalFacilitator.nombre_completo}
                 </h3>
@@ -876,10 +876,10 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
               style={{ display: "flex", flexDirection: "column", gap: 12 }}
             >
               <p className="text-muted" style={{ margin: 0, fontSize: 12.5 }}>
-                Para habilitar al facilitador en el período <strong>{currentPeriod}</strong>, ingresa el número de planilla y adjunta el comprobante de pago PILA.
+                Para habilitar al facilitador en el período <strong>{currentPeriod}</strong>, ingresa el número de planilla y adjunta el comprobante de pago de seguridad social.
               </p>
               <div className="field-group">
-                <label className="field-label">Número de planilla PILA *</label>
+                <label className="field-label">Número de planilla de seguridad social *</label>
                 <input
                   required
                   type="text"
@@ -895,14 +895,14 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                 <input
                   type="text"
                   className="input-clean"
-                  placeholder="Ej. ARL SURA"
+                  placeholder="Ej. ARL"
                   maxLength={100}
                   value={pilaModalArl}
                   onChange={(e) => setPilaModalArl(e.target.value)}
                 />
               </div>
               <div className="field-group">
-                <label className="field-label">Soporte de pago PILA (PDF o imagen) *</label>
+                <label className="field-label">Soporte de pago de seguridad social (PDF o imagen) *</label>
                 {pilaModalFile && (
                   <small style={{ color: "#065f46", fontWeight: 600 }}>
                     Soporte listo: {pilaModalFile.name} (puedes cambiarlo si deseas)
@@ -972,14 +972,14 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                   />
                 </div>
                 <div className="field-group">
-                  <label className="field-label">Cédula / Documento *</label>
+                  <label className="field-label">Cédula / Documento (opcional)</label>
                   <input
-                    required
+                    maxLength={20}
                     type="text"
                     className="input-clean"
                     value={formDoc}
                     onChange={(e) => setFormDoc(e.target.value)}
-                    placeholder="Ej. 1.047.882.331"
+                    placeholder="Puedes completarlo después"
                   />
                 </div>
               </div>
@@ -1070,13 +1070,13 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                     className="input-clean"
                     value={formArl}
                     onChange={(e) => setFormArl(e.target.value)}
-                    placeholder="ARL SURA"
+                    placeholder="ARL"
                   />
                 </div>
               </div>
 
               <div className="field-group">
-                <label className="field-label">Planilla PILA Inicial (Opcional, habilita servicio si se ingresa)</label>
+                <label className="field-label">Planilla inicial de seguridad social (opcional)</label>
                 <input
                   type="text"
                   className="input-clean"
@@ -1087,7 +1087,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
               </div>
 
               </details>
-              <p>La ficha queda pendiente de verificación PILA. El acceso se invita desde Usuarios.</p>
+              <p>La ficha queda pendiente de verificación de seguridad social. El acceso se invita desde Usuarios.</p>
               {registrationError && <p role="alert">{registrationError}</p>}
               <div style={{display:"flex",gap:8,justifyContent:"end"}}>
                 <button type="button" className="action-btn-outline" disabled={creating} onClick={() => setShowRegisterModal(false)}>Cancelar</button>
@@ -1180,7 +1180,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                   <th>Cotización</th>
                   <th>Empresa Usuaria</th>
                   <th>Facilitador Asignado</th>
-                  <th>Planilla PILA</th>
+                  <th>Planilla de seguridad social</th>
                   <th>Estado del Paquete</th>
                   <th>Fecha de registro</th>
                 </tr>

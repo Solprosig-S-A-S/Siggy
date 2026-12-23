@@ -175,6 +175,7 @@ export function TechnicalObservations({
           Buscar
           <input
             type="search"
+            placeholder="Buscar en observaciones y alertas"
             maxLength={160}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -273,12 +274,12 @@ export function TechnicalObservations({
           No hay observaciones independientes registradas.
         </TechnicalEmpty>
       )}
-      <TechnicalPagination
+      {!loading && rows.length > 0 && <TechnicalPagination
         count={rows.length}
         hasMore={Boolean(collection.nextCursor)}
         busy={loading || collection.loadingMore}
         onMore={() => void collection.loadMore()}
-      />
+      />}
       {form && (
         <TechnicalRecordForm
           key={String(form.id)}

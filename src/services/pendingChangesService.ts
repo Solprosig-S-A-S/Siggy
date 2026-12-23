@@ -124,7 +124,7 @@ async function synchronizeAccountChanges(): Promise<string> {
         };
         assertAccount();
         if (isLocalFileUrl(person.soporte_pago_url))
-          throw new Error("El soporte PILA todavía está pendiente de subida.");
+          throw new Error("El soporte de seguridad social todavía está pendiente de subida.");
         const storedPeople: any[] = JSON.parse(
           localStorage.getItem("siggy_v45_facilitadores_pila") || "[]",
         );
@@ -139,7 +139,7 @@ async function synchronizeAccountChanges(): Promise<string> {
         assertAccount();
         if (!result.syncedToCloud)
           throw new Error(
-            result.error || "Supabase no confirmó el registro PILA.",
+            result.error || "Supabase no confirmó el registro de seguridad social.",
           );
       } else if (action.type === "evidence") {
         const payload = {

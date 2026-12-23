@@ -201,11 +201,11 @@ function FacilitatorRegistration({ busy, onCreate }: { busy: boolean; onCreate: 
                 </select>
               </label>
               <label>
-                Número de documento
+                Número de documento (opcional)
                 <input
                   className="input-clean"
-                  maxLength={40}
-                  required
+                  maxLength={20}
+                  placeholder="Puedes completarlo después"
                   value={values.documento_identidad}
                   onChange={event => setValues(previous => ({ ...previous, documento_identidad: event.target.value }))}
                 />
@@ -370,7 +370,7 @@ function FacilitatorRegistration({ busy, onCreate }: { busy: boolean; onCreate: 
               <input
                 className="input-clean"
                 maxLength={80}
-                placeholder="Ej. ARL SURA, Positiva, Colmena"
+                placeholder="Ej. ARL, Positiva, Colmena"
                 value={values.arl_nombre}
                 onChange={event => setValues(previous => ({ ...previous, arl_nombre: event.target.value }))}
               />
@@ -906,7 +906,7 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
               <div>
                 <span className="panel-step-badge">FICHA DE FACILITADOR</span>
                 <h3 style={{ margin: "4px 0 0" }}>
-                  {editingFac.nombre_completo} · CC {editingFac.documento_identidad}
+                  {editingFac.nombre_completo}{editingFac.documento_identidad && " · "+(editingFac.tipo_documento||"CC")+" "+editingFac.documento_identidad}
                 </h3>
               </div>
               <button
@@ -931,6 +931,10 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
               }}
             >
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 10 }}>
+                  {!editingFac.documento_identidad && <label>Número de documento (opcional)
+                    <input className="input-clean" maxLength={20} value={editingFac.new_document || ""}
+                      onChange={e=>setEditingFac({...editingFac,new_document:e.target.value})}/>
+                  </label>}
                 <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
                   <span>Teléfono</span>
                   <input className="input-clean" value={editingFac.telefono || ""} onChange={e => setEditingFac({ ...editingFac, telefono: e.target.value })} />
@@ -993,7 +997,7 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
               </fieldset>
 
               <fieldset style={{ border: "1px solid var(--border-hairline, #e2e8f0)", borderRadius: 10, padding: 12 }}>
-                <legend style={{ fontSize: 12, fontWeight: 700, padding: "0 6px" }}>Seguridad social (PILA)</legend>
+                <legend style={{ fontSize: 12, fontWeight: 700, padding: "0 6px" }}>Seguridad social</legend>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
                   <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
                     <span>EPS</span>

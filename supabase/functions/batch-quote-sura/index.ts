@@ -4,7 +4,7 @@ import { requireAccess, assertLine, AccessError } from "../_shared/authorization
 // ========================================================================================
 // EDGE FUNCTION 7 (PRODUCCIÓN REAL): batch-quote-sura
 // ========================================================================================
-// Procesador Masivo por Lotes para Solicitudes de ARL SURA y Clientes Corporativos.
+// Procesador Masivo por Lotes para Solicitudes de ARL y Clientes Corporativos.
 // Recibe un array de hasta 200 requerimientos simultáneos, resuelve para cada fila:
 // 1. La Zona de Transporte Paramétrica Fija según el municipio.
 // 2. El Kit de Insumos con Entrega a Domicilio escalado al aforo.
@@ -207,7 +207,7 @@ serve(async (req: Request) => {
           ),
           objetivos_especificos: [
             `Intervenir a ${item.parametros_evento.aforo_personas} colaboradores en ${item.parametros_evento.tematica_sst}.`,
-            "Garantizar transferencia metodológica y evidencia auditable ante ARL SURA.",
+            "Garantizar transferencia metodológica y evidencia auditable ante ARL.",
           ],
           metodologia_vivencial_detalle: sanitizeAiPedagogicalText(
             baseDinamica.descripcion_metodologica,
@@ -264,7 +264,7 @@ serve(async (req: Request) => {
         ],
       };
 
-      const arlName = item.cliente.canal === "ARL_SURA" ? (item.cliente.nombre_arl?.trim() || "ARL SURA") : undefined;
+      const arlName = item.cliente.canal === "ARL_SURA" ? (item.cliente.nombre_arl?.trim() || "ARL") : undefined;
       const propuestaEconomica = {
         version_esquema: "4.5-FINANCIAL-CORE",
         canal_comercial: item.cliente.canal,
@@ -312,7 +312,7 @@ serve(async (req: Request) => {
       // Validación estricta del Firewall Comercial en cada elemento del lote
       assertZeroMonetaryLeakage(propuestaTecnica);
 
-      const arlTag = arlName ? arlName.replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SURA" : "PART";
+      const arlTag = arlName ? arlName.replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "ARL" : "PART";
       const codigoConsecutivo = `COT-${item.cliente.canal === "ARL_SURA" ? arlTag : "PART"}-B${Date.now().toString().slice(-4)}-${idx + 1}`;
 
       // Persistir transaccionalmente en `empresas`, `cotizaciones` y `ordenes_logistica_insumos`

@@ -5,7 +5,7 @@ import { selectedExperiences } from "./services/experienceLibrary";
 import { DailyHistory } from "./components/DailyHistory";
 import { protectEditor } from "./services/moduleHistory";
 import { SuggestionChat } from "./components/SuggestionChat";
-import { LinePlanning } from "./components/LinePlanning";
+import { QuoteDecision } from "./components/QuoteDecision";
 import { getSupabaseClient } from "./lib/supabase";
 import { proposalFingerprint } from "./services/proposalDocumentService";
 import { hasCoordinates, MapLocation, normalizeMapLocation } from "../supabase/functions/_shared/location.ts";
@@ -151,6 +151,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
   }, [currentRole]);
   const [homeSection, setHomeSection] = useState<HomeSectionRequest>();
   const [agendaRequestCode, setAgendaRequestCode] = useState<string | null>(null);
+  const [ludicPlanFocus, setLudicPlanFocus] = useState<{ code: string; quoteId?: string; request: string } | null>(null);
   const [technicalFocus, setTechnicalFocus] = useState<TechnicalWorkspaceFocus | null>(null);
   const [agendaFocusId, setAgendaFocusId] = useState<string | null>(null);
   const [bodegaTarget, setBodegaTarget] = useState<{
@@ -189,6 +190,11 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
     const path = modulePath(module, new URL(window.location.href));
     if (path !== window.location.pathname + window.location.search + window.location.hash) {
       window.history.pushState(window.history.state, "", path);
+    }
+    if (module !== "LUDICA_ESTUDIO_PEDAGOGICO") {
+      setLudicPlanFocus(null);
+      setAgendaRequestCode(null);
+      setAgendaFocusId(null);
     }
     updateActiveModule(module);
     if (module !== activeModule) {
@@ -236,7 +242,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
 
   // Parámetros del Panel 1 (Matriz de Entrada del Cotizador)
   const [canal, setCanal] = useState<CanalCliente>("ARL_SURA");
-  const [nombreArl, setNombreArl] = useState<string>("ARL SURA");
+  const [nombreArl, setNombreArl] = useState<string>("");
   const [empresaNombre, setEmpresaNombre] = useState<string>(
     "",
   );
@@ -332,7 +338,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
     proposalSpecificObjectives, proposalImpact, proposalLegalReference, proposalRequirements, customMethodologicalNotes } };
   const applyWorkspace = (saved:WorkspaceDraft) => {
         const p = saved.parameters, d = saved.proposal;
-        setCanal(p.canal); setNombreArl(p.nombreArl || (p.canal === "ARL_SURA" ? "ARL SURA" : "")); setEmpresaNombre(p.empresaNombre); setEmpresaNit(p.empresaNit);
+        setCanal(p.canal); setNombreArl(p.nombreArl || ""); setEmpresaNombre(p.empresaNombre); setEmpresaNit(p.empresaNit);
         setContactoEmail(p.contactoEmail); setGestorSuraEmail(p.gestorSuraEmail);
         setTipoActividad(p.tipoActividad); setTematicaSst(p.tematicaSst); setAforoPersonas(p.aforoPersonas);
         setEspacio(p.espacio); setMunicipioZona(p.municipioZona); setActivityLocation(normalizeMapLocation(p.activityLocation)); setCostoTransporteCustom(p.costoTransporteCustom);
@@ -783,6 +789,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
     setQuoteBudget(null);
     setRequestedQuoteRows([]);
     setEmpresaNombre("");
+    setNombreArl("");
     setEmpresaNit("");
     setContactoEmail("");
     setGestorSuraEmail("");
@@ -819,7 +826,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
     setProposalImages(cot.document_images ?? []);
     setConsecutivoActual(cot.codigo_consecutivo);
     setCanal(cot.canal);
-    setNombreArl(cot.nombre_arl || (cot.canal === "ARL_SURA" ? "ARL SURA" : ""));
+    setNombreArl(cot.nombre_arl || (cot.canal === "ARL_SURA" ? "ARL" : ""));
     setEmpresaNombre(cot.empresa_nombre);
     setEmpresaNit(cot.empresa_nit);
     setContactoEmail(cot.contacto_email);
@@ -1075,7 +1082,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
           setGenerationFeedback({state:"success",message:"Borrador listo. Puedes editar el documento y completar el presupuesto después."});
           return;
         }
-        const arlPrefix = nombreArl ? nombreArl.replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SURA" : "SURA";
+        const arlPrefix = nombreArl ? nombreArl.replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "ARL" : "ARL";
         const draftCode = consecutivoActual.trim() || `COT-${canal === "ARL_SURA" ? arlPrefix : "PART"}-${Date.now().toString().slice(-6)}`;
         const existingDraft = cotizacionesGuardadas.find(row => row.codigo_consecutivo === draftCode);
         let borradorMetodologico: CotizacionGuardadaRecord = {
@@ -1086,7 +1093,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
           empresa_nit: empresaNit,
           contacto_email: contactoEmail,
           gestor_sura_email: gestorSuraEmail,
-          nombre_arl: canal === "ARL_SURA" ? (nombreArl || "ARL SURA") : undefined,
+          nombre_arl: canal === "ARL_SURA" ? (nombreArl || "ARL") : undefined,
           canal,
           linea_operativa: resolvedLineMisional,
           tematica: resolvedTopic,
@@ -1217,7 +1224,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
 
       const synthesis = await runMultiAgentCognitivePipeline({
         canal,
-        nombreArl: canal === "ARL_SURA" ? (nombreArl || "ARL SURA") : "Particular",
+        nombreArl: canal === "ARL_SURA" ? (nombreArl || "ARL") : "Particular",
         consecutivoExistente: consecutivoActual,
         empresaNombre,
         empresaNit,
@@ -1306,7 +1313,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
         empresa_nit: empresaNit,
         contacto_email: contactoEmail,
         gestor_sura_email: gestorSuraEmail,
-        nombre_arl: canal === "ARL_SURA" ? (nombreArl || "ARL SURA") : undefined,
+        nombre_arl: canal === "ARL_SURA" ? (nombreArl || "ARL") : undefined,
         canal,
         linea_operativa: synthesis.lineaMisional,
         tematica: resolvedTopic,
@@ -1362,7 +1369,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
           galeria_referencia_storage:
             synthesis.matchedDinamica.fotos_referencia_urls,
           entregables_auditoria_operaciones: [
-            "Planilla PILA verificada por Coordinación de Operaciones",
+            "Planilla de seguridad social verificada por Coordinación de Operaciones",
             "Registro de asistencia firmado",
             "Informe técnico-pedagógico con evidencia visual",
           ],
@@ -1492,7 +1499,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
     return {
         consecutivo: consecutivoActual,
         canal,
-        nombreArl: canal === "ARL_SURA" ? (nombreArl || "ARL SURA") : "Particular",
+        nombreArl: canal === "ARL_SURA" ? (nombreArl || "ARL") : "Particular",
         empresaNombre,
         empresaNit,
         contactoEmail,
@@ -1531,7 +1538,8 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
       requirePermission("generate");
       requireLine(currentLine);
       if (tipoSalida === "1B" && !canSeeFinancials) throw new Error("Tu perfil no permite descargar la propuesta económica.");
-      if (lockedBudget) {
+      const manualArchive=lockedBudget && canSeeFinancials && (await getSupabaseClient()?.rpc("quotation_acceptance_history",{p_code:consecutivoActual}))?.data?.manual;
+      if (lockedBudget && !manualArchive) {
         if (mode !== "DOWNLOAD") {
           archiveTab = window.open("about:blank", "_blank");
           if (!archiveTab) throw new Error("El navegador bloqueó la apertura del PDF archivado.");
@@ -1582,6 +1590,55 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
   const dispatchInProgress = useRef(false);
   const dispatchView = useRef({ code: consecutivoActual, module: activeModule });
   dispatchView.current = { code: consecutivoActual, module: activeModule };
+  const [decisionCode,askDecision]=useState("");
+  const finishQuote=async()=>{
+    if(isRunningPipeline||dispatchInProgress.current||!workspaceReady)return;
+    try{
+      requirePermission("dispatch");requireLine(currentLine);
+      if(quoteArchived){askDecision(consecutivoActual);return;}
+      if(!budgetConfirmed || !firewallScan.passed)throw new Error("Confirma el presupuesto y revisa el documento sin precios.");
+      if(!hasCoordinates(activityLocation))throw new Error("Selecciona el punto de la actividad en el mapa antes de finalizar.");
+      const view=dispatchView.current;
+      const quote=storedActiveQuote?.estado==="APROBADO_LIDER" ? buildCurrentQuoteSnapshot(storedActiveQuote)
+        : composeBudgetedDraft(storedActiveQuote,proposalDraft,{
+          experienceIds:generationOptions.experienceIds,input:buildDocumentInput(),role:currentRole,
+          line:currentLine,topic:tematicaSst,supplies:quotedSupplies,budget:quoteBudget
+        });
+      if(quote.requires_financial_review)throw new Error("Revisa el presupuesto antes de finalizar.");
+      setIsRunningPipeline(true);
+      const saved=await SupabaseEnterpriseRepository.saveCurrentQuote(quote);
+      assertAccount();
+      if(!saved.savedInCloud)throw new Error("Conéctate a SIGGY para finalizar la cotización. El borrador sigue en el navegador.");
+      const row=saved.confirmedQuote??quote;
+      setCotizacionesGuardadas(rows=>[row,...rows.filter(q=>q.codigo_consecutivo!==row.codigo_consecutivo)]);
+      if(view.module===dispatchView.current.module && view.code===dispatchView.current.code){
+        setConsecutivoActual(row.codigo_consecutivo);
+        askDecision(row.codigo_consecutivo);
+      }
+    }catch(error){setOperationBanner({tone:"danger",text:error instanceof Error?error.message:"No se pudo finalizar la cotización."});}
+    finally{setIsRunningPipeline(false);}
+  };
+  const finishDecision=async(approved:boolean,id:string)=>{
+    const code=decisionCode;
+    askDecision("");
+    window.dispatchEvent(new Event("siggy:quote-decision"));
+    if(!approved){
+      setOperationBanner({tone:"warning",text:code+" · No aprobada. Se conserva la cotización sin crear una solicitud."});
+      return;
+    }
+    window.dispatchEvent(new Event("siggy_backlog_updated"));
+    try{
+      const row=await SupabaseEnterpriseRepository.recoverDispatchedBudgetQuote(code);
+      assertAccount();
+      if(!row||row.id!==id)throw new Error();
+      setCotizacionesGuardadas(rows=>[row,...rows.filter(q=>q.codigo_consecutivo!==code)]);
+      if(dispatchView.current.code!==code)return;
+      handleLoadSavedQuoteIntoTriPanel(row);
+      setOperationBanner({tone:"safe",text:code+" · Aprobada. Presupuesto disponible en "+(row.linea_operativa==="LUDICA_VIVENCIAL"?"Lúdica.":"Técnica.")});
+      openQuoteOperations(row);
+    }catch{setOperationBanner({tone:"warning",text:code+" · Aprobación registrada. Actualiza para consultar la versión cerrada."});}
+  };
+
   const handleDispatchDualQuote = async () => {
     if (dispatchInProgress.current) return;
     dispatchInProgress.current = true;
@@ -1602,7 +1659,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
     };
     try {
     requirePermission("dispatch");
-    if (await recover()) return;
+    if (await recover()) { if(budgetFlow && dispatchView.current.code===code)askDecision(code);return; }
     assertQuoteFields({ email: contactoEmail, managerEmail: canal === "ARL_SURA" ? gestorSuraEmail : "" }, true, canal === "ARL_SURA");
     if (!firewallScan.passed) {
       setOperationBanner({
@@ -1614,7 +1671,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
     if (!budgetFlow && selectedFacilitador.bloqueado_para_servicio) {
       setOperationBanner({
         tone: "danger",
-        text: "DESPACHO BLOQUEADO: Facilitador sin Planilla PILA verificada por Coordinación de Operaciones.",
+        text: "Para continuar con el despacho, Operaciones debe verificar la planilla de seguridad social del facilitador.",
       });
       return;
     }
@@ -1635,7 +1692,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
       await SupabaseEnterpriseRepository.dispatchDualQuoteViaEdgeFunction({
         consecutivo: consecutivoActual,
         canal,
-        nombreArl: canal === "ARL_SURA" ? (nombreArl || "ARL SURA") : undefined,
+        nombreArl: canal === "ARL_SURA" ? (nombreArl || "ARL") : undefined,
         empresaNombre,
         contactoEmail,
         gestorSuraEmail,
@@ -1655,6 +1712,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
     }
 
 
+    if(budgetFlow && view.module===dispatchView.current.module && dispatchView.current.code===code)askDecision(code);
     if (canal === "ARL_SURA") {
       setOperationBanner({
         tone: "safe",
@@ -1680,7 +1738,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
        if (budgetFlow) throw new Error("La propuesta requiere aceptación del cliente antes de pasar a ejecución.");
       if (!hasCoordinates(activityLocation)) throw new Error("Selecciona el lugar de la actividad en el mapa antes de enviarla al calendario.");
       if (!empresaNombre.trim() || !municipioZona.trim() || !proposalDraft.title.trim()) throw new Error("Guarda una propuesta con empresa, actividad y ubicación antes de enviarla a la agenda.");
-      const arlPrefix = nombreArl ? nombreArl.replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SURA" : "SURA";
+      const arlPrefix = nombreArl ? nombreArl.replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "ARL" : "ARL";
       const activeCode = consecutivoActual.trim() || `COT-${canal === "ARL_SURA" ? arlPrefix : "PART"}-${Date.now().toString().slice(-6)}`;
       if (activeCode !== consecutivoActual) setConsecutivoActual(activeCode);
       const stored = cotizacionesGuardadas.find(row => row.codigo_consecutivo === activeCode) ?? {
@@ -1690,7 +1748,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
         empresa_nit: empresaNit,
         contacto_email: contactoEmail,
         gestor_sura_email: gestorSuraEmail,
-        nombre_arl: canal === "ARL_SURA" ? (nombreArl || "ARL SURA") : undefined,
+        nombre_arl: canal === "ARL_SURA" ? (nombreArl || "ARL") : undefined,
         canal,
         linea_operativa: currentLine,
         tematica: tematicaSst,
@@ -1730,7 +1788,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
       await SupabaseEnterpriseRepository.saveCurrentQuote(quote);
       const { card, source } = await enqueueSchedulingRequest({
         consecutivo: activeCode, empresaNombre, municipioZona, activityLocation, tematicaSst, duracionHoras, canal,
-        nombreArl: canal === "ARL_SURA" ? (nombreArl || "ARL SURA") : "Particular",
+        nombreArl: canal === "ARL_SURA" ? (nombreArl || "ARL") : "Particular",
         tipoActividad,
         tituloActividad: proposalDraft.title, descripcion: proposalDraft.methodology,
         facilitadorId: selectedFacilitador.id, facilitadorNombre: selectedFacilitador.nombre_completo,
@@ -1775,7 +1833,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
     if (selectedFacilitador.bloqueado_para_servicio) {
       setOperationBanner({
         tone: "danger",
-        text: "RADICACIÓN SURA RECHAZADA: El facilitador asignado tiene bloqueo PILA activo.",
+        text: "Radicación ARL rechazada. El facilitador asignado tiene bloqueada la validación de seguridad social.",
       });
       return;
     }
@@ -1867,7 +1925,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
     if (currentRole !== "admin_operaciones" && currentRole !== "gerencia_general") {
       setOperationBanner({
         tone: "warning",
-        text: "POLÍTICA RLS ACTIVA: Solo Coordinación de Operaciones o Dirección General pueden modificar la verificación de Planillas PILA.",
+        text: "POLÍTICA RLS ACTIVA: Solo Coordinación de Operaciones o Dirección General pueden modificar la verificación de planillas de seguridad social.",
       });
       return;
     }
@@ -1898,9 +1956,9 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
       tone: result.syncedToCloud ? "safe" : "danger",
       text: result.syncedToCloud
         ? changedFac?.verificado_por_operaciones
-          ? "Verificación PILA guardada en Supabase. Facilitador habilitado."
+          ? "Verificación de seguridad social guardada en Supabase. Facilitador habilitado."
           : "Facilitador bloqueado y guardado en Supabase."
-        : result.error || "No se pudo sincronizar el cambio PILA en Supabase.",
+        : result.error || "No se pudo sincronizar el cambio de seguridad social en Supabase.",
     });
   };
 
@@ -1915,7 +1973,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
       assertAccount();
       if (error || !data) throw new Error(error?.message || "No se pudo crear la ficha.");
       setFacilitadores(previous => [{...facilitador, id: data}, ...previous.filter(person => person.id !== data)]);
-      setOperationBanner({tone:"safe", text:"Facilitador creado. Falta verificar la PILA."});
+      setOperationBanner({tone:"safe", text:"Facilitador creado. Falta verificar la seguridad social."});
       return;
     }
     const updated = exists
@@ -1929,7 +1987,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
     );
     if (!saved.syncedToCloud) {
       setFacilitadores(facilitadores);
-      const message = saved.error || "No se pudo sincronizar la verificación PILA con el servidor.";
+      const message = saved.error || "No se pudo sincronizar la verificación de seguridad social con el servidor.";
       setOperationBanner({ tone: "danger", text: message });
       throw new Error(message);
     }
@@ -1997,6 +2055,8 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
         setTechnicalFocus({id:"",quoteId:item.quoteId,request:crypto.randomUUID(),tab:"operation"});
         setActiveModule("TECNICA_CONSULTORIA_SST");
       }else{
+        setLudicPlanFocus(item.area==="request" && item.code && canUseLine(currentRole,"LUDICA")
+          ? { code: item.code, request: crypto.randomUUID() } : null);
         setAgendaRequestCode(item.area==="request"?item.code||null:null);
         setAgendaFocusId(item.area==="visit"?item.id:null);
         setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
@@ -2018,8 +2078,24 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
     }
   }
 
+  function openQuoteOperations(quote: CotizacionGuardadaRecord) {
+    if (!canUseLine(currentRole, quote.linea_operativa)) return;
+    if (quote.linea_operativa === "LUDICA_VIVENCIAL") {
+      if (!canAccessModule(currentRole, "LUDICA_ESTUDIO_PEDAGOGICO")) return;
+      setAgendaFocusId(null);
+      setAgendaRequestCode(null);
+      setLudicPlanFocus({ code: quote.codigo_consecutivo, quoteId:quote.id, request: crypto.randomUUID() });
+      setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
+      return;
+    }
+    if (!canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST")) return;
+    setTechnicalFocus({ id: "", quoteId: quote.id, request: crypto.randomUUID(), tab: "operation" });
+    setActiveModule("TECNICA_CONSULTORIA_SST");
+  }
+
   return (
     <div className={`enterprise-shell${activeModule === "MAPA_PROCESOS" ? "" : " module-workspace"}`} data-theme={themeMode} data-module={activeModule}>
+      {decisionCode && <QuoteDecision key={decisionCode} code={decisionCode} close={()=>askDecision("")} done={(approved,id)=>void finishDecision(approved,id)}/>}
       {/* 1. BARRA SUPERIOR DE COMANDO Y NAVEGACIÓN DE MACROPROCESOS */}
       <AppTopCommandBar
         currentRole={currentRole}
@@ -2247,6 +2323,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
             setActiveModule("COTIZADOR_TRI_PANEL");
           }}
           onOpenEvent={(eventId, requestCode) => {
+            setLudicPlanFocus(null);
             setAgendaFocusId(eventId);
             setAgendaRequestCode(requestCode ?? null);
             setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
@@ -2282,7 +2359,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
               lineaBCount: cotizacionesGuardadas.filter(c => c.linea_operativa === "TECNICA_HIGIENE").length,
               arlCount: cotizacionesGuardadas.filter(c => c.canal === "ARL_SURA").length,
               particularCount: cotizacionesGuardadas.filter(c => c.canal === "PARTICULAR").length,
-              arlDistintasCount: new Set(cotizacionesGuardadas.map(c => c.nombre_arl || (c.canal === "ARL_SURA" ? "ARL SURA" : "Particular"))).size,
+              arlDistintasCount: new Set(cotizacionesGuardadas.map(c => c.nombre_arl || (c.canal === "ARL_SURA" ? "ARL" : "Particular"))).size,
               pdfsGeneradosCount: cotizacionesGuardadas.filter(c => Boolean(c.propuesta_tecnica_payload) && Boolean(c.propuesta_economica_payload)).length,
               despachadasCount: cotizacionesGuardadas.filter(c => c.estado === "DESPACHADO").length,
               aprobadasCount: cotizacionesGuardadas.filter(c => ["APROBADO_LIDER", "DESPACHADO"].includes(c.estado)).length,
@@ -2338,6 +2415,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
           currentRole={currentRole}
           consecutivoActual={consecutivoActual}
           cotizacionesGuardadas={cotizacionesGuardadas}
+          experienceEvents={scheduledActivities}
           catalogoDinamicas={bancoRag}
           onLoadSavedQuote={handleLoadSavedQuoteIntoTriPanel}
           onDeleteDraft={deleteQuotationDraft}
@@ -2413,6 +2491,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
           budgetCategories={budgetCategories}
           budgetExamples={budgetExamples}
           onNewQuote={startNewQuote}
+          onOpenLinePlan={openQuoteOperations}
           quoteVersions={canSeeFinancials && storedActiveQuote?.propuesta_tecnica_payload.flujo_presupuesto === true
             ? <QuoteVersionHistory key={storedActiveQuote.codigo_consecutivo} quote={storedActiveQuote}
                 disabled={isRunningPipeline} onDeleteDraft={deleteQuotationDraft} onOpen={quote => {
@@ -2462,11 +2541,16 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
           setPreviewTab={setPreviewTab}
           financialBreakdown={financialBreakdown}
           canSeeFinancials={canSeeFinancials}
+          onFinishQuote={()=>void finishQuote()}
           handleDispatchDualQuote={handleDispatchDualQuote}
           handleApproveAndSaveToBacklog={budgetFlow ? undefined : handleApproveAndSaveToBacklog}
           scheduledActivity={scheduledActivities.find(row => row.consecutivo_siggy === consecutivoActual && row.status !== "cancelled")}
           onOpenAgenda={() => {
             const activity = scheduledActivities.find(row => row.consecutivo_siggy === consecutivoActual && row.status !== "cancelled");
+            if(activity?.technical_workspace_id && activity.technical_assignment_id && canAccessModule(currentRole,"TECNICA_CONSULTORIA_SST")){
+              openTechnicalAssignment(activity.technical_workspace_id,activity.technical_assignment_id);
+              return;
+            }
             setAgendaRequestCode(activity ? null : consecutivoActual);
             setAgendaFocusId(activity?.id ?? null);
             setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
@@ -2520,10 +2604,11 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
       {activeModule === "LUDICA_ESTUDIO_PEDAGOGICO" && canAccessModule(currentRole, "LUDICA_ESTUDIO_PEDAGOGICO") && (
         <main className="module-container">
           <LineaLudicaStudio
-            quotes={canUseLine(currentRole,"LUDICA")?cotizacionesGuardadas:[]}
+            quotes={cotizacionesGuardadas.filter(q=>canUseLine(currentRole,q.linea_operativa))}
             currentRole={currentRole}
             actorName={authenticatedEmail}
             requestQuote={agendaRequestCode}
+            planFocus={ludicPlanFocus}
             getFieldBudget={quoteId => {
               const quote = cotizacionesGuardadas.find(item => item.id === quoteId);
               if (!quote || !canSeeEconomics(currentRole, quote.linea_operativa)) return null;
@@ -2592,12 +2677,22 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
 
       {activeModule === "TECNICA_CONSULTORIA_SST" && canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST") && (
         <main className="module-container technical-planning-page">
-          <details className="tech-expenses"><summary>Gastos y reembolsos de cotizaciones aceptadas</summary>
-            <LinePlanning technical people={facilitadores}/>
-          </details>
           <React.Suspense fallback={<p role="status">Cargando operación técnica…</p>}>
             <TechnicalLineModule focusWorkspace={technicalFocus} identity={identity} quotes={cotizacionesGuardadas}
+              calendar={{actorName:authenticatedEmail,catalogoDinamicas:bancoRag,logisticsOrders:ordenesLogistica,
+                onOpenTechnical:openTechnicalAssignment,
+                onPlanAcceptedQuote:quoteId=>setTechnicalFocus({id:"",quoteId,request:crypto.randomUUID(),tab:"operation"}),
+                onOpenQuote:code=>{
+                  const quote=cotizacionesGuardadas.find(row=>row.codigo_consecutivo===code);
+                  if(quote){handleLoadSavedQuoteIntoTriPanel(quote);setActiveModule("COTIZADOR_TRI_PANEL");}
+                },
+                onRequestBodega:canAccessModule(currentRole,"LOGISTICA_TRANSPORTE")?event=>{
+                  setBodegaTarget({eventId:event.id,consecutivoSiggy:event.consecutivo_siggy,empresaNombre:event.company_name_snapshot,
+                    actividadTitulo:event.title,facilitadorNombre:event.assigned_worker_name,requestKey:crypto.randomUUID()});
+                  setActiveModule("LOGISTICA_TRANSPORTE");
+                }:undefined}}
               facilitators={facilitadores} onOpenCalendar={id => {
+                setLudicPlanFocus(null);
                 setAgendaRequestCode(null);
                 setAgendaFocusId(id);
                 setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
@@ -2707,7 +2802,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
               );
               setOperationBanner({
                 tone: saved.syncedToCloud ? "safe" : "warning",
-                text: saved.syncedToCloud ? "Soporte PILA guardado en Supabase. Pendiente de revisión de Operaciones." : saved.error || "Soporte PILA conservado en este navegador. Pendiente de sincronización y revisión.",
+                text: saved.syncedToCloud ? "Soporte de seguridad social guardado en Supabase. Pendiente de revisión de Operaciones." : saved.error || "Soporte de seguridad social conservado en este navegador. Pendiente de sincronización y revisión.",
               });
               if (saved.error) throw new Error(saved.error);
             }}
@@ -2797,7 +2892,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
           </button>)}
         <button className="m-nav-item" type="button" onClick={() => setIsMobileSheetOpen(true)}><WorkspaceIcon name="menu"/>Menú</button>
       </nav>
-      {isMobileSheetOpen && <div className="account-navigation-overlay" onClick={() => setIsMobileSheetOpen(false)}><div ref={navigationDialog} className="account-navigation-sheet" role="dialog" aria-modal="true" aria-label="Mi cuenta y navegación" onClick={event => event.stopPropagation()}><header><div><strong>{identity.displayName}</strong><p>{ROLE_LABELS[currentRole]}</p></div><button type="button" aria-label="Cerrar menú" onClick={() => setIsMobileSheetOpen(false)}>X</button></header><nav>{([ ["MAPA_PROCESOS", "Mapa de procesos"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["BATCH_MASIVO_SURA", "Lotes"], ["LUDICA_ESTUDIO_PEDAGOGICO", currentRole === "tecnica_higiene" ? "Agenda · Línea B" : "Agenda y lúdica"], ["TECNICA_CONSULTORIA_SST", "Consultoría técnica"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones y PILA"], ["LOGISTICA_TRANSPORTE", "Logística"], ["FACILITADOR_PORTAL", "Portal del facilitador"], ["DIRECCION_GOBERNANZA_RAG", "Gobernanza"], ["USUARIOS_ACCESOS", "Usuarios y accesos"], ["TUTORIAL", "Tutorial"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).map(([module, label]) => <button type="button" key={module} aria-current={activeModule === module ? "page" : undefined} onClick={() => { setActiveModule(module); setIsMobileSheetOpen(false); }}>{label}</button>)}
+      {isMobileSheetOpen && <div className="account-navigation-overlay" onClick={() => setIsMobileSheetOpen(false)}><div ref={navigationDialog} className="account-navigation-sheet" role="dialog" aria-modal="true" aria-label="Mi cuenta y navegación" onClick={event => event.stopPropagation()}><header><div><strong>{identity.displayName}</strong><p>{ROLE_LABELS[currentRole]}</p></div><button type="button" aria-label="Cerrar menú" onClick={() => setIsMobileSheetOpen(false)}>X</button></header><nav>{([ ["MAPA_PROCESOS", "Mapa de procesos"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["BATCH_MASIVO_SURA", "Lotes"], ["LUDICA_ESTUDIO_PEDAGOGICO", currentRole === "tecnica_higiene" ? "Agenda · Línea B" : "Agenda y lúdica"], ["TECNICA_CONSULTORIA_SST", "Consultoría técnica"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones y seguridad social"], ["LOGISTICA_TRANSPORTE", "Logística"], ["FACILITADOR_PORTAL", "Portal del facilitador"], ["DIRECCION_GOBERNANZA_RAG", "Gobernanza"], ["USUARIOS_ACCESOS", "Usuarios y accesos"], ["TUTORIAL", "Tutorial"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).map(([module, label]) => <button type="button" key={module} aria-current={activeModule === module ? "page" : undefined} onClick={() => { setActiveModule(module); setIsMobileSheetOpen(false); }}>{label}</button>)}
         <button type="button" onClick={() => { setIsMobileSheetOpen(false); openSuggestions(n => n + 1); }}>Sugerencias</button>
         <button type="button" onClick={() => { setIsMobileSheetOpen(false); setCenter("assistant"); }}>Asistente</button>
       </nav><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowCloudModal(true); window.scrollTo(0, 0); }}>Sincronización</button><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowAuthModal(true); }}>Mi cuenta</button><button className="action-btn-outline" type="button" onClick={onSignOut}>Cerrar sesión</button></div></div>}

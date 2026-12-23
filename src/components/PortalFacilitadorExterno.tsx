@@ -194,7 +194,7 @@ export const PortalFacilitadorExterno: React.FC<
     e.preventDefault();
     if (facilitadorActual.bloqueado_para_servicio) {
       setOcrStatusText(
-        "ERROR BLOQUEANTE: No puedes registrar ejecución en campo mientras tu Planilla PILA esté pendiente de aprobación por Mesa de Control.",
+        "Para registrar la ejecución, Operaciones debe aprobar tu planilla de seguridad social del período.",
       );
       return;
     }
@@ -233,7 +233,7 @@ export const PortalFacilitadorExterno: React.FC<
           className="module-subnav-btn" aria-pressed={portalSubTab === "PILA_EVIDENCIAS"}
           onClick={() => setPortalSubTab("PILA_EVIDENCIAS")}
         >
-          <span>01 · Seguridad Social PILA y Evidencias</span>
+          <span>01 · Seguridad social y evidencias</span>
           <span className="module-subnav-badge">{actividadesAsignadas.length}</span>
         </button>
         <button
@@ -278,7 +278,7 @@ export const PortalFacilitadorExterno: React.FC<
                 01 · SEGURIDAD SOCIAL
               </span>
               <h2 style={{ marginTop: 4 }}>
-                Presenta tu planilla PILA
+                Presenta tu planilla de seguridad social
               </h2>
             </div>
             <span
@@ -306,7 +306,7 @@ export const PortalFacilitadorExterno: React.FC<
               >
                 {facilitadores.map((f) => (
                   <option key={f.id} value={f.id}>
-                    {f.nombre_completo} (CC {f.documento_identidad})
+                    {f.nombre_completo}{f.documento_identidad && " ("+f.documento_identidad+")"}
                   </option>
                 ))}
               </select>
@@ -355,7 +355,7 @@ export const PortalFacilitadorExterno: React.FC<
             <div className="field-group">
               <label className="field-label">
                 <span>
-                  Archivo PDF o imagen del soporte de pago PILA
+                  Archivo PDF o imagen del soporte de pago de seguridad social
                 </span>
               </label>
               <input
@@ -373,7 +373,7 @@ export const PortalFacilitadorExterno: React.FC<
             >
               {isUploadingPila
                 ? "Subiendo y leyendo planilla..."
-                : "Subir soporte PILA"}
+                : "Subir soporte de seguridad social"}
             </button>
           </form>
         </section>

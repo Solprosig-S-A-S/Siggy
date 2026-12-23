@@ -238,6 +238,8 @@ function load(relative) {
     let tree = render("admin_operaciones");
     find(tree, node => node.type === "button" && node.props.children === "+ Agendar actividad").props.onClick();
     tree = render("admin_operaciones");
+    assert.ok(find(tree,node=>node.type==="label" && node.props.children?.[0]==="Cotización relacionada"));
+    find(tree,node=>node.type==="button" && node.props.children==="Evento interno sin cotización").props.onClick();
     const changeLabel = (label, value) => {
       tree = render("admin_operaciones");
       const field = find(tree, node => node.type === "label" && node.props.children?.[0] === label);

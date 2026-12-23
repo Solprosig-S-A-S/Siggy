@@ -5,21 +5,51 @@ import type {FacilitadorConPila} from "../types/enterprise";
 import {planAlerts,shareTravel} from "../services/operationalLinks";
 import {TeamSplit} from "./TeamSplit";
 import {LinePrices,type LinePrice} from "./LinePrices";
-import {assignPerson,hoursFromMinutes,perPersonMinutes,initialPlan,resource,planSummary,lineTotal,type PlanSource,type PlanRow,type Kind} from "../services/linePlanning";
+import {assignPerson,isFlatFee,hoursFromMinutes,perPersonMinutes,initialPlan,resource,planSummary,lineTotal,type PlanSource,type PlanRow,type Kind,type TeamCommitment} from "../services/linePlanning";
+import { ServiceVisits, type ServiceAgenda } from "./ServiceVisits";
 import "../styles/pilot.css";
+
+const Stock = React.lazy(()=>import("./StockComparison").then(m=>({default:m.StockComparison})));
+function ServiceStock({code,disabled}:{code:string;disabled:boolean}){
+  const [active,setActive]=useState(false);
+  return <details className="plan-breakdown" onToggle={e=>setActive(e.currentTarget.open)}>
+    <summary>Materiales de la cotización y existencias en bodega</summary>
+    {active&&<React.Suspense fallback={<p role="status">Consultando materiales…</p>}>
+      <Stock quote={code} disabled={disabled}/>
+    </React.Suspense>}
+  </details>;
+}
+const LudicServiceModules = React.lazy(() => import("./LudicServiceModules")
+  .then(module => ({ default: module.LudicServiceModules })));
 
 const money = new Intl.NumberFormat("es-CO",{style:"currency",currency:"COP",minimumFractionDigits:0,maximumFractionDigits:2}).format;
 const kinds:Record<Kind,string>={personal:"Personal por hora",transporte:"Transporte",hospedaje:"Hospedaje",material:"Insumo",otro:"Otro concepto"};
 const hours=(minutes:number)=>Math.floor(minutes/60)+" h "+minutes%60+" min";
-export function LinePlanning({technical=false,people,onAgenda}:{technical?:boolean;people:FacilitadorConPila[];onAgenda?:(code:string)=>void}) {
+export function LinePlanning({ technical = false, people, onAgenda, initialCode, initialId, onSelected, agenda, fixedQuote, onOpenQuote, projectTeam }: {
+  technical?: boolean;
+  people: FacilitadorConPila[];
+  onAgenda?: (code: string) => void;
+  initialCode?: string;
+  initialId?: string;
+  onSelected?: (selection?: {code:string; id:string}) => void;
+  agenda?: ServiceAgenda;
+  fixedQuote?: string;
+  projectTeam?: TeamCommitment;
+  onOpenQuote?: (code: string) => void;
+}) {
+  const target = React.useRef({id:initialId,code:initialCode});
   const [sources,setSources]=useState<PlanSource[]>([]);
   const [id,select]=useState("");
+  const [modulesOpen, setModulesOpen] = useState(false);
   const [rows,setRows]=useState<PlanRow[]>([]);
   const [dirty,mark]=useState(false);
   const [busy,wait]=useState(false);
   const [notice,say]=useState("");
   const q=sources.find(s=>s.id===id);
-  const summary=planSummary(rows);
+  const commitment=technical?projectTeam:q?.field;
+  const summary=planSummary(rows,commitment);
+  const rateMissing=commitment?.missingRate||rows.some(r=>r.kind==="personal"&&!r.cost);
+  const available=q?Math.round((q.budget-summary.exposure)*100)/100:0;
   const [preferred,setPreferred]=useState<LinePrice>();
   const activePeople=people.filter(p=>p.activo!==false&&(!p.linea_operativa||p.linea_operativa==="MIXTA"||
     p.linea_operativa===(technical?"TECNICA_HIGIENE":"LUDICA_VIVENCIAL")));
@@ -36,6 +66,8 @@ export function LinePlanning({technical=false,people,onAgenda}:{technical?:boole
     update([...rows,{...resource("personal"),label:price?.label||"Facilitación",quantity:hoursFromMinutes(minutes),cost:price?.amount??preferred?.amount??0}]);
   }
   function open(s:PlanSource|undefined){
+    target.current={id:s?.id,code:s?.code};
+    onSelected?.(s?{id:s.id,code:s.code}:undefined);
     select(s?.id??"");setRows(s?initialPlan(s):[]);mark(false);say("");
   }
   const discard=()=>!dirty||window.confirm("¿Descartar los cambios sin guardar?");
@@ -49,12 +81,24 @@ export function LinePlanning({technical=false,people,onAgenda}:{technical?:boole
       const {data,error}=await client.rpc("line_plan_list",{p_line:technical?"TECNICA_HIGIENE":"LUDICA_VIVENCIAL"});
       guard();
       if(error)throw error;
-      const list:PlanSource[]=data??[];
-      setSources(list);open(list.find(s=>s.id===id)??list[0]);
+      const all: PlanSource[] = data ?? [];
+      const list = fixedQuote ? all.filter(source => source.id === fixedQuote) : all;
+      setSources(list);
+      const requested=target.current;
+      const byCode=requested.code?list.filter(row=>row.code===requested.code):[];
+      const match=fixedQuote?list[0]:requested.id?list.find(row=>row.id===requested.id)
+        :requested.code?(byCode.length===1?byCode[0]:undefined):list[0];
+      if(!match && (requested.code||requested.id||fixedQuote)){
+        select("");setRows([]);mark(false);
+        say(byCode.length>1?"Hay varios servicios con ese consecutivo. Selecciona el registro correcto.":
+          "El servicio solicitado aún no está disponible. Verifica la aceptación de la cotización y actualiza.");
+        return;
+      }
+      open(match);
     }catch{say("No se pudo consultar la planificación. Comprueba la conexión e inténtalo de nuevo.");}
     finally{wait(false);}
   }
-  useEffect(()=>{void refresh();},[technical]);
+  useEffect(()=>{void refresh();},[technical, fixedQuote]);
   useEffect(()=>{
     if(!dirty)return;
     const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=true;};
@@ -82,28 +126,54 @@ export function LinePlanning({technical=false,people,onAgenda}:{technical?:boole
       guard();
       if(error){say(error.message);return;}
       setSources(sources.map(s=>s.id===id?{...s,items:rows,revision:data}:s));mark(false);say("Plan guardado · versión "+data);
+      agenda?.refresh();
     }catch{say("No se confirmó el guardado. Conserva los cambios y vuelve a intentar.");}
     finally{wait(false);}
   }
   return <section className="line-plan">
-    <div className="plan-bar"><h3>Recursos y gastos · {technical?"Técnica":"Lúdica"}</h3>
-      <select className="input-clean" disabled={busy||!sources.length} aria-label="Cotización aceptada" value={id} onChange={e=>{if(discard())open(sources.find(s=>s.id===e.target.value));}}>
-        {sources.map(s=><option key={s.id} value={s.id}>{s.code} · {s.company} · {s.title}</option>)}</select>
-      <button type="button" className="action-btn-outline" disabled={busy} onClick={refresh}>Actualizar</button></div>
-    {!q&&!notice&&<p>{busy?"Consultando…":"Aquí aparecerán las cotizaciones aceptadas de esta línea."}</p>}
-    <LinePrices company={q?.company} agreement={q?.provider||""} technical={technical} onDefault={setPreferred} disabled={busy} canAdd={!!q}
+    <div className="plan-bar"><h3>{technical ? "Gastos y reembolsos de la cotización" : "Presupuesto y equipo · Lúdica"}</h3>
+      {!fixedQuote && <select className="input-clean" disabled={busy||!sources.length} aria-label="Cotización aceptada" value={id} onChange={e=>{if(discard())open(sources.find(s=>s.id===e.target.value));}}>
+        <option value="">Selecciona un servicio</option>
+        {sources.map(s=><option key={s.id} value={s.id}>{s.code} · {s.company} · {s.title}</option>)}</select>}
+      {q && onOpenQuote && <button type="button" className="action-btn-outline" disabled={busy}
+        onClick={() => { if (discard()) onOpenQuote(q.code); }}>Ver cotización</button>}
+      <button type="button" className="action-btn-outline" disabled={busy} onClick={()=>{void refresh();agenda?.refresh();}}>Actualizar</button></div>
+    {!q&&!notice&&<p>{busy?"Consultando…":fixedQuote || initialCode && !sources.some(source => source.code === initialCode)
+      ? "El servicio aún no figura entre las cotizaciones aceptadas de esta línea."
+      : sources.length ? "Elige un servicio para abrir su presupuesto y equipo."
+      : technical ? "Recibe en Técnica la cotización aceptada y abre su proyecto para distribuir las horas." : "Crea la actividad en el cotizador y elige Lúdica. Al aceptarse la cotización, aparecerá aquí para asignar el equipo y el horario."}</p>}
+    <details className="plan-breakdown">
+      <summary>Precios guardados · opcional</summary>
+      <LinePrices company={q?.company} agreement={q?.provider||""} technical={technical} onDefault={setPreferred} disabled={busy} canAdd={!!q}
       onAdd={p=>p.kind==="personal"?addStaff(p):update([...rows,{...resource(p.kind),label:p.label,cost:p.amount}])}/>
+    </details>
     {q&&<>
+      {!q.authorized && <p role="status">Presupuesto provisional. Comercial debe finalizar la cotización y confirmar la aprobación para habilitar el presupuesto sin IVA.</p>}
       <div className="plan-summary">{Object.entries({
-        "Recurso de la cotización":money(q.budget),"Planificado":money(summary.planned),
-        "Disponible":money(q.budget-summary.exposure),"Horas de equipo":hours(summary.minutes)+(q.minutes!=null?" / "+hours(q.minutes):" · sin límite cotizado"),
-        "Pagado":money(summary.paid),"Devuelto por ARL":money(summary.returned),"Gasto neto":money(summary.net),"Por recuperar":money(summary.pending)
-      }).map(([label,value])=><div key={label}>{label}<strong>{value}</strong></div>)}</div>
-      <p>Duración del servicio {q.duration?hours(q.duration):"por definir"} · Personal {money(q.fees)} · Transporte {money(q.travel)} · Insumos y otros {money(q.supplies)}</p>
-      {q.provider&&<p>{q.provider} · Cobertura prevista de transporte {q.coverage?.transport!=null?money(q.coverage.transport):"sin informar"} · Hospedaje {q.coverage?.lodging!=null?money(q.coverage.lodging):"sin informar"}</p>}
-      <p>Pagos de transporte {money(summary.transport)} · Hospedaje {money(summary.lodging)} · Sin legalizar {money(summary.unreported)}</p>
-      {Math.max(summary.planned,summary.exposure)>q.budget&&<p role="alert">Superas el recurso operativo. Revisa los gastos o solicita una nueva versión de la cotización.</p>}
-      {technical&&<p>Este cuadro registra gastos y devoluciones. Para repartir horas y asignar consultores, abre el proyecto y entra en Actividades y cronograma. El presupuesto autorizado se controla en el 009.</p>}
+        ...(q.total!=null && q.net!=null ? {"Total con IVA":money(q.total),[q.authorized && q.net===q.budget?"Presupuesto · total sin IVA":"Total sin IVA"]:money(q.net)}:{}),
+        ...(q.authorized && q.net===q.budget?{}:{[q.authorized ? "Presupuesto autorizado" : "Recurso estimado"]:money(q.budget)}),
+        "Gasto previsto neto":money(summary.exposure),
+        [available<0?"Exceso previsto":"Disponible estimado"]:rateMissing&&available>=0?"Faltan tarifas":money(Math.abs(available)),
+        "Tiempo del equipo":hours(summary.minutes)+(q.minutes!=null?" / "+hours(q.minutes):"")
+      }).map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
+      {agenda && <ServiceVisits key={q.id} source={q} sources={sources} agenda={agenda} dirty={dirty} busy={busy}/>}
+      {commitment && <p><strong>{technical?"Asignaciones del proyecto":"Publicado en campo"}</strong> · {hours(commitment.minutes)} · Honorarios {money(commitment.fees)}
+        {commitment.travel!=null?" · Transporte "+money(commitment.travel):""}</p>}
+      {rateMissing&&<p role="alert">Hay tarifas por definir. El costo previsto del equipo está incompleto.</p>}
+      {available<0&&<p role="alert">El gasto previsto supera el recurso en {money(-available)}. Revisa las partidas antes de asignar más trabajo.</p>}
+      {q.minutes!=null&&summary.minutes>q.minutes&&<p role="alert">Exceso de horas del equipo · {hours(summary.minutes-q.minutes)}</p>}
+      {technical&&<p>Este cálculo compara el plan de gastos con los honorarios de todo el proyecto. El control mensual 009 conserva sus saldos por mes. Asigna consultores en Actividades y cronograma.</p>}
+      <details className="plan-breakdown">
+        <summary>Desglose de la cotización, pagos y reembolsos{summary.unreported>0?" · Sin legalizar "+money(summary.unreported):""}</summary>
+        <p>Duración del servicio {q.duration?hours(q.duration):"por definir"} · Personal {money(q.fees)} · Transporte {money(q.travel)} · Insumos y otros {money(q.supplies)}</p>
+        <p>Plan de gastos {money(summary.planned)} · Tiempo en el plan {hours(summary.minutesPlanned)} · Pagado {money(summary.paid)} · Gasto neto {money(summary.net)}</p>
+        <p>Pagos de transporte {money(summary.transport)} · Hospedaje {money(summary.lodging)}</p>
+        {q.provider&&<><p>{q.provider} · Cobertura prevista de transporte {q.coverage?.transport!=null?money(q.coverage.transport):"sin informar"} · Hospedaje {q.coverage?.lodging!=null?money(q.coverage.lodging):"sin informar"}</p>
+          <p>Devuelto por ARL {money(summary.returned)} · Por recuperar {money(summary.pending)}</p></>}
+        {technical&&commitment&&<p>Meses aprobados · Gastos fijos {money(commitment.approvedFixed??0)} · Reserva {money(commitment.reserve??0)}. Se toma el mayor entre gastos fijos y gastos netos sin personal, y se suma la reserva.</p>}
+        <p>Se reserva el mayor importe entre lo previsto y lo pagado por fila. En personal{!technical?" y transporte":""} se compara el total de cada concepto con lo {technical?"asignado en el proyecto":"publicado en las visitas"} y se toma el mayor. Solo se descuenta el dinero devuelto.</p>
+      </details>
+      {q.code && <ServiceStock key={q.id} code={q.code} disabled={busy}/>}
       {!technical&&<section className="plan-team">
         <div className="plan-bar"><h3>Facilitadores · {assignedCount} asignados{pendingSlots?" · "+pendingSlots+" pendientes":""}</h3>
           <button type="button" className="action-btn-outline" disabled={busy} onClick={()=>addStaff()}>+ Facilitador</button></div>
@@ -113,12 +183,11 @@ export function LinePlanning({technical=false,people,onAgenda}:{technical?:boole
             const next=shareTravel(rows,i);
             if(confirm("¿Dividir "+money(lineTotal(r))+" entre "+assignedCount+" personas? Revisa cada parte antes de guardar."))update(next);
           }}>Repartir {r.label||"transporte"} · {money(lineTotal(r))}</button>)}
-        {team.some(({row})=>!row.cost)&&<p role="alert">Hay tarifas por definir. El costo previsto del equipo está incompleto.</p>}
         {pendingSlots>0&&<p>Elige a cada persona. Las plazas restantes se conservan con sus horas y tarifa.</p>}
         {team.filter(({row:r})=>!r.person&&!r.paid&&!r.returned&&!r.settled&&!r.reference.trim()&&perPersonMinutes(r)>0).map(({row:r,index})=>
           <TeamSplit key={q.id+"-"+index+"-"+r.label+"-"+r.quantity+"-"+r.cost} people={activePeople.map(p=>({id:p.id,name:p.nombre_completo,rate:p.tarifa_hora}))}
             minutes={perPersonMinutes(r)*(r.slots||1)} task={r.label} defaultRate={r.cost||preferred?.amount}
-            budget={q.budget-summary.exposure+lineTotal(r)} busy={busy} apply={async shares=>{
+            budget={q.budget-planSummary(rows.filter((_,j)=>j!==index),commitment && {...commitment,fees:0}).exposure} busy={busy} apply={async shares=>{
               const changed=[...rows];
               changed.splice(index,1,...shares.map(s=>({...r,person:s.id,slots:1,quantity:hoursFromMinutes(s.minutes),cost:s.rate!,label:s.task})));
               update(changed);return true;
@@ -138,14 +207,13 @@ export function LinePlanning({technical=false,people,onAgenda}:{technical?:boole
             <label>Tarifa por hora (COP)<input type="number" className="input-clean" min={0} step="0.01" disabled={busy}
               value={row.cost||""} onChange={e=>patch({cost:Number(e.target.value)})}/></label>
             <strong>{hours(perPersonMinutes(row))} c/u · {money(lineTotal(row))}</strong>
-            {f&&(!f.user_id||!f.verificado_por_operaciones||f.bloqueado_para_servicio)&&<small>Revisa cuenta y PILA antes de agendar.</small>}
+            {f&&(!f.user_id||!f.verificado_por_operaciones||f.bloqueado_para_servicio)&&<small>Revisa cuenta y seguridad social antes de agendar.</small>}
           </div>;
         })}
         {team.length>0&&<div className="plan-bar"><small>La agenda propone como principal a la primera persona habilitada y al resto como apoyo.</small>
           <button className="action-btn-primary" type="submit" form="save-ludic-plan" disabled={busy}>Guardar equipo y plan</button></div>}
       </section>}
-      {q.minutes!=null&&summary.minutes>q.minutes&&<p role="alert">Exceso de horas del equipo · {hours(summary.minutes-q.minutes)}</p>}
-      <p>El disponible reserva el mayor valor entre lo previsto y lo pagado por fila. Solo se suma lo devuelto. Este plan no modifica la cotización ni genera pagos. Confirma las asignaciones en {technical?"el proyecto técnico":"la agenda"}.</p>
+      <p>Guardar el plan conserva la cotización y los pagos actuales. Confirma las asignaciones en {technical?"el proyecto técnico":"la agenda"}.</p>
       <form id={technical?"save-technical-plan":"save-ludic-plan"} onSubmit={e=>{e.preventDefault();void save();}}><fieldset disabled={busy}>
         <div className="plan-table"><table><thead><tr>{["Recurso y tarea","Responsable","Minutos o unidades","Valor por hora o unidad","Previsto","Pagado",...(q.provider?["Reconocido ARL","Devuelto"]:[]),"Soporte o referencia","Legalizado",""].map(t=><th key={t}>{t}</th>)}</tr></thead>
         <tbody>{rows.map((row,i)=>{
@@ -155,13 +223,14 @@ export function LinePlanning({technical=false,people,onAgenda}:{technical?:boole
             <input type="number" aria-label={title+" fila "+(i+1)} required={k==="quantity"} min={k==="quantity"?0.0001:0}
               step={k==="quantity"?0.0001:0.01} max={k==="returned"?Math.min(row.paid,row.recognized):9999999999}
               value={row[k]||""} placeholder="0" onChange={e=>patch({[k]:Number(e.target.value)})}/>;
-          return <tr key={i}><td><select aria-label={"Tipo "+(i+1)} value={row.kind} onChange={e=>{
-            const kind=e.target.value as Kind;
+          return <tr key={i}><td><select aria-label={"Tipo "+(i+1)} value={isFlatFee(row)?"flatFee":row.kind} onChange={e=>{
+            const flatFee=e.target.value==="flatFee";
+            const kind=flatFee?"otro":e.target.value as Kind;
             if((row.returned||row.recognized)&&!["transporte","hospedaje"].includes(kind)&&!confirm("¿Quitar los datos de ARL de esta fila?"))return;
-            patch({kind,slots:undefined,...(technical&&kind==="personal"?{person:""}:{}),...(!["transporte","hospedaje"].includes(kind)?{recognized:0,returned:0}:{})});}}>
-            {Object.entries(kinds).map(([k,name])=><option key={k} value={k}>{name}</option>)}</select>
+            patch({kind,slots:undefined,flatFee:kind==="otro"?flatFee:undefined,...(technical&&(kind==="personal"||flatFee)?{person:""}:{}),...(!["transporte","hospedaje"].includes(kind)?{recognized:0,returned:0}:{})});}}>
+            {Object.entries(kinds).map(([k,name])=><option key={k} value={k}>{name}</option>)}<option value="flatFee">Honorarios por valor fijo</option></select>
             <input aria-label={"Tarea "+(i+1)} required maxLength={250} placeholder="Descripción" value={row.label} onChange={e=>patch({label:e.target.value})}/></td>
-            <td>{technical&&row.kind==="personal"?<span>{people.find(p=>p.id===row.person)?.nombre_completo??"Ver PDT"}</span>:<select aria-label={"Responsable "+(i+1)} value={row.person} onChange={e=>{
+            <td>{technical&&(row.kind==="personal"||isFlatFee(row))?<span>{people.find(p=>p.id===row.person)?.nombre_completo??"Ver PDT"}</span>:<select aria-label={"Responsable "+(i+1)} value={row.person} onChange={e=>{
               const person=e.target.value;
               if(row.kind==="personal")setPerson(i,person);else patch({person});}}>
               <option value="">Sin asignar</option>{activePeople.map(p=><option key={p.id} value={p.id}>{p.nombre_completo}</option>)}</select>}</td>
@@ -175,9 +244,15 @@ export function LinePlanning({technical=false,people,onAgenda}:{technical?:boole
         })}</tbody></table></div>
         <div className="plan-bar">{Object.entries(kinds).map(([key,label])=><button type="button" className="action-btn-outline" key={key} onClick={()=>key==="personal"?addStaff():update([...rows,resource(key as Kind)])}>+ {label}</button>)}
         <button type="submit" className="action-btn-primary">{busy?"Guardando…":"Guardar plan"}</button>
-        {onAgenda&&<button type="button" className="action-btn-outline" disabled={dirty} onClick={()=>onAgenda(q.code)}>Abrir agenda</button>}</div>
+        {onAgenda&&<button type="button" className="action-btn-outline" disabled={dirty||busy} onClick={()=>onAgenda(q.code)}>Abrir agenda</button>}</div>
       </fieldset></form>
       {dirty&&<strong>Cambios pendientes de guardar</strong>}
+      {!technical && <details onToggle={event => { if (event.currentTarget.open) setModulesOpen(true); }}>
+        <summary>Tablas y cálculos del servicio</summary>
+        {modulesOpen && <React.Suspense fallback={<p role="status">Abriendo módulos…</p>}>
+          <LudicServiceModules key={q.id} quoteId={q.id} sources={sources}/>
+        </React.Suspense>}
+      </details>}
     </>}
     <p role="status">{notice}</p>
   </section>;
