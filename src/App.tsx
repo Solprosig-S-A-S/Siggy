@@ -4,6 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { selectedExperiences } from "./services/experienceLibrary";
 import { DailyHistory } from "./components/DailyHistory";
 import { protectEditor } from "./services/moduleHistory";
+import { SuggestionChat } from "./components/SuggestionChat";
+import { LinePlanning } from "./components/LinePlanning";
 import { getSupabaseClient } from "./lib/supabase";
 import { proposalFingerprint } from "./services/proposalDocumentService";
 import { hasCoordinates, MapLocation, normalizeMapLocation } from "../supabase/functions/_shared/location.ts";
@@ -18,7 +20,7 @@ import { useThemePreference } from "./hooks/useThemePreference";
 import { useCalendarSync } from "./hooks/useCalendarSync";
 import { useEnterpriseState } from "./hooks/useEnterpriseState";
 import { errorMessage } from "./lib/errors";
-import { budgetGenerationKey, composeLudicaDraft, composeManualTechnicalQuote, composeQuotationSnapshot } from "./services/quotationSnapshotService";
+import { budgetGenerationKey, composeLudicaDraft, composeBudgetedDraft, composeQuotationSnapshot } from "./services/quotationSnapshotService";
 import { prepareCatalogDocumentImage } from "./services/documentImageService";
 import {
   CanalCliente,
@@ -54,13 +56,14 @@ import { EMPTY_DINAMICA, EMPTY_FACILITADOR, EMPTY_ZONA } from "./lib/emptyEnterp
 import type { DocumentLayout } from "./types/documentLayout";
 import { normalizeDocumentLayout, documentCustomText } from "../supabase/functions/_shared/documentLayout.ts";
 import { DocumentImage, ProposalGenerationFeedback, ProposalGenerationOptions, StructuredProposalDraft } from "./types/proposal";
+import {canLeaveLinePlan} from "./services/linePlanning";
+import { quoteScope, scaleQuotePhases } from "./services/quoteScope";
 import { normalizeProposalTimeline, totalProposalMinutes } from "./services/proposalStructure";
-import { AuthGateModal } from "./components/AuthGateModal";
+import { AccountProfile } from "./components/AccountProfile";
 import { ModuleQuickGuideBanner } from "./components/ModuleQuickGuideBanner";
 import type { ServicioTecnicoHigiene } from "./types/enterprise";
 const AppTutorial = React.lazy(() => import("./components/AppTutorial").then(module => ({ default: module.AppTutorial })));
 const TechnicalLineModule=React.lazy(()=>import("./components/technical/TechnicalLineModule").then(module=>({default:module.TechnicalLineModule})));
-const TechnicalConsultantArea=React.lazy(()=>import("./components/technical/TechnicalConsultantArea").then(module=>({default:module.TechnicalConsultantArea})));
 const TechnicalInbox=React.lazy(()=>import("./components/technical/TechnicalInbox").then(module=>({default:module.TechnicalInbox})));
 const GlobalQuickSearch = React.lazy(() => import("./components/GlobalQuickSearch").then(module => ({ default: module.GlobalQuickSearch })));
 const PersonWorkloadModal = React.lazy(() => import("./components/PersonWorkloadModal").then(module => ({ default: module.PersonWorkloadModal })));
@@ -119,7 +122,7 @@ const ESPACIOS_CHIPS: TipoEspacio[] = [
 
 
 
-export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; onSignOut: () => Promise<void> }) {
+export function App({ identity, onSignOut, onProfileName }: { identity: AuthenticatedIdentity; onProfileName?: (name:string)=>void; onSignOut: () => Promise<void> }) {
   const assertAccount = useMemo(captureAccountGuard, [identity.id, identity.role]);
   const currentRole = identity.role;
   useAssistantSync(identity);
@@ -128,6 +131,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
   const [activeModule, updateActiveModule] = useState<ActiveModule>(() => moduleFromSearch(window.location.search, currentRole));
   const [isMobileSheetOpen, setIsMobileSheetOpen] = useState(false);
+  const [suggestionRequest, openSuggestions] = useState(0);
   const navigationDialog = useTechnicalDialog(() => setIsMobileSheetOpen(false), isMobileSheetOpen);
   const [offline, setOffline] = useState(() => !navigator.onLine);
   useEffect(() => {
@@ -181,6 +185,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       setOperationBanner({ tone: "warning", text: "Tu perfil no tiene acceso a este módulo." });
       return;
     }
+    if(module!==activeModule&&!canLeaveLinePlan())return;
     const path = modulePath(module, new URL(window.location.href));
     if (path !== window.location.pathname + window.location.search + window.location.hash) {
       window.history.pushState(window.history.state, "", path);
@@ -508,6 +513,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const requireBudgetReview = () => {
     setQuoteBudget(previous => previous?.reviewed && !lockedBudget ? { ...previous, reviewed: false } : previous);
   };
+  const serviceScope=useMemo(()=>quoteScope(canSeeFinancials?quoteBudget:null,requestedQuoteRows,Math.round(duracionHoras*60)),[canSeeFinancials,quoteBudget,requestedQuoteRows,duracionHoras]);
   const budgetSupplies = quoteBudget?.rows.flatMap(row => row.kind === "material" || row.kind === "otro" ? [{
     sku: "", nombre_insumo: row.description, costo_unitario: row.unitCost ?? 0, proveedor_principal: "",
     cantidad: row.quantity ?? 0,
@@ -599,8 +605,9 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       cronograma_fases: timelineStr,
       requerimientos_empresa: (matchedDinamica.requerimientos_empresa ?? []).join(" | "),
       textos_adicionales: documentCustomText(documentLayout),
+      recursos: (canSeeFinancials&&quoteBudget?quoteBudget.rows:requestedQuoteRows).filter(r=>r.kind==="personal"||r.kind==="material").map(r=>[r.description,"group" in r?r.group:"","level" in r?r.level:"","shift" in r?r.shift:""].join(" ")).join(" | "),
     });
-  }, [matchedDinamica, customMethodologicalNotes, aiSynthesizedTimeline, proposalSpecificObjectives, proposalImpact, documentLayout]);
+  }, [matchedDinamica, customMethodologicalNotes, aiSynthesizedTimeline, proposalSpecificObjectives, proposalImpact, documentLayout, canSeeFinancials, quoteBudget, requestedQuoteRows]);
 
   const firewallTriPanelData = useMemo(
     () => ({
@@ -615,25 +622,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
   const scaledTimeline = useMemo(() => {
     const safeHours = Number.isFinite(duracionHoras) && duracionHoras > 0 ? duracionHoras : 0.5;
     const totalMin = Math.max(1, Math.round(safeHours * 60));
-    if (aiSynthesizedTimeline && aiSynthesizedTimeline.length > 0) {
-      const rawLastEnd = Number(aiSynthesizedTimeline[aiSynthesizedTimeline.length - 1]?.minuto_fin);
-      const lastEnd = Number.isFinite(rawLastEnd) && rawLastEnd > 0 ? rawLastEnd : totalMin;
-      const ratioAi = totalMin / lastEnd;
-      return aiSynthesizedTimeline.map((fase) => ({
-        ...fase,
-        minuto_inicio: Math.round((Number(fase.minuto_inicio) || 0) * ratioAi),
-        minuto_fin: Math.round((Number(fase.minuto_fin) || 0) * ratioAi),
-      }));
-    }
-    const rawBaseMin = Number(matchedDinamica.duracion_sugerida_min || matchedDinamica.duracion_minutos);
-    const baseMin = Number.isFinite(rawBaseMin) && rawBaseMin > 0 ? rawBaseMin : 120;
-    const ratio = totalMin / baseMin;
-
-    return (matchedDinamica.fases_cronograma ?? []).map((fase) => ({
-      ...fase,
-      minuto_inicio: Math.round((Number(fase.minuto_inicio) || 0) * ratio),
-      minuto_fin: Math.round((Number(fase.minuto_fin) || 0) * ratio),
-    }));
+    const phases=aiSynthesizedTimeline?.length?aiSynthesizedTimeline:matchedDinamica.fases_cronograma??[];
+    return scaleQuotePhases(phases,totalMin);
   }, [matchedDinamica, duracionHoras, aiSynthesizedTimeline]);
 
   const financialBreakdown = pricedBudget?.financial ?? legacyFinancialBreakdown;
@@ -702,7 +692,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       requirePermission("generate");
       requireLine(currentLine);
       assertQuoteFields({ company: empresaNombre, nit: empresaNit, email: contactoEmail, managerEmail: canal === "ARL_SURA" ? gestorSuraEmail : "", location: municipioZona, participants: aforoPersonas, hours: duracionHoras });
-      const quote = composeManualTechnicalQuote(storedActiveQuote, proposalDraft, {
+      const quote = composeBudgetedDraft(storedActiveQuote, proposalDraft, {
+        experienceIds: generationOptions.experienceIds,
         input: buildDocumentInput(), role: currentRole, line: currentLine, topic: tematicaSst, supplies: quotedSupplies, budget: quoteBudget,
       });
       saveQuoteLocally(quote);
@@ -737,6 +728,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     if (patch.requirements !== undefined) setProposalRequirements(patch.requirements);
     if (patch.phases?.length) {
       const minutes = totalProposalMinutes(patch.phases);
+      if(minutes!==Math.round(duracionHoras*60))requireBudgetReview();
       setAiSynthesizedTimeline(normalizeProposalTimeline(patch.phases, minutes));
       setDuracionHoras(minutes / 60);
     }
@@ -921,7 +913,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
   const generationContext = useRef("");
   generationContext.current = JSON.stringify([consecutivoActual, empresaNombre, empresaNit, contactoEmail, gestorSuraEmail, canal,
-    nombreArl, tipoActividad, tematicaSst, duracionHoras, aforoPersonas, espacio, municipioZona, activityLocation, quoteBudget, generationOptions,
+    nombreArl, tipoActividad, tematicaSst, duracionHoras, aforoPersonas, espacio, municipioZona, activityLocation, quoteBudget, requestedQuoteRows, generationOptions,
     proposalDraft.title, proposalDraft.objective, proposalDraft.specificObjectives, proposalDraft.methodology,
     proposalDraft.expectedImpact, proposalDraft.legalReference, proposalDraft.requirements, proposalDraft.phases]);
   const handleGenerateQuote = async (
@@ -937,18 +929,17 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     try {
       requirePermission("generate");
       if (quoteArchived) throw new Error("La propuesta enviada está cerrada.");
-      if (!budgetConfirmed) throw new Error(canSeeFinancials
-        ? "Completa y confirma la matriz de presupuesto antes de generar la cotización."
-        : "Operaciones o Dirección debe confirmar el presupuesto y generar la cotización.");
+      const previewOnly = !budgetConfirmed && !overrides;
+      if (!budgetConfirmed && overrides) throw new Error("Confirma el presupuesto antes de emitir la cotización.");
       const useBudget = !overrides && budgetFlow && canSeeFinancials;
       const planningDraft = !overrides && budgetFlow;
       const effectiveLine = overrides?.line ?? tipoActividad;
       const effectiveTopic = (overrides?.topic ?? tematicaSst).trim();
       const effectiveHours = overrides?.hours ?? duracionHoras;
-      const effectiveParticipants = overrides?.participants ?? (aforoPersonas > 0 ? aforoPersonas : 20);
+      const effectiveParticipants = overrides?.participants ?? aforoPersonas;
       const effectiveInstructions = overrides?.instructions ?? options.instructions ?? "";
       const effectiveSourceMode = options.sourceMode ?? "nuevo";
-      const effectiveStrictness = useBudget ? "strict_params" : options.strictness ?? "ai_flexible";
+      const effectiveStrictness = planningDraft || previewOnly ? "strict_params" : options.strictness ?? "ai_flexible";
       const effectiveCurrentDraft =
         effectiveSourceMode === "mejorar_actual"
           ? {
@@ -1010,7 +1001,9 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           options: effectiveOptions,
           base: effectiveBaseMethodology,
           experience: useBudget ? quoteBudget?.experience : undefined,
-          resources: useBudget ? quoteBudget?.rows.map(({ kind, description, category, quantity, group, shift, level }) => ({ kind, description, category, quantity, group, shift, level })) : undefined,
+          resources: planningDraft ? serviceScope.resources : undefined,
+          resourcesConfirmed: planningDraft && budgetConfirmed,
+          teamMinutes: planningDraft ? serviceScope.teamMinutes : null,
         }, onGenerationProgress);
         if (generationContext.current !== generationRequest) throw new Error("Cambiaste datos o editaste la propuesta mientras Gemini respondía. Se conservaron tus cambios.");
         requirePermission("generate");
@@ -1020,6 +1013,8 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           methodology: draft.metodologia_vivencial,
           specific: draft.objetivos_especificos.join(" "),
           impact: draft.impacto_esperado,
+          legal: draft.marco_normativo_sst ?? "",
+          requirements: (draft.requerimientos_empresa ?? []).join(" "),
           phases: draft.fases_cronograma.map(row => `${row.fase} ${row.objetivo_momento} ${row.descripcion_vivencial}`).join(" "),
         });
         if (!audit.passed) throw new Error("La respuesta de Gemini contiene términos económicos en el documento metodológico. Ajusta las instrucciones y vuelve a generar.");
@@ -1063,6 +1058,23 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           Array.isArray(draft.requerimientos_empresa) && draft.requerimientos_empresa.length > 0
             ? draft.requerimientos_empresa
             : proposalRequirements;
+        if (previewOnly) {
+          // Keep the editable workspace separate from the official financial snapshot.
+          assertAccount();
+          setPreviewTab("SALIDA_1A_SIN_PRECIOS");
+          setTematicaSst(resolvedTopic);
+          setAforoPersonas(resolvedParticipants);
+          handleUpdateProposal({
+            title: draft.titulo_intervencion, objective: draft.objetivo_general,
+            methodology: draft.metodologia_vivencial, specificObjectives: draft.objetivos_especificos,
+            expectedImpact: draft.impacto_esperado, legalReference: resolvedLegal ?? "",
+            requirements: resolvedReqs ?? [], phases: draft.fases_cronograma,
+          });
+          setAgentTraceLogs([]);
+          setGenerationOptions({...options,currentDraft:undefined,sourceMode:"mejorar_actual"});
+          setGenerationFeedback({state:"success",message:"Borrador listo. Puedes editar el documento y completar el presupuesto después."});
+          return;
+        }
         const arlPrefix = nombreArl ? nombreArl.replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "SURA" : "SURA";
         const draftCode = consecutivoActual.trim() || `COT-${canal === "ARL_SURA" ? arlPrefix : "PART"}-${Date.now().toString().slice(-6)}`;
         const existingDraft = cotizacionesGuardadas.find(row => row.codigo_consecutivo === draftCode);
@@ -1498,10 +1510,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
         insumosIncluidos: quotedSupplies,
         zonaTransporte: matchedZonaTransporte,
         quoteFromBudget: budgetFlow,
-        equipoPrevisto: quoteBudget?.rows.flatMap(row => row.kind === "personal" && row.quantity !== null ? [
-          [row.quantity + " × " + row.description, row.level, row.group, row.shift,
-            row.staff?.minutes ? `${formatPersonnelDuration(row.staff.minutes)} por persona` : ""].filter(Boolean).join(" · "),
-        ] : []),
+        equipoPrevisto: serviceScope.team,
         facilitador: budgetFlow ? EMPTY_FACILITADOR : selectedFacilitador,
         sha256Hash: sha256FirewallHash,
         liquidacion: financialBreakdown,
@@ -1899,6 +1908,16 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
     assertAccount();
     if (currentRole !== "facilitador_externo") requirePermission("verify_pila");
     const exists = facilitadores.some((f) => f.id === facilitador.id);
+    if (!exists && currentRole !== "facilitador_externo") {
+      const client = getSupabaseClient();
+      if (!client) throw new Error("Conéctate para crear la ficha.");
+      const {data, error} = await client.rpc("register_operational_facilitator", { p_person: facilitador });
+      assertAccount();
+      if (error || !data) throw new Error(error?.message || "No se pudo crear la ficha.");
+      setFacilitadores(previous => [{...facilitador, id: data}, ...previous.filter(person => person.id !== data)]);
+      setOperationBanner({tone:"safe", text:"Facilitador creado. Falta verificar la PILA."});
+      return;
+    }
     const updated = exists
       ? facilitadores.map((f) => (f.id === facilitador.id ? facilitador : f))
       : [facilitador, ...facilitadores];
@@ -1941,6 +1960,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       setActiveModule("LOGISTICA_TRANSPORTE");
       return;
     }
+    if (!canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST")) return;
     const reviewSection = ["document_track_review", "document_submitted", "document_reviewed"].includes(notification.kind) ? "documents"
       : ["execution_track_review", "execution_billing_review", "execution_submitted", "execution_reviewed"].includes(notification.kind) ? "execution"
       : undefined;
@@ -1954,11 +1974,11 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       quoteId: notification.quote_id || undefined,
       observationId: notification.kind.startsWith("standalone") ? notification.subject_id : undefined,
     });
-    setActiveModule(currentRole === "facilitador_externo" ? "FACILITADOR_PORTAL" : "TECNICA_CONSULTORIA_SST");
+    setActiveModule("TECNICA_CONSULTORIA_SST");
   };
 
   const openTechnicalAssignment = (id: string, assignmentId: string, executionId?: string) => {
-    const module = currentRole === "facilitador_externo" ? "FACILITADOR_PORTAL" : "TECNICA_CONSULTORIA_SST";
+    const module = "TECNICA_CONSULTORIA_SST";
     if (!canAccessModule(currentRole, module)) return;
     setTechnicalFocus({ id, assignmentId, request: crypto.randomUUID(),
       reviewSection: executionId ? "execution" : undefined, reviewRecordId: executionId });
@@ -2042,7 +2062,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
                 />
               </React.Suspense>
             )}
-            {currentRole !== "ludica_vivencial" ? (
+            {canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST") ? (
               <React.Suspense fallback={null}>
                 <TechnicalInbox identity={identity} onOpen={openTechnicalNotification} />
               </React.Suspense>
@@ -2155,7 +2175,11 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       )}
 
       {/* 4. MODAL DE AUTENTICACIÓN SUPABASE AUTH */}
-      {showAuthModal && <AuthGateModal identity={identity} onSignOut={onSignOut} onClose={() => setShowAuthModal(false)} onOpenTutorial={() => { setShowAuthModal(false); setActiveModule("TUTORIAL"); }} />}
+      {showAuthModal && <AccountProfile identity={identity} onSaved={fields=>{
+        onProfileName?.(fields.displayName);
+        if(identity.facilitatorId) setFacilitadores(previous=>previous.map(person=>person.id===identity.facilitatorId
+          ? {...person,telefono:fields.phone,municipio_base:fields.city,especialidad:fields.specialty} : person));
+      }} onSignOut={onSignOut} onClose={() => setShowAuthModal(false)} onOpenTutorial={() => { setShowAuthModal(false); setActiveModule("TUTORIAL"); }} />}
 
       <React.Suspense fallback={<p className="module-container" role="status">Cargando módulo…</p>}>
       {/* 5. VISTAS MODULARES DE LA PLATAFORMA */}
@@ -2194,7 +2218,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           ))}
           onOpenEvent={(event) => {
             if (event.technical_workspace_id && event.technical_assignment_id &&
-                (currentRole === "facilitador_externo" || canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST"))) {
+                canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST")) {
               openTechnicalAssignment(event.technical_workspace_id, event.technical_assignment_id);
               return;
             }
@@ -2384,6 +2408,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
             onChange: setRequestedQuoteRows,
             onSave: () => void saveLudicaDraft(),
           } : undefined}
+          serviceScope={serviceScope}
           quoteBudget={quoteBudget}
           budgetCategories={budgetCategories}
           budgetExamples={budgetExamples}
@@ -2414,6 +2439,7 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           } } : undefined}
           budgetFlow={budgetFlow}
           budgetConfirmed={budgetConfirmed}
+          needsBudgetLink={budgetConfirmed && !quoteArchived && (!storedActiveQuote || !!buildCurrentQuoteSnapshot(storedActiveQuote).requires_financial_review)}
           quoteArchived={quoteArchived}
           budgetLocked={lockedBudget || isRunningPipeline}
           onChangeBudget={budget => {
@@ -2566,6 +2592,9 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
 
       {activeModule === "TECNICA_CONSULTORIA_SST" && canAccessModule(currentRole, "TECNICA_CONSULTORIA_SST") && (
         <main className="module-container technical-planning-page">
+          <details className="tech-expenses"><summary>Gastos y reembolsos de cotizaciones aceptadas</summary>
+            <LinePlanning technical people={facilitadores}/>
+          </details>
           <React.Suspense fallback={<p role="status">Cargando operación técnica…</p>}>
             <TechnicalLineModule focusWorkspace={technicalFocus} identity={identity} quotes={cotizacionesGuardadas}
               facilitators={facilitadores} onOpenCalendar={id => {
@@ -2636,9 +2665,6 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
       {activeModule === "FACILITADOR_PORTAL" && canAccessModule(currentRole, "FACILITADOR_PORTAL") && (
         <main className="module-container">
           <PortalFacilitadorExterno homeSection={homeSection}
-            technicalFocusKey={technicalFocus?.request}
-            onOpenTechnical={openTechnicalAssignment}
-            technicalProjects={<React.Suspense fallback={<p role="status">Cargando proyectos…</p>}><TechnicalConsultantArea focusWorkspace={technicalFocus} identity={identity} facilitators={facilitadores} /></React.Suspense>}
             facilitadores={currentRole === "facilitador_externo" ? facilitadores.filter(row => row.id === identity.facilitatorId) : facilitadores}
             lockedFacilitatorId={currentRole === "facilitador_externo" ? identity.facilitatorId || "" : undefined}
             agendaServicios={currentRole === "facilitador_externo" ? facilitatorAgenda : cotizacionesGuardadas}
@@ -2771,7 +2797,11 @@ export function App({ identity, onSignOut }: { identity: AuthenticatedIdentity; 
           </button>)}
         <button className="m-nav-item" type="button" onClick={() => setIsMobileSheetOpen(true)}><WorkspaceIcon name="menu"/>Menú</button>
       </nav>
-      {isMobileSheetOpen && <div className="account-navigation-overlay" onClick={() => setIsMobileSheetOpen(false)}><div ref={navigationDialog} className="account-navigation-sheet" role="dialog" aria-modal="true" aria-label="Mi cuenta y navegación" onClick={event => event.stopPropagation()}><header><div><strong>{identity.displayName}</strong><p>{ROLE_LABELS[currentRole]}</p></div><button type="button" aria-label="Cerrar menú" onClick={() => setIsMobileSheetOpen(false)}>X</button></header><nav>{([ ["MAPA_PROCESOS", "Mapa de procesos"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["BATCH_MASIVO_SURA", "Lotes"], ["LUDICA_ESTUDIO_PEDAGOGICO", currentRole === "tecnica_higiene" ? "Agenda · Línea B" : "Agenda y lúdica"], ["TECNICA_CONSULTORIA_SST", "Consultoría técnica"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones y PILA"], ["LOGISTICA_TRANSPORTE", "Logística"], ["FACILITADOR_PORTAL", "Portal del facilitador"], ["DIRECCION_GOBERNANZA_RAG", "Gobernanza"], ["USUARIOS_ACCESOS", "Usuarios y accesos"], ["TUTORIAL", "Tutorial"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).map(([module, label]) => <button type="button" key={module} aria-current={activeModule === module ? "page" : undefined} onClick={() => { setActiveModule(module); setIsMobileSheetOpen(false); }}>{label}</button>)}</nav><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowCloudModal(true); window.scrollTo(0, 0); }}>Sincronización</button><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowAuthModal(true); }}>Mi cuenta</button><button className="action-btn-outline" type="button" onClick={onSignOut}>Cerrar sesión</button></div></div>}
+      {isMobileSheetOpen && <div className="account-navigation-overlay" onClick={() => setIsMobileSheetOpen(false)}><div ref={navigationDialog} className="account-navigation-sheet" role="dialog" aria-modal="true" aria-label="Mi cuenta y navegación" onClick={event => event.stopPropagation()}><header><div><strong>{identity.displayName}</strong><p>{ROLE_LABELS[currentRole]}</p></div><button type="button" aria-label="Cerrar menú" onClick={() => setIsMobileSheetOpen(false)}>X</button></header><nav>{([ ["MAPA_PROCESOS", "Mapa de procesos"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["BATCH_MASIVO_SURA", "Lotes"], ["LUDICA_ESTUDIO_PEDAGOGICO", currentRole === "tecnica_higiene" ? "Agenda · Línea B" : "Agenda y lúdica"], ["TECNICA_CONSULTORIA_SST", "Consultoría técnica"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones y PILA"], ["LOGISTICA_TRANSPORTE", "Logística"], ["FACILITADOR_PORTAL", "Portal del facilitador"], ["DIRECCION_GOBERNANZA_RAG", "Gobernanza"], ["USUARIOS_ACCESOS", "Usuarios y accesos"], ["TUTORIAL", "Tutorial"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).map(([module, label]) => <button type="button" key={module} aria-current={activeModule === module ? "page" : undefined} onClick={() => { setActiveModule(module); setIsMobileSheetOpen(false); }}>{label}</button>)}
+        <button type="button" onClick={() => { setIsMobileSheetOpen(false); openSuggestions(n => n + 1); }}>Sugerencias</button>
+        <button type="button" onClick={() => { setIsMobileSheetOpen(false); setCenter("assistant"); }}>Asistente</button>
+      </nav><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowCloudModal(true); window.scrollTo(0, 0); }}>Sincronización</button><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowAuthModal(true); }}>Mi cuenta</button><button className="action-btn-outline" type="button" onClick={onSignOut}>Cerrar sesión</button></div></div>}
+      <SuggestionChat key={identity.id} openRequest={suggestionRequest} area={activeModule} hidden={!!center || isMobileSheetOpen || showAuthModal || showQuickSearch || showCloudModal}/>
       {!center && !isMobileSheetOpen && !showAuthModal && !showQuickSearch && !showCloudModal && (
         <button className="siggy-chat-launcher" type="button" title="Asistente personal"
           aria-label="Abrir asistente personal" aria-haspopup="dialog" onClick={()=>setCenter("assistant")}>

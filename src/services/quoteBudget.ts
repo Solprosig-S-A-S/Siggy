@@ -52,6 +52,7 @@ export type BudgetExperience = z.infer<typeof experienceSchema>;
 export const budgetSchema = z.object({
   experience: experienceSchema.optional(),
   clientAmount: money.nullable(),
+  coverage: z.object({ provider:z.string().trim().min(1).max(80), transport:money.nullable(), lodging:money.nullable() }).optional(),
   personnelHourlyRate: money.min(1).nullable().optional(),
   rows: z.array(rowSchema).max(100),
   requestedRows: requestedRowsSchema.optional(),
@@ -137,6 +138,20 @@ export function invalidateMovedTransport(plan: QuoteBudget | null, destination: 
     ...row, description: "Transporte pendiente por cambio de destino", category: "", unitCost: null,
     estimate: true, transportDestination: key || undefined, transportProvisional: key ? undefined : true,
   } : row) };
+}
+
+export const isLodging = (row: BudgetRow) => row.kind === "otro" && /^(hospedaje|alojamiento)$/i.test(row.category.trim());
+export function travelEstimate(plan: QuoteBudget | null, provider: string) {
+  const coverage = provider && plan?.coverage?.provider === provider.trim() ? plan.coverage : undefined;
+  const expenses = (plan?.rows ?? []).filter(row => row.kind === "transporte" || isLodging(row));
+  const cost = (lodging: boolean) => expenses.filter(row=>isLodging(row)===lodging)
+    .reduce((sum,row)=>sum+(row.quantity ?? 0)*(row.unitCost ?? 0),0);
+  const transport=cost(false), lodging=cost(true);
+  const coveredTransport=coverage?.transport ?? 0, coveredLodging=coverage?.lodging ?? 0;
+  return { transport, lodging, coverage, hasLodging: expenses.some(isLodging),
+    incomplete:expenses.some(row=>row.unitCost===null||row.quantity===null),
+    excess:coveredTransport>transport || coveredLodging>lodging,
+    projectedRecovery: Math.min(transport,coveredTransport)+Math.min(lodging,coveredLodging) };
 }
 
 export function newBudgetRow(kind: BudgetRow["kind"] = "material"): BudgetRow {
@@ -229,8 +244,10 @@ export function budgetHistory(quotes: CotizacionGuardadaRecord[], scope: {
       return /@|https?:|\d{5,}/i.test(value) || (company && normalized.includes(company)) ? "" : value.trim();
     };
     const rows = plan.rows.slice(0, 16).flatMap(({ kind, description, category, quantity, unitCost }) => {
+      // Routes can identify the customer or a facilitator's home. Travel is quoted separately.
+      if(kind==="transporte")return [];
       const resource = kind === "personal" ? "Personal" : safeText(description);
-      return resource ? [{ kind, description: resource, category: safeText(category), quantity, unitCost }] : [];
+      return resource ? [{ kind, description: resource, category: kind==="personal"?"Personal":safeText(category), quantity, unitCost }] : [];
     });
     if (!rows.length) return [];
     return [{ relevance, distance: Math.abs(quote.aforo - scope.participants), date: quote.creado_en,

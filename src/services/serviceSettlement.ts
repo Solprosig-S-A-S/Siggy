@@ -8,7 +8,7 @@ export type Movement={
   revision:number;entry:number;kind:"invoice"|"expense";reference:string;day:string;detail:string;
   amount:number;net:number;paid:number;cancelled:boolean;
 };
-export type SettlementSource={quote_id:string;movements:Movement[];visits:string[];visit_pending:boolean};
+export type SettlementSource={comparison?:import("./operationalLinks").Comparison;quote_id:string;movements:Movement[];visits:string[];visit_pending:boolean};
 export type Change={action:"invoice"|"expense"|"payment"|"cancel"; reference:string;day:string;amount?:number;net?:number;entry?:number};
 export type LinkedBill={bill:CuentaCobroFacilitador;services:(string|undefined)[]};
 type Inputs={
@@ -180,6 +180,7 @@ export function settleService({quote,source,partial,visits,projects,controls,bil
   const costs=netExpenses+earned+fieldFees+travel+other;
   const profit=blockers.size?null:unit(netSales-costs);
   return {
+    comparison:source.comparison,
     revision:source.movements.reduce((n,v)=>Math.max(n,v.revision),0),
     history:source.movements,active,documents,blockers:[...blockers],profit,
     margin:profit==null?null:Math.round((netSales-costs)/netSales*10000)/100,

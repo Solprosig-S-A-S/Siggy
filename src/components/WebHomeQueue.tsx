@@ -5,7 +5,7 @@ import type { TechnicalNotification } from "../services/technicalWorkflowService
 import type { ActiveModule } from "../lib/moduleNavigation";
 import type { FacilitadorConPila, OrdenLogisticaRecord } from "../types/enterprise";
 
-type HomeSection = "PILA_OCR" | "CUENTAS_COBRO" | "TECHNICAL_PROJECTS";
+type HomeSection = "PILA_OCR" | "CUENTAS_COBRO";
 export type HomeSectionRequest = { section: HomeSection; eventId?: string; billId?: string };
 interface Props {
   role: AppRole;
@@ -21,7 +21,7 @@ type Counts = { scheduling?: number; billing?: number; firstBillId?: string; tec
 export function WebHomeQueue({ role, identityId, facilitatorId, facilitators, orders, enterpriseLoaded, onOpen }: Props) {
   const external = role === "facilitador_externo";
   const operations = canAccessModule(role, "OPERACIONES_PILA_AUDITORIA");
-  const technical = canAccessModule(role, "TECNICA_CONSULTORIA_SST") || external;
+  const technical = canAccessModule(role, "TECNICA_CONSULTORIA_SST");
   const [remote, setRemote] = useState<{ counts: Counts; failure: boolean } | null>(null);
   const [revision, setRevision] = useState(0);
 
@@ -64,7 +64,7 @@ export function WebHomeQueue({ role, identityId, facilitatorId, facilitators, or
       module: external ? "FACILITADOR_PORTAL" : "OPERACIONES_PILA_AUDITORIA", section: "CUENTAS_COBRO", billId: remote?.counts.firstBillId });
   }
   if (technical) cards.push({ label: "Avisos de entregables por leer", count: remote?.counts.technical,
-    module: external ? "FACILITADOR_PORTAL" : "TECNICA_CONSULTORIA_SST", section: "TECHNICAL_PROJECTS", notification: remote?.counts.firstTechnical });
+    module: "TECNICA_CONSULTORIA_SST", notification: remote?.counts.firstTechnical });
   if (canAccessModule(role, "LOGISTICA_TRANSPORTE")) cards.push({
     label: "Despachos por completar", count: enterpriseLoaded ? orders.filter(order => order.estado_logistica !== "ENTREGADO_EN_PLANTA").length : undefined,
     module: "LOGISTICA_TRANSPORTE",

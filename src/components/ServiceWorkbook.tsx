@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { emptyTechnicalItem, TECHNICAL_LABELS, type TechnicalFormKind, type TechnicalSection } from "./technical/forms/formModel";
 import { canReviewTechnicalItem } from "../../supabase/functions/_shared/technicalReviewRouting";
 import { captureAccountGuard } from "../lib/accountStorage";
+import {TeamSplit} from "./TeamSplit";
 import { technicalSimulation } from "../lib/technicalSimulationMode";
 import {
   canManageTechnical,
@@ -603,7 +604,7 @@ function IncomingServices({
   }, []);
   return (
     <details ref={intake} className="sheet-block" open={initialEntry ? true : undefined}>
-      <summary>Recibir pase de Línea A</summary>
+      <summary>Recibir cotización de Técnica</summary>
       <form
         className="sheet-tools"
         onSubmit={(e) => {
@@ -798,7 +799,7 @@ function useSheetTour(prefix: string, finance: boolean, closed: boolean) {
       section: "overview",
       title: "Identifica quién paga y quién recibe",
       text:
-        "Abre el directorio y revisa la empresa usuaria, el pagador y sus contactos. En un servicio directo pueden coincidir. Compara el alcance y los insumos con el pase de Línea A." +
+        "Abre el directorio y revisa la empresa usuaria, el pagador y sus contactos. En un servicio directo pueden coincidir. Compara el alcance y los insumos con la cotización aceptada." +
         (finance ? " En Documentos de cada empresa puedes adjuntar sus soportes." : ""),
     },
     {
@@ -1613,6 +1614,32 @@ function Planning({ clientSheet, projectActions, zoomControls, viewOptions, ...p
               </span>
             </div>
             {tour.hint("activities")}
+            {!technicalSimulation&&canManageTechnical(actor)&&data.state!=="closed"&&rows.length>0&&<details className="op-links">
+              <summary>Repartir horas por actividad y consultor</summary>
+              <p>Se descuentan las horas asignadas y reconocidas. Elige las personas y las tarifas para la orden correspondiente. Programa las visitas al terminar.</p>
+              {rows.map(a=>{
+              if(a.status!=="planned"||data.activities.some(child=>child.parentId===a.id))return null;
+              const linked=data.orders.find(o=>o.id===a.orderId);
+              if(a.orderId&&linked?.status!=="active")return null;
+              const balance=a.plannedHours-allocation.filter(r=>r.activity.id===a.id).reduce((sum,r)=>sum+r.hours,0);
+              const minutes=Math.floor((balance+.00009)*60);
+              if(minutes<1)return null;
+              const limits=[linked?.paymentCeiling,period?.approved?period.hourlyCeiling:null].filter((n):n is number=>n!=null);
+              const persons=props.team.filter(p=>p.role==="consultant"&&p.active);
+              return <div key={a.id}>
+                <strong>{a.title} · {linked?.reference||"Proyecto"} · {a.month}</strong>
+                <TeamSplit key={a.id+"-"+minutes} technical minutes={minutes} task={a.title} budget={usable}
+                  ceiling={limits.length?Math.min(...limits):null} busy={locked}
+                  people={persons.map(p=>({id:p.id,name:p.name,rate:p.hourlyRate}))}
+                  apply={shares=>save({type:"planning_batch",steps:shares.map(s=>{
+                    const person=persons.find(p=>p.id===s.id)!;
+                    return {type:"assignment" as const,item:{id:crypto.randomUUID(),activityId:a.id,facilitatorId:s.id,
+                      personName:person.name,userId:person.userId||null,hours:s.minutes/60,hourlyPay:s.rate,
+                      start:"",end:"",location:null,notes:s.task,status:"planned" as const,reason:"",
+                      requiredDocumentType:"visit_record" as const,documentDueDate:a.dueDate||""}};
+                  })})}/>
+              </div>;
+            })}</details>}
             <div
               className="sheet-scroll sheet-wide-rows sheet-schedule"
               tabIndex={0}
@@ -2117,7 +2144,7 @@ function Budget({
           </button>
           {missingExpenses.length > 0 && <button type="button"
             onClick={() => setLines([...lines, ...missingExpenses])}>
-            Traer gastos pendientes de Línea A ({missingExpenses.length})
+            Traer gastos pendientes de la cotización ({missingExpenses.length})
           </button>}
           {suggested.length > 0 && !dirty && <small>Gastos de la cotización. Revisa las cantidades antes de guardar.</small>}
         </div>
@@ -2645,7 +2672,7 @@ function NewActivities({
                         {a.title} · {a.plannedHours} h
                       </option>
                     ))}
-                    {quoteLine && <optgroup label="Cotización de Línea A">{option(quoteLine)}</optgroup>}
+                    {quoteLine && <optgroup label="Cotización de origen">{option(quoteLine)}</optgroup>}
                     {diagnosticActions.length > 0 && (
                       <optgroup label="Acciones del diagnóstico">
                         {diagnosticActions.map(option)}

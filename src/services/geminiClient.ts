@@ -13,21 +13,41 @@ export async function requestGemini(input: { operation?: "generate" | "embed" | 
   const slow = setTimeout(() => onProgress?.("Google todavía no ha devuelto el contenido. Esperando la respuesta; tu documento actual se conserva…"), 15000);
   try {
     onProgress?.("Solicitud enviada al servidor de Gemini. Esperando la respuesta de Google…");
-    let response: Response;
+    const started = Date.now();
+    let endpoint: string;
+    let headers: Record<string,string>;
     const assistant=input.operation==="assistant-search" || input.operation==="assistant-status";
     if (!assistant && (import.meta.env?.DEV || import.meta.env?.MODE === "review")) {
       const { data } = await getSupabaseClient()?.auth.getSession() || { data: null };
       if (!data?.session?.access_token) throw new Error("Inicia sesión antes de utilizar Gemini.");
-      response = await fetch("/api/gemini", { method: "POST", headers: { "Content-Type": "application/json", "x-siggy-session": data.session.access_token }, body: JSON.stringify(input), signal: controller.signal });
+      endpoint = "/api/gemini";
+      headers = { "Content-Type": "application/json", "x-siggy-session": data.session.access_token };
     } else {
       const client = getSupabaseClient();
       if (!client) throw new GeminiRequestError("Configura la conexión con Supabase para utilizar Gemini en esta versión.", "connection");
       const { data } = await client.auth.getSession();
       if (!data?.session?.access_token) throw new Error("La IA del servidor requiere una sesión válida de Supabase.");
       const config = getRuntimeConfig();
-      response = await fetch(`${config.supabaseUrl.replace(/\/$/, "")}/functions/v1/gemini-gateway`, { method: "POST", headers: { "Content-Type": "application/json", apikey: config.supabaseAnonKey, Authorization: `Bearer ${data.session.access_token}` }, body: JSON.stringify(input), signal: controller.signal });
+      endpoint = `${config.supabaseUrl.replace(/\/$/, "")}/functions/v1/gemini-gateway`;
+      headers = { "Content-Type": "application/json", apikey: config.supabaseAnonKey, Authorization: `Bearer ${data.session.access_token}` };
     }
-    const data = await response.json().catch(() => null);
+    const body = JSON.stringify(input);
+    const send = () => fetch(endpoint, { method: "POST", headers, body, signal: controller.signal });
+    let response = await send();
+    let data = await response.json().catch(() => null);
+    // Only retry text generation. Keep the original deadline and never replay a metered chat.
+    if ((input.operation ?? "generate") === "generate" && input.parts?.length &&
+        input.parts.every(part => part.text && !part.inlineData) &&
+        [502,503,504].includes(response.status) && !data?.code) {
+      const after = response.headers?.get("retry-after");
+      const wait = after ? (/^\d+$/.test(after) ? Number(after)*1000 : Date.parse(after)-Date.now()) : 1200;
+      if (Number.isFinite(wait) && wait <= 5000 && Date.now()-started+Math.max(1200,wait) < 75000) {
+        onProgress?.("La IA está ocupada. Reintentando una vez sin cambiar tu propuesta…");
+        await new Promise(resolve => setTimeout(resolve, Math.max(1200,wait)));
+        response = await send();
+        data = await response.json().catch(() => null);
+      }
+    }
     if (!response.ok) {
       const reason = response.status === 429 ? "quota"
         : data?.code === "incomplete_response" ? "incomplete"

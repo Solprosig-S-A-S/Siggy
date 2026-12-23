@@ -13,7 +13,12 @@ type Member = {
   allowed:number; spent:number|null; incident?:string; inventory?:string;
   feedback?:Partial<Record<"worked"|"improve"|"resources"|"minutes",string>>;
 };
+import {divideVisits,type VisitSlot} from "../services/operationalLinks";
 type Budget={
+  event?:string;visits?:VisitSlot[];
+  proposed?:Array<{worker:string;kind:"personal"|"transporte";task:string;quantity:number;cost:number}>;
+  plan_revision?:number;
+  has_travel?:boolean;
   quote:string;fees:number;travel:number;minutes:number|null;
   other_fee_minutes:number;other_travel:number;other_minutes:number;
   current_fee_minutes:number;current_travel:number;current_minutes:number;
@@ -86,6 +91,7 @@ interface FieldProps {
 }
 
 type Suggestion = {
+  instructions?:string;
   minutes?: number;
   hourly_rate?: number;
   travel_estimate?: number;
@@ -99,7 +105,7 @@ function suggestPlan(visit: Visit, plan: QuoteBudget | null, facilitadores: Fiel
   const rows = plan?.reviewed ? plan.rows : [];
   const staff = rows.filter(row => row.kind === "personal");
   const travel = rows.filter(row => row.kind === "transporte");
-  const singleVisit = limit && limit.other_minutes === 0 && limit.other_fee_minutes === 0 && limit.other_travel === 0;
+  const singleVisit = limit && (!limit.visits||!limit.visits.some(s=>s.id!==limit.event)) && limit.other_minutes === 0 && limit.other_fee_minutes === 0 && limit.other_travel === 0;
   const match = singleVisit && staff.length && staff.every(row => row.staff?.minutes && row.staff.hourlyRate && row.quantity && !row.estimate)
     && staff.reduce((n, row) => n + row.quantity!, 0) === visit.team.length
     && staff.reduce((n, row) => n + row.quantity! * row.staff!.minutes!, 0) === limit.minutes
@@ -112,18 +118,38 @@ function suggestPlan(visit: Visit, plan: QuoteBudget | null, facilitadores: Fiel
     const values: Suggestion = { sources: [] };
     const profiles = facilitadores?.filter(f => f.user_id === member.worker);
     const personal = profiles?.length === 1 ? profiles[0].tarifa_hora : null;
-    const time = minutes ?? (member.primary && !limit?.minutes ? duration : null);
+    const selected = limit&&(singleVisit||limit.visits?.length) ? limit.proposed?.filter(r=>r.worker===member.worker)??[] : [];
+    const assigned=selected.filter(r=>r.kind==="personal");
+    const trips=selected.filter(r=>r.kind==="transporte");
+    if(limit?.plan_revision&&!assigned.length)values.sources.push("esta persona no tiene tarea asignada en el plan de Lúdica");
+    if(assigned.length&&!member.instructions){
+      const tasks=assigned.map(r=>r.task.trim()).filter(Boolean).join("\n");
+      if(tasks.length>=3&&tasks.length<=6000){values.instructions=tasks;values.sources.push("tarea de Lúdica");}
+    }
+    const plannedMinutes=assigned.length?assigned.reduce((n,r)=>n+Math.round(r.quantity*60),0):null;
+    const plannedTravel=trips.length?trips.reduce((n,r)=>n+r.cost*r.quantity,0):null;
+    const spread=limit?.visits?.length&&limit.event?divideVisits(limit.visits,member.worker,limit.event,plannedMinutes,plannedTravel):null;
+    if(spread&&assigned.length){
+      values.sources.push(...spread.warnings);
+      if(!singleVisit)values.sources.push("saldo repartido entre "+spread.open+" visitas · "+spread.spent+" min ya publicados");
+    }
+    const time=assigned.length?(spread?spread.minutes:plannedMinutes):minutes??(member.primary&&!limit?.minutes?duration:null);
     if (member.minutes == null && time && Number.isInteger(time) && time > 0 && time <= Math.min(1440, duration)) {
       values.minutes = time;
-      values.sources.push(minutes ? "minutos de la cotización" : "duración de la visita");
+      values.sources.push(assigned.length ? "tiempo de Lúdica" : minutes ? "minutos de la cotización" : "duración de la visita");
     }
-    const hourly = personal && personal > 0 ? personal : rate;
+    const hourly = assigned.length ? (assigned.every(r=>r.cost===assigned[0].cost)?assigned[0].cost:null)
+      : personal && personal > 0 ? personal : rate;
+    if(assigned.length&&!hourly)values.sources.push("revisa la tarifa individual");
     if (member.hourly_rate == null && hourly && Number.isSafeInteger(hourly) && hourly > 0 && hourly <= 1e9) {
       values.hourly_rate = hourly;
-      values.sources.push(personal && personal > 0 ? "tarifa de la ficha" : "tarifa de la cotización");
+      values.sources.push(assigned.length ? "tarifa de Lúdica" : personal && personal > 0 ? "tarifa de la ficha" : "tarifa de la cotización");
     }
-    if (member.travel_estimate == null && limit && (limit.travel === 0 ||
-      (singleVisit && visit.team.length === 1 && travel.length === 1 && !travel[0].estimate &&
+    const allocated=(spread?spread.travel:plannedTravel)??-1;
+    if(member.travel_estimate==null&&trips.length&&Number.isSafeInteger(allocated)&&allocated>=0&&allocated<=1e9){
+      values.travel_estimate=allocated;values.sources.push("transporte asignado en Lúdica");
+    }else if (member.travel_estimate == null && limit && !trips.length && ((!limit.has_travel && limit.travel === 0) ||
+      (singleVisit && !limit.plan_revision && visit.team.length === 1 && travel.length === 1 && !travel[0].estimate &&
        travel[0].quantity === 1 && travel[0].unitCost === limit.travel && limit.travel > 0 && limit.travel <= 1e9))) {
       values.travel_estimate = limit.travel;
       values.sources.push("transporte de la cotización");
@@ -213,7 +239,7 @@ export function FieldCoordination({events,focusDate,facilitadores,getFieldBudget
           const hourly_rate = member.hourly_rate ?? draft.hourly_rate;
           const travel_estimate = member.travel_estimate ?? draft.travel_estimate;
           if (minutes && hourly_rate && travel_estimate != null) {
-            proposed[member.worker] = { minutes, hourly_rate, travel_estimate, instructions: member.instructions ?? "" };
+            proposed[member.worker] = { minutes, hourly_rate, travel_estimate, instructions: member.instructions ?? draft.instructions ?? "" };
           }
         }
         suggest(defaults);
@@ -243,6 +269,7 @@ export function FieldCoordination({events,focusDate,facilitadores,getFieldBudget
     {id && !current && <p role="alert">Esta visita ya no está en la agenda disponible.</p>}
     {visit && current && <>
       <p>{bogotaTime(visit.start_time)} – {bogotaTime(visit.end_time)} · {visit.address}</p>
+      {visit.budget?.visits?.some(s=>s.id!==visit.budget?.event)&&<p>Se distribuyen los minutos pendientes según la duración de cada visita y el transporte individual por partes iguales. Revisa los importes antes de publicar.</p>}
       {visit.history && visit.history.count>0 && <aside className="field-summary">
         <b>{visit.history.count} evaluaciones previas con el mismo título y categoría</b>
         {visit.history.minutes!=null && <span>Tiempo medio informado · {visit.history.minutes} min</span>}
@@ -267,7 +294,7 @@ export function FieldCoordination({events,focusDate,facilitadores,getFieldBudget
             <strong>{status(p)}</strong>
             <label>Tarea e indicaciones
               <textarea name="instructions" className="input-clean" required minLength={3} maxLength={6000} rows={5}
-                defaultValue={p.instructions??""} disabled={busy}/>
+                defaultValue={p.instructions??suggestions[p.worker]?.instructions??""} disabled={busy}/>
             </label>
             {(visit.guide||visit.description) && <button type="button" className="action-btn-outline" disabled={busy}
               onClick={e=>{

@@ -22,7 +22,7 @@ export function budgetGenerationKey(plan: QuoteBudget, input: DualDocumentCompil
     if (row.staff) return [...fields, row.staff.minutes, row.staff.hourlyRate];
     return row.transportOrigin ? [...fields, transportDestinationKey(row.transportOrigin)] : fields;
   });
-  const fields = [rows,
+  const fields = [rows, ...(plan.coverage ? [plan.coverage] : []),
     input.canal, input.empresaNombre, input.empresaNit, topic, line, input.aforo, input.duracionHoras, input.espacio, input.municipioDestino,
     input.activityLocation?.latitude, input.activityLocation?.longitude];
   return JSON.stringify(plan.experience ? [...fields, plan.experience] : fields);
@@ -33,11 +33,16 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 export function composeManualTechnicalQuote(stored: CotizacionGuardadaRecord | undefined, draft: StructuredProposalDraft, context: QuotationSnapshotContext): CotizacionGuardadaRecord {
+  if (context.line !== "TECNICA_HIGIENE") throw new Error("Selecciona una propuesta técnica.");
+  return composeBudgetedDraft(stored,draft,context);
+}
+
+export function composeBudgetedDraft(stored: CotizacionGuardadaRecord | undefined, draft: StructuredProposalDraft, context: QuotationSnapshotContext): CotizacionGuardadaRecord {
   const { input, role, line, topic } = context;
   const budget = repriceBudgetStaff(invalidateMovedTransport(context.budget ?? null, input.activityLocation ?? null), input.duracionHoras);
-  if (line !== "TECNICA_HIGIENE" || !canSeeEconomics(role, line) || !budget?.reviewed || !budgetCosts(budget, input.canal).valid)
-    throw new Error("Confirma el presupuesto de la propuesta técnica antes de guardarla.");
-  if (stored && stored.estado !== "BORRADOR_IA") throw new Error("Solo se pueden editar cotizaciones en borrador.");
+  if (!canSeeEconomics(role, line) || !budget?.reviewed || !budgetCosts(budget, input.canal).valid)
+    throw new Error("Confirma el presupuesto antes de vincularlo al documento.");
+  if (stored && (stored.estado !== "BORRADOR_IA" || stored.linea_operativa !== line)) throw new Error("Abre un borrador editable de la misma línea.");
   if (!input.empresaNombre.trim() || !input.empresaNit.trim() || !topic.trim())
     throw new Error("Completa empresa, NIT y temática para identificar la cotización.");
   if (!draft.title.trim() || !draft.objective.trim() || !draft.methodology.trim() || !draft.phases.length)

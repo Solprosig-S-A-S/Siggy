@@ -63,16 +63,26 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
   const [formArl, setFormArl] = useState<string>("");
   const [formPlanilla, setFormPlanilla] = useState<string>("");
 
-  const handleCrearFacilitador = (e: React.FormEvent) => {
+  const [creating, setCreating] = useState(false);
+  const [registrationError, setRegistrationError] = useState("");
+  const [base, setBase] = useState("");
+  const [line, setLine] = useState<FacilitadorConPila["linea_operativa"]>("MIXTA");
+  const handleCrearFacilitador = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formNombre.trim() || !formDoc.trim() || !formEspecialidad.trim()) return;
+    if (creating || !onSaveFacilitador) return;
+    setRegistrationError("");
+    if (!formNombre.trim() || !formDoc.trim() || !formEspecialidad.trim() || !base.trim()) {
+      setRegistrationError("Completa el nombre, documento, especialidad y municipio.");
+      return;
+    }
     const nuevo: FacilitadorConPila = {
       id: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : "fac-" + Date.now().toString(36),
       nombre_completo: formNombre.trim(),
       documento_identidad: formDoc.trim(),
-      linea_operativa: "MIXTA",
+      linea_operativa: line,
+      municipio_base: base.trim(),
       especialidad: formEspecialidad.trim(),
-      licencia_sst_numero: formLicencia.trim() || "En verificación",
+      licencia_sst_numero: formLicencia.trim(),
       telefono: formTelefono.trim(),
       email: formEmail.trim(),
       tarifa_hora: Number(formTarifa) || 0,
@@ -84,7 +94,15 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
       verificado_por_operaciones: false,
       bloqueado_para_servicio: true,
     };
-    void Promise.resolve(onSaveFacilitador?.(nuevo)).catch(() => {});
+    setCreating(true);
+    try {
+      await onSaveFacilitador(nuevo);
+    } catch (error) {
+      setRegistrationError(error instanceof Error ? error.message : "No se pudo crear la ficha.");
+      return;
+    } finally { setCreating(false); }
+    setFormEps(""); setFormArl(""); setFormTarifa(""); setBase(""); setLine("MIXTA");
+    setActiveSubTab("PILA_OCR");
     setShowRegisterModal(false);
     setFormNombre("");
     setFormDoc("");
@@ -294,6 +312,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
     <main className="module-container">
       {/* SELECTOR DE SUB-PESTAÑAS DE OPERACIONES */}
       <nav className="module-subnav" aria-label="Secciones de Operaciones y Auditoría">
+        {onSaveFacilitador && <button type="button" className="action-btn-primary" onClick={() => setShowRegisterModal(true)}>+ Facilitador</button>}
         <button
           type="button"
           className="module-subnav-btn" aria-pressed={activeSubTab === "CUENTAS_COBRO"}
@@ -926,7 +945,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
 
       {/* MODAL REGISTRAR FACILITADOR */}
       {showRegisterModal && (
-        <div className="modal-backdrop-clean" onClick={() => setShowRegisterModal(false)}>
+        <div className="modal-backdrop-clean" onClick={() => !creating && setShowRegisterModal(false)}>
           <div
             className="modal-surface-clean"
             style={{ maxWidth: 560 }}
@@ -935,9 +954,9 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
             <div className="panel-header">
               <div>
                 <span className="panel-step-badge">DIRECTORIO DE CONSULTORES SST</span>
-                <h3 style={{ margin: "4px 0 0 0" }}>Registrar Nuevo Facilitador SST</h3>
+                <h3 style={{ margin: "4px 0 0 0" }}>Nuevo facilitador</h3>
               </div>
-              <button type="button" className="action-btn-outline" onClick={() => setShowRegisterModal(false)}>Cerrar</button>
+              <button type="button" className="action-btn-outline" disabled={creating} onClick={() => setShowRegisterModal(false)}>Cerrar</button>
             </div>
             <form className="panel-body" onSubmit={handleCrearFacilitador} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <div className="grid-two-columns">
@@ -981,6 +1000,12 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
               </div>
 
               <div className="grid-two-columns">
+                <label>Municipio base *<input className="input-clean" required maxLength={100} value={base} onChange={e=>setBase(e.target.value)} /></label>
+                <label>Línea<select className="input-clean" value={line} onChange={e=>setLine(e.target.value as typeof line)}>
+                  <option value="MIXTA">Ambas</option><option value="LUDICA_VIVENCIAL">Lúdica</option><option value="TECNICA_HIGIENE">Técnica</option>
+                </select></label>
+              </div>
+              <div className="grid-two-columns">
                 <div className="field-group">
                   <label className="field-label">Licencia SST</label>
                   <input
@@ -992,8 +1017,8 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                   />
                 </div>
                 <div className="field-group">
-                  <label className="field-label">Tarifa / Hora (COP)</label>
-                  <input
+                  <label className="field-label">Tarifa por hora (COP) *</label>
+                  <input required min="0.01" step="0.01"
                     type="number"
                     className="input-clean"
                     value={formTarifa}
@@ -1005,8 +1030,8 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
 
               <div className="grid-two-columns">
                 <div className="field-group">
-                  <label className="field-label">Teléfono Móvil</label>
-                  <input
+                  <label className="field-label">Teléfono móvil *</label>
+                  <input required
                     type="tel"
                     className="input-clean"
                     value={formTelefono}
@@ -1015,8 +1040,8 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                   />
                 </div>
                 <div className="field-group">
-                  <label className="field-label">Correo Electrónico</label>
-                  <input
+                  <label className="field-label">Correo electrónico *</label>
+                  <input required
                     type="email"
                     className="input-clean"
                     value={formEmail}
@@ -1026,6 +1051,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                 </div>
               </div>
 
+              <details open={!!formPlanilla || !!formEps || !!formArl}><summary>Datos de seguridad social (opcional)</summary>
               <div className="grid-two-columns">
                 <div className="field-group">
                   <label className="field-label">EPS Afiliada</label>
@@ -1060,13 +1086,12 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                 />
               </div>
 
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
-                <button type="button" className="action-btn-outline" onClick={() => setShowRegisterModal(false)}>
-                  Cancelar
-                </button>
-                <button type="submit" className="action-btn-primary">
-                  Guardar y Habilitar Facilitador
-                </button>
+              </details>
+              <p>La ficha queda pendiente de verificación PILA. El acceso se invita desde Usuarios.</p>
+              {registrationError && <p role="alert">{registrationError}</p>}
+              <div style={{display:"flex",gap:8,justifyContent:"end"}}>
+                <button type="button" className="action-btn-outline" disabled={creating} onClick={() => setShowRegisterModal(false)}>Cancelar</button>
+                <button type="submit" className="action-btn-primary" disabled={creating}>{creating ? "Guardando…" : "Crear facilitador"}</button>
               </div>
             </form>
           </div>

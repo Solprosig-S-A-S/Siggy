@@ -9,7 +9,7 @@ const steps: Array<{ title: string; text: string; action?: { label: string; area
   },
   {
     title: "Crear o recibir el proyecto",
-    text: "En Planeación por cliente recibe el pase de Línea A o crea un servicio directo. Confirma la empresa cliente y la usuaria. Selecciona la empresa y el servicio para trabajar en la misma hoja.",
+    text: "En Planeación por cliente recibe la cotización destinada a Técnica o crea un servicio directo. Confirma la empresa cliente y la usuaria. Selecciona la empresa y el servicio para trabajar en la misma hoja.",
     action: { label: "Abrir Operación y proyectos", area: "operation" },
   },
   {

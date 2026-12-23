@@ -396,13 +396,17 @@ export const LudicaCalendar: React.FC<Props> = ({
             source: "map" as const,
           }
         : null);
+    const planned = !event && Array.isArray(order?.plannedPeople) ? [...new Set(order.plannedPeople)] : [];
+    const available = planned.flatMap(id=>facilitadores.filter(p=>p.id===id && p.activo!==false && p.linea_operativa!=="TECNICA_HIGIENE" &&
+      p.user_id && p.verificado_por_operaciones && !p.bloqueado_para_servicio));
+    if (planned.length>available.length) setNotice("Hay personas del plan sin cuenta vinculada o sin habilitación. Revisa el equipo antes de confirmar.");
     const initialFacilitatorId =
       event?.facilitador_id ??
       facilitadores.find(
         (person) =>
           person.user_id && person.user_id === event?.assigned_worker_id,
       )?.id ??
-      order?.facilitatorId ??
+      available[0]?.id ?? order?.facilitatorId ??
       "";
     const initialFacilitator = facilitadores.find(
       (person) => person.id === initialFacilitatorId,
@@ -422,7 +426,7 @@ export const LudicaCalendar: React.FC<Props> = ({
       company: event?.company_name_snapshot ?? order?.company ?? "",
       address: event?.location_address ?? order?.address ?? "",
       facilitatorId: initialFacilitatorId,
-      team: event?.co_workers ?? [],
+      team: event?.co_workers ?? available.slice(1).map(p=>p.user_id!),
       date: event ? bogotaDate(new Date(event.start_time)) : date,
       start: event ? bogotaTime(event.start_time) : startTime,
       end: event ? bogotaTime(event.end_time) : end,
@@ -458,6 +462,9 @@ export const LudicaCalendar: React.FC<Props> = ({
       );
       if (form.facilitatorId && !facilitator)
         throw new Error("Selecciona un facilitador registrado.");
+      if(form.status!=="cancelled"&&(form.backlogId||form.category==="ludica_arl"||form.category==="pausa_activa")&&
+        (facilitator?.linea_operativa==="TECNICA_HIGIENE"||form.team?.some(id=>facilitadores.some(f=>f.user_id===id&&f.linea_operativa==="TECNICA_HIGIENE"))))
+        throw new Error("Elige personal activo de Lúdica o mixto.");
       if (form.id && !form.reason.trim())
         throw new Error("Indica el motivo de la modificación.");
       const existing = form.original;
@@ -1166,7 +1173,7 @@ export const LudicaCalendar: React.FC<Props> = ({
                   <option value="">
                     Sin asignar · pendiente de coordinación
                   </option>
-                  {facilitadores.map((person) => (
+                  {facilitadores.filter(p=>(!form.backlogId&&form.category!=="ludica_arl"&&form.category!=="pausa_activa")||p.linea_operativa!=="TECNICA_HIGIENE"||p.id===form.facilitatorId).map((person) => (
                     <option key={person.id} value={person.id}>
                       {person.nombre_completo}
                       {person.bloqueado_para_servicio ||
@@ -1181,7 +1188,7 @@ export const LudicaCalendar: React.FC<Props> = ({
                 <details>
                   <summary>Personal de apoyo ({form.team?.length ?? 0})</summary>
                   <p>Publica el plan de cada persona después de guardar. Al cambiar el equipo se revisan los planes y los topes de transporte.</p>
-                  {facilitadores.filter(f=>f.id!==form.facilitatorId && f.user_id).map(f=>{
+                  {facilitadores.filter(f=>f.id!==form.facilitatorId && f.user_id&&((!form.backlogId&&form.category!=="ludica_arl"&&form.category!=="pausa_activa")||f.linea_operativa!=="TECNICA_HIGIENE"||form.team?.includes(f.user_id))).map(f=>{
                     const id=f.user_id!;
                     const selected=form.team?.includes(id) ?? false;
                     return <label key={f.id} style={{display:"flex",alignItems:"center",gap:8}}>

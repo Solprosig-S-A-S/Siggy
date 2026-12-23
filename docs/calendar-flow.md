@@ -24,13 +24,13 @@ El flujo comparte los mismos registros:
 
 Sin conexión configurada, la persistencia es de este navegador. Los mensajes distinguen este estado de una escritura en Supabase; no se anuncia sincronización en vivo.
 
-Línea A registra el alcance, las cantidades, la duración y el aforo. Operaciones o Dirección completa y confirma el presupuesto comercial en el mismo consecutivo. Cuando se completa la aceptación, la solicitud de `Por agendar` abre la planificación mediante **Asignar desde Técnica**. El equipo técnico recibe el mismo consecutivo, detalla el recurso operativo, las inversiones y gastos, y elige quién ejecutará la visita, en qué fecha y en qué lugar. La asignación compartida crea el evento en el calendario.
+El cotizador define la línea del servicio. Operaciones o Dirección confirma el presupuesto comercial. Al completarse la aceptación, Lúdica recibe sus solicitudes en **Por agendar** y **Planificación y gastos**. Allí se reparten las horas y tareas, se guarda el plan y se abre la agenda. La solicitud propone primero al responsable habilitado y luego al equipo de apoyo con cuenta y PILA vigentes. La asignación se confirma en agenda.
 
-Línea A puede seguir sus cotizaciones aceptadas en **Por agendar** mientras Técnica prepara la visita. En una asignación compartida, **Ver en agenda** abre la tarjeta exacta del día. La tarjeta ofrece **Ver asignación técnica** a los perfiles con acceso al expediente. En Cuentas de cobro, cada partida técnica permite volver a la ejecución reconocida o a la asignación vinculada, según la referencia disponible en la cuenta.
+Técnica recibe las cotizaciones técnicas y mixtas en **Recibir cotización de Técnica**. La programación sigue vinculada a su proyecto. Se conservan los expedientes anteriores que ya tienen trabajo.
 
 La migración `20261210000004_accepted_quote_exact_duration.sql` conserva los minutos de la propuesta en las nuevas solicitudes automáticas y recupera esa duración en las solicitudes automáticas pendientes que todavía tienen el redondeo anterior. En **Técnica → Alcance y condiciones**, el presupuesto de origen muestra la cantidad de personas, sus honorarios previstos y, cuando constan en la propuesta, el tiempo por persona y la tarifa por hora.
 
-Una cotización aceptada puede tener varias visitas del mismo proyecto técnico. La primera visita compartida consume la solicitud pendiente. Las siguientes conservan el mismo consecutivo y tienen su propio identificador de asignación. Técnica puede reprogramarlas dentro de las reglas del proyecto, incluso cuando la cotización se originó en Línea A. La migración `20261209000004_quotation_technical_calendar_visits.sql` aplica estas reglas también a la agenda consumida por Flutter.
+Una cotización aceptada puede tener varias visitas del mismo proyecto técnico. La primera visita compartida consume la solicitud pendiente. Las siguientes conservan el mismo consecutivo y tienen su propio identificador de asignación. Técnica puede reprogramarlas dentro de las reglas del proyecto, incluidos los pases históricos que ya tenían expediente. La migración `20261209000004_quotation_technical_calendar_visits.sql` aplica estas reglas también a la agenda consumida por Flutter.
 
 La fecha de una visita técnica vinculada debe quedar dentro de la vigencia de su orden. Una visita con trabajo reconocido o incluida en un reporte semanal presentado conserva su horario. Para planear trabajo adicional se registra otra asignación. Al cancelar una visita, se conserva el horario que tenía registrado. La migración `20261204000004_guard_technical_calendar_moves.sql` aplica estas reglas también al mover la visita directamente desde la agenda.
 
@@ -52,3 +52,11 @@ Desplegar también la versión actual de `ingest-rag-dinamica` para mantener los
 `npm run test:proposal` comprueba la propuesta estructurada, las instrucciones de generación, la edición y el PDF.
 
 `npm run build` comprueba TypeScript y produce la versión de distribución.
+
+## Plan de Lúdica y plan de campo
+
+Cada plaza cotizada conserva sus minutos por persona. La solicitud pendiente propone los facilitadores del plan guardado. El horario se confirma en agenda. Operaciones recibe sugerencias por identidad para personas sin plan publicado cuando no hay consumos registrados de otras visitas. Las tareas compatibles se suman en minutos y una tarifa única se sugiere si cabe en el contrato de campo. El transporte sin responsable queda para revisión. La revisión de origen forma parte del control de publicación. Ver [recorrido y límites](flujo-cotizacion-piloto.md).
+
+## Reparto por visita de Lúdica
+
+El presupuesto de campo incorpora las visitas activas de la misma cotización. Se descuentan minutos y traslados publicados por persona. Los minutos disponibles se reparten según la duración de las visitas pendientes y el transporte asignado se divide en pesos enteros. Las visitas completadas no reciben nuevas sugerencias. Se valida la versión al publicar. Las asignaciones de proyectos técnicos se registran en el PDT.

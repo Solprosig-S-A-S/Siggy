@@ -2,6 +2,10 @@
 
 En el paso **Revisa tu propuesta**, la salida metodológica y la económica disponen de un editor por páginas. El diseño base utiliza papel blanco, cabecera discreta, márgenes uniformes, títulos en azul oscuro, texto legible y numeración. Los párrafos extensos continúan en páginas adicionales; las fases cortas del cronograma se mantienen agrupadas. El formato horizontal utiliza las dimensiones reales de la hoja, conservando tamaños de letra legibles.
 
+## Redactar antes de confirmar el presupuesto
+
+Pulsa **Generar borrador con Gemini** para preparar el documento y usa **Editar todo** o el editor visual para ajustarlo. Este borrador se conserva en el espacio de trabajo del navegador. La generación previa no confirma cifras ni emite una cotización. Tras confirmar el presupuesto, comprueba que el contenido corresponde a los recursos y pulsa **Vincular presupuesto y conservar documento** si aparece. Se conservan los textos editados y las imágenes sin volver a pedir la redacción. Los controles de aprobación, exportación y envío siguen vigentes.
+
 ## Herramientas de la propuesta por línea
 
 En el documento metodológico completo, Lúdica y Técnica disponen de diseño, importación, imágenes, revisión y exportación. En Técnica, **Creatividad con IA** organiza el alcance, los insumos, el procedimiento y las evidencias. La revisión compartida comprueba el perfil activo y la línea de la cotización en el servidor mediante la migración `20261222000002_proposal_review_lines.sql`.

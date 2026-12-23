@@ -86,7 +86,7 @@ export function ServiceLifecycleTracker({
     const refresh = () => {
       void loadSchedulingRequests().then(result => {
         if (active && !result.error) {
-          setAcceptedCodes(new Set(result.orders.filter(row => row.technicalPlanning).map(row => row.consecutivo_siggy)));
+          setAcceptedCodes(new Set(result.orders.filter(row => row.technicalPlanning || (row.quoteId && row.id === "backlog-" + row.consecutivo_siggy)).map(row => row.consecutivo_siggy)));
         }
       }).catch(() => {});
     };
@@ -149,7 +149,7 @@ export function ServiceLifecycleTracker({
         }));
 
         const completedCount = rawStages.filter((s) => s.done).length;
-        const isTechnical = quote.linea_operativa === "TECNICA_HIGIENE";
+        const isTechnical = quote.linea_operativa !== "LUDICA_VIVENCIAL";
 
         let nextActionLabel = "Abrir cotización";
         let nextModule: ActiveModule = "COTIZADOR_TRI_PANEL";
@@ -330,7 +330,7 @@ export function ServiceLifecycleTracker({
                     </button>
                     <strong>{quote.empresa_nombre}</strong>
                     <span className="service-lifecycle-line">
-                      {quote.linea_operativa === "TECNICA_HIGIENE" ? "Línea B · Técnica" : "Línea A · Lúdica"}
+                      {quote.linea_operativa === "MIXTA" ? "Mixta · Recibe Técnica" : quote.linea_operativa === "TECNICA_HIGIENE" ? "Línea B · Técnica" : "Línea A · Lúdica"}
                     </span>
                     {logisticsLabel && (
                       onOpenLogistics && canAccessModule(role, "LOGISTICA_TRANSPORTE") ? (

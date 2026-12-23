@@ -166,6 +166,9 @@ const uuid = () => crypto.randomUUID();
     const teamSql=fs.readFileSync("supabase/migrations/20261221000009_service_team_hours.sql","utf8");
     await db.exec(teamSql.slice(0,teamSql.indexOf("CREATE FUNCTION public.check_service_team_hours"))+"COMMIT;");
     await db.exec(fs.readFileSync("supabase/migrations/20261221000010_field_plan_budget.sql","utf8"));
+    await db.exec(`CREATE TABLE IF NOT EXISTS public.service_briefs(quote_id uuid,workspace_id uuid); ALTER TABLE public.cotizaciones ADD COLUMN IF NOT EXISTS subtotal_operativo numeric, ADD COLUMN IF NOT EXISTS subtotal_insumos numeric;
+      ALTER TABLE public.facilitadores ALTER COLUMN id SET DEFAULT gen_random_uuid(), ADD COLUMN IF NOT EXISTS documento_identidad text, ADD COLUMN IF NOT EXISTS especialidad text, ADD COLUMN IF NOT EXISTS municipio_base text, ADD COLUMN IF NOT EXISTS telefono text, ADD COLUMN IF NOT EXISTS email text, ADD COLUMN IF NOT EXISTS licencia_sst_numero text, ADD COLUMN IF NOT EXISTS eps_nombre text, ADD COLUMN IF NOT EXISTS arl_nombre text;`);
+
     await db.exec(`INSERT INTO public.cuentas_cobro_facilitadores(id,numero_consecutivo,facilitador_id,periodo_mes_anio,
       estado,total_liquidado,creado_en,soporte_cuenta_cobro_url,soporte_pila_url,archivos_adjuntos)
       VALUES ('daily','daily','demo','2025-01','PAGADA',350,now()-interval '100 days','ref','pila','["file"]'),
@@ -653,6 +656,82 @@ const uuid = () => crypto.randomUUID();
     assert.equal((await db.query("SELECT requires_financial_review FROM public.cotizaciones WHERE id=$1", [dual])).rows[0].requires_financial_review, false);
     await db.exec("ROLLBACK");
     const rpc = (name, values) => db.query("SELECT public." + name + "(" + values.map((_, i) => "$" + (i+1)).join(",") + ") AS result", values).then(result => result.rows[0].result);
+    const queueExactQuote = async code => {
+      await db.query(`INSERT INTO public.cotizaciones
+        (id,codigo_consecutivo,estado,linea_operativa,duracion_horas,costo_transporte,requires_financial_review,propuesta_tecnica_payload)
+        VALUES ($1,$2,'DESPACHADO','LUDICA_VIVENCIAL',1.5,0,false,$3::jsonb)`,
+      [uuid(), code, JSON.stringify({ flujo_presupuesto: true, empresa_usuaria: { duracion_total_horas: 91 / 60 } })]);
+      await rpc("record_quotation_acceptance", [code, "empresa", "Confirmada"]);
+    };
+    const requestedMinutes = async code => (await db.query(
+      "SELECT (payload->>'durationMinutes')::integer AS minutes FROM public.activity_scheduling_requests WHERE quote_code=$1", [code]
+    )).rows[0].minutes;
+    await queueExactQuote("DURATION-PENDING");
+    await queueExactQuote("DURATION-EDITED");
+    assert.equal(await requestedMinutes("DURATION-PENDING"), 90);
+    await db.query(`UPDATE public.activity_scheduling_requests SET payload=jsonb_set(payload,'{durationMinutes}','105')
+      WHERE quote_code='DURATION-EDITED'`);
+    await db.exec(fs.readFileSync("supabase/migrations/20261210000004_accepted_quote_exact_duration.sql", "utf8"));
+    assert.equal(await requestedMinutes("DURATION-PENDING"), 91);
+    assert.equal(await requestedMinutes("DURATION-EDITED"), 105);
+    await queueExactQuote("DURATION-NEW");
+    assert.equal(await requestedMinutes("DURATION-NEW"), 91);
+    await db.exec(fs.readFileSync("supabase/migrations/20261223000001_line_plans_feedback.sql","utf8"));
+    await db.exec("CREATE TABLE public.logistica_ordenes_insumos(consecutivo_cotizacion text PRIMARY KEY)");
+    await db.exec(fs.readFileSync("supabase/migrations/20261223000003_saved_line_prices.sql","utf8"));
+    await session(admin,"authenticated");
+    await db.exec(`ALTER TABLE public.cotizaciones ADD COLUMN IF NOT EXISTS aforo int;
+      CREATE TABLE IF NOT EXISTS public.auditoria_sura_paquetes(cotizacion_id uuid,evaluacion_satisfaccion_puntaje numeric);
+      CREATE TABLE IF NOT EXISTS public.insumos_catalogo(sku text,nombre_insumo text,unidad_medida text,activo boolean,stock_actual int,stock_seguridad int);
+      CREATE TABLE IF NOT EXISTS public.pedidos_bodega_actividad(consecutivo_siggy text,event_id uuid,estado_pedido text,items_pedido jsonb);`);
+    await db.exec(fs.readFileSync("supabase/migrations/20261223000004_operational_links.sql","utf8"));
+    await db.exec(fs.readFileSync("supabase/migrations/20261223000005_field_notice_revision.sql","utf8"));
+    const listShared=(line="LUDICA_VIVENCIAL",input=null)=>rpc("line_agreement_prices",[line,input&&JSON.stringify(input)]);
+    const shared={action:"save",label:"Taller",kind:"personal",amount:120,valid_from:"2026-01-01"};
+    const planRate=(await listShared(undefined,shared)).rows[0];
+    assert.equal(planRate.amount,120);
+    assert.equal((await listShared("TECNICA_HIGIENE")).rows.length,0);
+    await session(tech,"authenticated");
+    await assert.rejects(listShared(),/Línea/);
+    await assert.rejects(listShared("TECNICA_HIGIENE",shared),/Dirección/);
+    await session(admin,"authenticated");
+    await listShared(undefined,{action:"retire",id:planRate.id,revision:1});
+    await assert.rejects(listShared(undefined,{...shared,id:planRate.id,revision:1}),/cambió/);
+    const priceScope=admin+":gerencia_general";
+    const catalog=(...args)=>rpc("my_line_prices",[priceScope,"LUDICA_VIVENCIAL",...args]);
+    const savedPrice=(await catalog("save",null,null,"personal","Facilitación",40000,true))[0];
+    assert.equal(savedPrice.preferred,true);
+    assert.equal((await rpc("my_line_prices",[priceScope,"TECNICA_HIGIENE"])).length,0);
+    await assert.rejects(catalog("save",null,null,"personal","facilitación",30000,true),/Ya tienes/);
+    const replaced=(await catalog("save",savedPrice.id,savedPrice.revision,"personal","Facilitación",41000,true))[0];
+    assert.equal(replaced.amount,41000);
+    await assert.rejects(catalog("delete",savedPrice.id,savedPrice.revision),/cambió/);
+    await session(tech,"authenticated");
+    await assert.rejects(catalog(),/Acceso/);
+    await assert.rejects(rpc("my_line_prices",[tech+":tecnica_higiene","LUDICA_VIVENCIAL"]),/Acceso/);
+    await session(admin,"authenticated");
+    assert.deepEqual(await catalog("delete",savedPrice.id,replaced.revision),[]);
+    const registration=JSON.stringify({nombre_completo:"Especialista local", documento_identidad:"99901",telefono:"123",email:"local@example.test",tarifa_hora:30000,especialidad:"SST",municipio_base:"Cartagena",linea_operativa:"MIXTA"});
+    await session(admin,"authenticated");
+    const pilotPerson=await rpc("register_operational_facilitator",[registration]);
+    assert.ok(pilotPerson);
+    await assert.rejects(rpc("register_operational_facilitator",[registration]),/Ya hay/);
+    await db.query("DELETE FROM public.facilitadores WHERE id=$1",[pilotPerson]);
+    await session(worker,"authenticated");
+    await assert.rejects(rpc("register_operational_facilitator",[registration]),/restringido/);
+    const pilotReport=await rpc("suggestion_chat",[null,"Mensaje de prueba","Fallo","Portal",true,false]);
+    assert.equal(pilotReport.ready,false);
+    assert.equal(pilotReport.messages.length,1);
+    await session(tech,"authenticated");
+    await assert.rejects(rpc("suggestion_chat",[worker]),/no autorizada/);
+    await db.query("INSERT INTO public.suggestion_destination(account) VALUES($1)",[admin]);
+    await session(admin,"authenticated");
+    assert.equal((await rpc("suggestion_chat",[])).unread,1);
+    assert.equal((await rpc("suggestion_chat",[worker,"Recibido","Sugerencia","Usuarios",true,false])).unread,0);
+    await session(worker,"authenticated");
+    assert.equal((await rpc("suggestion_chat",[])).unread,1);
+    await session(admin,"authenticated");
+    console.log("OK: alta de facilitador, duplicado, permisos, reportes privados, respuesta y notificaciones.");
     await assert.rejects(rpc("record_quotation_acceptance", ["VERSION-ROOT", "empresa", "Versión antigua"]), /no está disponible/);
     await assert.rejects(rpc("prepare_quotation_acceptance", [dual, updated, "dispatch-1", JSON.stringify([links[0], { ...links[1], email: links[0].email }])]), /Destinatarios/);
     const originalPdfs = await rpc("prepare_quotation_acceptance", [dual, updated, "dispatch-1", JSON.stringify(links)]);
@@ -735,14 +814,11 @@ const uuid = () => crypto.randomUUID();
     await session(admin,"authenticated");
     const acceptedRequest = (await db.query("SELECT * FROM public.activity_scheduling_requests WHERE quote_code='DUAL'")).rows;
     assert.equal(acceptedRequest.length, 0, "An already scheduled quote must not reappear as pending");
-    const acceptedEntry = (await db.query("SELECT payload FROM public.query_technical_collection($1,'entries') WHERE id=$2", [tech, dual])).rows[0].payload;
-    assert.equal(acceptedEntry.aceptacion_confirmada, true);
-    assert.equal(acceptedEntry.linea_operativa, "LUDICA_VIVENCIAL");
-    assert.equal(acceptedEntry.propuesta_economica_payload, undefined);
+    assert.equal((await db.query("SELECT id FROM public.query_technical_collection($1,'entries') WHERE id=$2", [tech, dual])).rows.length,0);
     assert.equal((await db.query("SELECT has_function_privilege('anon','public.quotation_link_access(text,boolean)','EXECUTE') AS allowed")).rows[0].allowed, false);
     assert.equal((await db.query("SELECT has_column_privilege('service_role','public.quotation_acceptance_links','technical_pdf_url','SELECT') AS allowed")).rows[0].allowed,true);
     assert.equal((await db.query("SELECT has_column_privilege('authenticated','public.quotation_acceptance_links','technical_pdf_url','SELECT') AS allowed")).rows[0].allowed,false);
-    assert.equal((await db.query("SELECT id FROM public.technical_notifications WHERE quote_id=$1 AND recipient_user_id=$2", [dual, tech])).rows.length, 1);
+    assert.equal((await db.query("SELECT id FROM public.technical_notifications WHERE quote_id=$1 AND recipient_user_id=$2", [dual, tech])).rows.length, 0);
     await rpc("record_quotation_acceptance", ["DUAL", "arl", "Duplicada"]);
     assert.equal((await db.query("SELECT count(*)::int AS total FROM public.activity_scheduling_requests WHERE quote_code='DUAL'")).rows[0].total, 0);
     const recorded = await rpc("quotation_acceptance_history", ["DUAL"]);
@@ -755,20 +831,68 @@ const uuid = () => crypto.randomUUID();
 
     await db.exec("BEGIN");
     const ludica = uuid();
-    await db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,requires_financial_review,propuesta_tecnica_payload) VALUES ($1,'LUDICA','DESPACHADO','LUDICA_VIVENCIAL',false,$2::jsonb)", [
+    await db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,requires_financial_review,propuesta_tecnica_payload,subtotal_honorarios,costo_transporte,tematica,aforo,duracion_horas,subtotal_operativo,propuesta_economica_payload) VALUES ($1,'LUDICA','DESPACHADO','LUDICA_VIVENCIAL',false,$2::jsonb,60000,100,'Taller',20,1.5,60100,$3::jsonb)", [
       ludica, JSON.stringify({ flujo_presupuesto: true, titulo: "Pausas activas de prueba" }),
+      JSON.stringify({matriz_presupuesto:{reviewed:true,rows:[{id:"transport",kind:"transporte",estimate:false,description:"Viaje",quantity:1,unitCost:100},{id:"person",kind:"personal",estimate:false,description:"Facilitar",quantity:1,unitCost:60000,staff:{minutes:90,hourlyRate:40000}},{kind:"material",id:"m",description:"Papel",quantity:7,unitCost:0}]}}),
     ]);
     await rpc("record_quotation_acceptance", ["LUDICA", "empresa", "Aceptación de prueba"]);
     const ludicaRequest = (await db.query("SELECT state,payload FROM public.activity_scheduling_requests WHERE quote_code='LUDICA'")).rows[0];
     assert.equal(ludicaRequest.state, "pending");
     assert.equal(ludicaRequest.payload.quoteId, ludica);
-    assert.equal(ludicaRequest.payload.technicalPlanning, true);
-    const ludicaEntry = (await db.query("SELECT payload FROM public.query_technical_collection($1,'entries') WHERE id=$2", [tech, ludica])).rows[0].payload;
-    assert.equal(ludicaEntry.linea_operativa, "LUDICA_VIVENCIAL");
+    assert.equal(ludicaRequest.payload.technicalPlanning, false);
+    assert.equal(ludicaRequest.payload.category, "ludica_arl");
+    assert.equal((await db.query("SELECT payload FROM public.query_technical_collection($1,'entries') WHERE id=$2", [tech,ludica])).rows.length,0);
+    assert.equal(await rpc("can_manage_quote_supplies",["LUDICA"]),true);
+    await db.query("UPDATE public.facilitadores SET linea_operativa='MIXTA' WHERE id=$1",[person]);
+    await db.exec(`INSERT INTO public.insumos_catalogo VALUES('A','Papel','unidad',true,8,1);
+      INSERT INTO public.pedidos_bodega_actividad VALUES('OTRA',NULL,'SOLICITADO','[{"sku":"A","cantidad_solicitada":2}]');`);
+    assert.equal((await rpc("quote_stock",["LUDICA"])).items[0].reserved,2);
+    assert.deepEqual(await rpc("service_learning",["LUDICA_VIVENCIAL","PARTICULAR","Taller",20,90,"NEW"]),[]);
+    const linkStock=JSON.stringify({key:"m",sku:"A",label:"Papel"});
+    assert.equal((await rpc("quote_stock",["LUDICA",linkStock])).links.m.sku,"A");
+    await db.exec("SAVEPOINT stock");
+    await assert.rejects(rpc("quote_stock",["LUDICA",linkStock]),/vínculo/);
+    await db.exec("ROLLBACK TO SAVEPOINT stock");
+    const pilotRow={label:"Viaje",kind:"transporte",quantity:1,cost:100,paid:90,recognized:0,returned:0,settled:true,reference:"recibo",person:""};
+    const pilotAssignment={...pilotRow,label:"Coordinar el taller",kind:"personal",quantity:1.5,cost:40000,paid:0,settled:false,reference:"",person};
+    assert.equal(await rpc("save_line_plan",[ludica,0,JSON.stringify([{...pilotRow,person},pilotAssignment])]),1);
+    const fieldPreview=(await db.query("SELECT public.field_plan_budget(jsonb_populate_record(null::public.calendar_events,$1::jsonb),false) as data",
+      [JSON.stringify({id:uuid(),assigned_worker_id:worker,cotizacion_id:ludica})])).rows[0].data;
+    assert.equal(fieldPreview.plan_revision,1);
+    const views=await db.query("SELECT comparison FROM public.service_comparisons() WHERE quote_id=$1",[ludica]);
+    assert.equal(views.rows[0].comparison.revision,1);
+    assert.ok(!("person" in views.rows[0].comparison.items[0]));
+    await db.exec("SAVEPOINT visits");
+    for(const date of ["2026-02-01","2026-02-02"]){
+      await db.query("INSERT INTO public.calendar_events(id,category,cotizacion_id,assigned_worker_id,facilitador_id,status,start_time,end_time) VALUES($1,'ludica_arl',$2,$3,$4,'completed',$5,$6)",
+        [uuid(),ludica,worker,person,date+"T13:00:00Z",date+"T14:00:00Z"]);
+    }
+    const sample=()=>rpc("service_learning",["LUDICA_VIVENCIAL","PARTICULAR","Taller",20,90,"NEW"]);
+    assert.equal((await sample()).length,1);
+    const allocated=(await db.query("SELECT public.field_plan_budget(e,false) b FROM public.calendar_events e WHERE cotizacion_id=$1",[ludica])).rows;
+    assert.equal(allocated[0].b.visits.length,2);
+    assert.equal(await rpc("change_learning_sample",[ludica,true]),true);
+    assert.equal((await sample()).length,0);
+    await db.exec("ROLLBACK TO SAVEPOINT visits");
+    assert.equal(fieldPreview.proposed[0].cost,100);
+    assert.equal(fieldPreview.proposed[1].worker,worker);
+    assert.equal(fieldPreview.proposed[1].task,"Coordinar el taller");
+    assert.deepEqual((await db.query("SELECT payload->'plannedPeople' as team FROM public.activity_scheduling_requests WHERE quote_code='LUDICA'")).rows[0].team,[person]);
+    assert.equal((await rpc("line_plan_list",["LUDICA_VIVENCIAL"])).find(q=>q.id===ludica).items[0].paid,90);
+    await db.exec("SAVEPOINT stale");
+    await assert.rejects(rpc("save_line_plan",[ludica,1,JSON.stringify([{...pilotAssignment,slots:2}])]),/plazas/);
+    await db.exec("ROLLBACK TO SAVEPOINT stale");
+    await assert.rejects(rpc("save_line_plan",[ludica,0,"[]"]),/versión/);
+    await db.exec("ROLLBACK TO SAVEPOINT stale");
+    await assert.rejects(rpc("save_line_plan",[ludica,1,JSON.stringify([{...pilotRow,returned:91}])]),/devolución/);
+    await db.exec("ROLLBACK TO SAVEPOINT stale");
+    await session(tech,"authenticated");
+    assert.equal(await rpc("can_manage_quote_supplies",["LUDICA"]),false);
+    await assert.rejects(rpc("save_line_plan",[ludica,1,"[]"]),/de tu línea/);
     await db.exec("ROLLBACK");
 
     const individual = uuid();
-    await db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,requires_financial_review,propuesta_tecnica_payload) VALUES ($1,'DIRECT','DESPACHADO','LUDICA_VIVENCIAL',false,$2::jsonb)", [
+    await db.query("INSERT INTO public.cotizaciones(id,codigo_consecutivo,estado,linea_operativa,requires_financial_review,propuesta_tecnica_payload) VALUES ($1,'DIRECT','DESPACHADO','TECNICA_HIGIENE',false,$2::jsonb)", [
       individual, JSON.stringify({ flujo_presupuesto: true, titulo: "Approved fixture service", metodologia: "Fixture instructions" }),
     ]);
     await assert.rejects(rpc("record_quotation_acceptance", ["DIRECT", "arl", "No corresponde"]), /no corresponde/);
@@ -988,7 +1112,7 @@ const uuid = () => crypto.randomUUID();
     );
     assert.deepEqual(
       (await page(null, null, "entries")).rows.map(item => item.id).sort(),
-      [quote, dual, individual].sort(),
+      [quote, individual].sort(),
     );
     await assert.rejects(page(null, null, "entries", "", worker), /coordinaci/);
     await require("./check-facilitator-calendar-db.cjs")(db, {
@@ -1085,26 +1209,6 @@ const uuid = () => crypto.randomUUID();
       propuesta_economica_payload=$3::jsonb WHERE id=$1`, [hourlyQuote,
       JSON.stringify({ flujo_presupuesto: true, empresa_usuaria: { duracion_total_horas: 91 / 60 } }),
       JSON.stringify({ matriz_presupuesto: exactStaff })]);
-    const queueExactQuote = async code => {
-      await db.query(`INSERT INTO public.cotizaciones
-        (id,codigo_consecutivo,estado,linea_operativa,duracion_horas,costo_transporte,requires_financial_review,propuesta_tecnica_payload)
-        VALUES ($1,$2,'DESPACHADO','LUDICA_VIVENCIAL',1.5,0,false,$3::jsonb)`,
-      [uuid(), code, JSON.stringify({ flujo_presupuesto: true, empresa_usuaria: { duracion_total_horas: 91 / 60 } })]);
-      await rpc("record_quotation_acceptance", [code, "empresa", "Confirmada"]);
-    };
-    const requestedMinutes = async code => (await db.query(
-      "SELECT (payload->>'durationMinutes')::integer AS minutes FROM public.activity_scheduling_requests WHERE quote_code=$1", [code]
-    )).rows[0].minutes;
-    await queueExactQuote("DURATION-PENDING");
-    await queueExactQuote("DURATION-EDITED");
-    assert.equal(await requestedMinutes("DURATION-PENDING"), 90);
-    await db.query(`UPDATE public.activity_scheduling_requests SET payload=jsonb_set(payload,'{durationMinutes}','105')
-      WHERE quote_code='DURATION-EDITED'`);
-    await db.exec(fs.readFileSync("supabase/migrations/20261210000004_accepted_quote_exact_duration.sql", "utf8"));
-    assert.equal(await requestedMinutes("DURATION-PENDING"), 91);
-    assert.equal(await requestedMinutes("DURATION-EDITED"), 105);
-    await queueExactQuote("DURATION-NEW");
-    assert.equal(await requestedMinutes("DURATION-NEW"), 91);
     console.log(
       "Technical SQL runtime passed: quotation revision history, mixed acceptance with ARL, technical handoff, cursor pagination/search/privacy, calendar/project atomic rollback, conflict protection, shared movements, retained calendar status/cancellation reason, review deadlines from dispatch, explicit rejection, approved reports, versioned 011 plans and deduplicated overdue notices. Isolated dependency schema and selected policy composition; real Supabase Auth/Storage APIs, complete legacy policies, email and device synchronization not exercised.",
     );

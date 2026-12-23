@@ -122,6 +122,7 @@ export interface DinamicaRagItem {
 }
 
 export interface FacilitadorConPila {
+  municipio_base?: string;
   activo?: boolean;
   id: string;
   user_id?: string | null;

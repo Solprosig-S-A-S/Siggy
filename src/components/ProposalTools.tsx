@@ -28,11 +28,11 @@ function SlideContent({slide}:{slide:Slide}){
     {timing.to-timing.from} min de {timing.total}
   </div>}</>;
 }
-export type ProposalSettings={context:StudioContext;blocked:boolean;readOnly:boolean};
+export type ProposalSettings={context:StudioContext;blocked:boolean;exportBlocked?:boolean;readOnly:boolean};
 type Props=ProposalSettings&{draft:Draft;onChange:(patch:Partial<Draft>)=>boolean;tool:ProposalTool|null;editKey?:string;close:()=>void};
 const selectOptions=(dict:Record<string,string>)=>Object.keys(dict).map(key=><option key={key}>{key}</option>);
 
-export function ProposalTools({draft,context,onChange,blocked,readOnly,tool,editKey,close}:Props){
+export function ProposalTools({draft,context,onChange,blocked,exportBlocked,readOnly,tool,editKey,close}:Props){
   const [mode,setMode]=useState<"write"|"alternatives"|"proofread">("write");
   const [design,setDesign]=useState(false);
   const [autoImage,setAutoImage]=useState(false);
@@ -74,7 +74,7 @@ export function ProposalTools({draft,context,onChange,blocked,readOnly,tool,edit
   const alive=useRef(true);
   useEffect(()=>{alive.current=true;return ()=>{alive.current=false;};},[]);
   const issues=tool==="proof"?checkDraft(draft,context):[];
-  const canExport=tool==="proof"&&!blocked&&!issues.length;
+  const canExport=tool==="proof"&&!blocked&&!exportBlocked&&!issues.length;
   const slides=canExport?presentationSlides(draft,context):[];
   const pos=Math.min(slide,slides.length-1),preview=slides[pos];
   function insertPhoto(photo:NonNullable<Draft["images"]>[number]){
@@ -216,7 +216,7 @@ export function ProposalTools({draft,context,onChange,blocked,readOnly,tool,edit
         <button type="button" className="ps-main" disabled={(target==="phase"&&!draft.phases.length)||(target==="all"&&mode==="alternatives")} onClick={()=>generate(false)}>Proponer con Gemini</button>
       </fieldset>
       {remaining&&<button type="button" onClick={()=>{stop.current=true;setRemaining(false);}}>Detener después de esta consulta</button>}
-      {blocked&&<small>Confirma la matriz y abre un borrador editable para usar Gemini.</small>}
+      {blocked&&<small>Revisa los avisos del editor antes de usar Gemini.</small>}
       {suggestion&&!loading&&<section className="ps-diff" ref={comparison}>
         <h3>Comparar y elegir</h3>
         {illustration&&<article>
@@ -313,7 +313,7 @@ export function ProposalTools({draft,context,onChange,blocked,readOnly,tool,edit
       <h3>Revisar y exportar</h3>
       {!!context.reviewHints?.length&&<div className="ps-experience"><strong>Sugerencias de revisión</strong>{context.reviewHints.map(h=><p key={h}>{h}</p>)}</div>}
       {issues.map(t=><p key={t}>{t}</p>)}
-      {blocked&&<p>Comprueba la matriz y los avisos de generación antes de exportar.</p>}
+      {(blocked||exportBlocked)&&<p>Confirma el presupuesto y revisa los avisos del documento antes de exportar.</p>}
       <div className="ps-row">
         <button type="button" disabled={!canExport||loading} onClick={()=>download("docx")}>Descargar documento (.docx)</button>
         <button type="button" className="ps-main" disabled={!canExport||loading} onClick={()=>download("pptx")}>Descargar presentación (.pptx)</button>

@@ -62,7 +62,7 @@ export async function buildProposalWord(draft:Draft,ctx:StudioContext){
     head(`${i+1}. ${p.fase} (${p.minuto_fin-p.minuto_inicio} min)`,true);
     paragraph(p.descripcion_vivencial,style("phase-"+i+"-description"));
   });
-  if(ctx.resources?.length){head("Materiales previstos");list(ctx.resources);}
+  if(ctx.resources?.length){head("Personal y materiales previstos");list(ctx.resources);}
   if(draft.requirements.some(t=>t.trim())){head("Requerimientos de la empresa");list(draft.requirements,"requirement-");}
   for(const item of draft.layout?.technical.customTexts??[]){
     if(item.style.hidden)continue;

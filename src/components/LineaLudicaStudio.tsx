@@ -33,6 +33,9 @@ import {
   lengthError,
 } from "../../supabase/functions/_shared/inputConstraints.ts";
 
+import {canLeaveLinePlan} from "../services/linePlanning";
+import {LinePlanning} from "./LinePlanning";
+
 interface LineaLudicaStudioProps {
   currentRole?: RolSistema;
   actorName?: string | null;
@@ -77,7 +80,8 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
   const canSeeLudicaCatalog = canUseLine(normalizedRole, "LUDICA");
   const canEditLudicaCatalog = hasPermission(normalizedRole, "ludica_catalog");
   const canEditLudicaRates = canSeeEconomics(normalizedRole, "LUDICA");
-  const [view, setView] = useState<"agenda" | "catalogo">("agenda");
+  const [view, setView] = useState<"agenda" | "catalogo" | "plan">("agenda");
+  const [plannedCode,setPlannedCode] = useState<string>();
   const [titulo, setTitulo] = useState("");
   const [tematica, setTematica] = useState(
     "Trabajo en Equipo y Prevención de Accidentes",
@@ -270,25 +274,26 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
         <button
           type="button"
           aria-pressed={view === "agenda" || !canSeeLudicaCatalog}
-          onClick={() => setView("agenda")}
+          onClick={() => {if(view!=="plan"||canLeaveLinePlan())setView("agenda");}}
         >
           Agenda y programación
         </button>
+        {canSeeLudicaCatalog && <button type="button" aria-pressed={view==="plan"} onClick={()=>setView("plan")}>Planificación y gastos</button>}
         {canSeeLudicaCatalog && (
           <button
             type="button"
             aria-pressed={view === "catalogo"}
-            onClick={() => setView("catalogo")}
+            onClick={() => {if(view!=="plan"||canLeaveLinePlan())setView("catalogo");}}
           >
             Banco de experiencias (Línea A)
           </button>
         )}
       </nav>
-      {view === "agenda" || !canSeeLudicaCatalog ? (
+      {canSeeLudicaCatalog && view==="plan" ? <LinePlanning people={facilitadores} onAgenda={code=>{setPlannedCode(code); setView("agenda");}}/> : view === "agenda" || !canSeeLudicaCatalog ? (
         <LudicaCalendar
           currentRole={currentRole}
           actorName={actorName}
-          requestQuote={requestQuote}
+          requestQuote={plannedCode ?? requestQuote}
           visibleQuoteCodes={visibleQuoteCodes}
           getFieldBudget={getFieldBudget}
           focusActivityId={focusActivityId}

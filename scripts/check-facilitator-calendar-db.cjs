@@ -414,15 +414,63 @@ module.exports = async function checkFacilitatorCalendar(
       VALUES($1,'FIELD-PREVIEW','DESPACHADO','LUDICA_VIVENCIAL',false,39,0,'{"flujo_presupuesto":true,"titulo":"Prueba de campo"}')`,[id]);
     await db.query("SELECT public.record_quotation_acceptance('FIELD-PREVIEW','empresa','Aceptación de prueba')");
     await db.query("UPDATE public.calendar_events SET cotizacion_id=$1 WHERE id=$2",[id,event]);
+    await db.query("UPDATE public.facilitadores SET linea_operativa='TECNICA_HIGIENE' WHERE id=$1",[person]);
     const linked=await plan("list");
     assert.equal(linked.budget.fees,39);
     const publish={...spec,travel_estimate:0,version:linked.version,budget:linked.budget};
+    await db.exec("SAVEPOINT wrong_line");
+    await assert.rejects(plan("publish",publish),/personal de Lúdica/);
+    await db.exec("ROLLBACK TO SAVEPOINT wrong_line");
+    await db.query("UPDATE public.facilitadores SET linea_operativa='MIXTA' WHERE id=$1",[person]);
+    const eligible=await plan("list");
+    Object.assign(publish,{version:eligible.version,budget:eligible.budget});
     await db.exec("SAVEPOINT overrun");
     await assert.rejects(plan("publish",publish),/presupuesto/);
     await db.exec("ROLLBACK TO SAVEPOINT overrun");
     assert.equal((await plan("list")).team[0].revision,0);
     const confirmed=await plan("publish",{...publish,confirm_overrun:true});
     assert.equal(confirmed.budget.current_fee_minutes,2400);
+    // Run the same visit as its lead and its support. Export only the isolated fixture on demand.
+    await db.exec("SAVEPOINT paired");
+    const lead=uuid(),leadPerson=uuid();
+    await session(admin,"service_role");
+    await db.query("INSERT INTO auth.users(id) VALUES($1)",[lead]);
+    await db.query("INSERT INTO public.app_user_access(user_id,role,active) VALUES($1,'facilitador_externo',true)",[lead]);
+    await db.query("INSERT INTO public.facilitadores(id,user_id,nombre_completo,activo,linea_operativa,tarifa_hora) VALUES($1,$2,'Equipo de prueba',true,'LUDICA_VIVENCIAL',120)",[leadPerson,lead]);
+    await db.query("INSERT INTO public.validaciones_seguridad_social VALUES($1,$2,true,false,'storage://test/primary.pdf')",[leadPerson,period]);
+    await db.query("UPDATE public.calendar_events SET assigned_worker_id=$1,facilitador_id=$2 WHERE id=$3",[lead,leadPerson,event]);
+    await session(admin,"authenticated");
+    const pair=(await plan("list"));
+    assert.equal(pair.team.length,2);
+    const fixture={event:(await db.query("SELECT to_jsonb(e) AS data FROM public.calendar_events e WHERE id=$1",[event])).rows[0].data,accounts:[]};
+    for(const [account,instructions,minutes,rate,travel] of [[lead,"Dirigir el taller",18,120,10501],[worker,"Preparar materiales",12,100,10500]]){
+      await session(admin,"authenticated");
+      const state=await plan("list");
+      const prev=state.team.find(member=>member.worker===account);
+      await plan("publish",{worker:account,version:state.version,budget:state.budget,revision:prev.revision,minutes,hourly_rate:rate,travel_estimate:travel,instructions,confirm_overrun:true});
+    }
+    for(const account of [lead,worker]){
+      await session(account,"authenticated");
+      const mine=await plan("mine",{events:[event]});
+      assert.equal(mine.length,1);
+      assert.equal(mine[0].instructions,account===lead?"Dirigir el taller":"Preparar materiales");
+      assert.equal(mine[0].travel_estimate,account===lead?10501:10500);
+      assert.equal(mine[0].minutes,account===lead?18:12);
+      assert.equal(mine[0].hourly_rate,account===lead?120:100);
+      assert.equal(mine[0].acknowledged,false);
+      const unread = async () => (await db.query("SELECT user_id FROM public.notificaciones_facilitador WHERE field_event_id=$1 AND NOT leida",[event])).rows.map(r=>r.user_id);
+      assert.ok((await unread()).includes(account));
+      assert.equal((await plan("ack",{revision:mine[0].revision})).acknowledged,true);
+      assert.deepEqual(await unread(),account===lead?[worker]:[]);
+      assert.equal((await plan("ack",{revision:mine[0].revision})).acknowledged,true);
+      assert.deepEqual(await unread(),account===lead?[worker]:[]);
+      const bill=(await items()).find(i=>i.event_id===event);
+      assert.equal(bill.tarifa_hora,mine[0].hourly_rate);
+      assert.equal(bill.horas,mine[0].minutes/60);
+      fixture.accounts.push({account,mine,bill});
+    }
+    if(process.env.SIGGY_FIELD_BRIDGE==="1")require("node:fs").writeFileSync("tmp/verification/field-pair.json",JSON.stringify(fixture));
+    await db.exec("ROLLBACK TO SAVEPOINT paired");
     await assert.rejects(plan("publish",{...publish,confirm_overrun:true,minutes:23,revision:1}),/planes cambiaron/);
   }finally{await db.exec("ROLLBACK");}
   await plan("publish",spec);

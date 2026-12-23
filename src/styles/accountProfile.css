@@ -1,0 +1,109 @@
+dialog.account-profile {
+  --profile-bg:#fff; --profile-ink:#153049; --profile-light:#eff7f8; --profile-muted:#465f74; --profile-line:#ccdae5; --profile-accent:#076b66;
+  position:fixed; inset:0; margin:auto; width:min(1520px,95vw); height:min(980px,93dvh); max-width:none;
+  max-height:100dvh; padding:0; border:1px solid var(--profile-line); border-radius:20px;
+  background:var(--profile-bg); color:var(--profile-ink); box-shadow:0 24px 90px #051e3640;
+  overflow:hidden; font-size:15px; line-height:1.45;
+}
+dialog.account-profile[open]{display:flex;flex-direction:column}
+dialog.account-profile::backdrop{background:#0b203c69;backdrop-filter:blur(4px)}
+.enterprise-shell[data-theme="dark"] dialog.account-profile {
+  --profile-bg:#172634; --profile-light:#203748; --profile-ink:#edf5fa; --profile-muted:#c0d3df;
+  --profile-accent:#8fe8da; --profile-line:#43576b;
+}
+.account-profile :is(header,footer,nav,.profile-scroll){padding:18px 24px;flex:none}
+.account-profile header{background:var(--profile-light);display:flex;align-items:center;gap:15px}
+.account-profile header>div{min-width:0;flex:1;overflow-wrap:anywhere}
+.account-profile header :is(img,.profile-monogram){flex:none;width:68px;height:68px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 3px var(--profile-bg)}
+.account-profile .profile-monogram{background:#0c6968;color:white;display:grid;place-content:center;font-size:22px;font-weight:700}
+.account-profile header h2{margin:1px 0;font-size:21px;color:inherit}
+.account-profile header small{color:var(--profile-accent);font-weight:700}
+.account-profile :is(p,small,header div>span){font-size:14px;color:var(--profile-muted);overflow-wrap:anywhere}
+.account-profile p{margin:9px 0 12px}
+.account-profile nav{display:flex;gap:6px;padding-block:8px;border-bottom:1px solid var(--profile-line)}
+.account-profile nav button{background:none;border:0;color:var(--profile-ink);font-weight:600;font-size:14px;min-height:42px;flex:1;padding:6px;cursor:pointer;border-radius:9px}
+.account-profile nav button[aria-pressed=true]{background:#0b6c65;color:white}
+.account-profile .profile-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.account-profile h3{font-size:17px;margin:20px 0 10px;color:inherit}
+.account-profile h3:first-child{margin-top:0}
+.account-profile fieldset{border:none;margin:0;padding:0;min-width:0}
+.account-profile .profile-grid{display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.account-profile label{font-size:14px;font-weight:600;display:grid;gap:6px;min-width:0}
+.account-profile label.profile-toggle{display:flex;align-items:center;gap:8px;margin:12px 0}
+.account-profile label.profile-toggle input{width:18px;height:18px}
+.account-profile .profile-wide{grid-column:1/-1}
+.account-profile label .input-clean{width:100%;min-width:0;font-weight:400;font-size:15px;min-height:43px;color:inherit;border:1px solid var(--profile-line);background:var(--profile-bg);border-radius:8px;padding:9px 12px}
+.account-profile textarea{resize:vertical}
+.account-profile .profile-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.account-profile footer{padding-block:13px;border-top:1px solid var(--profile-line)}
+.account-profile footer .profile-tools>button:first-child{margin-right:auto}
+.account-profile footer p{padding:8px 12px;border-left:3px solid var(--profile-accent);background:var(--profile-light);margin:0 0 10px}
+.account-profile footer p[role=alert]{border-left-color:#cf5826;background:#f58e351a;color:inherit}
+.account-profile .auth-permissions-list{margin:16px 0 20px;gap:12px}
+.account-profile .auth-permissions-list li{color:inherit;font-size:14px}
+.account-profile :focus-visible{outline:3px solid #3994cc;outline-offset:2px}
+.account-profile .profile-heading{display:flex;align-items:center;justify-content:space-between;padding:20px 28px;border-bottom:1px solid var(--profile-line)}
+.account-profile .profile-heading h2{font-size:26px;letter-spacing:-.025em;margin:0;line-height:1.2;color:inherit}
+.account-profile .profile-heading small{font-size:13px;text-transform:uppercase;font-weight:700;letter-spacing:.06em;color:var(--profile-accent)}
+.account-profile .profile-panel{padding:22px;border:1px solid var(--profile-line);border-radius:15px;background:var(--profile-bg);min-width:0}
+.account-profile .profile-panel hr{margin:28px 0;border:0;border-top:1px solid var(--profile-line)}
+.account-profile .profile-panel h3:first-child{margin-bottom:16px;font-size:19px}
+.account-profile .profile-panel p:last-child{margin:16px 0 0}
+.account-profile #personal-profile{padding:0;margin:0;background:none;border:0;box-shadow:none}
+.account-profile #personal-profile fieldset{padding:0;border:0;background:none}
+.account-profile .profile-columns{display:grid;gap:18px}
+.account-profile .profile-photo{margin-bottom:20px}
+.account-profile :is(button.action-btn-primary,button.action-btn-outline){min-height:44px;font-size:15px}
+.account-profile footer .action-btn-primary{padding-inline:26px}
+.account-profile .profile-scroll{scrollbar-gutter:auto;background:var(--profile-light);padding:24px 28px}
+.account-profile .profile-rail{min-width:0}
+.account-profile .profile-rail nav{background:var(--profile-bg)}
+.account-profile label .input-clean{font-size:16px;min-height:46px}
+.account-profile .profile-grid{gap:18px}
+.account-profile .profile-grid label{font-size:15px}
+.account-profile .auth-permissions-list li{font-size:16px;padding:10px;border-bottom:1px solid var(--profile-line)}
+@media(min-width:900px){
+  dialog.account-profile[open]{display:grid;grid-template-columns:clamp(235px,21vw,312px) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+  .account-profile .profile-rail{grid-area:1/1/4/2;overflow:auto;border-right:1px solid var(--profile-line);background:var(--profile-bg)}
+  .account-profile .profile-rail header{background:linear-gradient(#0c6968 100px,transparent 100px);padding:40px 18px 24px;flex-direction:column;align-items:center;text-align:center}
+  .account-profile .profile-rail header :is(img,.profile-monogram){width:124px;height:124px;font-size:38px;box-shadow:0 0 0 5px var(--profile-bg),0 8px 18px #15304922}
+  .account-profile .profile-rail header>div{max-width:100%}
+  .account-profile .profile-rail header h2{font-size:23px;margin:4px 0}
+  .account-profile .profile-rail nav{border:0;padding:14px;flex-direction:column}
+  .account-profile .profile-rail nav button{padding:14px 16px;text-align:left;font-size:16px;min-height:52px}
+  .account-profile .profile-rail nav button[aria-pressed=false]:hover{background:var(--profile-light)}
+  .account-profile .profile-scroll{grid-area:2/2}
+  .account-profile footer{grid-area:3/2;padding:16px 28px}
+}
+@media(min-width:1160px){
+  .account-profile .profile-columns{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .account-profile .profile-panel{padding:clamp(18px,1.6vw,26px)}
+  .account-profile .profile-grid label:last-child:nth-child(odd){grid-column:1/-1}
+}
+@media(max-width:899px){
+  dialog.account-profile{width:100vw;height:100dvh;max-height:100dvh;border-radius:0;border:0}
+  .account-profile .profile-heading{padding:10px 16px}
+  .account-profile .profile-heading h2{font-size:19px}
+  .account-profile .profile-heading small{display:none}
+  .account-profile .profile-rail header{padding:12px 16px}
+  .account-profile .profile-scroll{padding:16px}
+  .account-profile footer{padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+}
+@media(max-width:580px){
+  .account-profile .profile-grid{grid-template-columns:minmax(0,1fr);gap:12px}
+  .account-profile header{gap:12px}
+  .account-profile header :is(img,.profile-monogram){width:56px;height:56px;font-size:18px}
+  .account-profile header h2{font-size:18px}
+  .account-profile nav{padding:5px}
+  .account-profile nav button{font-size:14px;line-height:1.2}
+  .account-profile .profile-scroll{padding:12px}
+  .account-profile .profile-panel{padding:16px}
+  .account-profile .profile-photo{margin-bottom:12px}
+  .account-profile footer .profile-tools :is(button.action-btn-primary,button.action-btn-outline){padding:8px 10px;font-size:14px;flex:1 1 auto}
+  .account-profile footer{padding-inline:10px}
+}
+@media(max-height:520px) and (max-width:899px){
+  .account-profile .profile-rail header{display:none}
+  .account-profile .profile-scroll{padding:10px}
+  .account-profile .profile-heading,.account-profile .profile-rail nav,.account-profile footer{padding-block:4px}
+}

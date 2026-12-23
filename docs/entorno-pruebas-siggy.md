@@ -1,6 +1,6 @@
 # SIGGY QA local
 
-Este documento conserva evidencia de un ensayo local. El recorrido operativo acordado usa SIGGY publicado con datos ficticios. Allí la cotización aceptada de Línea A pasa a Técnica para detallar recurso, gastos y asignaciones antes de llegar al calendario. Consulta [Agenda y propuestas](calendar-flow.md).
+Este documento conserva evidencia de un ensayo local. El recorrido operativo acordado usa SIGGY publicado con datos ficticios. El piloto separa la planificación de Lúdica y la de Técnica según el destino de la cotización. Las cuentas ficticias de la prueba publicada se retiraron. Consulta [Agenda y propuestas](calendar-flow.md).
 
 ## Abrir la prueba
 

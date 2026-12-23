@@ -158,23 +158,23 @@ const EMPTY_FACILITATOR_FORM = {
   afp_nombre: "",
 };
 
-function FacilitatorRegistration({ busy, onCreate }: { busy: boolean; onCreate: (values: any) => void }) {
+function FacilitatorRegistration({ busy, onCreate }: { busy: boolean; onCreate: (values: typeof EMPTY_FACILITATOR_FORM) => Promise<boolean> }) {
   const [values, setValues] = useState(EMPTY_FACILITATOR_FORM);
   return (
-    <details className="access-request-card access-collapsible-card">
-      <summary>Crear ficha de facilitador / consultor (con datos bancarios y legales)</summary>
+    <details id="new-facilitator" className="access-request-card access-collapsible-card">
+      <summary>+ Crear facilitador o consultor</summary>
       <form
         className="user-invite-form"
-        onSubmit={event => {
+        onSubmit={async event => {
           event.preventDefault();
-          onCreate({
-            ...values,
-            titular_cuenta: values.titular_cuenta.trim() || values.nombre_completo.trim(),
-          });
+          if (await onCreate(values)) setValues(EMPTY_FACILITATOR_FORM);
         }}
       >
         <fieldset>
-          <legend>1. Datos básicos y profesionales</legend>
+          <legend>Ficha del facilitador</legend>
+          <label>Línea<select className="input-clean" value={values.linea_operativa} onChange={e=>setValues({...values,linea_operativa:e.target.value})}>
+            <option value="MIXTA">Ambas</option><option value="LUDICA_VIVENCIAL">Lúdica</option><option value="TECNICA_HIGIENE">Técnica</option>
+          </select></label>
           <div style={{ display: "grid", gap: 10 }}>
             <label>
               Nombre completo
@@ -278,6 +278,7 @@ function FacilitatorRegistration({ busy, onCreate }: { busy: boolean; onCreate: 
           </div>
         </fieldset>
 
+        <details><summary>Banco, datos legales y seguridad social (opcional)</summary>
         <fieldset>
           <legend>2. Datos bancarios para pagos</legend>
           <div className="grid-responsive-two" style={{ gap: 10 }}>
@@ -387,9 +388,10 @@ function FacilitatorRegistration({ busy, onCreate }: { busy: boolean; onCreate: 
           </div>
         </fieldset>
 
-        <p className="text-muted">Cada profesional se identifica por su especialidad. La línea del servicio se define en la cotización o el proyecto.</p>
+        </details>
+        <p className="text-muted">Puedes completar los datos opcionales después. La invitación se envía por separado.</p>
         <button className="action-btn-primary" type="submit" disabled={busy}>
-          Guardar ficha completa
+          Crear facilitador
         </button>
       </form>
     </details>
@@ -485,6 +487,10 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
           <div>
             <span className="panel-step-badge">DIRECCIÓN · CONTROL DE ACCESO</span>
             <h2>Usuarios, Solicitudes y Permisos</h2>
+            <button type="button" className="action-btn-primary" onClick={()=>{
+              const panel = document.querySelector<HTMLDetailsElement>("#new-facilitator");
+              if(panel){panel.open=true;panel.scrollIntoView({block:"start"});panel.querySelector("input")?.focus();}
+            }}>+ Facilitador</button>
           </div>
           <button
             className="action-btn-outline"
@@ -570,8 +576,15 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
           <div className="user-access-drawers-grid">
             <FacilitatorRegistration
               busy={busy}
-              onCreate={facilitator => {
-                void act({ action: "create_facilitator", facilitator });
+              onCreate={async facilitator => {
+                setBusy(true); setIsErrorNotice(false);
+                try {
+                  await invoke({action:"create_facilitator",facilitator});
+                  setNotice("Ficha creada. Puedes enviar la invitación desde Usuarios.");
+                  await load().catch(()=>setNotice("Ficha creada. Actualiza el directorio para verla."));
+                  return true;
+                } catch(error) { setIsErrorNotice(true); setNotice(errorMessage(error)); return false; }
+                finally { setBusy(false); }
               }}
             />
 

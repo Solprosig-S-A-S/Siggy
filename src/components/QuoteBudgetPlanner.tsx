@@ -1,9 +1,11 @@
+import {ExecutionHistory,type Evidence} from "./ExecutionHistory";
+import { LinePrices, type LinePrice } from "./LinePrices";
 import { SavedInput } from "./SavedOptions";
 import React, { useState } from "react";
 import { FIELD_LIMITS } from "../../supabase/functions/_shared/inputConstraints.ts";
 import { maxPersonnelMinutes } from "../../supabase/functions/_shared/quotationBudgetGate.ts";
 import type { CanalCliente } from "../types/enterprise";
-import { applyStaffEstimate, budgetCosts, budgetRowReview, budgetRowsWithPersonnel, evaluateBudgetOption, budgetKinds, budgetNumber, budgetSuggestions, formatPersonnelDuration, newBudgetRow, newBudgetStaff, repriceStaffRow, type BudgetOption, type BudgetRow, type QuoteBudget } from "../services/quoteBudget";
+import { travelEstimate, isLodging, applyStaffEstimate, budgetCosts, budgetRowReview, budgetRowsWithPersonnel, evaluateBudgetOption, budgetKinds, budgetNumber, budgetSuggestions, formatPersonnelDuration, newBudgetRow, newBudgetStaff, repriceStaffRow, type BudgetOption, type BudgetRow, type QuoteBudget } from "../services/quoteBudget";
 import type { QuoteIdea } from "../services/geminiProposalService";
 import { budgetMarketSource, type BudgetMarketReference } from "../../supabase/functions/_shared/budgetMarket.ts";
 import "./QuoteBudgetPlanner.css";
@@ -25,6 +27,10 @@ function reviewInstruction(missing: string[]) {
 }
 
 interface Props {
+  provider?: string;
+  space?: string;
+  company?:string;topic?:string;participants?:number;code?:string;
+  technical?: boolean;
   plan: QuoteBudget | null;
   channel: CanalCliente;
   durationHours: number;
@@ -33,19 +39,24 @@ interface Props {
   brief: string;
   onBriefChange: (brief: string) => void;
   getMarketReferences: () => Promise<BudgetMarketReference[]>;
-  suggestOptions: (clientAmount: number | null, fitOnly: boolean, marketReferences: BudgetMarketReference[]) => Promise<BudgetOption[]>;
+  suggestOptions: (clientAmount: number | null, fitOnly: boolean, marketReferences: BudgetMarketReference[], evidence?:Evidence,rate?:number|null) => Promise<BudgetOption[]>;
   readOnly: boolean;
   onChange: (plan: QuoteBudget) => void;
-  suggestIdeas: (clientAmount: number | null, marketReferences: BudgetMarketReference[]) => Promise<QuoteIdea[]>;
+  suggestIdeas: (clientAmount: number | null, marketReferences: BudgetMarketReference[], evidence?:Evidence) => Promise<QuoteIdea[]>;
   chooseIdea: (idea: QuoteIdea) => void;
   suggest: (clientAmount: number | null) => Promise<unknown[]>;
 }
 
-export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, historyCount, brief, onBriefChange, getMarketReferences, suggestOptions, readOnly, onChange, suggest, suggestIdeas, chooseIdea }: Props) {
+export function QuoteBudgetPlanner({ space, technical=false, company,topic="",participants=0,code="", provider = "", plan, channel, durationHours, categories, historyCount, brief, onBriefChange, getMarketReferences, suggestOptions, readOnly, onChange, suggest, suggestIdeas, chooseIdea }: Props) {
+  const group=JSON.stringify([technical,channel,topic,participants,durationHours,code]);
+  const [reference,learn]=useState<{group:string;value?:Evidence}>();
+  const evidence=reference?.group===group?reference.value:undefined;
+  const [preferred,setPreferred]=useState<LinePrice>();
   const [suggestions, setSuggestions] = useState<BudgetRow[]>([]);
   const [ideas, setIdeas] = useState<QuoteIdea[]>([]);
   const [chosenIdea, setChosenIdea] = useState<QuoteIdea | null>(null);
   const [options, setOptions] = useState<BudgetOption[]>([]);
+  React.useEffect(() => { setOptions([]); setIdeas([]); }, [space]);
   const [editingExperience, setEditingExperience] = useState(false);
   const [expTitle, setExpTitle] = useState("");
   const [expDescription, setExpDescription] = useState("");
@@ -57,15 +68,18 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
   const [useMarket, setUseMarket] = useState(false);
   const [marketResult, setMarketResult] = useState<BudgetMarketReference[] | null>(null);
   const current = plan ?? emptyBudget;
-  const standardRate = current.personnelHourlyRate ?? null;
   const personnelRows = current.rows.filter(row => row.kind === "personal");
+  const usePreferred = !readOnly && current.personnelHourlyRate===undefined && !personnelRows.length ? preferred : undefined;
+  const standardRate = current.personnelHourlyRate ?? usePreferred?.amount ?? null;
   const plannedPeople = personnelRows.reduce((count, row) => count + (row.quantity ?? 0), 0);
   const plannedPersonnelMinutes = personnelRows.every(row => row.quantity !== null && row.staff?.minutes)
     ? personnelRows.reduce((minutes, row) => minutes + (row.quantity ?? 0) * (row.staff?.minutes ?? 0), 0) : null;
+  const travel = travelEstimate(current, provider);
+  const lodgingRows = current.rows.filter(isLodging);
   const transportRows = current.rows.filter(row => row.kind === "transporte");
   const { financial, valid, pending: rowsPending } = budgetCosts(current, channel);
   const comparisons = options.map(option => {
-    const combined = { ...option, rows: [...option.rows.map(row => repriceStaffRow(row, durationHours, standardRate)), ...transportRows] };
+    const combined = { ...option, rows: [...option.rows.filter(row=>row.kind!=="transporte" && !(travel.hasLodging && isLodging(row))).map(row => repriceStaffRow(row, durationHours, standardRate)), ...transportRows, ...lodgingRows] };
     return { option: combined, ...evaluateBudgetOption(combined, channel, current.clientAmount) };
   });
   const completePrices = comparisons.filter(entry => !entry.incomplete).map(entry => entry.financial.totalPropuesta);
@@ -87,7 +101,10 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
     control?.focus({preventScroll:true});
   };
   const remaining = current.clientAmount === null ? null : current.clientAmount - financial.totalPropuesta;
-  const update = (patch: Partial<QuoteBudget>) => onChange({ ...current, ...patch, reviewed: false });
+  const update = (patch: Partial<QuoteBudget>) => {
+    const addingLinked=patch.rows?.some(row=>row.kind==="personal"&&row.staff?.useStandardRate);
+    onChange({...current,...(addingLinked&&usePreferred?{personnelHourlyRate:usePreferred.amount}:{}),...patch,reviewed:false});
+  };
   const openExperienceEditor = (blank = false) => {
     setExpError("");
     if (blank || !current.experience) {
@@ -137,6 +154,18 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
     }),
   });
   const addRow = (row: BudgetRow) => update({ rows: [...current.rows, row] });
+  const applyRate = (value:number|null) => {
+    setOptions([]);
+    update({personnelHourlyRate:value,rows:current.rows.map(row=>repriceStaffRow(row,durationHours,value))});
+  };
+  function addPrice(p:LinePrice){
+    const kind=p.kind==="hospedaje"?"otro":p.kind;
+    const base={...newBudgetRow(kind),description:p.label,category:p.kind==="hospedaje"?"Hospedaje":kindLabels[kind],unitCost:p.amount};
+    setOptions([]);
+    if(kind==="personal"){
+      addRow(repriceStaffRow({...base,level:p.label.slice(0,100),estimate:true,staff:{...newBudgetStaff(),useStandardRate:false,hourlyRate:p.amount}},durationHours,standardRate));
+    }else addRow(base);
+  }
   const requestSuggestions = async () => {
     setPending("resources");
     setMessage("");
@@ -170,7 +199,7 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
     setMessage("");
     setMessageIsError(false);
     try {
-      const proposed = await suggestOptions(current.clientAmount, fitOnly, await loadMarketReferences());
+      const proposed = await suggestOptions(current.clientAmount, fitOnly, await loadMarketReferences(),evidence,standardRate);
       setOptions(proposed);
       if (!proposed.length) {
         setMessage("La IA no devolvió alternativas de presupuesto. Intenta nuevamente.");
@@ -188,7 +217,7 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
     setMessageIsError(false);
     setIdeas([]);
     try {
-      const proposed = await suggestIdeas(current.clientAmount, await loadMarketReferences());
+      const proposed = await suggestIdeas(current.clientAmount, await loadMarketReferences(),evidence);
       setIdeas(proposed);
       if (!proposed.length) {
         setMessage("La IA no devolvió ideas para esta actividad. Intenta detallar un poco más el objetivo.");
@@ -207,7 +236,7 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
       <header className="quote-budget-header">
         <div>
           <h2>Matriz de presupuesto</h2>
-          <p>Estima los recursos y revisa el precio antes de generar la propuesta.</p>
+          <p>Puedes redactar primero y confirmar los costos antes de enviar.</p>
         </div>
         {current.reviewed && valid && <span className="quote-budget-reviewed">Presupuesto revisado</span>}
       </header>
@@ -231,17 +260,47 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
             <small>Déjalo vacío para comparar precios estimados.</small>
           </label>
         </div>
+        {!readOnly&&topic&&<ExecutionHistory technical={technical} topic={topic} participants={participants} minutes={Math.round(durationHours*60)} code={code}
+          channel={channel} operating={financial.subtotalOperativo} apply={value=>learn({group,value})} useIdea={title=>{
+            const next=[brief.trim(),"Inspirarse en «"+title+"» y adaptar el reto al grupo y los recursos disponibles."].filter(Boolean).join("\n");
+            if(next.length>FIELD_LIMITS.instructions){setMessageIsError(true);setMessage("Acorta las indicaciones antes de añadir otra referencia.");return;}
+            setOptions([]);setIdeas([]);onBriefChange(next);setMessageIsError(false);setMessage("Referencia añadida a tus indicaciones.");
+          }}/>}
+        <small>La IA de presupuesto usa cantidades, costos y referencias disponibles. Evita nombres y datos de contacto en las indicaciones.</small>
+        {!readOnly&&<LinePrices company={company} agreement={provider} technical={technical} disabled={!!pending} canAdd={current.rows.length<100}
+          onDefault={setPreferred} currentRate={standardRate} onRate={applyRate} onAdd={addPrice}/>}
         <div className="quote-budget-personnel">
           <div>
             <h3>Facilitadores y personal</h3>
             <label>Tarifa estándar por hora (COP)
               <input ref={standardRateInput} className="input-clean" type="number" min="1" step="1" placeholder="Por definir"
-                value={standardRate ?? ""} onChange={event => update({ personnelHourlyRate: budgetNumber(event.target.value) || null })} />
+                value={standardRate ?? ""} onChange={event => {
+                  applyRate(budgetNumber(event.target.value) || null);
+                }} />
             </label>
           </div>
           <div className="quote-budget-actions">
             <button type="button" className="action-btn-outline" disabled={current.rows.length >= 100}
-              onClick={() => addRow({ ...newBudgetRow("personal"), quantity: null, description: "Facilitación", category: "Facilitador", staff: newBudgetStaff(), estimate: true })}>
+              onClick={() => {
+                const rate = standardRate;
+                const staffRow = applyStaffEstimate({
+                  ...newBudgetRow("personal"),
+                  quantity: 1,
+                  description: usePreferred?.label ?? "Facilitación",
+                  level: usePreferred?.label.slice(0,100) ?? "",
+                  category: "Facilitador",
+                  staff: newBudgetStaff(),
+                  estimate: true,
+                }, durationHours, rate);
+                const nextIndex = current.rows.length;
+                update({personnelHourlyRate:rate,rows:[...current.rows,staffRow]});
+                requestAnimationFrame(() => {
+                  const tr = matrix.current?.tBodies[0]?.rows[nextIndex];
+                  const target = tr?.querySelector<HTMLElement>('[data-budget-field="cantidad de personas"]') ?? tr?.querySelector<HTMLElement>("input");
+                  target?.scrollIntoView({ block: "center", inline: "nearest" });
+                  target?.focus({ preventScroll: true });
+                });
+              }}>
               Agregar facilitadores
             </button>
             {personnelRows.length > 0 && <p>
@@ -252,6 +311,24 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
               <p>Tiempo total del equipo {formatPersonnelDuration(plannedPersonnelMinutes)}</p>}
           </div>
         </div>
+        <details className="travel-summary">
+          <summary>Transporte y hospedaje · {travel.incomplete ? "Faltan importes" : cop.format(travel.transport + travel.lodging)}{provider ? " · " + provider : ""}</summary>
+          <p>Transporte {cop.format(travel.transport)} · Hospedaje {cop.format(travel.lodging)}. Registra las noches y el valor por noche en la tabla.</p>
+          <button type="button" className="action-btn-outline" disabled={current.rows.length>=100 || !!pending}
+            onClick={()=>{ setOptions([]); addRow({...newBudgetRow("otro"),category:"Hospedaje",description:"Hospedaje por noche"}); }}>+ Hospedaje</button>
+          {provider && <div className="grid-two-columns">{(["transport","lodging"] as const).map(key=>
+            <label key={key}>ARL prevista por {key==="transport"?"transporte":"hospedaje"} (COP)
+              <input className="input-clean" type="number" min="0" step="1" placeholder="Sin informar" disabled={!!pending}
+                value={travel.coverage?.[key] ?? ""} onChange={e=>{
+                  setOptions([]);
+                  const coverage={transport:null,lodging:null,...travel.coverage,provider,[key]:budgetNumber(e.target.value)};
+                  update({coverage:coverage.transport===null && coverage.lodging===null ? undefined : coverage});
+                }} />
+            </label>)}</div>}
+          {current.coverage && !travel.coverage && <p role="alert">Cambió el pagador. Se excluyó la cobertura anterior. <button type="button" onClick={()=>update({coverage:undefined})}>Quitar cobertura anterior</button></p>}
+          {travel.excess && <p role="alert">La cobertura supera el gasto. Solo se proyecta recuperar hasta lo gastado por concepto.</p>}
+          {travel.coverage && <p>Recuperación estimada {cop.format(travel.projectedRecovery)} · Costo directo después de recuperar {cop.format(financial.subtotalOperativo-travel.projectedRecovery)}. El precio al cliente se mantiene.</p>}
+        </details>
         {!readOnly && <label className="quote-budget-market-toggle">
           <input type="checkbox" checked={useMarket} disabled={pending !== null}
             onChange={event => { setUseMarket(event.target.checked); setMarketResult(null); }} />
@@ -391,7 +468,7 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
             return <article key={index} className={isSelected ? "is-selected" : undefined}>
               <div className="quote-budget-option-head">
                 <h3>{option.title}</h3>
-                {isSelected && <span className="quote-budget-badge">Seleccionada</span>}
+                {isSelected && <span className="quote-budget-badge">Idea elegida</span>}
               </div>
               <p>{option.description}</p>
               <h4>Cómo se desarrolla</h4>
@@ -415,14 +492,22 @@ export function QuoteBudgetPlanner({ plan, channel, durationHours, categories, h
                 {" · "}{row.unitCost === null ? "Costo pendiente" : cop.format(row.unitCost) + (row.kind === "personal" ? " por persona" : " por unidad")}
               </li>)}</ul>
               {option.rows.length > 100 && <p>Reduce las partidas de transporte para cargar esta opción en la matriz.</p>}
+              {current.rows.length>0&&<button type="button" className="action-btn-outline" disabled={pending!==null}
+                onClick={()=>{
+                  update({experience:{title:option.title,description:option.description,steps:option.steps}});
+                  setChosenIdea(null);setEditingExperience(false);setMessageIsError(false);
+                  setMessage("Idea aplicada. Conservaste todas las partidas. Revisa si cubren la actividad.");
+                }}>Usar solo la idea y conservar mis partidas</button>}
               <button type="button" className="action-btn-outline" disabled={pending !== null || option.rows.length > 100} onClick={() => {
+                const replaced=current.rows.filter(r=>r.kind!=="transporte"&&!isLodging(r)).length;
+                if(replaced&&!window.confirm("Se reemplazarán "+replaced+" partidas de la matriz. Se conservan transporte y hospedaje. ¿Continuar?"))return;
                 update({ rows: option.rows, experience: { title: option.title, description: option.description, steps: option.steps } });
                 setChosenIdea(null);
                 setEditingExperience(false);
                 setSuggestions([]);
                 setMessageIsError(false);
                 setMessage("Opción cargada. Puedes elegir otra alternativa arriba o confirmar los costos estimados.");
-              }}>{isSelected ? "Recargar esta opción" : current.experience ? "Cambiar a esta opción" : current.rows.length ? "Reemplazar matriz con esta opción" : "Cargar esta opción"}</button>
+              }}>{current.rows.length ? "Reemplazar matriz con esta opción" : "Cargar esta opción"}</button>
             </article>;
           })}
           </div>
