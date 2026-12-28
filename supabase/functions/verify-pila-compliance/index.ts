@@ -37,6 +37,7 @@ const VerifyPilaSchema = z.object({
   archivo_mime_type: z
     .enum(["application/pdf", "image/png", "image/jpeg"])
     .optional(),
+  accion: z.enum(["presentar","aprobar","bloquear"]).optional(),
   aprobar_por_operaciones: z.boolean(),
   usuario_verificador: z.enum([
     "admin_operaciones",
@@ -84,11 +85,13 @@ serve(async (req: Request) => {
     const esCoordinacionOperacionesODireccionGeneral =
       accessContext.role === "admin_operaciones" ||
       accessContext.role === "gerencia_general";
-    const aprobadoEfectivo = esCoordinacionOperacionesODireccionGeneral ? input.aprobar_por_operaciones : false;
-    const isExplicitRevocation =
-      esCoordinacionOperacionesODireccionGeneral &&
-      input.aprobar_por_operaciones === false &&
-      !input.archivo_base64;
+    const action = input.accion ?? (input.aprobar_por_operaciones ? "aprobar" : "presentar");
+    if (action !== "presentar" && !esCoordinacionOperacionesODireccionGeneral)
+      throw new AccessError("Solo Operaciones o Dirección pueden decidir sobre un soporte.");
+    if ((action === "aprobar") !== input.aprobar_por_operaciones)
+      throw new Error("Revisa la acción solicitada para la planilla.");
+    const aprobadoEfectivo = action === "aprobar";
+    const isExplicitRevocation = action === "bloquear";
 
     const targetPeriod = /^\d{4}-(0[1-9]|1[0-2])$/.test(input.periodo_mes_anio || "")
       ? (input.periodo_mes_anio as string)
@@ -238,14 +241,10 @@ serve(async (req: Request) => {
     if (aprobadoEfectivo && targetPeriod !== currentPeriod) throw new Error("Solo se puede habilitar una planilla del período actual.");
     if (aprobadoEfectivo && ocrResult.ocrExecuted && (ocrResult.estadoPagoDetectado !== "PAGADA" || ocrResult.periodoDetectado !== targetPeriod)) throw new Error("El soporte analizado no confirma el pago y período indicados. Revisa la planilla antes de habilitarla.");
 
-    const { data: record, error } = await supabase
-      .from("validaciones_seguridad_social")
-      .upsert(
-        {
+    const payload = {
           facilitador_id: input.facilitador_id,
           periodo_mes_anio: targetPeriod,
-          numero_planilla_pila:
-            ocrResult.numeroPlanillaDetectado || cleanPlanilla,
+          numero_planilla_pila: cleanPlanilla,
           operador_pila: input.operador_pila || null,
           eps_afiliada: input.eps_afiliada?.trim() || null,
           arl_afiliada: ocrResult.arlDetectada || input.arl_afiliada?.trim() || null,
@@ -264,13 +263,22 @@ serve(async (req: Request) => {
             (ocrResult.ocrExecuted
               ? `Datos leídos por Gemini (${ocrResult.estadoPagoDetectado ?? "NO_VERIFICADA"}); la aprobación corresponde a Operaciones.`
               : "Soporte cargado en bucket auditoria-operaciones."),
-        },
-        { onConflict: "facilitador_id,periodo_mes_anio" },
-      )
-      .select(
-        "*, facilitadores(nombre_completo, documento_identidad, linea_operativa)",
-      )
-      .single();
+        };
+    const table=supabase.from("validaciones_seguridad_social");
+    const {data: prior,error: readError}=await table.select("id,verificado_por_operaciones,soporte_pago_url,numero_planilla_pila")
+      .eq("facilitador_id",input.facilitador_id).eq("periodo_mes_anio",targetPeriod).maybeSingle();
+    if(readError)throw new Error("Actualiza el estado de seguridad social.");
+    if(prior?.verificado_por_operaciones && !aprobadoEfectivo)
+      return jsonResponse({message:"La planilla ya está aprobada. Consulta a Operaciones antes de sustituirla."},409);
+    if(prior && !aprobadoEfectivo && prior.soporte_pago_url?.startsWith("storage://") &&
+       prior.soporte_pago_url!==finalSoporteUrl && !esCoordinacionOperacionesODireccionGeneral)
+      return jsonResponse({message:"Ya hay un soporte en revisión. Solicita la corrección a Operaciones."},409);
+    const write=prior ? table.update(payload).eq("id",prior.id)
+      .eq("verificado_por_operaciones",prior.verificado_por_operaciones)
+      .eq("soporte_pago_url",prior.soporte_pago_url).eq("numero_planilla_pila",prior.numero_planilla_pila)
+      : table.insert(payload);
+    const {data:record,error}=await write.select("*, facilitadores(nombre_completo, documento_identidad, linea_operativa)").maybeSingle();
+    if(!error&&!record)return jsonResponse({message:"El soporte cambió. Actualiza antes de continuar."},409);
 
     if (error) {
       throw new Error(`Error registrando validación PILA: ${error.message}`);

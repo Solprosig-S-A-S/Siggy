@@ -402,3 +402,11 @@ En SIGGY, abre Sugerencias desde el botón de escritorio o el menú móvil. En e
 - **Sugerir mejora** envía un mensaje privado en SIGGY. La cuenta de desarrollo recibe el aviso en su buzón y puede contestar en el mismo hilo.
 - **Reportar fallo** prepara el apartado y el texto para WhatsApp. La persona revisa el mensaje y confirma el envío en WhatsApp. El fallo no se duplica en el buzón. Evita datos privados y contraseñas.
 - La función `suggestion_chat` recibe la identidad de la sesión. El destino se configura en `suggestion_destination`. El contacto de WhatsApp se entrega a cuentas activas que abren el buzón, sin incluirlo en los archivos públicos.
+
+## Mis listas
+
+En Mi cuenta → Mis listas se organizan las sugerencias de cada campo por catálogo. Las sugerencias personales se separan por cuenta y perfil. Los perfiles de dirección, operaciones y coordinación de línea pueden publicar una opción explícitamente para el equipo. Las compartidas son visibles para todos los perfiles activos, así que usa términos de trabajo, sin datos privados. Ocultar una sugerencia no cambia registros anteriores ni elimina una opción idéntica de otra lista o una opción base del sistema. Los estados, permisos y reglas financieras se conservan.
+
+## Panel operativo
+
+Al abrir Mi centro con un perfil interno, la bandeja reúne órdenes recibidas y pendientes de las fuentes autorizadas. Los botones filtran la lista. Una orden puede aparecer en varios filtros. Dirección y Operaciones pueden filtrar por línea. Las cuentas abiertas generales aparecen al consultar ambas líneas. En una orden pendiente el supervisor puede corregirla. En una aprobada, Abrir en Lúdica o Técnica lleva a la orden seleccionada. El vencimiento del panel se refiere a la vigencia indicada por la entidad emisora.

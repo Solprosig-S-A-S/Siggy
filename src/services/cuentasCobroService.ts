@@ -98,7 +98,7 @@ export function previewFees(work: WorkItem[], declared: number | null) {
     }
     const total = result.get(id) ?? { hours: 0, fees: 0, assigned: false };
     total.hours += hours;
-    total.fees += hours * Number(rate);
+    total.fees += item.rate_source==="field_plan" ? Math.round(Math.round(hours*60)*Number(rate)/60) : hours*Number(rate);
     total.assigned ||= item.rate_source === "field_plan" || item.rate_source === "technical_assignment";
     result.set(id, total);
   }
@@ -527,6 +527,7 @@ export const CuentasCobroService = {
           (row) =>
             row.facilitador_id === facilitadorId && !used.has(row.id) &&
             row.status === "completed" &&
+            Date.parse(row.start_time) <= Date.now() &&
             bogotaDate(new Date(row.start_time)).slice(0, 7) === periodo,
         )
         .map((row) => ({
@@ -579,7 +580,7 @@ export const CuentasCobroService = {
         transport_outbound: row.transport_outbound, transport_return: row.transport_return,
         transport_payer: row.transport_payer,
       };
-      if (transport && (executionId || !Number.isSafeInteger(transport.field_revision) || transport.field_revision<1 ||
+      if (transport && (!Number.isSafeInteger(transport.field_revision) || transport.field_revision<1 ||
           [transport.transport_outbound,transport.transport_return,transport.transport_amount].some(n=> !Number.isFinite(n)||n<0||Math.round(n*100)/100!==n) ||
           !["personal","shared","company","none"].includes(transport.transport_payer) ||
           (["personal","shared"].includes(transport.transport_payer)!==(transport.transport_amount>0)) ||
@@ -603,7 +604,7 @@ export const CuentasCobroService = {
         technical_workspace_id: row.technical_workspace_id || undefined,
         technical_assignment_id: row.technical_assignment_id || undefined,
         tarifa_hora: Number(rate),
-        subtotal: hours * Number(rate),
+        subtotal: row.rate_source==="field_plan" ? Math.round(Math.round(hours*60)*Number(rate)/60) : hours*Number(rate),
       };
     });
     if (!items.length)
@@ -615,8 +616,8 @@ export const CuentasCobroService = {
     if(rows.some(r=>r.travel_pending===true))throw new Error("Hay una solicitud pendiente. Revisa Transporte en la app antes de radicar.");
     if(rows.some(r=>r.transport_ceiling!=null && (r.transport_amount??0)>r.transport_ceiling))
       throw new Error("Hay una visita que supera el transporte autorizado. Solicita el aumento desde la app.");
-    if(rows.every(r=>r.technical_execution_id) && viaticos>0)
-      throw new Error("Una cuenta exclusivamente técnica no tiene visitas con viáticos autorizados.");
+    if(viaticos>0 && rows.every(r=>r.other_ceiling==null))
+      throw new Error("Consulta la autorización de otros viáticos antes de radicar.");
     if(rows.some(r=>r.other_ceiling!=null) && Math.round(viaticos*100)>rows.reduce((sum,r)=>sum+Math.round((r.other_ceiling??0)*100),0))
       throw new Error("Los otros viáticos superan lo autorizado. Revisa las solicitudes en la app.");
     const movilidad = items.reduce((sum,item)=>sum+Math.round((item.transport_amount??0)*100),0)/100;

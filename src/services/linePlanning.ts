@@ -60,9 +60,11 @@ export function assignPerson(rows:PlanRow[],index:number,person:string,rate?:num
   const row=rows[index];
   if(!row || row.kind!=="personal")return rows;
   const slots=row.slots||1;
-  const assigned={...row,person,cost:row.cost||rate||0};
+  if(row.person===person)return rows;
+  if(row.paid||row.returned||row.settled||row.reference.trim())throw new Error("Revisa los pagos y soportes antes de cambiar de persona.");
+  const assigned={...row,person,cost:person && rate && rate>0 ? rate : 0};
   if(slots===1||!person)return rows.map((r,i)=>i===index?assigned:r);
-  if(row.paid||row.returned||row.settled||row.reference.trim())throw new Error("Revisa los pagos y soportes antes de dividir la partida.");
+
   const minutes=perPersonMinutes(row);
   const remaining={...row,slots:slots-1,quantity:hoursFromMinutes(minutes*(slots-1))};
   return [...rows.slice(0,index),{...assigned,quantity:hoursFromMinutes(minutes),slots:1},remaining,...rows.slice(index+1)];

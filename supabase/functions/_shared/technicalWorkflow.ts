@@ -40,6 +40,7 @@ export interface TechnicalConsultantPaymentProfile {
   afp?: string;
 }
 export interface TechnicalDirectoryPerson {
+  specialty?:string;
   id: string;
   name: string;
   role: string;

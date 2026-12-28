@@ -1,0 +1,48 @@
+.arl-inbox{border:1px solid var(--border-strong);border-radius:10px;background:var(--surface,#fff);margin:12px 0;padding:12px 16px;min-width:0}
+.arl-inbox summary{font-weight:700;cursor:pointer;padding:4px}
+.arl-inbox summary span{margin-left:12px;font-size:.9em;font-weight:500;color:var(--ink-secondary)}
+.arl-controls,.arl-rows article{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0}
+.arl-controls input,.arl-rows article>div{flex:1 1 240px;min-width:0}
+.arl-inbox :is(input,select,textarea,button){min-height:40px;border:1px solid var(--border-strong);border-radius:7px;padding:8px 10px;font:inherit}
+.arl-inbox button[aria-pressed=true]{background:#08685f;color:white}
+.arl-inbox fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;align-items:end;border:1px solid var(--border-strong);padding:14px;border-radius:8px}
+.arl-inbox label,.arl-summary{display:grid;gap:5px;min-width:0;overflow-wrap:anywhere}
+.arl-inbox label>*{min-width:0;width:100%}
+.arl-rows{max-height:46vh;overflow:auto}
+.arl-rows article{border-top:1px solid var(--border-strong)}
+.arl-summary{font-size:14px;white-space:pre-line;padding:8px 0}
+
+.arl-inbox .arl-wide{grid-column:1/-1;min-width:0}.arl-chat{background:var(--surface-secondary,#eff7fa);padding:12px;border-radius:12px}.arl-chat button{margin-top:8px}.arl-inbox textarea{resize:vertical}
+.arl-register .arl-controls{align-items:end}
+.arl-register .arl-controls label:first-child{flex:1 1 215px}
+.arl-register .arl-controls input{flex:none}
+.arl-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));gap:10px;margin:8px 0 16px}
+.arl-register .arl-cards button{display:grid;text-align:left;gap:6px;padding:14px;border-top:4px solid #17837b;background:var(--surface,#fff);color:inherit}
+.arl-register .arl-cards button[aria-pressed=true]{background:#105d60;color:#fff;border-top-color:#41d1ba}
+.arl-cards span{font-size:.9em}
+.arl-grid{overflow:auto;max-height:48vh}
+.arl-grid table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}
+.arl-grid :is(td,th){padding:12px 8px;border-bottom:1px solid var(--border-strong);white-space:normal}
+.arl-grid th{position:sticky;top:0;background:var(--surface,#fff)}
+.arl-grid .arl-summary{white-space:pre-line}
+.arl-inbox form fieldset{min-width:0;grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr));gap:16px}
+.arl-inbox form legend{font-weight:750;padding:0 8px}
+.arl-inbox form label{font-size:14px;font-weight:600}
+.arl-inbox form label :is(input,textarea,select){font-weight:400;font-size:15px;box-sizing:border-box}
+.arl-inbox form input[type=checkbox]{vertical-align:middle;margin-right:6px}
+.arl-inbox .arl-heading{border-bottom:1px solid var(--border-strong);padding:10px 0 7px;color:var(--ink-primary);font-size:16px}
+.arl-formats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:14px;align-items:end}
+.arl-formats details{padding:10px 14px;border-radius:9px;background:var(--surface-secondary,#eef6fa)}
+.arl-formats details[open],.arl-formats p{grid-column:1/-1}
+.arl-formats .arl-controls label{flex:1 1 200px}
+.arl-draft,.arl-submit{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 14px;background:var(--surface-secondary,#eef6fa);border-radius:10px;overflow-wrap:anywhere}
+.arl-submit{border-top:3px solid #17837b;font-weight:650}
+.arl-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:8px;margin:6px 0;text-align:left}
+.arl-facts>div{padding:9px 12px;background:var(--surface-secondary,#eef6fa);border-radius:8px;min-width:0;overflow-wrap:anywhere}
+.arl-facts dt{font-size:13px;font-weight:650;color:var(--ink-secondary)}
+.arl-facts dd{margin:4px 0 0;white-space:pre-line;line-height:1.45}
+.arl-facts>div:has(dd){align-self:stretch}
+.arl-summary>strong{font-size:15px}
+.arl-inbox form+p[role=status]{padding:12px;border-left:4px solid #bb6a16}
+.arl-grid td small{display:inline-block;max-width:48ch}
+@media(min-width:1100px){.arl-inbox form fieldset.arl-wide{grid-template-columns:repeat(3,minmax(0,1fr))}}

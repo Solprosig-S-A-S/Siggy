@@ -13,8 +13,8 @@ const steps: Array<{ title: string; text: string; action?: { label: string; area
     action: { label: "Abrir Operación y proyectos", area: "operation" },
   },
   {
-    title: "Registrar orden y presupuesto",
-    text: "Relaciona la orden con sus horas y condiciones. En Proyecto → Control 009 revisa el cálculo y distribuye los meses. Dirección u Operaciones autorizan el recurso. Revisa reserva, fijos y saldo disponible.",
+    title: "Recibir la orden y revisar el presupuesto",
+    text: "Las órdenes se registran en Recepción de órdenes, en el menú superior. Abre Órdenes recibidas en Técnica y vincula la orden aprobada a un servicio. En Proyecto → Control 009 revisa el cálculo y distribuye los meses. Dirección u Operaciones autorizan el recurso. Revisa reserva, fijos y saldo disponible.",
   },
   {
     title: "Diligenciar el plan de trabajo",

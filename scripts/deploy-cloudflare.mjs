@@ -1,4 +1,5 @@
 import { cpSync, readFileSync } from "node:fs";
+import { useLocalCanvasKit } from "./calendar-bootstrap.mjs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
@@ -63,4 +64,5 @@ cpSync(calendar, resolve(root, "dist/calendario"), {
     return /^(?:index\.html|favicon\.png|(?:manifest|version)\.json|main\.dart\.js|flutter(?:_bootstrap|_service_worker)?\.js)$/.test(file);
   },
 });
+useLocalCanvasKit(resolve(root, "dist/calendario"));
 run("node_modules/wrangler/bin/wrangler.js", ["deploy", ...(args.includes("--dry-run") ? ["--dry-run", "--outdir", "tmp/cloudflare-dry-run"] : [])]);

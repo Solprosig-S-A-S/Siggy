@@ -72,3 +72,65 @@ El presupuesto de campo incorpora las visitas activas de la misma cotización. S
 ## Recurso autorizado en campo
 
 La publicación en Lúdica contrasta los honorarios y el transporte con sus partidas y utiliza los minutos y el recurso del pase comercial cuando existe. Compara plan de gastos y publicaciones vigentes por concepto. Las devoluciones efectivas se descuentan una sola vez. Si todavía no se guardó un plan, conserva el subtotal de insumos como referencia. La confirmación de un exceso requiere el perfil de Operaciones o Dirección. La consulta de planificación devuelve a la línea únicamente minutos, honorarios y transporte agregados de campo. Consulta el [recorrido del piloto](flujo-cotizacion-piloto.md) para interpretar los saldos.
+
+## Citas por asignar en Lúdica y Técnica
+
+Al aprobar manualmente una cotización se puede indicar la primera visita acordada en hora de Cartagena. La decisión y la cita se guardan juntas en Supabase. La agenda lee el campo visitAt de la solicitud pendiente. Una aprobación sin horario conserva el flujo de Por agendar.
+
+En órdenes ARL se requiere supervisión. Se usa la fecha de visita explícita o el día único con hora de inicio. En SURA la fecha de entrega no sirve como día de visita. Para una vigencia de varios días hay que indicar el día concreto. El horario se puede revisar al asignar.
+
+El marcador Por asignar se deriva de la solicitud compartida. No bloquea personal ni crea horas de cobro. Solo al guardar la programación se genera el evento para campo. En Técnica se mantiene el vínculo con la orden o el proyecto y se completa la ubicación. Una vez programada la primera visita, las jornadas adicionales se planifican por separado.
+
+## Ficha operativa de orden
+
+La ficha se abre en la bandeja ARL supervisada, en la planificación de cotizaciones, en las órdenes técnicas y en la actividad de la agenda. El número operativo puede sustituir al provisional sin reescribir el documento original, las referencias de auditoría ni las versiones comerciales. La fecha documental se calcula por mes calendario desde la recepción. Las órdenes manuales históricas sin fecha de recepción acreditada no reciben una fecha retroactiva.
+
+En Gerencia se configuran porcentajes de referencia. Cada ficha guarda sus ajustes por revisión. Los importes porcentuales son simulaciones independientes sobre el valor indicado, no alteran el presupuesto autorizado. La ficha del trabajador excluye importes y porcentajes comerciales. El aviso interno se genera al añadir una cuenta activa a la agenda. La publicación del plan individual conserva sus controles de Operaciones y Dirección.
+
+## Trabajo del operador
+
+El menú superior Recepción de órdenes centraliza las órdenes directas y de ARL. La persona que registra elige Lúdica o Técnica. Un segundo usuario autorizado supervisa los datos y confirma el destino. Cada línea consulta solamente sus órdenes aprobadas. Las cotizaciones siguen llegando desde el cotizador tras su aprobación.
+
+En Línea A, Órdenes y asignaciones reúne las órdenes revisadas y las solicitudes del cotizador. Se puede crear cada actividad con fecha, horario y lugar, dejarla sin asignar y añadir el equipo después. Las horas programadas corresponden a la duración de las jornadas. Operaciones y Dirección publican los planes individuales de campo desde Horas y tarifas por persona.
+
+En Línea B, seleccionar un servicio o proyecto en Órdenes, asignaciones y proyectos. Seleccionar la orden recibida, vincularla al servicio y crear las actividades. Por actividad se indican horas planificadas y se añade cada consultor con sus propias horas. Programar visita completa los datos de campo necesarios para publicar la asignación. Las órdenes ARL se supervisan y vinculan al servicio antes de este paso.
+
+## Dependencia de las actividades
+
+Recepción envía la orden a Lúdica o Técnica. La línea crea una o varias actividades dentro de esa orden y asigna el personal por actividad. Una cotización aceptada sirve como orden comercial de su línea. Un proyecto solo no habilita actividades. Las subactividades conservan la orden y cada asignación conserva la actividad. Las reuniones internas y los despachos siguen siendo eventos de coordinación. En Lúdica se comprueba el vínculo al terminar la transacción que guarda la jornada y su detalle.
+
+En recepción se leen todas las páginas del PDF SURA (hasta 15 MB). La opción «Completar con IA si hace falta» está activa por defecto. Si faltan datos, hay anexos o el formato no se reconoce, el gateway envía el texto o las imágenes a Gemini. Los escaneos se convierten en imágenes de página. Si exceden el tamaño admitido se intenta el PDF original (hasta 10 MB). Al desactivar la opción solo se extrae texto local. Revisa siempre identificadores, importes, fechas y anexos. La IA no aprueba ni asigna. Una discrepancia de tarifa por horas en SURA o Colmena requiere revisar adicionales y volver a introducir el total si solo lo aportó la IA.
+
+Las sedes de Colmena se guardan en details.sites con una línea por sede en formato «Nombre: 10 h». Los atajos de Lúdica y Técnica se habilitan si el reparto coincide con las horas de la orden. Son sugerencias de actividad, sin reserva automática de fechas ni de profesionales. Colmena reconoce informes enumerados en los entregables y admite cabeceras sin número para el registro provisional. Si el texto no permite distinguir los campos principales, revisa los separadores. En Bolívar, Programa y Programación son etiquetas distintas. La secuencia puede quedar pendiente aunque haya pacto y cronograma. Una lectura fallida conserva el formulario anterior y muestra un aviso.
+
+Las órdenes nuevas conservan en sessionStorage un borrador por cuenta, perfil y tipo (directa o ARL). Se recupera al abrir el mismo tipo de orden en esa pestaña. Incluye texto y campos extraídos, sin el archivo PDF. Descartar borrador lo elimina. Guardar y enviar a supervisión solicita el registro de vuelta a Supabase antes de limpiar el borrador. Las correcciones durante la supervisión se confirman al aprobar. La ficha muestra cliente, usuaria, informe, profesional solicitado, sedes, resumen de riesgos y datos del emisor.
+
+En Recepción de órdenes → + Orden ARL → Gestionar ARL y formatos, el equipo puede crear formatos propios o partir de los lectores SURA, Colmena y Seguros Bolívar. Admite PDF, texto, ambos y carga manual. Añade campos de texto en líneas separadas y usa * al final para mostrar un aviso opcional cuando falte un dato. Los mensajes con «etiqueta: valor» permiten rellenar campos adicionales localmente. Gemini puede ayudar si faltan datos. Cada orden conserva su formato en details.formatSnapshot y los valores personalizados en details.arlExtraN. Ocultar retira la opción para nuevas selecciones y conserva el historial. Los borradores abiertos conservan el formato elegido. Para restaurar, selecciona la ARL oculta en el gestor.
+
+En Gestionar ARL se pueden indicar documentos por defecto. Si el original contiene entregables, compara ambos antes de añadir los requisitos faltantes. Se guarda la lista final en la orden y una copia del formato en sus detalles. La recepción de un PDF guarda primero la orden y después intenta subir el archivo a siggy-order-originals. El autor puede reintentar desde Descargar PDF original mientras esté en supervisión. El borrador no almacena el archivo. El historial muestra los últimos 50 cambios de la orden y de su ficha por cuenta a partir de la activación del registro.
+
+### Verificar y asignar órdenes recibidas
+
+Si falla una lectura, comprueba los datos anteriores antes de enviarlos. En recepción se pueden guardar órdenes incompletas. Sin línea quedan en supervisión central, donde Dirección u Operaciones pueden elegir el destino. El número provisional mantiene la orden identificada. Al combinar texto y PDF, los valores escritos se conservan. Los avisos por datos ausentes no bloquean el guardado. Se mantienen las comprobaciones de formato, duplicados y coherencia, así como la revisión independiente y los requisitos de cobro. Si hay identificadores incompatibles, separa las órdenes y vuelve a leer una por vez. El prestador de SURA y el profesional solicitado son campos independientes. Al recuperar un borrador con PDF, selecciona el original con el mismo nombre y verifica su contenido. La supervisión exige que el archivo declarado ya esté en el almacenamiento privado.
+
+En Lúdica, al programar o mover una jornada, respeta la vigencia en hora de Cartagena. Si el responsable no tiene cuenta vinculada y habilitada, deja la jornada sin asignar. En Técnica, el intervalo de la orden en el proyecto debe quedar dentro de la vigencia recibida y las horas no pueden superar las autorizadas cuando se indicaron. Revisa los límites durante la supervisión antes de aprobar.
+
+Al seleccionar o sustituir una persona en una partida de personal o en un reparto, se carga la tarifa por hora de su ficha. La estimación comercial permanece en la cotización. Si falta tarifa, revisa el valor antes de publicar. El plan personal guardado para Lúdica y la asignación de Técnica conservan el precio acordado para esa actividad. Cambiar la ficha después no recalcula pagos anteriores.
+
+## Entregas por asignación
+
+En Mi centro → Gerencia → Configuración de órdenes, Dirección puede guardar un catálogo de documentos, un nombre por línea. En la ficha de cada orden, indica cuántas personas se esperan y selecciona los documentos que cada una debe presentar. El texto de la orden original se conserva por separado. La lista se puede adaptar antes de recibir entregas. Una lista vacía conserva las condiciones de cobro anteriores.
+
+La ficha cuenta personas distintas en actividades de calendario activas. Suma los minutos publicados de cada persona en Lúdica o de la asignación vinculada en Técnica. Una jornada de tres horas compartida por tres personas con tres horas reconocidas a cada una consume nueve horas de personal. Las horas programadas en el calendario se muestran aparte. Revisa tanto el total de horas como los nombres, las tarifas y los tiempos por persona.
+
+Desde Flutter, cada persona abre su actividad y adjunta un PDF, JPG o PNG de hasta 15 MB por requisito. El equipo responsable abre cada archivo en la ficha, verifica legibilidad y contenido, aprueba o pide una corrección indicando el motivo. La nueva versión reemplaza la devuelta en la revisión. Al aprobar todos los requisitos, pulsa Aprobar conclusión individual. La aprobación de una persona no habilita el cobro de otra, ni reemplaza las validaciones de ejecución, cierre de visita y facturación.
+
+## Coordinación diaria de las dos líneas
+
+En Mi centro → Panel operativo abre Coordinación y entregas para filtrar las visitas activas por línea, empresa, aseguradora, persona, estado y fecha límite. El filtro de fecha incluye la fecha elegida. Una actividad con varios integrantes tiene una fila por persona. El historial muestra cambios a partir de su activación. El rechazo conserva el turno hasta que coordinación cambie la asignación en la agenda o el proyecto. El cambio de horario vuelve a pedir confirmación.
+
+La ficha usa las horas reconocidas en ejecuciones aprobadas de Técnica y los minutos publicados de las visitas completadas en Lúdica. El saldo mostrado descuenta del valor de la orden los honorarios previstos y los viáticos informados. No incluye impuestos ni otros gastos. La búsqueda de coincidencias consulta las empresas visibles y las órdenes cargadas. Comprueba las sedes antes de utilizar un contacto del directorio.
+
+Los documentos sugeridos por el convenio se revisan y añaden a la lista de la orden. En Coordinación y entregas se puede establecer una lista específica para una actividad antes de recibir archivos. Se comparte entre sus integrantes, con revisión individual. El sistema compara las etiquetas de almacenamiento de los archivos del mismo usuario para señalar posibles duplicados. La alerta de nitidez y la comprobación básica del final del PDF en Flutter son orientativas. La revisión de integridad y contenido es humana.
+
+Los avisos internos de documentos pendientes se programan a las 08:00 de Cartagena a tres días, un día y el día del vencimiento registrado. Los cambios de estado de cada documento se notifican al titular. La vista móvil permite reintentar una entrega que ya se subió y cuya confirmación falló, mientras permanezca abierta. La cifra mensual suma los honorarios con tarifa publicada y elegibles para cobrar en el mes de Cartagena.

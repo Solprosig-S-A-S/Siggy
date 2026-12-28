@@ -34,6 +34,18 @@ const baseChapters: TutorialChapter[] = [
     help: "Si una pantalla aparece restringida, pide a Dirección revisar el perfil de tu cuenta. Para cerrar tu sesión usa Mi cuenta o el menú móvil.",
   },
   {
+    id:"panel-operativo",title:"Panel operativo, órdenes y documentos",audience:"Dirección, Operaciones y coordinación de las líneas",module:"COTIZADOR_TRI_PANEL",
+    introduction:"Mi centro reúne las órdenes pendientes, la agenda de hoy y las alertas de tu perfil.",
+    steps:[
+      ["Recibir","Pulsa Recibir orden. Selecciona la ARL o registra una orden directa. Revisa los datos extraídos y el destino. Si falta el número, SIGGY genera una referencia provisional."],
+      ["Configurar","En Gestionar ARL y formatos indica los documentos por defecto. Si el original trae otros requisitos, revisa ambas listas y añade los que falten. En Mi cuenta → Mis listas puedes guardar sugerencias personales o compartirlas si tu perfil lo permite."],
+      ["Supervisar","Otra persona autorizada abre Por supervisar, comprueba el PDF si está disponible, revisa los documentos y confirma la línea. El historial muestra los cambios registrados desde su activación."],
+      ["Asignar","En Por planificar abre la orden de tu línea y crea sus actividades. Reparte las horas por persona y revisa cada fecha antes de confirmar."],
+      ["Revisar","En Agenda de hoy verifica el equipo. El facilitador consulta Mi visita en Calendario. Usa Alertas para revisar pendientes de soportes y Cobros abiertos si tienes acceso financiero."]
+    ],verification:"Comprueba que la orden esté en su línea y que la actividad muestre la fecha y las personas correctas.",
+    help:"Si un PDF quedó pendiente, quien recibió la orden puede volver a adjuntarlo desde la ficha antes de aprobar.",
+  },
+  {
     id: "flutter-calendario", title: "Agenda compartida y calendario móvil", audience: "Todos los perfiles, coordinación y equipo de campo",
     introduction: "SIGGY funciona junto con la app Flutter de calendario de SOLPROSIG. La planificación de la web y el trabajo de campo se relacionan mediante la misma agenda compartida. Cada persona entra con su cuenta y consulta las actividades que le corresponden.",
     steps: [

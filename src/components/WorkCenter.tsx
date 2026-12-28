@@ -1,3 +1,6 @@
+import {OrderCard} from "./OrderCard";
+import {ArlInbox} from "./ArlInbox";
+import {QuotationRegister} from "./QuotationRegister";
 import { ROLE_LABELS } from "../../supabase/functions/_shared/accessControl";
 import { resolvePrompt, retryAssistantSync, useAssistantSettings } from "../services/assistantSync";
 import { assistantPrompt, learnArea, moduleArea, updatePreferences, type Preferences } from "../services/assistantPreferences";
@@ -21,8 +24,8 @@ import {ServiceClosings,ServiceSettlement} from "./ServiceSettlement";
 
 type Model=ReturnType<typeof buildWork>;
 const WorkRoutes=React.lazy(()=>import("./WorkRoutes"));
-type View="list"|"clients"|"rules"|"report"|"assistant"|"sales"|"map";
-type Props=WorkSource&{currentModule?:ActiveModule;onClose:()=>void;open:(item:Item)=>void; start?:View|"today"|"messages"|"alerts"|"field"};
+type View="panel"|"list"|"clients"|"rules"|"report"|"assistant"|"sales"|"map";
+type Props=WorkSource&{onOrder?:(row:import("./ArlInbox").ArlReceipt)=>void;onQuote?:(q:WorkSource["quotes"][number],plan:boolean)=>void;currentModule?:ActiveModule;onClose:()=>void;open:(item:Item)=>void; start?:View|"today"|"messages"|"alerts"|"field"};
 const time=(row:Item)=>row.event?bogotaTime(row.event.start_time)+" – "+bogotaTime(row.event.end_time):"";
 const quantity=(n?:number)=>n==null?"—":n.toLocaleString("es-CO",{maximumFractionDigits:4});
 const modes:Record<Filters["mode"],string>={all:"Todos",issues:"Con pendientes",stars:"Favoritos",recent:"Recientes",rules:"Mis reglas"};
@@ -534,7 +537,7 @@ function Assistant({today,areas,rows,apply,role,current,settings,loading}:{
 export default function WorkCenter(props:Props){
   const {identity,onClose}=props;
   const areas=availableAreas(identity.role), allowed=permittedTriggers(identity.role);
-  const [page,setPage]=useState<View>(props.start==="today"||props.start==="messages"||props.start==="alerts"||props.start==="field"?"list":props.start||"list");
+  const [page,setPage]=useState<View>(props.start==="list"&&identity.role!=="facilitador_externo"?"panel":props.start==="today"||props.start==="messages"||props.start==="alerts"||props.start==="field"?"list":props.start||"list");
   const [now,tick]=useState(Date.now);
   const today=localDay(now);
   const [settings,setSettings]=useState<Settings>(initial);
@@ -611,7 +614,7 @@ export default function WorkCenter(props:Props){
     requestAnimationFrame(()=>dialog.current?.querySelector<HTMLElement>(".wc-aside")?.scrollIntoView({block:"nearest"}));
   }
   const chosen=clients.get(filters.client);
-  const tabs:[View,string][]=[["list","Registros"],...(!external?[["clients","Empresas"],["sales","Seguimiento comercial"]] as [View,string][]:[]),["map","Mapa del día"],["assistant","Asistente"],["rules","Reglas"],["report",identity.role==="gerencia_general"?"Gerencia":"Informe"]];
+  const tabs:[View,string][]=[...(!external?[["panel","Panel operativo"]] as [View,string][]:[]),["list","Registros"],...(!external?[["clients","Empresas"],["sales","Seguimiento comercial"]] as [View,string][]:[]),["map","Mapa del día"],["assistant","Asistente"],["rules","Reglas"],["report",identity.role==="gerencia_general"?"Gerencia":"Informe"]];
   const counts=new Map<string,number>();
   for(const r of rows)for(const c of r.companies)counts.set(c,(counts.get(c)??0)+1);
   async function resolve(m:Inquiry){
@@ -665,8 +668,15 @@ export default function WorkCenter(props:Props){
           <strong>{c.name}</strong><small>{[c.nit,c.directory?.kind].filter(Boolean).join(" · ")||"Sin identificación"}</small>
           {counts.get(c.key)||0} registros →</button>)}</div></>}
       {chatting&&<Assistant today={today} areas={areas} rows={rows} apply={apply} settings={settings} loading={loading} role={identity.role} current={moduleArea(props.currentModule)}/>}
+      {page==="panel"&&!external&&<ArlInbox management revision={String(round)} dashboard={{rows,source:props,today,see,close:dismiss,go:row=>{
+        if(mayLeave()&&props.onOrder){guard();onClose();props.onOrder(row);}
+      }}}/>}
       {page==="map"&&<React.Suspense fallback={<p>Abriendo mapa…</p>}><WorkRoutes rows={rows} finance={finance} today={today} open={see}/></React.Suspense>}
       {page==="rules"&&<Rules model={model} allowed={allowed} settings={settings} change={change} today={today} see={see}/>}
+      {page==="report"&&identity.role==="gerencia_general"&&<>
+        {props.onQuote&&<QuotationRegister quotes={props.quotes} open={q=>props.onQuote?.(q,false)} plan={q=>props.onQuote?.(q,true)} showMoney={()=>true}/>}
+        <OrderCard kind="defaults"/><ArlInbox management/>
+      </>}
       {page==="report"&&<Report rows={rows} model={model} today={today} areas={areas} see={see}/>}
 
       {page==="list"&&<>

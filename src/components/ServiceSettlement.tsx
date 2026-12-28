@@ -1,6 +1,7 @@
 import React,{useRef,useState} from "react";
 import {cop,localDay,type Item} from "../services/workCenter";
 import {settlementRows,type Change,type Settlement} from "../services/serviceSettlement";
+import {ServiceAudit} from "./ServiceAudit";
 import {SettlementComparison} from "./SettlementComparison";
 import {recovery} from "../services/operationalLinks";
 import {recordMovement} from "../services/workCenterSources";
@@ -98,7 +99,11 @@ export function ServiceSettlement({id,data:s,refresh,loading}:{id:string;data:Se
       <div><small>Margen operativo</small><b>{s.margin==null?"—":s.margin.toLocaleString("es-CO")+" %"}</b></div>
     </div>
     <small>La caja resta los pagos de los cobros brutos. La utilidad resta de la facturación neta los gastos netos, honorarios, transporte y otros viáticos registrados. Los valores son parciales mientras haya pendientes.</small>
-    {!!s.blockers.length&&<ul>{s.blockers.map(b=><li key={b}>{b}</li>)}</ul>}
+    {s.checks.map(({title,issues})=><details key={title} open>
+      <summary>{title} · {issues.length} por revisar</summary>
+      <ul>{issues.map(b=><li key={b}>{b}</li>)}</ul>
+    </details>)}
+    <ServiceAudit key={id+":"+s.revision+":"+s.comparison?.revision} id={id}/>
     <details><summary>Facturas y gastos ({s.documents.length})</summary>
       {s.documents.map((d,i)=><p key={i}><b>{d.kind} · {d.reference}</b><br/>{d.origin} · {cop(d.amount)} · Saldo {cop(d.amount-d.paid)}</p>)}
     </details>

@@ -20,7 +20,7 @@ export function SettlementComparison({s,id,refresh}:{s:Settlement;id:string;refr
  }
  return <section className="op-links">
    <h4>{c.line==="LUDICA_VIVENCIAL"?"Lúdica":"Técnica"} · Comparación operativa</h4>
-   <p>Recurso cotizado {money(c.budget)} · Costo registrado {money(s.costs)} · Pagado en cierre {money(s.paid)} · Diferencia contra costo {money(diff)}</p>
+   <p>Recurso de planificación {money(c.budget)} · Costo registrado {money(s.costs)} · Pagado en cierre {money(s.paid)} · Diferencia contra costo {money(diff)}</p>
    {diff!=null&&diff<0&&<p role="alert">Los costos superan el recurso aprobado.</p>}
    {!c.revision?<p>Sin versión del plan de gastos.</p>:<>
     <p>Plan v{c.revision} · Previsto {money(plan.planned)} · Pagado en línea {money(plan.paid)} · Neto tras devoluciones {money(plan.net)}</p>

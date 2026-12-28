@@ -103,6 +103,17 @@
 .ludica-event-dialog-heading h2 { margin-top:8px; font-size:22px; }
 .ludica-event-dialog-heading > button { min-width:42px; height:42px; font-size:24px; }
 .ludica-event-fields { display:flex; flex-direction:column; gap:18px; padding:24px; }
+.ludic-entry,.ludic-order-fields {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));
+  gap:8px; padding:10px; border-radius:12px; background:var(--surface-alt,#eff6f7);
+}
+.ludic-entry button {
+  min-height:44px; color:var(--ink-primary); background:var(--surface,#fff);
+  border:1px solid var(--border-strong); border-radius:8px; font-weight:650; cursor:pointer;
+}
+.ludic-entry button[aria-pressed="true"] { background:#08685f;color:white;border-color:#08685f; }
+.ludic-order-fields { grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px;padding:16px; }
+.ludic-order-fields small { grid-column:1/-1; line-height:1.45; color:var(--ink-secondary); }
 .ludica-event-fields label { display:flex; flex-direction:column; gap:7px; min-width:0; font-size:14px; font-weight:700; color:var(--ink-secondary); }
 .ludica-event-fields input,.ludica-event-fields select,.ludica-event-fields textarea { width:100%; min-width:0; padding:10px 12px; border:1px solid var(--border-strong); background:var(--bg-surface); color:var(--ink-primary); border-radius:7px; font-size:15px; font-weight:400; }
 .ludica-event-fields textarea { resize:vertical; min-height:72px; line-height:1.7; }

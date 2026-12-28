@@ -40,9 +40,11 @@ export function TechnicalLineModule({
   focusWorkspace,
 }: Props) {
   const [view, setView] = useState<string>(focusWorkspace?.tab || "operation");
+  const [plannedOrder,planOrder]=useState<TechnicalWorkspaceFocus>();
   const [activity,focusActivity]=useState<string>();
   const [tutorialOpen, setTutorialOpen] = useState(false);
   useEffect(() => {
+    planOrder(undefined);
     if (focusWorkspace) setView(focusWorkspace.tab || "operation");
     else if (initialEntry) setView("operation");
   }, [focusWorkspace?.request, initialEntry?.id]);
@@ -68,7 +70,7 @@ export function TechnicalLineModule({
         aria-label="Áreas de la línea técnica"
       >
         {[
-          ["operation", "Operación y proyectos"],
+          ["operation", "Órdenes, asignaciones y proyectos"],
           ...(calendar?[["calendar","Agenda técnica"]]:[]),
           ["observations", "Observaciones y alertas"],
           ["directory", "Consultores"],
@@ -101,7 +103,7 @@ export function TechnicalLineModule({
           integrated
           directoryOpen={view === "directory"}
           initialEntry={initialEntry}
-          focusWorkspace={focusWorkspace}
+          focusWorkspace={plannedOrder??focusWorkspace}
           identity={identity}
           quotes={quotes}
           facilitators={facilitators}
@@ -116,6 +118,11 @@ export function TechnicalLineModule({
         <Agenda {...calendar} scope="technical" currentRole={identity.role} facilitadores={facilitators}
           focusActivityId={activity} quotes={quotes} visibleQuoteCodes={quotes.map(q=>q.codigo_consecutivo)}
           onOpenTechnical={(id,assignment)=>{if(canLeaveLinePlan())calendar.onOpenTechnical?.(id,assignment);}}
+          onPlanArl={row=>{
+            if(!canLeaveLinePlan())return;
+            planOrder({id:row.project_id||"",arl:row,request:crypto.randomUUID()});
+            setView("operation");
+          }}
           onPlanAcceptedQuote={id=>{if(canLeaveLinePlan())calendar.onPlanAcceptedQuote?.(id);}}/>
       </React.Suspense>}
       {view === "directory" ? (

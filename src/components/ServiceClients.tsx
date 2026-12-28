@@ -243,6 +243,7 @@ export function ClientSheet({
   onSaved,
   nit,
   onDirectory,
+  intakeOrder,
   onPayer,
   onSimulate,
 }: {
@@ -255,6 +256,7 @@ export function ClientSheet({
   onUse?: (company: Company) => void;
   onSaved?: (value: Brief) => void;
   onDirectory?: (rows: Company[]) => void;
+  intakeOrder?: { nit:string; company:string; issuer:string };
   onPayer?: (company?: Company) => void;
   onSimulate?: (brief: Brief, user: Company, duration: number) => Promise<void>;
 }) {
@@ -362,6 +364,12 @@ export function ClientSheet({
       setKind(initial.kind); setModality(initial.modality ?? undefined);
       setService(initial.service_type);
       setDescription(initial.description);
+    } else if (intakeOrder) {
+      const users=rows.filter(c=>intakeOrder.nit ? c.nit.replace(/\D/g,"")===intakeOrder.nit.replace(/\D/g,"") : c.name.trim().toLowerCase()===intakeOrder.company.toLowerCase());
+      if(users.length===1) onUse?.(users[0]);
+      const issuers=rows.filter(c=>c.name.trim().toLowerCase()===intakeOrder.issuer.toLowerCase());
+      setIndirect(true);
+      setPayer(issuers.length===1 ? issuers[0].id : "");
     } else if (core?.servicePayerId) {
       setPayer(core.servicePayerId);
       setIndirect(core.servicePayerId !== rows.find((c) => c.nit === nit)?.id);
@@ -382,8 +390,8 @@ export function ClientSheet({
     setMessage("");
     setDetails({});
     setEditing(value);
-    setName("");
-    setNewNit("");
+    setName(value==="user" ? intakeOrder?.company || "" : value==="payer" ? intakeOrder?.issuer || "" : "");
+    setNewNit(value==="user" ? intakeOrder?.nit || "" : "");
     setEmail("");
     if (value === "user" && frozen) setNewNit(nit);
     setType(typeof value === "object" && value.kind !== "Sin clasificar" ? value.kind : "");

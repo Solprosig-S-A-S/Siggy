@@ -4,6 +4,12 @@ El cotizador y la agenda usan el mismo selector: **Leaflet con cartografía Open
 
 No se asigna ningún marcador por defecto. La vista inicial de Colombia sirve para navegar y no se guarda como lugar de la actividad. El nombre y el municipio pueden confirmarse por separado. Las coordenadas son el punto seleccionado; consultar una dirección cercana no lo desplaza ni certifica que allí exista una entrada concreta.
 
+## Recorridos de campo
+
+En Calendario, abre **Campo y cobros** y elige la fecha. En coordinación, selecciona una persona. El recorrido respeta el horario, omite las cancelaciones e identifica las actividades sin coordenadas. Cada enlace abre hasta cuatro destinos en Google Maps, con tres paradas intermedias como máximo. El primer tramo sale de la ubicación del dispositivo y los siguientes parten de la última parada anterior. Comprueba el origen en Maps si el GPS está desactivado.
+
+En SIGGY puedes consultar cada sentido en Google Maps desde el cotizador o abrir el viaje entre dos actividades consecutivas en Mi centro. Abrir el enlace comparte las coordenadas con Google. Sin proveedor de carretera, el precio puede seguir siendo una estimación del historial, tarifario o distancia aproximada. Una consulta externa no actualiza automáticamente el presupuesto, el historial ni el transporte autorizado.
+
 ## Datos y conexión con la agenda
 
 - Las propuestas guardan `activity_location`: latitud, longitud, nombre, municipio y origen de la selección.
@@ -59,7 +65,7 @@ Se usó el Parque Alto Bosque como salida y dos puntos públicos de referencia e
 
 En diciembre de 2022, un representante de conductores de inDrive reportó $30.000 COP para una carrera habitual hacia Mamonal y $40.000 con los trancones. El artículo no identifica un origen o una portería para esos importes. Uber publicó en 2016 un recargo histórico para Mamonal sobre tiempo y distancia. Las dos referencias ayudan a explicar por qué conviene cotizar este corredor por acceso y horario. Para confirmar el presupuesto usa una consulta reciente en cada sentido. [El Universal](https://www.eluniversal.com.co/cartagena/2022/12/22/por-las-nubes-quejas-por-costos-de-indriver-en-temporada-navidena/?outputType=amp) · [Uber, publicación de 2016](https://www.uber.com/co/es/newsroom/nuevas-tarifas-en-cartagena/)
 
-La consulta automática requiere desplegar la función `transport-route` y configurar `OSRM_ROUTING_URL` en Supabase con un servicio HTTPS compatible con [OSRM](https://project-osrm.org/docs/v26.6.1/http), habilitado para uso comercial y con cobertura vial en Cartagena. La función envía únicamente ambos puntos al proveedor al pulsar el botón. Los tiempos del motor representan el perfil de conducción configurado. Si el proveedor aún no está activo, los enlaces de Google Maps y la entrada manual siguen disponibles.
+La consulta automática requiere desplegar la función `transport-route` y configurar `OSRM_ROUTING_URL` en Supabase con un servicio HTTPS compatible con [OSRM](https://project-osrm.org/docs/v26.6.1/http), habilitado para uso comercial y con cobertura vial en Cartagena. La función envía únicamente ambos puntos al proveedor. El cotizador consulta al elegir dos puntos distintos y Mi centro al pulsar el botón. Los tiempos del motor representan el perfil de conducción configurado. Si el proveedor aún no está activo, los enlaces de Google Maps y la entrada manual siguen disponibles.
 
 ## Proveedores
 

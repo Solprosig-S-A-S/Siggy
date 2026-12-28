@@ -8,6 +8,7 @@ import { isDemoRecord } from "../lib/demoDataCleanup";
 
 export interface BacklogOrderCard {
   quoteId?: string;
+  visitAt?: string;
   technicalPlanning?: boolean;
   activityType?: string;
   id: string; // ej: 'backlog-SURA-2026-001'
@@ -72,7 +73,7 @@ export interface CalendarMovementLog {
   id: string;
   event_id: string;
   event_title: string;
-  action_type: "CREACION" | "AGENDADO" | "REPROGRAMADO" | "MOVIDO_A_BANDEJA" | "CAMBIO_ESTADO" | "DESAGENDADO";
+  action_type: "CREACION" | "AGENDADO" | "REPROGRAMADO" | "MOVIDO_A_BANDEJA" | "CAMBIO_ESTADO" | "DESAGENDADO" | "ACTUALIZADO";
   company: string;
   facilitator_id?: string;
   facilitator_name?: string;

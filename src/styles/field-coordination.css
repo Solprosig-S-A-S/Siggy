@@ -13,6 +13,8 @@
 .field-coordination textarea { height:auto; resize:vertical; min-height: 7rem; }
 .field-coordination .field-grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,360px),1fr)); gap:12px; }
 .field-coordination form { min-width:0; border:1px solid var(--border); border-radius:10px; padding:14px; overflow-wrap:anywhere; }
+.field-coordination .field-amounts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 165px),1fr)); }
+.field-coordination .field-amounts input { box-sizing:border-box; min-height:44px; font-size:1rem; font-variant-numeric:tabular-nums; }
 .field-coordination form > label { margin-block:10px; }
 .field-coordination p { font-size:.9rem; margin: 8px 0; }
 .field-coordination .field-summary { background:rgba(42,119,148,.08); border-radius:8px; padding:12px; font-size:.9rem; }

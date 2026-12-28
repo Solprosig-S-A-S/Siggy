@@ -15,6 +15,7 @@ export interface PendingAction {
   type: "pila" | "evidence" | "calendar";
   payload: any;
   actor?: string;
+  pilaAction?: "presentar"|"aprobar"|"bloquear";
 }
 export async function queuePendingAction(action: PendingAction) {
   const assertAccount = captureAccountGuard();
@@ -116,6 +117,8 @@ async function synchronizeAccountChanges(): Promise<string> {
     assertAccount();
     try {
       if (action.type === "pila") {
+        if(!action.pilaAction && action.actor!=="facilitador_externo" && !action.payload.verificado_por_operaciones)
+          throw new Error("Revisa la acción anterior de seguridad social en Operaciones antes de volver a guardarla.");
         const person = {
           ...action.payload,
           soporte_pago_url: await resolveStoredFileUrl(
@@ -135,6 +138,8 @@ async function synchronizeAccountChanges(): Promise<string> {
           people,
           person,
           action.actor as any,
+          undefined,
+          action.pilaAction ?? (person.verificado_por_operaciones?"aprobar":"presentar"),
         );
         assertAccount();
         if (!result.syncedToCloud)

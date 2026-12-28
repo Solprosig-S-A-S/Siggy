@@ -582,7 +582,8 @@ function BudgetEditor({ data, actor, busy, onCommand, pass }: ControlProps & { p
       {pass ? (
         <div className="technical-notice" role="status">
           <strong>Pase autorizado · {moneyWithCents(pass.resource)} para {pass.hours} h de equipo</strong>
-          <p>Base {moneyWithCents(pass.base)} · IVA {moneyWithCents(pass.vat)} · Retención {pass.withholding_pct}%.
+          <p>Base {moneyWithCents(pass.base)} · IVA {moneyWithCents(pass.vat)} · Retención {pass.withholding_unspecified ? "sin informar" : pass.withholding_pct+"%"}.
+            {pass.full_net_handoff && " El recurso autorizado es el total sin IVA. La retención es informativa."}
             El reparto parte del recurso autorizado. Los descuentos comerciales ya están contemplados.</p>
         </div>
       ) : <p className="technical-notice">Sin ficha de recursos autorizada. Verifica los parámetros del 009 antes de distribuir el presupuesto.</p>}

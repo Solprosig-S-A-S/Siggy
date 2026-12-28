@@ -1,0 +1,28 @@
+﻿.order-card{margin:.65rem 0;width:100%;min-width:0}
+.order-card>summary{font-weight:700;cursor:pointer;padding:.65rem;border:1px solid #94a9bd;border-radius:8px}
+.order-card>fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));align-items:end;gap:12px;padding:12px;min-width:0;border:0}
+.order-card>fieldset>strong,.order-card>fieldset>small{grid-column:1/-1}
+.order-card>fieldset label{display:grid;min-width:0;gap:5px}
+.order-card>fieldset span{display:flex;align-items:center;gap:4px}
+.order-card>fieldset :is(input,select,textarea){width:100%;min-width:0;padding:8px;border-radius:6px;border:1px solid #94a9bd;box-sizing:border-box;font:inherit}
+.order-card>fieldset button{min-width:36px;min-height:38px}
+.assignment-review{padding:.75rem 0;display:grid;gap:.55rem;min-width:0}
+.allocation-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px}
+.allocation-stats strong,.assignment-review details{border:1px solid #8caab866;border-radius:9px;padding:.8rem;overflow-wrap:anywhere}
+.allocation-stats strong{background:#0088780d;border-left:3px solid #128575}
+.assignment-review summary{cursor:pointer;font-weight:650;line-height:1.7}
+.assignment-review .proof-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:.65rem 0;border-top:1px solid #8caab866}
+.proof-row span{flex:1 1 220px;overflow-wrap:anywhere}
+.order-card button[aria-pressed=true]{background:#106e66;color:white}
+.assignment-review button,.order-card button[aria-pressed]{min-height:38px;padding:6px 12px;border-radius:8px;margin:3px}
+.proof-preview{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px;border:1px solid #91b2c6;border-radius:8px}
+.proof-preview strong{flex:1 1 200px}
+.proof-preview :is(iframe,img){width:100%;height:min(65vh,720px);object-fit:contain;border:0}
+.coord-desk{padding:.4rem 0}
+.coord-desk .ops-tools{margin:12px 0;flex-wrap:wrap}
+.coord-desk button,.coord-desk :is(input,select){border:1px solid #94a9bd;border-radius:8px;padding:9px 12px;font:inherit;min-height:40px}
+.coord-list{display:grid;gap:6px;max-height:38vh;overflow:auto;margin:10px 0}
+.coord-list button{display:grid;grid-template-columns:2fr 1fr 1fr;text-align:left;gap:10px;align-items:center;overflow-wrap:anywhere}
+.coord-list button[aria-pressed=true]{background:#116c64;color:white}
+.coord-desk>section{padding:14px;border:1px solid #94a9bd;border-radius:10px}
+@media(max-width:680px){.coord-list button{grid-template-columns:1fr}}

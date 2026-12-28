@@ -34,6 +34,14 @@ import {
 export interface LudicaCalendarEvent
   extends Omit<ProgramacionEventoPayload, "status"> {
   id: string;
+  ludic_order_details?: {
+    intake_id?: string|null;
+    source: "arl" | "direct";
+    reference: string;
+    budget: number | null;
+    transport: number | null;
+    deliverable: string;
+  } | null;
   assigned_worker_id?: string | null;
   status:
     | "pending"
@@ -114,6 +122,8 @@ export function validateCalendarEvent(
     end = Date.parse(event.end_time);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start)
     throw new Error("La hora de fin debe ser posterior al inicio.");
+  if (event.status === "completed" && start > Date.now())
+    throw new Error("Espera a la hora de inicio para completar la visita.");
   const previous = existing.find((row) => row.id === event.id);
   if (
     bogotaDate(new Date(start)) < bogotaDate() &&
@@ -153,7 +163,7 @@ export function validateCalendarEvent(
     );
 }
 /** Assign columns to entire overlap groups, including transitive overlaps. */
-export function layoutDayEvents(events: LudicaCalendarEvent[], day: string) {
+export function layoutDayEvents<T extends Pick<LudicaCalendarEvent,"id"|"start_time"|"end_time">>(events: T[], day: string) {
   const startOfDay = Date.parse(calendarTimestamp(day, "00:00"));
   const rows = events
     .filter(
@@ -263,7 +273,7 @@ export async function loadLudicaCalendar(): Promise<{
       for (let offset = 0; ; offset += 500) {
         const { data, error } = await client
           .from("calendar_events")
-          .select("*")
+          .select("*,ludic_order_details(source,reference,budget,transport,deliverable,intake_id)")
           .in("category", [...ALL_CALENDAR_CATEGORIES])
           .order("start_time")
           .order("id")
@@ -400,7 +410,17 @@ export async function saveLudicaCalendarEvent(
         if (!data || data.length < 500) break;
       }
     }
-    if (requestQuote) {
+    if (event.ludic_order_details && !requestQuote && !event.consecutivo_siggy) {
+      const { data, error } = await client.rpc("save_ludic_order", {
+        p_event: payload,
+        p_details: event.ludic_order_details,
+        p_version: event.updated_at ?? null,
+      });
+      assertAccount();
+      if (error || data?.id !== event.id)
+        throw new Error(error?.message || "Actualiza la agenda para comprobar la orden.");
+      saved = data as LudicaCalendarEvent;
+    } else if (requestQuote) {
       const { data, error } = await client.rpc("schedule_calendar_request", {
         p_event: payload,
         p_quote_code: requestQuote,
@@ -501,12 +521,15 @@ export async function saveLudicaCalendarEvent(
       event_id: saved.id,
       event_title: saved.title,
       company: saved.company_name_snapshot,
-      action_type:
-        saved.status === "cancelled"
-          ? "DESAGENDADO"
-          : previous
-            ? "REPROGRAMADO"
-            : "AGENDADO",
+      action_type: (() => {
+        if (!previous) return "AGENDADO";
+        const changed = previous.status !== saved.status;
+        if (changed && saved.status === "cancelled") return "DESAGENDADO";
+        if (Date.parse(previous.start_time) !== Date.parse(saved.start_time) ||
+            Date.parse(previous.end_time) !== Date.parse(saved.end_time))
+          return "REPROGRAMADO";
+        return changed ? "CAMBIO_ESTADO" : "ACTUALIZADO";
+      })(),
       facilitator_id: saved.facilitador_id ?? undefined,
       facilitator_name: saved.assigned_worker_name,
       rescheduled_by: actor,

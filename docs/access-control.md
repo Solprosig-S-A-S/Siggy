@@ -90,3 +90,9 @@ La migración 20261223000003 limita el catálogo personal a la RPC my_line_price
 ## Catálogo y referencias de ejecución
 
 La migración 20261223000004 restringe las tarifas y muestras por línea. Dirección y Operaciones mantienen las tarifas compartidas, comparan cierres y administran exclusiones. Los demás perfiles habilitados de la línea ven tarifas vigentes y referencias de ejecución sin importes históricos. El cruce de inventario requiere acceso a los insumos de la cotización. Las tablas internas no permiten acceso directo desde el navegador.
+
+El catálogo compartido arl_formats admite consulta, alta y modificación por gerencia_general, admin_operaciones, ludica_vivencial y tecnica_higiene con cuenta activa. El nombre es estable y los cambios del editor comparan la revisión. La baja es reversible mediante active. No se permite DELETE al cliente autenticado.
+
+Mis listas usa option_library con políticas por cuenta y perfil para el ámbito personal. Las filas team pueden ser leídas por cuentas activas. Gerencia, Operaciones y las dos coordinaciones de línea pueden añadir y ocultar sugerencias compartidas. El catálogo de ARL se consulta por separado. El facilitador filtra por las ARL presentes en sus visitas.
+
+Los PDF de recepción solo se consultan con acceso a la orden. El autor puede subir el PDF antes de la aprobación. Los clientes no pueden sobrescribir ni eliminar originales. El historial de las órdenes se filtra con los permisos de lectura de arl_intake y guarda nombres de campos modificados, sin copiar su contenido.

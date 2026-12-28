@@ -1,3 +1,4 @@
+import { SavedInput } from "./SavedOptions";
 // ========================================================================================
 // MÓDULO DE LOGÍSTICA OPERATIVA, APROVISIONAMIENTO E INVENTARIO IA (SOLPROSIG S.A.S.)
 // ========================================================================================
@@ -935,7 +936,7 @@ export const ModuloLogisticaInsumosIA: React.FC<ModuloLogisticaInsumosIAProps> =
                   </div>
                   <div className="field-group">
                     <label className="field-label">Proveedor Sugerido</label>
-                    <input
+                    <SavedInput catalog="supplier"
                       type="text"
                       className="input-clean"
                       value={nuevoProveedor}

@@ -4,6 +4,7 @@ import { historyDay, historyTime } from "../services/moduleHistory";
 import type { RemovedSupports } from "../services/cuentasCobroService";
 import { BillingScanSummary } from "./BillingScanSummary";
 import { BillingAcknowledgment } from "./BillingAcknowledgment";
+import { PaidClaimCorrections } from "./PaidClaimCorrections";
 // ========================================================================================
 // MÓDULO DE GESTIÓN Y LIQUIDACIÓN DE CUENTAS DE COBRO DE FACILITADORES (SIGGY CLOUD)
 // ========================================================================================
@@ -81,6 +82,7 @@ function FieldEvidence({eventId,worker,revision,open}:{
 }
 
 interface ModuloCuentasCobroFacilitadorProps {
+  openVisit?:(id:string)=>void;
   focusBill?: { billId?: string };
   mode: "OPERACIONES" | "FACILITADOR";
   currentFacilitadorId?: string;
@@ -105,7 +107,7 @@ const formatBillingCurrency = (amount: number) => !Number.isFinite(amount) ? "Po
 });
 
 const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
-  focusBill,
+  openVisit,focusBill,
   mode,
   currentFacilitadorId,
   facilitadores = [],
@@ -741,6 +743,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                   }}
                 >
                   {notif.mensaje}
+                  {openVisit&&notif.id.startsWith("assignment:")&&<button type="button" className="action-btn-outline" onClick={()=>openVisit(notif.id.split(":")[1])}>Ver asignación</button>}
                 </p>
                 <small className="text-muted" style={{ fontSize: 10.5 }}>
                   {new Date(notif.fecha).toLocaleString("es-CO", {
@@ -2525,6 +2528,8 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
               {selectedCuenta.estado !== "BORRADOR" && <BillingScanSummary key={selectedCuenta.id} claimId={selectedCuenta.id} />}
               {["APROBADA", "PAGADA"].includes(selectedCuenta.estado) && <BillingAcknowledgment
                 key={selectedCuenta.id} id={selectedCuenta.id} state={selectedCuenta.estado} />}
+              {mode === "OPERACIONES" && selectedCuenta.estado === "PAGADA" && !refreshError &&
+                <PaidClaimCorrections key={selectedCuenta.id} id={selectedCuenta.id} />}
               {/* ACCIONES DE OPERACIONES: APROBAR, DEVOLVER CON ARCHIVO, RECHAZAR */}
               {mode === "OPERACIONES" && !refreshError && !["PAGADA","BORRADOR"].includes(selectedCuenta.estado) && (
                 <div

@@ -48,6 +48,7 @@ export default defineConfig(({ mode }) => {
   },
   build: { rollupOptions: { output: { manualChunks(id) {
     if (id.includes("node_modules")) {
+      if (id.includes("/pdfjs-dist/")) return "arl-pdf";
       if (id.includes("/xlsx/")) return "excel";
       if (id.includes("/docx/")) return "word-export";
       if (id.includes("/pptxgenjs/")) return "powerpoint-export";

@@ -1,3 +1,4 @@
+import {OrderReception} from "./OrderReception";
 import type { ActiveModule } from "../lib/moduleNavigation";
 import { canAccessModule } from "../../supabase/functions/_shared/accessControl.ts";
 // ========================================================================================
@@ -136,6 +137,7 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
                 <span title="Cotizaciones y propuestas">Cotizador</span>
                 {cotizacionesCount > 0 && <span className="nav-badge">{cotizacionesCount}</span>}
               </button>
+              <OrderReception/>
               <button
                 type="button"
                 className="nav-tab-btn"

@@ -1,4 +1,7 @@
 import { ModalityField } from "../SavedOptions";
+import { receiptSlot,visitEnd,visitSlot } from "../../services/visitSlot";
+import { ArlSummary, arlNotes, type ArlReceipt } from "../ArlInbox";
+import { getSupabaseClient } from "../../lib/supabase";
 import { SavedInput } from "../SavedOptions";
 import { DailyHistory } from "../DailyHistory";
 import type { TechnicalReport } from "../../services/technicalWorkflowService";
@@ -101,7 +104,7 @@ export function TechnicalRecordForm({
           data.finance,
         ].some((rows) => rows.some((row) => row.id === initial.id)),
     );
-  const draftKey = `technical-form:${actor.id}:${actor.role}:${data?.core.id || "standalone"}:${kind}:${draftScope || (existing ? String(initial.id) : String(initial.quoteId || "new"))}`;
+  const draftKey = `technical-form:${actor.id}:${actor.role}:${data?.core.id || "standalone"}:${kind}:${draftScope || (existing ? String(initial.id) : String((kind==="activity" ? initial.orderId : kind==="assignment" ? initial.activityId : null) || initial.quoteId || "new"))}`;
   const sourceFingerprint = JSON.stringify(existing ? initial : { ...initial, id: undefined });
   const draft = useTechnicalFormDraft(
     draftKey,
@@ -166,6 +169,45 @@ export function TechnicalRecordForm({
   const fields = fieldsFor(kind, data, people)
     .filter(field => !showCompanies || !["company", "companyNit"].includes(field.key))
     .filter(f => f.key !== "netAmount" || item.type === "client_invoice" || item.type === "expense").filter((field) => !operationalKind || kind === "report" || !["summary", "results", "commitments", "templateName"].includes(field.key));
+  const sourceOrder=kind==="assignment"?data?.activities.find(a=>a.id===item.activityId)?.orderId:
+    kind==="activity"?item.orderId:null;
+  const [sourceRow,setSourceRow]=useState<ArlReceipt>();
+  const [sourceError,setSourceError]=useState(false);
+  const projectId=data?.core.id;
+  const internal=canManageTechnical(actor);
+  useEffect(()=>{
+    setSourceRow(undefined);
+    setSourceError(false);
+    if(!internal||technicalSimulation||!projectId||!sourceOrder)return;
+    let active=true;
+    getSupabaseClient()?.from("arl_intake").select("*").eq("project_id",projectId)
+      .eq("order_id",String(sourceOrder)).eq("needs_review",false).maybeSingle()
+      .then(({data:row,error})=>{if(active){setSourceError(!!error);setSourceRow(row??undefined);}});
+    return ()=>{active=false;};
+  },[internal,projectId,sourceOrder]);
+  const source=internal&&sourceRow?.order_id===sourceOrder&&sourceRow?.project_id===projectId?sourceRow:undefined;
+  const quoteId=data?.core.quoteId;
+  useEffect(()=>{
+    if(kind!=="assignment" || !internal || technicalSimulation || !projectId)return;
+    let active=true;
+    function suggest(slot:ReturnType<typeof visitSlot>){
+      if(!slot || !active || slot.date<today())return;
+      setItem(prev=>{
+        if(prev.start || prev.end || prev.activityId!==item.activityId)return prev;
+        const end=visitEnd(slot.time,Math.round(Number(prev.hours)*60));
+        return {...prev,start:slot.date+"T"+slot.time,end:end?slot.date+"T"+end:""};
+      });
+    }
+    if(source){
+      const alreadyScheduled=data?.assignments.some(v=>v.status!=="cancelled" && v.start && v.id!==item.id &&
+        data.activities.some(a=>a.id===v.activityId && a.orderId===sourceOrder));
+      if(!alreadyScheduled)suggest(receiptSlot(source));
+    }
+    else if(quoteId&&!sourceOrder)getSupabaseClient()?.from("activity_scheduling_requests")
+      .select("payload").eq("state","pending").eq("payload->>quoteId",quoteId).maybeSingle()
+      .then(({data:request})=>suggest(visitSlot(request?.payload?.visitAt)));
+    return ()=>{active=false;};
+  },[projectId,internal,kind,source,sourceOrder,quoteId,item.activityId]);
   const executionAssignment = kind === "execution" ? data?.assignments.find(row => row.id === item.assignmentId) : undefined;
   const scheduledDate = localDateTime(executionAssignment?.start).slice(0, 10);
   const needsExecutionReason = kind === "execution" && (item.outcome !== "completed" ||
@@ -177,6 +219,7 @@ export function TechnicalRecordForm({
     event.preventDefault();
     if (!draft.ready || draft.candidate || busy || uploading || companyPending) return;
     if (showCompanies && !item.company) { setError("Selecciona la empresa usuaria."); return; }
+    if (!technicalSimulation && kind==="activity" && !item.orderId && !data?.core.quoteId) { setError("Elige la orden de esta actividad."); return; }
     draft.beginSubmit();
     setBusy(true);
     setError("");
@@ -303,7 +346,7 @@ export function TechnicalRecordForm({
         (kind === "order" && field.key === "authorizedHours" && item.status === "active" && data?.orders.some(order => order.id === item.id && order.status === "provisional")) ||
         (kind === "assignment" && field.key === "hours") ||
         (kind === "finance" && field.key === "assignmentId" && item.type === "consultant_payment" && item.status !== "cancelled")),
-      disabled = (cancellingMovement && !["status", "notes"].includes(field.key)) ||
+      disabled = (!technicalSimulation && existing && ((kind==="activity" && field.key==="orderId") || (kind==="assignment" && field.key==="activityId"))) || (cancellingMovement && !["status", "notes"].includes(field.key)) ||
         (kind === "finance" && field.key === "orderId" && Boolean(item.assignmentId)) ||
         (kind === "report" && existing && ["from", "to"].includes(field.key) &&
         (item.contributors as TechnicalReport["contributors"]).some(person => person.submitted)) ||
@@ -332,26 +375,16 @@ export function TechnicalRecordForm({
               const nextVal =
                 event.target.value || (field.nullable ? null : "");
               if (kind === "assignment" && field.key === "facilitatorId") {
-                const prevPerson = people.find(
-                  (person) => person.id === item.facilitatorId,
-                );
                 const nextPerson = people.find(
                   (person) => person.id === nextVal,
                 );
                 setItem((previous) => {
-                  const shouldAutofillRate =
-                    previous.hourlyPay === null ||
-                    previous.hourlyPay === "" ||
-                    (prevPerson?.hourlyRate != null &&
-                      previous.hourlyPay === prevPerson.hourlyRate);
                   return {
                     ...previous,
                     facilitatorId: nextVal,
                     personName: nextPerson?.name || "",
                     userId: nextPerson?.userId || null,
-                    hourlyPay: shouldAutofillRate
-                      ? (nextPerson?.hourlyRate ?? null)
-                      : previous.hourlyPay,
+                    hourlyPay: nextPerson?.hourlyRate ?? null,
                   };
                 });
                 return;
@@ -377,7 +410,7 @@ export function TechnicalRecordForm({
             }}
           >
             <option value="">
-              {field.nullable ? "Sin relacionar" : "Seleccionar"}
+              {kind==="activity" && field.key==="orderId" && !technicalSimulation ? (data?.core.quoteId ? "Orden de cotización · "+data.core.quoteReference : "Seleccionar orden") : field.nullable ? "Sin relacionar" : "Seleccionar"}
             </option>
             {field.options
               ?.filter(
@@ -540,6 +573,12 @@ export function TechnicalRecordForm({
             details = details.parentElement?.closest("details") ?? null;
           }
         }}>
+          {sourceError&&<p role="alert">No se pudo consultar la orden ARL. Verifica los datos antes de asignar.</p>}
+          {source&&<section className="arl-inbox">
+            <ArlSummary row={source}/>
+            {kind==="assignment"&&arlNotes(source)&&!String(item.notes||"").includes(arlNotes(source))&&
+              <button type="button" onClick={()=>set("notes",[item.notes,arlNotes(source)].filter(Boolean).join("\n"))}>Añadir indicaciones de la orden</button>}
+          </section>}
           <div className="technical-form-draft" role="status">
             <p>{draft.message}</p>
             <DailyHistory section={draftKey} label="Formulario técnico"

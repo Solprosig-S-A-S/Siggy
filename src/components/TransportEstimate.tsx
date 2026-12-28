@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MapLocation } from "../../supabase/functions/_shared/location.ts";
 import { readRoadRouteRequest } from "../../supabase/functions/_shared/roadRoute.ts";
 import { budgetNumber } from "../services/quoteBudget";
-import { rideEstimate, rideProviders, routeReferences, type RidePrice, type RouteReferences } from "../services/routeEstimate";
+import { drivingDirections, rideEstimate, rideProviders, routeReferences, type RidePrice, type RouteReferences } from "../services/routeEstimate";
 import { transportBudgetTotals } from "../services/transportEstimate";
 import type { RideApp } from "../services/transportFareHistory";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
@@ -154,6 +154,12 @@ export function TransportEstimate({ destination, previousOrigin, destinationLock
         </> : !ida || (roundTrip && !regreso) ? "Sin referencia para este trayecto. Indica el precio en Ajustes."
         : "Revisa las cantidades y los cargos en Ajustes."}
     </div>
+    {valid && <div>
+      <a target="_blank" rel="noopener noreferrer" href={drivingDirections(valid.origin,valid.destination)}>Ver ida en Google Maps ↗</a>
+      {roundTrip && <a target="_blank" rel="noopener noreferrer" href={drivingDirections(valid.destination,valid.origin)}>Ver regreso en Google Maps ↗</a>}
+      {references && (!references.road.outbound || (roundTrip && !references.road.inbound)) &&
+        <small>Falta confirmar el recorrido por carretera. Revisa los puntos en Maps antes de usar el precio.</small>}
+    </div>}
     <label><input type="checkbox" checked={roundTrip} onChange={event => setRoundTrip(event.target.checked)} /> Incluir regreso</label>
     {valid && <button type="button" className="action-btn-primary" disabled={!totals || applied || (rowId ? !row : !canAddRow)} onClick={apply}>
       {applied ? "En el presupuesto" : rowId ? "Actualizar presupuesto" : "Añadir al presupuesto"}

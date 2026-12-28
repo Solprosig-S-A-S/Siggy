@@ -18,6 +18,7 @@ const {outputFiles}=await build({
     import "./src/styles/controls.css";
     import "./src/components/QuoteBudgetPlanner.css";
     import {ClientSheet} from "./src/components/ServiceClients";
+    import {QuoteDecision} from "./src/components/QuoteDecision";
     setAccountScope("local","admin_operaciones");
     const company={name:"Empresa de prueba",kind:"Empresa",nit:"123",id:"test",email:"company@example.test"};
     const rows=[{kind:"personal",quantity:2,staff:{minutes:91}},{kind:"personal",quantity:1,staff:{minutes:9}}];
@@ -25,16 +26,21 @@ const {outputFiles}=await build({
       subtotal_honorarios:70000,subtotal_insumos:0,costo_transporte:10000,
       propuesta_economica_payload:{matriz_presupuesto:{reviewed:true,rows}}};
     window.calls=[];
+    window.invoke=async (name,{body})=>{
+      window.calls.push({name,...body});
+      return {data:{saved:true,accepted:body.approved,id:body.quoteId}};
+    };
     window.rpc=(method,args)=>{
       if(method==="service_companies")return {range:async()=>({data:[company]})};
       if(method==="quotation_service_scope")return {data:{payer:"test",beneficiary:"test",revision:1,
         service_type:"Formación",description:"Caso local",kind:"project"}};
-      if(method==="authorize_service_brief"){
-        window.calls.push(args.p_input);return {data:args.p_input};
-      }
+      if(method==="quotation_acceptance_history")return {data:{id:"id-Q",line:"TECNICA_HIGIENE",revision:"v1",scopeRevision:1,
+        arl:false,total:119000,vat:19000,net:100000,hours:Number((rows.reduce((n,r)=>n+r.staff.minutes*r.quantity,0)/60).toFixed(4))}};
       return {data:method==="service_type_options"?[]:null};
     };
-    createRoot(document.getElementById("root")).render(
+    const root=createRoot(document.getElementById("root"));
+    window.decide=()=>root.render(<QuoteDecision code="Q" close={()=>{}} done={(approved,id)=>{window.result={approved,id}}}/>);
+    root.render(
       <div className="enterprise-shell module-workspace" data-module="COTIZADOR_TRI_PANEL" data-theme="light">
         <section className="module-heading" />
         <div className="quote-toolbar" />
@@ -51,7 +57,7 @@ const {outputFiles}=await build({
   `},define:{"import.meta.env":"{}"},bundle:true,write:false,outdir:"out",platform:"browser",
   plugins:[{name:"mock",setup(b){
     b.onResolve({filter:/\/supabase$/},({path})=>({path,namespace:"fake"}));
-    b.onLoad({filter:/.*/,namespace:"fake"},()=>({contents:"export const getSupabaseClient=()=>({rpc:window.rpc});"}));
+    b.onLoad({filter:/.*/,namespace:"fake"},()=>({contents:"export const getSupabaseClient=()=>({rpc:window.rpc,functions:{invoke:window.invoke}});"}));
   }}]
 });
 const browser=await chromium.launch({channel:"chrome",headless:true});
@@ -81,28 +87,23 @@ try{
       }
     }
   };
-  await page.getByText("Abrir directorio").waitFor();
+  await page.getByText("Abrir ficha").waitFor();
   await checkEdges();
-  await page.getByText("Abrir directorio").click();
-  const hours=page.getByLabel("Horas del equipo",{exact:true});
-  assert.equal(await hours.inputValue(),"3.1833");
-  await page.getByText(/191 min en total/).waitFor();
+  await page.getByText("Abrir ficha").click();
+  await page.getByText(/recibe el total sin IVA/).waitFor();
   await checkEdges();
-  await page.getByLabel(/Retención sobre la base/).fill("0");
-  await page.getByLabel(/Recurso para Técnica/).fill("70000");
-  await hours.fill("4");
-  const submit=page.getByText("Confirmar pase comercial de esta versión");
-  await submit.click();
-  await page.getByText(/Las horas del pase superan/).waitFor();
   assert.equal(await page.evaluate(()=>window.calls.length),0);
-  await page.getByText("Usar horas de la matriz").click();
-  assert.equal(await hours.inputValue(),"3.1833");
-  await hours.fill("3");
-  let confirm="";
-  page.once("dialog",d=>{confirm=d.message();return d.accept();});
-  await submit.click();
-  await page.getByText(/Pase comercial registrado/).waitFor();
-  assert.match(confirm,/3 h del equipo de 3.1833/);
-  assert.equal(await page.evaluate(()=>window.calls[0].hours),3);
-  console.log("OK · Pase comercial de la web, minutos, exceso rechazado y autorización parcial.");
+  await page.evaluate(()=>window.decide());
+  const dialog=page.getByRole("dialog");
+  await dialog.getByText(/Horas del equipo · 3.1833/).waitFor();
+  assert.match(await dialog.innerText(),/Técnica/);
+  assert.match((await dialog.innerText()).replace(/[^0-9]/g,""),/11900019000100000/);
+  await dialog.getByLabel(/Retención comercial/).fill("101");
+  await dialog.getByText("Sí, fue aprobada").click();
+  assert.equal(await page.evaluate(()=>window.calls.length),0);
+  await dialog.getByLabel(/Retención comercial/).fill("0");
+  await dialog.getByText("Sí, fue aprobada").click();
+  await page.waitForFunction(()=>window.result?.approved);
+  assert.deepEqual(await page.evaluate(()=>window.calls),[{name:"quotation-logistics-mail",action:"decide",quoteId:"id-Q",revision:"v1",scopeRevision:1,approved:true,arlConfirmed:false,hours:3.1833,retention:0}]);
+  console.log("OK · Pase comercial de la versión guardada, IVA, 191 minutos y límite de retención.");
 }finally{await browser.close();}

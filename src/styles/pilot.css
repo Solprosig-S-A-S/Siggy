@@ -15,6 +15,7 @@
 .plan-table th,.plan-table td{padding:6px;border:1px solid #a8bfce75;vertical-align:top}
 .plan-table th{position:sticky;top:0;background:var(--bg-surface-subtle,#ecf5f7);z-index:1}
 .plan-table :is(input:not([type=checkbox]),select){min-width:102px;width:100%;padding:8px;border:1px solid #a8bfce;border-radius:5px;color:inherit;background:var(--bg-surface,#fff);font:inherit}
+.plan-table td input[type=number]{min-width:145px;box-sizing:border-box;font-variant-numeric:tabular-nums}
 .plan-table input[type=checkbox]{height:20px;width:20px}
 .plan-table td:first-child,.plan-table td:nth-child(2){min-width:184px}
 .plan-table td:first-child input{margin-top:4px}

@@ -50,6 +50,7 @@ import {
 } from "./services/supabaseRepository";
 
 // Subcomponentes modulares especializados
+import {openOrderReception} from "./components/OrderReception";
 import { AppTopCommandBar } from "./components/AppTopCommandBar";
 import { ModuleHeading } from "./components/ModuleHeading";
 import { EMPTY_DINAMICA, EMPTY_FACILITADOR, EMPTY_ZONA } from "./lib/emptyEnterpriseData";
@@ -151,7 +152,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
   }, [currentRole]);
   const [homeSection, setHomeSection] = useState<HomeSectionRequest>();
   const [agendaRequestCode, setAgendaRequestCode] = useState<string | null>(null);
-  const [ludicPlanFocus, setLudicPlanFocus] = useState<{ code: string; quoteId?: string; request: string } | null>(null);
+  const [ludicPlanFocus, setLudicPlanFocus] = useState<{ orderId?:string; code: string; quoteId?: string; request: string } | null>(null);
   const [technicalFocus, setTechnicalFocus] = useState<TechnicalWorkspaceFocus | null>(null);
   const [agendaFocusId, setAgendaFocusId] = useState<string | null>(null);
   const [bodegaTarget, setBodegaTarget] = useState<{
@@ -2759,7 +2760,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
 
       {activeModule === "FACILITADOR_PORTAL" && canAccessModule(currentRole, "FACILITADOR_PORTAL") && (
         <main className="module-container">
-          <PortalFacilitadorExterno homeSection={homeSection}
+          <PortalFacilitadorExterno homeSection={homeSection} accountId={currentRole==="facilitador_externo"?identity.id:undefined}
             facilitadores={currentRole === "facilitador_externo" ? facilitadores.filter(row => row.id === identity.facilitatorId) : facilitadores}
             lockedFacilitatorId={currentRole === "facilitador_externo" ? identity.facilitatorId || "" : undefined}
             agendaServicios={currentRole === "facilitador_externo" ? facilitatorAgenda : cotizacionesGuardadas}
@@ -2804,7 +2805,11 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
                 tone: saved.syncedToCloud ? "safe" : "warning",
                 text: saved.syncedToCloud ? "Soporte de seguridad social guardado en Supabase. Pendiente de revisión de Operaciones." : saved.error || "Soporte de seguridad social conservado en este navegador. Pendiente de sincronización y revisión.",
               });
-              if (saved.error) throw new Error(saved.error);
+              if (saved.error) {
+                setFacilitadores(previous=>previous.map(row=>row.id===facilitadorId&&row.soporte_pago_url===soporteUrl
+                  ? facilitadores.find(original=>original.id===facilitadorId)??row : row));
+                throw new Error(saved.error);
+              }
             }}
             onFieldEvidenceSubmitted={async (
               consecutivo,
@@ -2893,6 +2898,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
         <button className="m-nav-item" type="button" onClick={() => setIsMobileSheetOpen(true)}><WorkspaceIcon name="menu"/>Menú</button>
       </nav>
       {isMobileSheetOpen && <div className="account-navigation-overlay" onClick={() => setIsMobileSheetOpen(false)}><div ref={navigationDialog} className="account-navigation-sheet" role="dialog" aria-modal="true" aria-label="Mi cuenta y navegación" onClick={event => event.stopPropagation()}><header><div><strong>{identity.displayName}</strong><p>{ROLE_LABELS[currentRole]}</p></div><button type="button" aria-label="Cerrar menú" onClick={() => setIsMobileSheetOpen(false)}>X</button></header><nav>{([ ["MAPA_PROCESOS", "Mapa de procesos"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["BATCH_MASIVO_SURA", "Lotes"], ["LUDICA_ESTUDIO_PEDAGOGICO", currentRole === "tecnica_higiene" ? "Agenda · Línea B" : "Agenda y lúdica"], ["TECNICA_CONSULTORIA_SST", "Consultoría técnica"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones y seguridad social"], ["LOGISTICA_TRANSPORTE", "Logística"], ["FACILITADOR_PORTAL", "Portal del facilitador"], ["DIRECCION_GOBERNANZA_RAG", "Gobernanza"], ["USUARIOS_ACCESOS", "Usuarios y accesos"], ["TUTORIAL", "Tutorial"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).map(([module, label]) => <button type="button" key={module} aria-current={activeModule === module ? "page" : undefined} onClick={() => { setActiveModule(module); setIsMobileSheetOpen(false); }}>{label}</button>)}
+        {currentRole!=="facilitador_externo"&&<button type="button" onClick={()=>{setIsMobileSheetOpen(false);openOrderReception()}}>Recepción de órdenes</button>}
         <button type="button" onClick={() => { setIsMobileSheetOpen(false); openSuggestions(n => n + 1); }}>Sugerencias</button>
         <button type="button" onClick={() => { setIsMobileSheetOpen(false); setCenter("assistant"); }}>Asistente</button>
       </nav><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowCloudModal(true); window.scrollTo(0, 0); }}>Sincronización</button><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowAuthModal(true); }}>Mi cuenta</button><button className="action-btn-outline" type="button" onClick={onSignOut}>Cerrar sesión</button></div></div>}
@@ -2908,6 +2914,25 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
       )}
       {center&&<React.Suspense fallback={<p role="status">Abriendo el centro de trabajo…</p>}>
         <WorkCenter key={identity.id+":"+identity.role} identity={identity} currentModule={activeModule} start={center} quotes={cotizacionesGuardadas} events={scheduledActivities}
+          onOrder={row=>{
+            assertAccount();
+            if(row.needs_review||!canUseLine(currentRole,row.destination==="technical"?"TECNICA_HIGIENE":"LUDICA"))return;
+            if(row.destination==="technical"){
+              setTechnicalFocus({id:row.project_id||"",arl:row,request:crypto.randomUUID(),tab:"operation"});
+              setActiveModule("TECNICA_CONSULTORIA_SST");
+            }else{
+              setAgendaFocusId(null);setAgendaRequestCode(null);
+              setLudicPlanFocus({orderId:row.id,code:"",request:crypto.randomUUID()});
+              setActiveModule("LUDICA_ESTUDIO_PEDAGOGICO");
+            }
+          }}
+          onQuote={(q,plan)=>{
+            assertAccount();
+            if(currentRole!=="gerencia_general"||!canUseLine(currentRole,q.linea_operativa))return;
+            setCenter(undefined);
+            if(plan)openQuoteOperations(q);
+            else {handleLoadSavedQuoteIntoTriPanel(q);setActiveModule("COTIZADOR_TRI_PANEL");}
+          }}
           people={facilitadores} orders={ordenesLogistica} mail={bandejaOperaciones} audits={paquetesRadicadosSura}
           onClose={()=>setCenter(undefined)} open={openWork}/>
       </React.Suspense>}

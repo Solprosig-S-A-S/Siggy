@@ -232,7 +232,7 @@ function FacilitatorRegistration({ busy, onCreate }: { busy: boolean; onCreate: 
             <div className="grid-responsive-two">
               <label>
                 Especialidad
-                <input
+                <SavedInput catalog="specialty"
                   className="input-clean"
                   maxLength={150}
                   required
@@ -242,7 +242,7 @@ function FacilitatorRegistration({ busy, onCreate }: { busy: boolean; onCreate: 
               </label>
               <label>
                 Municipio base
-                <input
+                <SavedInput catalog="municipality"
                   className="input-clean"
                   maxLength={100}
                   required
@@ -941,11 +941,11 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
                 </label>
                 <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
                   <span>Especialidad</span>
-                  <input className="input-clean" value={editingFac.especialidad || ""} onChange={e => setEditingFac({ ...editingFac, especialidad: e.target.value })} />
+                  <SavedInput catalog="specialty" className="input-clean" value={editingFac.especialidad || ""} onChange={e => setEditingFac({ ...editingFac, especialidad: e.target.value })} />
                 </label>
                 <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
                   <span>Municipio base</span>
-                  <input className="input-clean" value={editingFac.municipio_base || ""} onChange={e => setEditingFac({ ...editingFac, municipio_base: e.target.value })} />
+                  <SavedInput catalog="municipality" className="input-clean" value={editingFac.municipio_base || ""} onChange={e => setEditingFac({ ...editingFac, municipio_base: e.target.value })} />
                 </label>
                 <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
                   <span>Tarifa / hora (COP)</span>

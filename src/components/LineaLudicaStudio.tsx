@@ -40,7 +40,7 @@ interface LineaLudicaStudioProps {
   currentRole?: RolSistema;
   actorName?: string | null;
   requestQuote?: string | null;
-  planFocus?: { code: string; quoteId?: string; request: string } | null;
+  planFocus?: { orderId?:string; code: string; quoteId?: string; request: string } | null;
   visibleQuoteCodes?: readonly string[];
   getFieldBudget?: (quoteId: string) => import("../services/quoteBudget").QuoteBudget | null;
   focusActivityId?: string | null;
@@ -82,13 +82,14 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
   const canSeeLudicaCatalog = canUseLine(normalizedRole, "LUDICA");
   const canEditLudicaCatalog = hasPermission(normalizedRole, "ludica_catalog");
   const canEditLudicaRates = canSeeEconomics(normalizedRole, "LUDICA");
-  const [view, setView] = useState<"agenda" | "catalogo" | "plan">(
-    canSeeLudicaCatalog && (planFocus || (!focusActivityId && !requestQuote)) ? "plan" : "agenda");
+  const [view, setView] = useState<"agenda" | "catalogo" | "plan" | "orders">(
+    canSeeLudicaCatalog && planFocus && !planFocus.orderId ? "plan" : canSeeLudicaCatalog&&!focusActivityId&&!requestQuote?"orders":"agenda");
   const [selection,setSelection] = useState<{code:string; id?:string} | undefined>(
     planFocus ? {code:planFocus.code,id:planFocus.quoteId} : undefined);
   const [plannedCode,setPlannedCode] = useState<string>();
   useEffect(() => {
-    if (planFocus && canSeeLudicaCatalog) {
+    if(planFocus?.orderId&&canSeeLudicaCatalog){setPlannedCode(undefined);setSelection(undefined);setView("orders");}
+    else if (planFocus && canSeeLudicaCatalog) {
       setSelection({code:planFocus.code,id:planFocus.quoteId});
       setView("plan");
     } else if (focusActivityId || requestQuote) {
@@ -285,6 +286,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
         className="ludica-workspace-tabs"
         aria-label="Secciones de Agenda y Línea A"
       >
+        {canSeeLudicaCatalog && <button type="button" aria-pressed={view==="orders"} onClick={()=>{if(view!=="plan"||canLeaveLinePlan())setView("orders")}}>Órdenes y asignaciones</button>}
         {canSeeLudicaCatalog && <button type="button" aria-pressed={view==="plan"} onClick={()=>setView("plan")}>Presupuesto y equipo</button>}
         <button
           type="button"
@@ -304,7 +306,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
         )}
       </nav>
       {view !== "catalogo" || !canSeeLudicaCatalog ? (
-        <LudicaCalendar quotes={quotes}
+        <LudicaCalendar preferredOrder={planFocus?.orderId} ordersView={view==="orders"} quotes={quotes}
           scope={canSeeLudicaCatalog ? "ludic" : "technical"}
           servicePanel={canSeeLudicaCatalog && view==="plan" ? agenda=>
             <LinePlanning key={planFocus?.request??"ludic"} initialCode={selection?.code} initialId={selection?.id}

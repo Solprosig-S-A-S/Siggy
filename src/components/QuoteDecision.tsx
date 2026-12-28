@@ -12,6 +12,7 @@ export function QuoteDecision({code,close,done}:{code:string;close:()=>void;done
   const [busy,wait]=useState(false);
   const [error,say]=useState("");
   const [hours,time]=useState("");
+  const [visitAt,setVisitAt]=useState("");
   const [retention,rate]=useState("");
   useEffect(()=>{
     const modal=dialog.current!;
@@ -37,7 +38,7 @@ export function QuoteDecision({code,close,done}:{code:string;close:()=>void;done
       if(!client)throw new Error("Conéctate para registrar la respuesta.");
       const result=await client.functions.invoke("quotation-logistics-mail",{body:{
         action:"decide",quoteId:data.id,revision:data.revision,scopeRevision:data.scopeRevision,
-        approved,arlConfirmed:approved && data.arl,hours:data.hours || Number(hours),retention:retention===""?null:Number(retention)
+        approved,visitAt:approved && visitAt || undefined,arlConfirmed:approved && data.arl,hours:data.hours || Number(hours),retention:retention===""?null:Number(retention)
       }});
       check();
       if(result.error || !result.data?.saved || result.data.accepted!==approved || result.data.id!==data.id)
@@ -63,6 +64,10 @@ export function QuoteDecision({code,close,done}:{code:string;close:()=>void;done
         {data.hours!=null && " Horas del equipo · "+data.hours}</p>
       {data.accepted && data.resource!=null ? <button className="action-btn-primary" type="button" onClick={()=>done(true,data.id)}>Abrir en {line}</button> :
         <form onSubmit={e=>{e.preventDefault();void decide(true);}}>
+          <label>Primera visita acordada · hora de Cartagena (opcional)
+            <input type="datetime-local" className="input-clean" value={visitAt} onChange={e=>setVisitAt(e.target.value)}/>
+          </label>
+          <small>{visitAt?"Aparecerá en la agenda de "+line+" para asignar el equipo.":"Si aún no hay cita, quedará por agendar."}</small>
           {!data.hours && <label>Horas del equipo para aprobar
             <input required className="input-clean" type="number" min="0.0001" step="0.0001" value={hours} onChange={e=>time(e.target.value)}/></label>}
           {data.resource==null && <label>Retención comercial (%) · opcional

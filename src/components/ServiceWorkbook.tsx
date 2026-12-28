@@ -1,3 +1,9 @@
+
+import {siteRows} from "../services/arlAssistance";
+import {OrderBoard} from "./OrderBoard";
+import {ConsultantSlot} from "./TeamAvailability";
+import {OrderCard} from "./OrderCard";
+import {ArlInbox,ArlSummary,arlNotes,type ArlReceipt} from "./ArlInbox";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { ModalityField, SavedInput } from "./SavedOptions";
 import { ActionMenu } from "./ActionMenu";
@@ -78,6 +84,7 @@ type Operations = {
   calendar?: (id: string) => void;
 };
 type WorkbookProps = {
+  agendaOrder?:ArlReceipt;
   actor: TechnicalActor;
   records: TechnicalEnvelope[];
   team: TechnicalDirectoryPerson[];
@@ -98,7 +105,7 @@ type WorkbookProps = {
 };
 
 export default function ServiceWorkbook({
-  actor, records, team, selected, initialEntry, busy, notice, warning, saveError,
+  agendaOrder,actor, records, team, selected, initialEntry, busy, notice, warning, saveError,
   onClearError, onRefresh, onSelect, onCommand, onMore, onManage, operations, quotationExpenses,
 }: WorkbookProps) {
   const people = team.filter((p) => p.active && p.facilitatorId);
@@ -109,6 +116,32 @@ export default function ServiceWorkbook({
   const [directoryError, setDirectoryError] = useState("");
   const [resource, setResource] = useState<{ id: string; brief: Brief | null; error?: string }>();
   const [stacked, setStacked] = useState(false);
+
+  const [lastOrder,chooseOrder]=useState("");
+
+  const [receipt,setReceipt]=useState<ArlReceipt>();
+  const [receipts,setReceipts]=useState<ArlReceipt[]>([]);
+  const linkedOrders=receipts.filter(r=>r.project_id===selected);
+  const [link,setLink]=useState("");
+  useEffect(()=>{
+    if(!agendaOrder)return;
+    chooseOrder("");
+    setReceipt(agendaOrder.order_id?undefined:agendaOrder);
+    setLink(agendaOrder.project_id||"");
+  },[agendaOrder]);
+  const revealedOrder=useRef<ArlReceipt>();
+  useEffect(()=>{
+    if(agendaOrder===revealedOrder.current)return;
+    if(agendaOrder?.order_id && selected===agendaOrder.project_id && linkedOrders.some(r=>r.id===agendaOrder.id))
+    {
+      const section=document.querySelector(".operator-orders");
+      if(section){section.scrollIntoView({block:"center"});revealedOrder.current=agendaOrder;}
+    }
+  },[agendaOrder,selected,receipts,records]);
+  const compatible=receipt ? records.filter(({data})=>data.state!=="closed" && (receipt.project_id
+    ? data.core.id===receipt.project_id
+    : receipt.nit ? data.core.companyNit?.replace(/\D/g,"")===receipt.nit.replace(/\D/g,"")
+    : data.core.company.trim().toLowerCase()===receipt.company.toLowerCase())) : [];
   const [creating, setCreating] = useState(false);
   const [compact, setCompact] = useState(false);
   const [zoom, setZoom] = useState(100);
@@ -295,6 +328,18 @@ export default function ServiceWorkbook({
       onPointerCancel={endPan}
       onLostPointerCapture={endPan}
     >
+      {!technicalSimulation && canManageTechnical(actor) &&
+        <ArlInbox line="technical" onReceipts={setReceipts} disabled={busy} revision={String(reload)+":"+String(project?.orders.length)}
+          onWork={row=>{
+            onClearError();
+            setReceipt(row);
+            setLink(row.project_id||"");
+            if(row.project_id && row.project_id!==selected) void onSelect(row.project_id);
+          }}/>}
+      {!technicalSimulation && !project&&canManageTechnical(actor)&&<div className="operator-actions">
+        <strong>Órdenes y asignaciones</strong>
+        <span>Abre Órdenes recibidas para vincular una orden aprobada a un servicio. Las cotizaciones se reciben desde el pase comercial.</span>
+      </div>}
       <div className="sheet-tools service-book-toolbar">
         <h2>Planeación por cliente</h2>
         {!project && (
@@ -356,6 +401,27 @@ export default function ServiceWorkbook({
         <p role="status">{query.trim() ? "No hay proyectos para esta búsqueda." : "Recibe un pase o crea el primer servicio."}</p>
       )}
       <SheetError.Provider value={saveError}>
+        {receipt && !creating && <SheetDialog title="Vincular orden recibida" busy={busy} showError onDismiss={()=>setReceipt(undefined)}>
+          <ArlSummary row={receipt}/>
+          {!receipt.project_id && <div className="arl-controls">
+            <button type="button" disabled={busy} onClick={()=>setCreating(true)}>Crear servicio</button>
+            {compatible.length>0 && <label>O vincular a un proyecto de la empresa
+              <select disabled={busy} value={link} onChange={e=>{
+                const id=e.target.value;
+                setLink(id);
+                if(id && id!==selected) void onSelect(id);
+              }}>
+                <option value="">Seleccionar proyecto</option>
+                {compatible.map(({data})=><option key={data.core.id} value={data.core.id}>{data.core.title} · {data.core.startDate} a {data.core.endDate}</option>)}
+              </select>
+            </label>}
+            {onMore && <button type="button" disabled={busy} onClick={()=>void onMore()}>Cargar más proyectos</button>}
+          </div>}
+          {link && !busy && (project && project.core.id===link && project.state!=="closed" ?
+            <OrderForm key={link} receipt={receipt} data={project} directory={directory} brief={brief}
+              save={async cmd=>{const ok=await save(cmd);if(ok){chooseOrder(receipt.id);setReceipt(undefined);setReload(n=>n+1);}return ok;}}/>
+            : <p role="alert">Revisa que el proyecto esté disponible y abierto.</p>)}
+        </SheetDialog>}
         {creating && (
           <SheetDialog
             title="Proyecto o servicio directo"
@@ -363,10 +429,19 @@ export default function ServiceWorkbook({
             showError
             onDismiss={() => setCreating(false)}
           >
-            <NewProject
+            {receipt && <ArlSummary row={receipt}/>}
+            <NewProject receipt={receipt}
               directors={directors}
               busy={busy}
-              save={save}
+              save={async cmd=>{
+                const ok=await save(cmd);
+                if(ok && receipt){
+                  setReceipt({...receipt,project_id:receipt.project_key});
+                  setLink(receipt.project_key);
+                  setReload(n=>n+1);
+                }
+                return ok;
+              }}
               onDirectory={setDirectory}
               finance={finance}
             />
@@ -374,6 +449,118 @@ export default function ServiceWorkbook({
         )}
         {project && current && (
           <>
+            {!technicalSimulation && canManageTechnical(actor)&&<>
+              <OrderBoard key={selected+lastOrder+(agendaOrder?.id||"")} preferred={lastOrder||agendaOrder?.order_id||undefined}
+                actions={<span>Órdenes recibidas · Técnica</span>}
+                orders={[...project.orders,...(project.core.quoteId?[{
+                  id:null,reference:project.core.quoteReference||"Orden de cotización",arl:project.core.arl,serviceType:project.core.title,notes:project.core.scope,
+                  authorizedHours:brief?.hours??null,status:"active",startDate:project.core.startDate,endDate:project.core.endDate
+                }]:[])].map(order=>{
+                  const activities=project.activities.filter(a=>a.orderId===order.id);
+                  const stats=order.id===null?{
+                    planned:activities.filter(a=>!a.parentId).reduce((n,a)=>n+a.plannedHours,0),
+                    assigned:project.assignments.filter(v=>v.status!=="cancelled"&&activities.some(a=>a.id===v.activityId)).reduce((n,v)=>n+v.hours,0)
+                  }:technicalOrderControl(project,order);
+                  const source=order.id?linkedOrders.find(r=>r.order_id===order.id):undefined;
+                  const remaining=order.authorizedHours==null?null:Math.max(0,order.authorizedHours-stats.planned);
+                  const locked=busy||!!blocked||project.state==="closed"||order.status!=="active";
+                  const start=order.startDate>project.core.startDate?order.startDate:project.core.startDate;
+                  const end=order.endDate<project.core.endDate?order.endDate:project.core.endDate;
+                  return {id:order.id??project.core.id,company:project.core.company,reference:order.reference,title:order.serviceType||order.arl,
+                    origin:source?.details.origin==="direct"?"Directa":source?source.issuer:order.id?"Orden":project.core.quoteId?"Cotización":"Proyecto",
+                    summary:[order.authorizedHours!=null?order.authorizedHours+" h autorizadas":"Sin límite de horas",+stats.planned.toFixed(2)+" h en actividades",+stats.assigned.toFixed(2)+" h asignadas"].join(" · "),
+                    render:()=> <>
+                      {order.id?<OrderCard kind="manual" id={order.id}/>:project.core.quoteId&&<OrderCard kind="quote" id={project.core.quoteId}/>}
+                      <div className="operator-actions">
+                        <button className="action-btn-primary" type="button" disabled={locked||remaining===0||start>end}
+                          onClick={()=>operations.edit("activity",{...emptyTechnicalItem("activity",project,actor),
+                            orderId:order.id,title:source?.service||order.serviceType||"",description:source?.instructions||order.notes||"",
+                            deliverables:source?.delivery||"",month:start.slice(0,7),dueDate:end,plannedHours:0})}>+ Crear actividad</button>
+                        {source && siteRows(source.details.sites,(source.minutes||0)/60).map(site=>
+                          <button type="button" key={site.name} disabled={locked||start>end||(remaining!=null&&site.hours>remaining)}
+                            onClick={()=>operations.edit("activity",{...emptyTechnicalItem("activity",project,actor),
+                              orderId:order.id,title:source.service+" · "+site.name,description:source.instructions,
+                              deliverables:source.delivery,month:start.slice(0,7),dueDate:end,plannedHours:site.hours})}>
+                            + {site.name} · {site.hours} h
+                          </button>)}
+                        <span>{order.status!=="active"?"Orden inactiva o provisional":remaining===0?"Todas las horas están en actividades":remaining!=null?+remaining.toFixed(2)+" h por planificar":""}</span>
+                      </div>
+                      {activities.map(a=>{
+                        const assigned=project.assignments.filter(v=>v.activityId===a.id&&v.status!=="cancelled");
+                        const used=assigned.reduce((s,v)=>s+technicalAllocationHours(project,v),0);
+                        const left=+(a.plannedHours-used).toFixed(4);
+                        return <div className="operator-item" key={a.id}>
+                          <strong>{a.title} · {a.month} · {+used.toFixed(2)} de {a.plannedHours} h asignadas</strong>
+                          <div className="operator-actions">
+                            <button type="button" disabled={locked} onClick={()=>operations.edit("activity",{...a})}>Editar actividad</button>
+                            {a.status==="planned"&&left>0&&!project.activities.some(child=>child.parentId===a.id)&&
+                            <button type="button" className="action-btn-primary" disabled={locked} onClick={()=>operations.edit("assignment",{
+                              ...emptyTechnicalItem("assignment",project,actor),activityId:a.id,hours:0,notes:a.description||a.title,location:assigned.find(v=>v.location)?.location??project.core.sourceTechnical?.location??null,
+                              documentDueDate:a.dueDate||end
+                            })}>+ Asignar consultor · {left} h libres</button>}
+                          </div>
+                          {assigned.map(v=><div key={v.id} className="operator-actions"><span>{v.personName} · {v.hours} h {v.hourlyPay!=null&&finance?" · $"+Math.round(v.hours*v.hourlyPay).toLocaleString("es-CO"):""}</span>
+                            <button type="button" disabled={locked} onClick={()=>operations.edit("assignment",{...v})}>{v.start?"Revisar asignación":"Programar visita"}</button></div>)}
+                        </div>
+                      })}
+                    </>};
+                })}/>
+            </>}
+            {!technicalSimulation && canManageTechnical(actor) && linkedOrders.length>0 &&
+              <section className="arl-inbox">
+                <details><summary>Asignación rápida de una orden recibida</summary>
+                {linkedOrders.map(row=>{
+                  const order=project.orders.find(o=>o.id===row.order_id);
+                  if(!order||order.status!=="active")return null;
+                  const activities=project.activities.filter(a=>a.orderId===order.id&&a.status==="planned");
+                  const locked=busy||!!blocked||project.state==="closed"||!resolved||!!resolved.error;
+                  const minutes=Math.floor(((order.authorizedHours??0)-technicalOrderControl(project,order).planned+.00009)*60);
+                  const start=order.startDate>project.core.startDate?order.startDate:project.core.startDate;
+                  const end=order.endDate<project.core.endDate?order.endDate:project.core.endDate;
+                  const sameMonth=start.slice(0,7)===end.slice(0,7);
+                  const period=project.periods.find(p=>p.month===start.slice(0,7));
+                  const costs=project.assignments.map(v=>({
+                    month:project.activities.find(a=>a.id===v.activityId)?.month,
+                    value:technicalAllocationHours(project,v)*(v.hourlyPay??0)
+                  }));
+                  const resource=brief?.resource??project.core.sourceTechnical?.operatingAmount;
+                  const balances:number[]=[];
+                  if(resource!=null)balances.push(resource-costs.reduce((sum,c)=>sum+c.value,0)-
+                    project.periods.reduce((sum,p)=>sum+(p.approved?p.reserveAmount+p.fixedCosts:0),0));
+                  if(period?.authorizedAmount!=null)balances.push(period.authorizedAmount-period.fixedCosts-period.reserveAmount-
+                    costs.reduce((sum,c)=>sum+(c.month===period.month?c.value:0),0));
+                  const limits=[order.paymentCeiling,period?.approved?period.hourlyCeiling:null].filter((n):n is number=>n!=null);
+                  const persons=people.filter(p=>p.role==="consultant");
+                  return <div key={row.id} id={"order-"+row.id}>
+                    <details open={agendaOrder?.id===row.id||undefined}><summary>{row.reference} · {row.service} · Ver orden</summary><ArlSummary row={row}/></details>
+                    {minutes>0&&sameMonth&&start<=end&&<TeamSplit key={order.id+minutes} technical minutes={minutes}
+                      task={row.service} budget={balances.length?Math.min(...balances):null} busy={locked} ceiling={limits.length?Math.min(...limits):null}
+                      people={persons.map(p=>({id:p.id,name:[p.name,p.specialty||p.level].filter(Boolean).join(" · "),rate:p.hourlyRate}))}
+                      apply={shares=>{
+                        if(shares.length>39)throw Error("Elige hasta 39 personas por reparto.");
+                        const activityId=crypto.randomUUID();
+                        return save({type:"planning_batch",steps:[
+                          {type:"activity",item:{id:activityId,parentId:null,title:row.service,description:row.instructions,
+                            month:start.slice(0,7),orderId:order.id,requirement:"",finding:"",action:"",deliverables:row.delivery,
+                            plannedHours:minutes/60,hourType:"operational",billable:true,dueDate:end,status:"planned",reason:""}},
+                          ...shares.map(s=>{
+                            const p=persons.find(person=>person.id===s.id)!;
+                            return {type:"assignment" as const,item:{id:crypto.randomUUID(),activityId,facilitatorId:p.id,
+                              personName:p.name,userId:p.userId||null,hours:s.minutes/60,hourlyPay:s.rate,
+                              start:"",end:"",location:null,notes:[s.task,arlNotes(row)].filter(Boolean).join("\n"),
+                              status:"planned" as const,reason:"",requiredDocumentType:"visit_record" as const,documentDueDate:end}};
+                          })
+                        ]});
+                      }}/>}
+                    {minutes>0&&!sameMonth&&<p>Distribuye las horas por mes en Actividades y cronograma.</p>}
+                    {order.authorizedHours===0&&<p>Orden sin horas autorizadas para asignar.</p>}
+                    {activities.map(a=>project.assignments.filter(v=>v.activityId===a.id&&v.status==="planned").map(v=>
+                      <button type="button" key={v.id} disabled={locked} onClick={()=>operations.edit("assignment",{...v})}>
+                        {v.start?"Revisar visita":"Programar visita"} · {v.personName} · {+v.hours.toFixed(2)} h
+                      </button>))}
+                  </div>;
+                })}
+              </details></section>}
             <div className="sheet-tools service-book-project">
               <div className="service-book-project-name">
                 <h3>{project.core.company}</h3>
@@ -420,6 +607,7 @@ export default function ServiceWorkbook({
                 </p>
               )}
               <Planning
+                receipts={linkedOrders}
                 quotationExpenses={quotationExpenses}
                 projectActions={<>
                   <ActionMenu label="Proyecto">
@@ -706,12 +894,12 @@ function IncomingServices({
 }
 
 function NewProject({
-  directors,
+  receipt, directors,
   save,
   busy,
   onDirectory,
   finance,
-}: ProjectFormProps & { finance: boolean; onDirectory: (rows: Company[]) => void }) {
+}: ProjectFormProps & { receipt?: ArlReceipt; finance: boolean; onDirectory: (rows: Company[]) => void }) {
   const [company, setCompany] = useState<Company>();
   const [payer, setPayer] = useState<Company>();
   const [kind,setKind]=useState<"single"|"project">("single");
@@ -719,7 +907,7 @@ function NewProject({
   return (
     <div className="sheet-body project-intake">
       <ClientSheet
-        code=""
+        intakeOrder={receipt} code=""
         nit={company?.nit || ""}
         finance={finance}
         onUse={setCompany}
@@ -734,12 +922,12 @@ function NewProject({
           const form = new FormData(event.currentTarget);
           const text = (key: string) => String(form.get(key) || "").trim();
           const core = {
-            id: uuid(),
+            id: receipt?.project_key ?? uuid(),
             title: text("title"),
             scope: text("scope"),
             kind, modality:modality?.trim() || undefined,
-            origin: "provisional",
-            arl: payer.kind === "ARL" ? payer.name : "",
+            origin: receipt && receipt.details.origin!=="direct" ? "arl" : "provisional",
+            arl: receipt?.details.origin==="direct"?"":receipt?.issuer || (payer.kind === "ARL" ? payer.name : ""),
             quoteId: null,
             quoteReference: "",
             company: company.name,
@@ -756,20 +944,20 @@ function NewProject({
         <ModalityField kind={kind} name={modality} change={(next,label)=>{setKind(next);setModality(label);}}/>
         <label>
           Servicio
-          <SavedInput catalog="service-type" name="title" required maxLength={200} options={serviceTypes} />
+          <SavedInput catalog="service-type" name="title" defaultValue={receipt?.service} required maxLength={200} options={serviceTypes} />
         </label>
         <DirectorField directors={directors} />
         <label>
           Desde
-          <input type="date" name="start" required />
+          <input type="date" name="start" defaultValue={receipt?.starts||""} required />
         </label>
         <label>
           Hasta
-          <input type="date" name="end" required />
+          <input type="date" name="end" defaultValue={receipt?.ends||receipt?.starts||""} required />
         </label>
         <label className="sheet-wide">
           Descripción y alcance
-          <textarea name="scope" required />
+          <textarea name="scope" defaultValue={receipt ? arlNotes(receipt)||receipt.service : ""} required />
         </label>
         <button type="submit" className="sheet-primary" disabled={!company || !payer || busy}>
           Crear para {company?.name || "la empresa usuaria"}
@@ -812,7 +1000,7 @@ function useSheetTour(prefix: string, finance: boolean, closed: boolean) {
     {
       section: "orders",
       title: "Delimita el trabajo de cada orden",
-      text: "Si el cliente emitió una orden, usa + Orden de servicio. Registra la referencia, el emisor, la vigencia y las horas autorizadas. Si el proyecto se gestiona sin órdenes, pasa al presupuesto.",
+      text: "Registra la orden desde Recepción de órdenes en el menú superior. Tras la revisión, abre Órdenes recibidas en Técnica y vincúlala al servicio. Si el proyecto se gestiona sin órdenes, pasa al presupuesto.",
     },
     {
       section: "budget",
@@ -967,6 +1155,7 @@ function AssignmentProgress({ data, assignment, actor, operations, locked }: {
 }
 
 type PlanningProps = {
+  receipts: ArlReceipt[];
   others:TechnicalWorkspace[];
   operations: Operations;
   actor: TechnicalActor;
@@ -1408,9 +1597,9 @@ function Planning({ clientSheet, projectActions, zoomControls, viewOptions, quot
             <fieldset disabled={locked}>
               <div className="sheet-tools">
                 <h3 id={sectionPrefix + "orders-title"}>Órdenes</h3>
-                <button type="button" onClick={() => setNewOrder(!newOrder)}>
+                {technicalSimulation&&<button type="button" onClick={() => setNewOrder(!newOrder)}>
                   {newOrder ? "Cancelar" : "+ Orden de servicio"}
-                </button>
+                </button>}
               </div>
               {newOrder && (
                 <SheetDialog
@@ -1469,6 +1658,7 @@ function Planning({ clientSheet, projectActions, zoomControls, viewOptions, quot
                                 : o.status === "provisional"
                                   ? "Provisional"
                                   : "Inactiva"}
+                              {!technicalSimulation&&<OrderCard kind="manual" id={o.id}/>}
                             </td>
                             <td data-label="Cliente">{o.arl}</td>
                             <td data-label="Servicio">{o.serviceType}</td>
@@ -1629,6 +1819,7 @@ function Planning({ clientSheet, projectActions, zoomControls, viewOptions, quot
               {rows.map(a=>{
               if(a.status!=="planned"||data.activities.some(child=>child.parentId===a.id))return null;
               const linked=data.orders.find(o=>o.id===a.orderId);
+              const source=props.receipts.find(r=>r.order_id && r.order_id===a.orderId);
               if(a.orderId&&linked?.status!=="active")return null;
               const balance=a.plannedHours-allocation.filter(r=>r.activity.id===a.id).reduce((sum,r)=>sum+r.hours,0);
               const minutes=Math.floor((balance+.00009)*60);
@@ -1637,14 +1828,15 @@ function Planning({ clientSheet, projectActions, zoomControls, viewOptions, quot
               const persons=props.team.filter(p=>p.role==="consultant"&&p.active);
               return <div key={a.id}>
                 <strong>{a.title} · {linked?.reference||"Proyecto"} · {a.month}</strong>
+                {source&&<ArlSummary row={source}/>}
                 <TeamSplit key={a.id+"-"+minutes} technical minutes={minutes} task={a.title} budget={usable}
                   ceiling={limits.length?Math.min(...limits):null} busy={locked}
-                  people={persons.map(p=>({id:p.id,name:p.name,rate:p.hourlyRate}))}
+                  people={persons.map(p=>({id:p.id,name:[p.name,p.specialty||p.level].filter(Boolean).join(" · "),rate:p.hourlyRate}))}
                   apply={shares=>save({type:"planning_batch",steps:shares.map(s=>{
                     const person=persons.find(p=>p.id===s.id)!;
                     return {type:"assignment" as const,item:{id:crypto.randomUUID(),activityId:a.id,facilitatorId:s.id,
                       personName:person.name,userId:person.userId||null,hours:s.minutes/60,hourlyPay:s.rate,
-                      start:"",end:"",location:null,notes:s.task,status:"planned" as const,reason:"",
+                      start:"",end:"",location:null,notes:[s.task,source&&arlNotes(source)].filter(Boolean).join("\n"),status:"planned" as const,reason:"",
                       requiredDocumentType:"visit_record" as const,documentDueDate:a.dueDate||""}};
                   })})}/>
               </div>;
@@ -1920,11 +2112,11 @@ function Planning({ clientSheet, projectActions, zoomControls, viewOptions, quot
 }
 
 function OrderForm({
-  data,
+  receipt, data,
   save,
   directory,
   brief,
-}: Pick<PlanningProps, "data" | "save" | "directory" | "brief">) {
+}: Pick<PlanningProps, "data" | "save" | "directory" | "brief"> & {receipt?: ArlReceipt}) {
   return (
     <form
       className="sheet-fields"
@@ -1935,8 +2127,8 @@ function OrderForm({
         const payer = directory.find((c) => c.id === read("payer"));
         if (!payer) return;
         const item = {
-          id: uuid(),
-          reference: read("reference"),
+          id: receipt?.id ?? uuid(),
+          reference: read("reference") || "PROV-"+uuid().slice(0,12).toUpperCase(),
           arl: payer.name,
           issuerId: payer.id,
           contact: payer.email,
@@ -1946,7 +2138,8 @@ function OrderForm({
           endDate: read("end"),
           authorizedHours: Number(read("hours")),
           paymentCeiling: read("rate") ? Number(read("rate")) : null,
-          authorizedHourlyValue: null,
+          authorizedHourlyValue: receipt?.minutes && ["Colmena","SURA"].includes(receipt.issuer) &&
+            /^\d+$/.test(receipt.details.rate||"") ? Number(receipt.details.rate) : null,
           level: "",
           status: "active",
           reason: "",
@@ -1956,11 +2149,11 @@ function OrderForm({
     >
       <label>
         Referencia
-        <input name="reference" required maxLength={120} />
+        <input name="reference" readOnly={!!receipt} defaultValue={receipt?.reference} placeholder="Automático si queda vacío" maxLength={120} />
       </label>
       <label>
         Empresa que emite la orden
-        <select name="payer" required defaultValue={brief?.payer || ""}>
+        <select name="payer" required defaultValue={receipt ? directory.find(c=>c.name.toLowerCase()===receipt.issuer.toLowerCase())?.id || (receipt.project_key===data.core.id ? data.core.servicePayerId : "") || "" : brief?.payer || ""}>
           <option value="">Seleccionar</option>
           {directory.map((c) => (
             <option key={c.id} value={c.id}>
@@ -1971,7 +2164,7 @@ function OrderForm({
       </label>
       <label>
         Tipo de servicio
-        <SavedInput catalog="service-type" required name="service" maxLength={200} defaultValue={brief?.service_type}
+        <SavedInput catalog="service-type" required name="service" maxLength={200} defaultValue={receipt?.service || brief?.service_type}
           options={[...serviceTypes, ...data.orders.map(o => o.serviceType || "")]} />
       </label>
       <label>
@@ -1980,9 +2173,9 @@ function OrderForm({
           type="date"
           required
           name="start"
-          min={data.core.startDate}
-          max={data.core.endDate}
-          defaultValue={data.core.startDate}
+          min={receipt?.starts && receipt.starts>data.core.startDate ? receipt.starts : data.core.startDate}
+          max={receipt?.ends && receipt.ends<data.core.endDate ? receipt.ends : data.core.endDate}
+          defaultValue={receipt?.starts && receipt.starts>data.core.startDate ? receipt.starts : data.core.startDate}
         />
       </label>
       <label>
@@ -1991,14 +2184,16 @@ function OrderForm({
           type="date"
           required
           name="end"
-          min={data.core.startDate}
-          max={data.core.endDate}
-          defaultValue={data.core.endDate}
+          min={receipt?.starts && receipt.starts>data.core.startDate ? receipt.starts : data.core.startDate}
+          max={receipt?.ends && receipt.ends<data.core.endDate ? receipt.ends : data.core.endDate}
+          defaultValue={receipt?.ends && receipt.ends<data.core.endDate ? receipt.ends : data.core.endDate}
         />
       </label>
       <label>
         Horas autorizadas
-        <input type="number" required min="0.01" step="0.01" name="hours" />
+        <input type="number" required min={receipt?.details.quantity && !receipt.minutes ? "0":"0.01"} step="0.01" name="hours" max={receipt?.minutes ? (receipt.minutes/60).toFixed(2) : undefined}
+          defaultValue={receipt?.minutes ? (receipt.minutes/60).toFixed(2) : receipt?.details.quantity ? "0" : ""} />
+        {receipt?.details.quantity && !receipt.minutes && <small>La cantidad es de unidades. Con cero horas no se podrán programar horas de trabajo.</small>}
       </label>
       <label>
         Tope de pago por hora
@@ -2006,9 +2201,9 @@ function OrderForm({
       </label>
       <label>
         Descripción
-        <input name="notes" />
+        <textarea name="notes" defaultValue={receipt ? arlNotes(receipt) : ""} />
       </label>
-      <button type="submit">Registrar orden</button>
+      <button type="submit">{receipt?"Vincular al servicio":"Registrar orden"}</button>
     </form>
   );
 }
@@ -2426,6 +2621,7 @@ function NewActivities({
   async function submit(planOnly: boolean) {
     setError("");
     try {
+      if (!technicalSimulation && !orderId && !data.core.quoteId) throw new Error("Selecciona una orden antes de distribuir las horas.");
       if (planOnly && lines.some((l) => l.activity || l.time || l.person || l.rate))
         throw new Error(
           "Para guardar solo el plan, usa filas nuevas sin consultor, tarifa ni hora de inicio.",
@@ -2539,7 +2735,7 @@ function NewActivities({
           </select>
         </label>
         <label>
-          Tarifa por hora del proyecto
+          Tarifa alternativa para filas sin precio
           <input
             type="number"
             min="0"
@@ -2554,9 +2750,9 @@ function NewActivities({
         <button
           type="button"
           disabled={!validNumber(standard)}
-          onClick={() => setLines(lines.map((l) => ({ ...l, rate: standard })))}
+          onClick={() => setLines(lines.map((l) => l.rate.trim() ? l : { ...l, rate: standard }))}
         >
-          Aplicar a estas filas
+          Completar solo tarifas vacías
         </button>
       </div>
       <div className="work-ledger" role="status">
@@ -2710,7 +2906,7 @@ function NewActivities({
                       const person = team.find((p) => p.facilitatorId === e.target.value);
                       update(i, {
                         person: e.target.value,
-                        rate: standard || String(person?.hourlyRate ?? ""),
+                        rate: person?.hourlyRate && person.hourlyRate>0 ? String(person.hourlyRate) : "",
                       });
                     }}
                   >
@@ -2721,6 +2917,7 @@ function NewActivities({
                       </option>
                     ))}
                   </select>
+                  <ConsultantSlot day={l.day} start={l.time} hours={l.hours} worker={team.find(p=>p.facilitatorId===l.person)?.userId}/>
                 </td>
                 <td>
                   <input
@@ -2790,7 +2987,7 @@ function NewActivities({
         <button
           type="button"
           disabled={lines.length >= 20}
-          onClick={() => setLines([...lines, { ...emptyLine(), rate: standard }])}
+          onClick={() => setLines([...lines, emptyLine()])}
         >
           + Consultor o día
         </button>

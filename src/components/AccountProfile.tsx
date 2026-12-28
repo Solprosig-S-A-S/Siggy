@@ -14,7 +14,8 @@ interface Props {
   onClose:()=>void;
   onOpenTutorial:()=>void;
 }
-const tabs=["Mi perfil","Correo y seguridad","Accesos"] as const;
+import {OptionManager} from "./SavedOptions";
+const tabs=["Mi perfil","Mis listas","Correo y seguridad","Accesos"] as const;
 const reason=(e:unknown)=>e instanceof Error?e.message:"No se pudo completar la operación.";
 
 export function AccountProfile({identity,onClose,onSignOut,onSaved,onOpenTutorial}:Props){
@@ -186,6 +187,7 @@ export function AccountProfile({identity,onClose,onSignOut,onSaved,onOpenTutoria
             </div>
           </fieldset>
         </form>)}
+      {page==="Mis listas"&&<OptionManager role={identity.role}/>}
       {page==="Correo y seguridad"&&<div className="profile-panel">
         <h3>Correo de acceso</h3><p>{identity.email}</p>
         {pending&&<p role="status">Cambio pendiente a <strong>{pending}</strong>. Revisa tu correo actual y el nuevo.</p>}

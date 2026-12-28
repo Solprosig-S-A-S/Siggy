@@ -1127,7 +1127,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
 
               <div className="field-group" style={{ margin: 0 }}>
                 <label className="field-label">Nombre del elemento</label>
-                <input
+                <SavedInput catalog="resource"
                   type="text"
                   className="input-clean"
                   placeholder="Nombre real del insumo, equipo o material..."

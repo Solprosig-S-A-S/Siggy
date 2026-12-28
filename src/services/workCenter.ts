@@ -1,3 +1,4 @@
+import {hasCoordinates} from "../../supabase/functions/_shared/location";
 import { sections, availableAreas, type Area } from "./workAreas";
 import type { AuthenticatedIdentity } from "./authService";
 import type { Company } from "../components/ServiceClients";
@@ -200,6 +201,14 @@ export function buildWork(source:WorkSource, extra:Supplement, today:string, now
       if(last && Date.parse(last.end_time)>Date.parse(e.start_time)){
         flag(e,"Cruce de horario");flag(last,"Cruce de horario");
         if(Date.parse(last.end_time)>Date.parse(e.end_time))continue;
+      }
+      if(last && Date.parse(last.end_time)===Date.parse(e.start_time)){
+        const a=hasCoordinates(last)?last:last.activity_location;
+        const b=hasCoordinates(e)?e:e.activity_location;
+        if(hasCoordinates(a)&&hasCoordinates(b)&&(a.latitude!==b.latitude||a.longitude!==b.longitude)){
+          flag(e,"Sin tiempo de traslado entre sedes");
+          flag(last,"Sin tiempo de traslado entre sedes");
+        }
       }
       last=e;
     }

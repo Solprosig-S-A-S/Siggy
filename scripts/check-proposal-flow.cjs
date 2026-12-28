@@ -183,9 +183,12 @@ function checkTransportBudget() {
   assert.equal(planSummary(flat,{minutes:90,fees:1100,approvedFixed:100,reserve:50}).exposure,1350);
   const staffResource={kind:"personal",label:"Dirigir taller",quantity:2,minutes:91,rate:40000,cost:60667};
   const unsplit=initialPlan({resources:[staffResource]});
-  const separated=assignPerson(assignPerson(unsplit,0,"first",999),1,"second",999);
+  const separated=assignPerson(assignPerson(unsplit,0,"first",25000),1,"second",35000);
   assert.equal(planSummary(unsplit).planned,121334);
-  assert.equal(planSummary(separated).planned,121334);
+  assert.equal(planSummary(separated).planned,91000);
+  assert.deepEqual(separated.map(r=>r.cost),[25000,35000]);
+  assert.equal(assignPerson(separated,0,"third",31000)[0].cost,31000);
+  assert.equal(assignPerson(separated,0,"third")[0].cost,0);
   assert.equal(planSummary(separated).minutes,182);
   assert.deepEqual(separated.map(r=>r.person),["first","second"]);
   assert.throws(()=>assignPerson([{...unsplit[0],paid:1}],0,"first"),/pagos/);

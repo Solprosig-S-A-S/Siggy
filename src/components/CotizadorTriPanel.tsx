@@ -1,3 +1,4 @@
+import { QuotationRegister } from "./QuotationRegister";
 import { requestedSpace } from "../services/activityConstraints";
 import { editorialReview } from "../services/experienceDesign";
 import { knownClient, previousDeparture } from "../lib/knownClient";
@@ -883,6 +884,8 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
           {canSeeFinancials && <button type="button" className="action-btn-outline" onClick={() => goToQuoteSection("presupuesto-cotizacion")}>Presupuesto</button>}
         </nav>}
 
+        <QuotationRegister quotes={visibleCotizaciones} open={onLoadSavedQuote} plan={onOpenLinePlan}
+          disabled={isRunningPipeline} showMoney={q=>canSeeEconomics(normalizedRole,q.linea_operativa)}/>
         {/* HISTORIAL RÁPIDO DE COTIZACIONES ACTIVAS */}
         <div className="quote-history-bar">
           <span className="quote-history-label">

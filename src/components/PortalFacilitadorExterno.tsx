@@ -1,3 +1,5 @@
+import {CuentasCobroService} from "../services/cuentasCobroService";
+import {MyVisitBrief} from "./MyVisitBrief";
 import type { HomeSectionRequest } from "./WebHomeQueue";
 import { googleMapsDirectionsUrl, hasCoordinates } from "../../supabase/functions/_shared/location.ts";
 import { isLocalFileUrl } from "../services/localPersistence";
@@ -26,6 +28,7 @@ const ModuloCuentasCobroFacilitador = React.lazy(() => import("./ModuloCuentasCo
 
 interface PortalFacilitadorExternoProps {
   homeSection?: HomeSectionRequest;
+  accountId?:string;
   lockedFacilitatorId?: string;
   facilitadores: FacilitadorConPila[];
   agendaServicios: FacilitatorAgendaItem[];
@@ -51,7 +54,7 @@ export const PortalFacilitadorExterno: React.FC<
   PortalFacilitadorExternoProps
 > = ({
   homeSection,
-  lockedFacilitatorId,
+  accountId,lockedFacilitatorId,
   facilitadores,
   agendaServicios,
   agendaProgramada = [],
@@ -80,7 +83,9 @@ export const PortalFacilitadorExterno: React.FC<
   );
   const [isSubmittingEvidence, setIsSubmittingEvidence] =
     useState<boolean>(false);
-  const [portalSubTab, setPortalSubTab] = useState<"PILA_EVIDENCIAS" | "CUENTAS_COBRO" | "CARRITO_BODEGA">("PILA_EVIDENCIAS");
+  const [portalSubTab, setPortalSubTab] = useState<"MIS_ASIGNACIONES" | "PILA_EVIDENCIAS" | "CUENTAS_COBRO" | "CARRITO_BODEGA">(lockedFacilitatorId!==undefined?"MIS_ASIGNACIONES":"PILA_EVIDENCIAS");
+  const [focus,setFocus]=useState<string>();
+  const [filter,filterBy]=useState("open");
   const [portalBodegaPreset, setPortalBodegaPreset] = useState<{
     eventId?: string;
     consecutivoSiggy?: string;
@@ -89,17 +94,41 @@ export const PortalFacilitadorExterno: React.FC<
   } | null>(null);
 
   useEffect(() => {
-    if (homeSection) setPortalSubTab(homeSection.section === "PILA_OCR" ? "PILA_EVIDENCIAS" : homeSection.section);
+    if (homeSection){
+      setFocus(homeSection.eventId);
+      if(homeSection.eventId)filterBy("all");
+      setPortalSubTab(homeSection.eventId&&lockedFacilitatorId!==undefined?"MIS_ASIGNACIONES":homeSection.section === "PILA_OCR" ? "PILA_EVIDENCIAS" : homeSection.section);
+    }
   }, [homeSection]);
 
   const facilitadorActual =
     facilitadores.find((f) => f.id === selectedFacilitadorId) ??
-    facilitadores[0] ??
+    (lockedFacilitatorId===undefined?facilitadores[0]:undefined) ??
     EMPTY_FACILITADOR;
-  const actividadesAsignadas = agendaProgramada.filter(row => (row.facilitador_id === facilitadorActual.id || (facilitadorActual.user_id && (row.assigned_worker_id === facilitadorActual.user_id || (row.co_workers || []).includes(facilitadorActual.user_id)))) && row.status !== "cancelled");
-  const focusedEventId = actividadesAsignadas.find(row => row.id === homeSection?.eventId)?.id;
+  const worker=accountId||facilitadorActual.user_id;
+  const actividadesAsignadas = agendaProgramada.filter(row => row.status!=="cancelled" &&
+    ((worker && (row.assigned_worker_id===worker || row.co_workers?.includes(worker))) ||
+     (!row.assigned_worker_id && row.facilitador_id===facilitadorActual.id)));
+  const [unread,setUnread]=useState<string[]>([]);
+  const [noticeError,setNoticeError]=useState("");
+  useEffect(()=>{
+    if(!lockedFacilitatorId || portalSubTab!=="MIS_ASIGNACIONES")return;
+    let current=true;
+    void CuentasCobroService.getNotificaciones(lockedFacilitatorId).then(rows=>{
+      if(current)setUnread(rows.filter(n=>!n.leida&&n.id.startsWith("assignment:")).map(n=>n.id));
+    }).catch(()=>{if(current)setNoticeError("No se pudieron consultar los avisos.")});
+    return ()=>{current=false};
+  },[lockedFacilitatorId,agendaProgramada,portalSubTab]);
+  async function acknowledge(id:string){
+    setNoticeError("");
+    try{
+      await Promise.all(unread.filter(n=>n.split(":")[1]===id).map(n=>CuentasCobroService.marcarLeida(n)));
+      setUnread(rows=>rows.filter(n=>n.split(":")[1]!==id));
+    }catch{setNoticeError("No se pudo marcar el aviso como leído. Inténtalo de nuevo.")}
+  }
+  const focusedEventId = actividadesAsignadas.find(row => row.id === focus)?.id;
   useEffect(() => {
-    if (!focusedEventId || portalSubTab !== "PILA_EVIDENCIAS") return;
+    if (!focusedEventId || (portalSubTab !== "PILA_EVIDENCIAS" && portalSubTab!=="MIS_ASIGNACIONES")) return;
     const activity = document.getElementById("facilitator-activity-" + focusedEventId);
     activity?.scrollIntoView({ block: "center" });
     activity?.focus({ preventScroll: true });
@@ -171,8 +200,8 @@ export const PortalFacilitadorExterno: React.FC<
     e.preventDefault();
     setIsUploadingPila(true);
     try {
-      if (!facilitadorActual.id || !pilaFile || !numeroPlanilla.trim()) throw new Error("Selecciona un facilitador, adjunta la planilla e indica su número.");
-      const result = await SupabaseEnterpriseRepository.uploadFileToSupabaseBucket("auditoria-operaciones", `${periodoPila}/${facilitadorActual.id}_${pilaFile.name}`, pilaFile);
+      if (!facilitadorActual.id || !pilaFile || numeroPlanilla.trim().length<4) throw new Error("Selecciona un facilitador, adjunta la planilla e indica su número de al menos cuatro caracteres.");
+      const result = await SupabaseEnterpriseRepository.uploadFileToSupabaseBucket("auditoria-operaciones", `${periodoPila}/${facilitadorActual.id}_${crypto.randomUUID()}_${pilaFile.name}`, pilaFile);
       const uploadedUrl = result.url;
       await onPilaSupportUploaded(
         facilitadorActual.id,
@@ -223,11 +252,41 @@ export const PortalFacilitadorExterno: React.FC<
     }
   };
 
+  const visible=actividadesAsignadas.filter(e=>lockedFacilitatorId===undefined||filter==="all"||(e.status==="completed")===(filter==="done"))
+    .sort((a,b)=>(filter==="done"?-1:1)*(Date.parse(a.start_time)-Date.parse(b.start_time)));
+  const agenda=(            <div className="facilitator-scheduled-activities">
+              {lockedFacilitatorId!==undefined?<div className="module-subnav">
+                {Object.entries({open:"Por completar",done:"Completadas",all:"Todas"}).map(([key,label])=>
+                  <button type="button" className="module-subnav-btn" key={key} aria-pressed={filter===key} onClick={()=>{filterBy(key);setFocus(undefined)}}>{label}</button>)}
+              </div>:<h4>Actividades en mi agenda</h4>}
+              {visible.length === 0 ? <p>Sin actividades para esta selección.</p> : visible.map(activity => (
+                <article key={activity.id} id={"facilitator-activity-" + activity.id} tabIndex={-1} className="surface-card">
+                  {unread.some(n=>n.split(":")[1]===activity.id)&&<button className="action-btn-outline" type="button" onClick={()=>{setFocus(activity.id);void acknowledge(activity.id)}}>Nueva asignación · Abrir y marcar como leída</button>}
+                  <strong>{activity.title} · {activity.status==="completed"?"Completada":activity.technical_workspace_id?"Técnica":activity.category==="ludica_arl"||activity.category==="pausa_activa"?"Lúdica":"Agenda"}</strong>
+                  <p>{activity.company_name_snapshot}</p>
+                  <p>{new Date(activity.start_time).toLocaleDateString("es-CO", { timeZone: "America/Bogota" })} · {bogotaTime(activity.start_time)}–{bogotaTime(activity.end_time)}</p>
+                  <p>{activity.location_address}</p>
+                  {lockedFacilitatorId!==undefined&&<MyVisitBrief id={activity.id} focused={activity.id===focusedEventId}/>}
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                    {hasCoordinates(activity) && <a className="action-btn-outline" href={googleMapsDirectionsUrl(activity)} target="_blank" rel="noopener noreferrer">Cómo llegar (Google Maps) ↗</a>}
+                    {activity.consecutivo_siggy && <button type="button" className="action-btn-outline" onClick={() => {setConsecutivoCampo(activity.consecutivo_siggy!);setPortalSubTab("PILA_EVIDENCIAS")}}>Seleccionar para las evidencias</button>}
+                    <button type="button" className="action-btn-outline" onClick={() => {
+                      setPortalBodegaPreset({ eventId: activity.id, consecutivoSiggy: activity.consecutivo_siggy || undefined, empresaNombre: activity.company_name_snapshot || undefined, actividadTitulo: activity.title || undefined });
+                      setPortalSubTab("CARRITO_BODEGA");
+                    }}>{lockedFacilitatorId !== undefined ? "Ver materiales y pedir adicionales" : "Pedir kit en Bodega ↗"}</button>
+                  </div>
+                </article>
+              ))}
+            </div>
+  );
   if (!facilitadorActual.id) return <div className="module-container"><section className="work-panel"><div className="panel-body"><h2>{lockedFacilitatorId !== undefined ? "Tu ficha de facilitador no está disponible" : "No hay facilitadores registrados"}</h2><p>{lockedFacilitatorId !== undefined ? "Pide a administración que vincule tu cuenta con una ficha activa para consultar tu agenda y subir soportes." : "Crea la ficha real desde Usuarios y permisos antes de asignar actividades."}</p></div></section></div>;
 
   return (
     <div className="module-container">
       <nav className="module-subnav" aria-label="Secciones del Portal del Facilitador">
+        {lockedFacilitatorId!==undefined&&<button type="button" className="module-subnav-btn" aria-pressed={portalSubTab==="MIS_ASIGNACIONES"} onClick={()=>setPortalSubTab("MIS_ASIGNACIONES")}>
+          Mis asignaciones · {actividadesAsignadas.filter(e=>e.status!=="completed").length}
+        </button>}
         <button
           type="button"
           className="module-subnav-btn" aria-pressed={portalSubTab === "PILA_EVIDENCIAS"}
@@ -252,6 +311,7 @@ export const PortalFacilitadorExterno: React.FC<
         </button>
       </nav>
 
+      {portalSubTab==="MIS_ASIGNACIONES"&&<section className="work-panel panel-body">{noticeError&&<p role="alert">{noticeError}</p>}{agenda}</section>}
       {ocrStatusText && (
         <div
           style={{
@@ -492,25 +552,7 @@ export const PortalFacilitadorExterno: React.FC<
                 : "Radicar Acta Firmada y Evidencia para Auditoría ARL"}
             </button>
 
-            <div className="facilitator-scheduled-activities">
-              <h4>Actividades en mi agenda</h4>
-              {actividadesAsignadas.length === 0 ? <p>No hay actividades agendadas para este facilitador.</p> : actividadesAsignadas.map(activity => (
-                <article key={activity.id} id={"facilitator-activity-" + activity.id} tabIndex={-1} className="surface-card">
-                  <strong>{activity.title}</strong>
-                  <p>{activity.company_name_snapshot}</p>
-                  <p>{new Date(activity.start_time).toLocaleDateString("es-CO", { timeZone: "America/Bogota" })} · {bogotaTime(activity.start_time)}–{bogotaTime(activity.end_time)}</p>
-                  <p>{activity.location_address}</p>
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-                    {hasCoordinates(activity) && <a className="action-btn-outline" href={googleMapsDirectionsUrl(activity)} target="_blank" rel="noopener noreferrer">Cómo llegar (Google Maps) ↗</a>}
-                    {activity.consecutivo_siggy && <button type="button" className="action-btn-outline" onClick={() => setConsecutivoCampo(activity.consecutivo_siggy!)}>Seleccionar para las evidencias</button>}
-                    <button type="button" className="action-btn-outline" onClick={() => {
-                      setPortalBodegaPreset({ eventId: activity.id, consecutivoSiggy: activity.consecutivo_siggy || undefined, empresaNombre: activity.company_name_snapshot || undefined, actividadTitulo: activity.title || undefined });
-                      setPortalSubTab("CARRITO_BODEGA");
-                    }}>{lockedFacilitatorId !== undefined ? "Ver materiales y pedir adicionales" : "Pedir kit en Bodega ↗"}</button>
-                  </div>
-                </article>
-              ))}
-            </div>
+            {lockedFacilitatorId===undefined&&agenda}
             {serviciosVisibles.length > 0 && (
               <div style={{ marginTop: 8 }}>
                 <h4 style={{ fontSize: 12.5, marginBottom: 6 }}>
@@ -559,6 +601,10 @@ export const PortalFacilitadorExterno: React.FC<
           <ModuloCuentasCobroFacilitador
             mode="FACILITADOR"
             focusBill={homeSection}
+            openVisit={lockedFacilitatorId===undefined?undefined:id=>{
+              if(!actividadesAsignadas.some(a=>a.id===id)){setOcrStatusText("La asignación no está en tu agenda actual. Actualiza para comprobar si cambió.");return;}
+              setFocus(id);filterBy("all");setPortalSubTab("MIS_ASIGNACIONES");
+            }}
             currentFacilitadorId={facilitadorActual.id}
             facilitadores={facilitadores}
             calendarEvents={agendaProgramada}

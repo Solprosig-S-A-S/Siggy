@@ -1,3 +1,9 @@
+.option-manager fieldset{min-width:0;display:grid;gap:12px;border:0;padding:0}
+.option-manager :is(form,.option-line){display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.option-manager :is(input,select,button){max-width:100%;min-height:42px;padding:8px 12px;border:1px solid var(--border-strong);border-radius:8px;font:inherit}
+.option-manager :is(label,select){display:grid;gap:4px}
+.option-manager form input,.option-line span{flex:1 1 180px;min-width:0;overflow-wrap:anywhere}
+.option-line{padding:10px 0;border-top:1px solid var(--border-strong)}
 .saved-option-editor {
   display: flex;
   flex-wrap: wrap;

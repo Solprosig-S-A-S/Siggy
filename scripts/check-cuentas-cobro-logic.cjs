@@ -217,7 +217,7 @@ const assert = require("node:assert/strict"),
     assert.equal(params.p_facilitator, person.id);
     return { data: workItems, error: null };
   };
-  await assert.rejects(service.generarDesdeEventosCalendario(person.id, "Persona de prueba", "", "2026-11", [], 999, 20),/exclusivamente técnica/);
+  await assert.rejects(service.generarDesdeEventosCalendario(person.id, "Persona de prueba", "", "2026-11", [], 999, 20),/autorización de otros viáticos/);
   const technicalClaim = await service.generarDesdeEventosCalendario(person.id, "Persona de prueba", "", "2026-11", [], 999, 0);
   assert.equal(technicalClaim.total_horas, 1.5);
   assert.equal(technicalClaim.total_honorarios, 187.5);
@@ -238,7 +238,12 @@ const assert = require("node:assert/strict"),
   const beforePurge = [...cache];
   workItems=[{event_id:crypto.randomUUID(),eligible:true,horas:1.5,field_revision:1,
     transport_amount:26500,transport_outbound:12000,transport_return:14500,transport_payer:"personal"}];
-  const field=await service.generarDesdeEventosCalendario(person.id,"Persona de prueba","","2026-11",[],10000,1000);
+  const claimWithExtras=()=>service.generarDesdeEventosCalendario(person.id,"Persona de prueba","","2026-11",[],10000,1000);
+  await assert.rejects(claimWithExtras,/autorización de otros viáticos/);
+  workItems[0].other_ceiling=999;
+  await assert.rejects(claimWithExtras,/superan lo autorizado/);
+  workItems[0].other_ceiling=1000;
+  const field=await claimWithExtras();
   assert.equal(field.total_viaticos,27500);
   assert.equal(field.total_liquidado,42500);
   Object.assign(workItems[0],{rate_source:"field_plan",tarifa_hora:100,horas:0.4});

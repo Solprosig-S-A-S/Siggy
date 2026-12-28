@@ -99,6 +99,7 @@ const addLabels: Partial<Record<TechnicalSection, string>> = {
 };
 
 export interface TechnicalWorkspaceFocus {
+  arl?:import("../ArlInbox").ArlReceipt;
   id: string;
   request: string;
   tab?: "operation" | "observations";
@@ -780,7 +781,7 @@ export function TechnicalWorkspace({
     (item) => item.id === section,
   )!;
   const addKind: Partial<Record<TechnicalSection, TechnicalFormKind>> = {
-    orders: "order",
+    orders: technicalSimulation?"order":undefined,
     budget: "period",
     assignments: "assignment",
     execution: "execution",
@@ -827,10 +828,10 @@ export function TechnicalWorkspace({
   return (
     <>
     {sheetEnabled && (
-      <ServiceWorkbook
+      <ServiceWorkbook agendaOrder={focusWorkspace?.arl}
         actor={actor}
         records={records}
-        team={people}
+        team={people.map(p=>({...p,specialty:facilitators.find(f=>f.id===p.facilitatorId)?.especialidad||undefined}))}
         selected={selected}
         initialEntry={initialEntry}
         busy={busy || loading}
@@ -841,7 +842,7 @@ export function TechnicalWorkspace({
         onRefresh={refresh}
         onSelect={selectSheet}
         onCommand={command}
-        onMore={error && projects.nextCursor && !projects.loadingMore ? projects.loadMore : undefined}
+        onMore={projects.nextCursor && !projects.loadingMore ? projects.loadMore : undefined}
         onManage={() => setPanel(true)}
         quotationExpenses={!technicalSimulation && data?.core.quoteId ? team => <QuotationExpenses
           key={data.core.quoteId} quoteId={data.core.quoteId!} people={facilitators} team={team}/> : undefined}

@@ -60,8 +60,8 @@ function forecast(b:Budget,team:Member[],drafts:Drafts){
     const draft=drafts[person.worker];
     if(!draft)continue;
     const replace=person.revision>0&&!person.invalid;
-    weighted+=draft.minutes*draft.hourly_rate-(replace?Number(person.minutes)*Number(person.hourly_rate):0);
-    travel+=draft.travel_estimate-(replace?Number(person.travel_estimate):0);
+    weighted+=60*(Math.round(draft.minutes*draft.hourly_rate/60)-(replace?Math.round(Number(person.minutes)*Number(person.hourly_rate)/60):0));
+    travel+=Math.max(draft.travel_estimate,person.allowed??0)-(replace?Math.max(Number(person.travel_estimate),person.allowed??0):0);
     minutes+=draft.minutes-(replace?Number(person.minutes):0);
   }
   const reserve=b.reserves;
@@ -94,6 +94,7 @@ function BudgetPreview({budget,team,drafts}:{budget:Budget;team:Member[];drafts:
 }
 
 interface FieldProps {
+  request?:{id:string};
   events: LudicaCalendarEvent[];
   focusDate: string;
   facilitadores?: readonly Pick<FacilitadorConPila, "user_id" | "tarifa_hora">[];
@@ -122,7 +123,6 @@ function suggestPlan(visit: Visit, plan: QuoteBudget | null, facilitadores: Fiel
     && staff.reduce((n, row) => n + row.quantity! * row.unitCost!, 0) === limit.fees;
   const standard = match ? staff[0].staff : null;
   const minutes = standard?.minutes && staff.every(row => row.staff?.minutes === standard.minutes) ? standard.minutes : null;
-  const rate = standard?.hourlyRate && staff.every(row => row.staff?.hourlyRate === standard.hourlyRate) ? standard.hourlyRate : null;
   for (const member of visit.team) {
     if (member.revision || member.invalid) continue;
     const values: Suggestion = { sources: [] };
@@ -149,11 +149,11 @@ function suggestPlan(visit: Visit, plan: QuoteBudget | null, facilitadores: Fiel
       values.sources.push(assigned.length ? "tiempo de Lúdica" : minutes ? "minutos de la cotización" : "duración de la visita");
     }
     const hourly = assigned.length ? (assigned.every(r=>r.cost===assigned[0].cost)?assigned[0].cost:null)
-      : personal && personal > 0 ? personal : rate;
-    if(assigned.length&&!hourly)values.sources.push("revisa la tarifa individual");
+      : personal && personal > 0 ? personal : null;
+    if(!hourly)values.sources.push("revisa la tarifa individual");
     if (member.hourly_rate == null && hourly && Number.isSafeInteger(hourly) && hourly > 0 && hourly <= 1e9) {
       values.hourly_rate = hourly;
-      values.sources.push(assigned.length ? "tarifa de Lúdica" : personal && personal > 0 ? "tarifa de la ficha" : "tarifa de la cotización");
+      values.sources.push(assigned.length ? "tarifa de Lúdica" : "tarifa de la ficha");
     }
     const allocated=(spread?spread.travel:plannedTravel)??-1;
     if(member.travel_estimate==null&&trips.length&&Number.isSafeInteger(allocated)&&allocated>=0&&allocated<=1e9){
@@ -169,7 +169,7 @@ function suggestPlan(visit: Visit, plan: QuoteBudget | null, facilitadores: Fiel
   return result;
 }
 
-export function FieldCoordination({events,focusDate,facilitadores,getFieldBudget}:FieldProps){
+export function FieldCoordination({request,events,focusDate,facilitadores,getFieldBudget}:FieldProps){
   const [suggestions, suggest] = useState<Record<string,Suggestion>>({});
   const [id,select] = useState("");
   const [visit,show] = useState<Visit>();
@@ -193,7 +193,7 @@ export function FieldCoordination({events,focusDate,facilitadores,getFieldBudget
   const team = visit?.team ?? [];
   const active = team.filter(p=>p.revision && !p.invalid);
   const estimate = active.reduce((sum,p)=>sum+Number(p.travel_estimate),0);
-  const fees = active.reduce((sum,p)=>sum+Number(p.minutes)*Number(p.hourly_rate)/60,0);
+  const fees = active.reduce((sum,p)=>sum+Math.round(Number(p.minutes)*Number(p.hourly_rate)/60),0);
 
   async function run(event:string,person?:Member,form?:HTMLFormElement){
     if(running.current) return;
@@ -260,7 +260,14 @@ export function FieldCoordination({events,focusDate,facilitadores,getFieldBudget
     finally{running.current=false;wait(false);}
   }
 
-  return <details className="premium-card field-coordination">
+  const panel=useRef<HTMLDetailsElement>(null);
+  React.useEffect(()=>{
+    if(!request || !panel.current)return;
+    panel.current.open=true;
+    panel.current.scrollIntoView({block:"start"});
+    void run(request.id);
+  },[request]);
+  return <details ref={panel} className="premium-card field-coordination">
     <summary>Planes de campo y seguimiento por persona</summary>
     <div className="field-selector">
       <label>Visita en agenda
@@ -319,11 +326,12 @@ export function FieldCoordination({events,focusDate,facilitadores,getFieldBudget
             <div className="field-amounts">
               <label>Minutos<input name="minutes" required type="number" min={1} max={Math.min(1440,Math.floor((Date.parse(visit.end_time)-Date.parse(visit.start_time))/60000))} defaultValue={p.minutes ?? suggestions[p.worker]?.minutes ?? ""} disabled={busy}/></label>
               <label>COP por hora<input name="hourly_rate" required type="number" min={1} max={1e9} defaultValue={p.hourly_rate ?? suggestions[p.worker]?.hourly_rate ?? ""} disabled={busy}/></label>
-              <label>Transporte COP<input name="travel_estimate" required type="number" min={0} max={1e9} defaultValue={p.travel_estimate ?? suggestions[p.worker]?.travel_estimate ?? ""} disabled={busy}/></label>
+              <label>Transporte estimado (COP)<input name="travel_estimate" required type="number" min={0} max={1e9} defaultValue={p.travel_estimate ?? suggestions[p.worker]?.travel_estimate ?? ""} disabled={busy}/></label>
             </div>
-            {previews[p.worker]&&<output>Sin publicar · Honorarios y transporte {money(previews[p.worker]!.minutes*previews[p.worker]!.hourly_rate/60+previews[p.worker]!.travel_estimate)}</output>}
+            <small>El transporte requiere autorización del encargado.</small>
+            {previews[p.worker]&&<output>Sin publicar · Honorarios y transporte {preciseMoney(Math.round(previews[p.worker]!.minutes*previews[p.worker]!.hourly_rate/60)+previews[p.worker]!.travel_estimate)}</output>}
             <button type="submit" className="action-btn-primary" disabled={busy}>Publicar plan individual</button>
-            <p>Tope {money(p.allowed)} · {p.spent==null?"Sin informe":"Declarado "+money(p.spent)}{p.pending?" · En revisión":""}</p>
+            <p>Tope {preciseMoney(p.allowed)} · {p.spent==null?"Sin informe":"Declarado "+preciseMoney(p.spent)}{p.pending?" · En revisión":""}</p>
             {p.incident && <p>Novedad · {p.incident}</p>}
             {p.inventory && <p>Materiales · {p.inventory}</p>}
             {Object.entries(questions).map(([key,label])=>{

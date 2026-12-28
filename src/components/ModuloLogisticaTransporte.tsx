@@ -1,3 +1,4 @@
+import { SavedInput } from "./SavedOptions";
 import { DailyHistory } from "./DailyHistory";
 // ========================================================================================
 // MÓDULO 6: CADENA DE SUMINISTRO A DOMICILIO Y TABULADOR DE TRANSPORTE
@@ -573,7 +574,7 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                     </div>
                     <div className="field-group" style={{ margin: 0 }}>
                       <label className="field-label">Proveedor logístico</label>
-                      <input
+                      <SavedInput catalog="supplier"
                         type="text"
                         className="input-clean"
                         placeholder="Nombre del proveedor"

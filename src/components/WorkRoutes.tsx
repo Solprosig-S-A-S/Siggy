@@ -2,12 +2,25 @@ import React,{useEffect,useRef,useState} from "react";
 import type {Map as LeafletMap} from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {hasCoordinates} from "../../supabase/functions/_shared/location";
+import {drivingDirections} from "../services/routeEstimate";
 import {roadLeg,type RoadLeg} from "../../supabase/functions/_shared/roadRoute";
 import {getSupabaseClient} from "../lib/supabase";
 import {captureAccountGuard} from "../lib/accountStorage";
 import {bogotaTime} from "../services/ludicaCalendarService";
 import {cartagenaSearchCenter} from "../services/placeSearchService";
 import type {Item} from "../services/workCenter";
+
+function TravelMargin({gap}:{gap:number}){
+  const [minutes,setMinutes]=useState("");
+  const time=Number(minutes);
+  const valid=Number.isInteger(time)&&time>0&&time<=1440;
+  return <div>
+    <label>Minutos en Maps <input type="number" value={minutes} min={1} max={1440} step={1}
+      style={{width:88}} onChange={e=>setMinutes(e.target.value)}/></label>
+    <small aria-live="polite">{!minutes?"Comparación temporal":!valid?"Escribe de 1 a 1440 minutos":
+      time>gap?"Faltan "+(time-gap)+" min para llegar":time===gap?"Llegada sin margen":"Sobran "+(gap-time)+" min"}</small>
+  </div>;
+}
 
 function point(row:Item){
   const e=row.event;
@@ -30,7 +43,12 @@ export default function WorkRoutes({rows,finance,today,open}:{rows:Item[];financ
   const markers=visits.map((r,i)=>({row:r,p:point(r),i}));
   const group=markers.filter(r=>r.p);
   const key=JSON.stringify(markers.map(({row,p})=>[row.key,row.title,p]));
-  const path=legs[active]?.path;
+  function legKey(index:number){
+    if(index===0)return "";
+    const from=visits[index-1],to=visits[index];
+    return JSON.stringify([day,person,from.id,to.id,point(from),point(to)]);
+  }
+  const path=active && visits.some((_,i)=>active===legKey(i)) ? legs[active]?.path : undefined;
   useEffect(()=>{
     let map:LeafletMap|undefined, disposed=false,observer:ResizeObserver|undefined;
     warn("");
@@ -52,7 +70,7 @@ export default function WorkRoutes({rows,finance,today,open}:{rows:Item[];financ
           document.getElementById("work-route-"+target)?.focus();
         });
       }
-      if(path)L.polyline(path,{color:"#1563a0",weight:4}).addTo(instance);
+      if(path)bounds.extend(L.polyline(path,{color:"#1563a0",weight:4}).addTo(instance).getBounds());
       if(bounds.isValid())instance.fitBounds(bounds,{padding:[32,32],maxZoom:16});
       else instance.setView([cartagenaSearchCenter.latitude,cartagenaSearchCenter.longitude],11);
       observer=new ResizeObserver(()=>instance.invalidateSize({animate:false}));observer.observe(root.current);
@@ -70,7 +88,7 @@ export default function WorkRoutes({rows,finance,today,open}:{rows:Item[];financ
       const leg=roadLeg(response.data?.outbound);
       if(response.error||!leg)throw new Error();
       save(prev=>({...prev,[k]:leg}));focus(k);
-    }catch{warn("No se confirmó el recorrido por carretera. Revisa las ubicaciones y el servicio de rutas.");}
+    }catch{warn("No se pudo calcular el trayecto aquí. Usa «Ver en Google Maps» para consultar el tiempo por carretera.");}
     finally{wait(false);}
   }
   return <>
@@ -91,13 +109,16 @@ export default function WorkRoutes({rows,finance,today,open}:{rows:Item[];financ
           const e=row.event!, prev=visits[i-1];
           const a=prev&&point(prev),b=point(row);
           const gap=prev?Math.floor((Date.parse(e.start_time)-Date.parse(prev.event!.end_time))/60000):0;
-          const k=JSON.stringify([day,person,prev?.id,row.id,a,b]);
+          const k=legKey(i);
           const leg=legs[k];
           return <React.Fragment key={row.key}>
             {person&&prev&&<div className="wc-actions">
               {gap<0?<span className="wc-tag">Cruce de horario</span>:<span>Margen · {gap} min</span>}
+              {a&&b&&(a.latitude!==b.latitude||a.longitude!==b.longitude)&&
+                <a target="_blank" rel="noopener noreferrer" href={drivingDirections(a,b)}>Ver en Google Maps ↗</a>}
               {finance&&a&&b&&(a.latitude!==b.latitude||a.longitude!==b.longitude)&&
                 <button disabled={busy} onClick={()=>leg?focus(k):void measure(prev,row,k)}>{leg?"Ver recorrido":"Calcular trayecto"}</button>}
+              {gap>=0 && a&&b&&!leg&&(a.latitude!==b.latitude||a.longitude!==b.longitude)&&<TravelMargin key={k} gap={gap}/>}
               {leg&&<span className={leg.durationSeconds>gap*60?"wc-tag":""}>{(leg.distanceMeters/1000).toFixed(1)} km · {Math.ceil(leg.durationSeconds/60)} min {leg.durationSeconds>gap*60?"· Tiempo insuficiente":""}</span>}
             </div>}
             <div className="wc-card">

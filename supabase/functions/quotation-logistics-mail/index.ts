@@ -46,7 +46,7 @@ Deno.serve(async request => {
       if(readError||!quote)return jsonResponse({message:"La cotización cambió. Actualiza e inténtalo de nuevo."});
       if(input.approved && (!hasConfirmedQuotationBudget(quote) || (quote.canal==="ARL_SURA" && input.arlConfirmed!==true)))
         return jsonResponse({message:"Revisa la matriz confirmada y las aprobaciones correspondientes."});
-      const {data,error}=await admin.rpc("decide_quote",{p_id:quote.id,p_revision:input.revision,p_actor:user.id,
+      const {data,error}=await admin.rpc(input.visitAt && input.approved?"decide_quote_with_visit":"decide_quote",{...(input.visitAt && input.approved?{p_visit:input.visitAt}:{}),p_id:quote.id,p_revision:input.revision,p_actor:user.id,
         p_approved:input.approved,p_hours:input.hours??null,p_retention:input.retention??null,p_scope_revision:input.scopeRevision});
       if(error)return jsonResponse({message:error.code==="P0001"?error.message:"No se pudo guardar la respuesta. Revisa la versión y sus datos."});
       return jsonResponse({saved:true,...data});

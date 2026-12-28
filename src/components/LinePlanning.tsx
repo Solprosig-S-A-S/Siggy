@@ -1,3 +1,4 @@
+import {OrderCard} from "./OrderCard";
 import React, {useEffect,useState} from "react";
 import {captureAccountGuard} from "../lib/accountStorage";
 import {getSupabaseClient} from "../lib/supabase";
@@ -58,7 +59,7 @@ export function LinePlanning({ technical = false, people, onAgenda, initialCode,
   const assignedCount=new Set(team.map(({row})=>row.person).filter(Boolean)).size;
   function setPerson(index:number,id:string){
     const f=activePeople.find(p=>p.id===id);
-    try{update(assignPerson(rows,index,id,f?.tarifa_hora||preferred?.amount));}
+    try{update(assignPerson(rows,index,id,f?.tarifa_hora??undefined));}
     catch(e){say(e instanceof Error?e.message:"No se pudo asignar.");}
   }
   function addStaff(price?:LinePrice){
@@ -116,6 +117,9 @@ export function LinePlanning({ technical = false, people, onAgenda, initialCode,
   function update(next:PlanRow[]){setRows(next);mark(true);say("");}
   async function save(){
     if(!q||busy)return;
+    if(!technical && rows.some(r=>r.kind==="personal"&&(!Number.isSafeInteger(r.cost)||r.cost>1e9))){
+      say("Usa tarifas por hora en pesos enteros hasta $1.000.000.000 para publicar en campo.");return;
+    }
     if(rows.some(r=>r.kind==="personal"&&perPersonMinutes(r)<1)){say("Revisa los minutos del equipo.");return;}
     wait(true);
     try{
@@ -156,6 +160,7 @@ export function LinePlanning({ technical = false, people, onAgenda, initialCode,
         [available<0?"Exceso previsto":"Disponible estimado"]:rateMissing&&available>=0?"Faltan tarifas":money(Math.abs(available)),
         "Tiempo del equipo":hours(summary.minutes)+(q.minutes!=null?" / "+hours(q.minutes):"")
       }).map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
+      <OrderCard kind="quote" id={q.id} key={"card"+q.id}/>
       {agenda && <ServiceVisits key={q.id} source={q} sources={sources} agenda={agenda} dirty={dirty} busy={busy}/>}
       {commitment && <p><strong>{technical?"Asignaciones del proyecto":"Publicado en campo"}</strong> · {hours(commitment.minutes)} · Honorarios {money(commitment.fees)}
         {commitment.travel!=null?" · Transporte "+money(commitment.travel):""}</p>}
@@ -185,8 +190,8 @@ export function LinePlanning({ technical = false, people, onAgenda, initialCode,
           }}>Repartir {r.label||"transporte"} · {money(lineTotal(r))}</button>)}
         {pendingSlots>0&&<p>Elige a cada persona. Las plazas restantes se conservan con sus horas y tarifa.</p>}
         {team.filter(({row:r})=>!r.person&&!r.paid&&!r.returned&&!r.settled&&!r.reference.trim()&&perPersonMinutes(r)>0).map(({row:r,index})=>
-          <TeamSplit key={q.id+"-"+index+"-"+r.label+"-"+r.quantity+"-"+r.cost} people={activePeople.map(p=>({id:p.id,name:p.nombre_completo,rate:p.tarifa_hora}))}
-            minutes={perPersonMinutes(r)*(r.slots||1)} task={r.label} defaultRate={r.cost||preferred?.amount}
+          <TeamSplit key={q.id+"-"+index+"-"+r.label+"-"+r.quantity+"-"+r.cost} people={activePeople.map(p=>({id:p.id,name:[p.nombre_completo,p.especialidad].filter(Boolean).join(" · "),rate:p.tarifa_hora}))}
+            minutes={perPersonMinutes(r)*(r.slots||1)} task={r.label}
             budget={q.budget-planSummary(rows.filter((_,j)=>j!==index),commitment && {...commitment,fees:0}).exposure} busy={busy} apply={async shares=>{
               const changed=[...rows];
               changed.splice(index,1,...shares.map(s=>({...r,person:s.id,slots:1,quantity:hoursFromMinutes(s.minutes),cost:s.rate!,label:s.task})));
@@ -204,8 +209,9 @@ export function LinePlanning({ technical = false, people, onAgenda, initialCode,
             <label>Tarea<input className="input-clean" maxLength={250} value={row.label} disabled={busy} onChange={e=>patch({label:e.target.value})}/></label>
             <label>Minutos por persona<input type="number" className="input-clean" min={1} step={1} disabled={busy}
               value={perPersonMinutes(row)||""} onChange={e=>patch({quantity:hoursFromMinutes(Math.max(0,Math.round(Number(e.target.value)))*(row.slots||1))})}/></label>
-            <label>Tarifa por hora (COP)<input type="number" className="input-clean" min={0} step="0.01" disabled={busy}
+            <label>Tarifa por hora (COP)<input type="number" className="input-clean" min={0} step="1" max={1e9} disabled={busy}
               value={row.cost||""} onChange={e=>patch({cost:Number(e.target.value)})}/></label>
+            {f&&<small>{f.tarifa_hora>0?"Ficha · "+money(f.tarifa_hora)+"/h":"Sin tarifa en la ficha"}{row.cost!==f.tarifa_hora&&f.tarifa_hora>0&&<button type="button" disabled={busy||!!row.paid||row.settled} onClick={()=>patch({cost:f.tarifa_hora})}>Usar tarifa de la ficha</button>}</small>}
             <strong>{hours(perPersonMinutes(row))} c/u · {money(lineTotal(row))}</strong>
             {f&&(!f.user_id||!f.verificado_por_operaciones||f.bloqueado_para_servicio)&&<small>Revisa cuenta y seguridad social antes de agendar.</small>}
           </div>;
@@ -221,13 +227,13 @@ export function LinePlanning({ technical = false, people, onAgenda, initialCode,
           const travel=row.kind==="transporte"||row.kind==="hospedaje";
           const num=(k:"quantity"|"cost"|"paid"|"recognized"|"returned",title:string)=>
             <input type="number" aria-label={title+" fila "+(i+1)} required={k==="quantity"} min={k==="quantity"?0.0001:0}
-              step={k==="quantity"?0.0001:0.01} max={k==="returned"?Math.min(row.paid,row.recognized):9999999999}
+              step={k==="quantity"?0.0001:k==="cost"&&!technical&&row.kind==="personal"?1:0.01} max={k==="returned"?Math.min(row.paid,row.recognized):9999999999}
               value={row[k]||""} placeholder="0" onChange={e=>patch({[k]:Number(e.target.value)})}/>;
           return <tr key={i}><td><select aria-label={"Tipo "+(i+1)} value={isFlatFee(row)?"flatFee":row.kind} onChange={e=>{
             const flatFee=e.target.value==="flatFee";
             const kind=flatFee?"otro":e.target.value as Kind;
             if((row.returned||row.recognized)&&!["transporte","hospedaje"].includes(kind)&&!confirm("¿Quitar los datos de ARL de esta fila?"))return;
-            patch({kind,slots:undefined,flatFee:kind==="otro"?flatFee:undefined,...(technical&&(kind==="personal"||flatFee)?{person:""}:{}),...(!["transporte","hospedaje"].includes(kind)?{recognized:0,returned:0}:{})});}}>
+            patch({kind,slots:undefined,flatFee:kind==="otro"?flatFee:undefined,...(kind==="personal"?{person:"",cost:0}:technical&&flatFee?{person:""}:{}),...(!["transporte","hospedaje"].includes(kind)?{recognized:0,returned:0}:{})});}}>
             {Object.entries(kinds).map(([k,name])=><option key={k} value={k}>{name}</option>)}<option value="flatFee">Honorarios por valor fijo</option></select>
             <input aria-label={"Tarea "+(i+1)} required maxLength={250} placeholder="Descripción" value={row.label} onChange={e=>patch({label:e.target.value})}/></td>
             <td>{technical&&(row.kind==="personal"||isFlatFee(row))?<span>{people.find(p=>p.id===row.person)?.nombre_completo??"Ver PDT"}</span>:<select aria-label={"Responsable "+(i+1)} value={row.person} onChange={e=>{

@@ -7,6 +7,16 @@ import { cartagenaSearchArea } from "./placeSearchService";
 import { cartagenaTransportRates, estimateUrbanCarFare, isMamonalRoute } from "./transportEstimate";
 import { fareHistoryMinimum, readFareHistory, type RideApp } from "./transportFareHistory";
 
+type Coordinates = Pick<MapLocation, "latitude" | "longitude">;
+
+export function drivingDirections(from: Coordinates, to: Coordinates) {
+  const pair = (point: Coordinates) => `${point.latitude},${point.longitude}`;
+  const query = new URLSearchParams({
+    api: "1", origin: pair(from), destination: pair(to), travelmode: "driving",
+  });
+  return "https://www.google.com/maps/dir/?" + query;
+}
+
 export const rideProviders: RideApp[] = ["UberX", "inDrive", "DiDi Express"];
 export interface RidePrice { amount: number; source: string }
 export interface RouteReferences {

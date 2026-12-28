@@ -259,20 +259,25 @@ export interface AuthorizedBudget {
   base: number;
   vat: number;
   withholding_pct: number;
+  full_net_handoff?: boolean;
+  withholding_unspecified?: boolean;
   resource: number;
   hours: number;
 }
 
 export function authorizedBudget(brief: Partial<AuthorizedBudget> | null): AuthorizedBudget | null {
   if (!brief) return null;
-  const { base, vat, withholding_pct, resource, hours } = brief;
+  const { base, vat, resource, hours } = brief;
+  const full = brief.full_net_handoff === true;
+  const withholding_pct = full ? brief.withholding_pct ?? 0 : brief.withholding_pct;
   if (base == null || vat == null || withholding_pct == null || resource == null || hours == null ||
       ![base, vat, withholding_pct, resource, hours].every(Number.isFinite) ||
       base <= 0 || vat < 0 || withholding_pct < 0 || withholding_pct > 100 || hours <= 0 ||
-      resource < 0 || resource > cents(base - servicePercentage(base, withholding_pct))) {
+      resource < 0 || (full ? resource !== base : resource > cents(base - servicePercentage(base, withholding_pct)))) {
     throw new Error("No se pudo validar la ficha financiera del proyecto. Revisa los permisos y el pase comercial.");
   }
-  return { base, vat, withholding_pct, resource, hours };
+  return { base, vat, withholding_pct, resource, hours,
+    ...(full ? { full_net_handoff: true, withholding_unspecified: brief.withholding_pct == null } : {}) };
 }
 
 export function gps009Months(core: TechnicalWorkspace["core"]) {

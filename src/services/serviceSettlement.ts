@@ -25,7 +25,15 @@ export type Settlement=ReturnType<typeof settleService>;
 
 export function settleService({quote,source,partial,visits,projects,controls,bills,pendingOrder,pendingSchedule,workerIds}:Inputs){
   const blockers=new Set<string>();
-  const flag=(reason:string)=>blockers.add(reason);
+  const stages=new Map<string,string[]>();
+  let stage="Cotización y agenda";
+  const flag=(reason:string)=>{
+    if(blockers.has(reason))return;
+    blockers.add(reason);
+    const entries=stages.get(stage)??[];
+    entries.push(reason);
+    stages.set(stage,entries);
+  };
   if(partial)flag("Actualiza las fuentes pendientes.");
   if(!valid(quote.amount))flag("Falta el valor de la cotización.");
   const current=new Map<number,Movement>();
@@ -37,6 +45,10 @@ export function settleService({quote,source,partial,visits,projects,controls,bil
   if(source.visit_pending||pendingSchedule||(!visits.length&&!projects.length)||visits.some(v=>!v.finished))
     flag("Completa la programación y las visitas.");
   if(pendingOrder)flag("Revisa los despachos pendientes.");
+  stage="Equipo, informes y transporte";
+  const missingReports=visits.filter(v=>v.finished&&!v.event?.technical_workspace_id&&v.control?.reports!=null&&
+    v.control.reports<Math.max(v.workers?.length??0,v.control.plans));
+  if(missingReports.length)flag("Faltan informes de campo en "+missingReports.map(v=>v.title).join(", ")+".");
   if(controls.some(c=>c.pending||c.over_limit||c.missing||c.withdrawn||c.duplicates))
     flag("Revisa los planes, viáticos o viajes compartidos en Campo.");
 
@@ -62,6 +74,7 @@ export function settleService({quote,source,partial,visits,projects,controls,bil
     if(invoice){invoiced+=cents(amount);collected+=cents(paid);netSales+=valid(net)?cents(net):0;}
     else{expenses+=cents(amount);expensePaid+=cents(paid);netExpenses+=valid(net)?cents(net):0;}
   }
+  stage="Documentos y gastos";
   for(const m of active)record("Complementario",m.kind==="invoice",m.reference,m.amount,m.net,m.paid);
 
   const executionAmounts=new Map<string,{assignment:string;amount:number;worker:string|undefined}>();
@@ -70,6 +83,7 @@ export function settleService({quote,source,partial,visits,projects,controls,bil
     if(!assignments.has(key))assignments.set(key,{earned:0,paid:0,claimed:0});
     return assignments.get(key)!;
   }
+  stage="Ejecuciones y pagos de Técnica";
   for(const p of projects){
     if(p.state!=="closed")flag("Termina el cierre del proyecto en Técnica.");
     const assignedPeople=new Map(p.assignments.map(a=>[a.id,a]));
@@ -100,13 +114,35 @@ export function settleService({quote,source,partial,visits,projects,controls,bil
       earned+=amount;
     }
   }
+  stage="Cuentas de cobro y pagos";
+  const chargedTrips=new Set<string>();
   const coverage=new Map<string,Set<string>>();
   const billed=new Set<string>();
   const billIds=new Map<string,Set<string>>();
   for(const {bill,services} of bills){
     if(["RECHAZADA","BORRADOR"].includes(bill.estado))continue;
+    const ref=bill.numero_consecutivo||"sin consecutivo";
+    const hours=bill.items.reduce((sum,item)=>sum+item.horas,0);
+    const fees=bill.items.reduce((sum,item)=>sum+item.subtotal,0);
+    if(!bill.items.length || bill.items.some(item=>!valid(item.horas)||!valid(item.tarifa_hora)||!valid(item.subtotal)||!item.horas||!item.tarifa_hora) ||
+       !valid(bill.total_horas)||!valid(bill.total_honorarios)||!valid(bill.total_liquidado)||!valid(bill.total_viaticos)||
+       Math.abs(hours-bill.total_horas)>0.0001||cents(fees)!==cents(bill.total_honorarios)||
+       cents(bill.total_honorarios)+cents(bill.total_viaticos)!==cents(bill.total_liquidado))
+      flag("Revisa horas, tarifas y totales de la cuenta "+ref+".");
     for(const [i,line] of bill.items.entries()){
       if(services[i]!==quote.id||!line.evento_id)continue;
+      const transport=line.transport_amount??0;
+      if(line.transport_outbound!=null||line.transport_return!=null){
+        if(!valid(line.transport_outbound)||!valid(line.transport_return)||!valid(transport)||
+           cents(line.transport_outbound)+cents(line.transport_return)!==cents(transport))
+          flag("La ida y el regreso no coinciden con el transporte de la cuenta "+ref+".");
+      }
+      if(transport>0){
+        const worker=workerIds.get(bill.facilitador_id)||bill.assigned_worker_id||bill.facilitador_id;
+        const trip=worker+":"+line.evento_id;
+        if(chargedTrips.has(trip))flag("Posible transporte duplicado en la cuenta "+ref+". Revisa los cobros de esa visita.");
+        chargedTrips.add(trip);
+      }
       const ids=billIds.get(line.evento_id)??new Set<string>();
       ids.add(bill.id);billIds.set(line.evento_id,ids);
     }
@@ -170,6 +206,7 @@ export function settleService({quote,source,partial,visits,projects,controls,bil
         flag("Concilia las cuentas aprobadas con el personal asignado a cada visita.");
     }
   }
+  stage="Facturación, legalización y cierre";
   if(!invoiced)flag("Registra la factura del cliente.");
   else if(valid(quote.amount)&&invoiced!==cents(quote.amount))
     flag("El total facturado difiere de la cotización aceptada. Revisa las facturas y la versión comercial.");
@@ -178,8 +215,16 @@ export function settleService({quote,source,partial,visits,projects,controls,bil
   if(!hasNet||!invoiced||netSales<=0)flag("Se requiere facturación neta confirmada.");
   const paid=expensePaid+fieldPaid+consultantPaid;
   const costs=netExpenses+earned+fieldFees+travel+other;
+  // Plan payments may describe the same disbursements as invoices and claims.
+  // Do not count them twice or publish a profit while recorded cash is missing.
+  const linePayments = source.comparison?.items ?? [];
+  if (linePayments.some(item => item.paid > 0 && !item.settled))
+    flag("Legaliza los pagos registrados en el plan de la línea.");
+  if (linePayments.reduce((sum,item)=>sum+cents(item.paid),0)>paid)
+    flag("Hay pagos del plan sin conciliar. Vincula los gastos faltantes o revisa sus importes.");
   const profit=blockers.size?null:unit(netSales-costs);
   return {
+    checks:Array.from(stages,([title,issues])=>({title,issues})),
     comparison:source.comparison,
     revision:source.movements.reduce((n,v)=>Math.max(n,v.revision),0),
     history:source.movements,active,documents,blockers:[...blockers],profit,

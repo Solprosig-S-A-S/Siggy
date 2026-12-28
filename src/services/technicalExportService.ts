@@ -873,14 +873,14 @@ export function exportTechnicalFinancialControlGps009(
       ["IVA %", model.ivaPct],
       ["Valor IVA", model.valorIva, pass ? undefined : quotedVat != null ? "ROUND(B3*B4/100,2)" : "ROUND(B3*B4/100,0)"],
       ["Valor total contrato", model.valorTotalContrato, "B3+B5"],
-      ["Retención %", model.retencionPct],
+      [pass?.withholding_unspecified ? "Retención sin informar (0 para cálculo)" : "Retención %", model.retencionPct],
       ["Valor retención", model.valorRetencion, pass ? "ROUND(B3*B7/100,2)" : "ROUND(B3*B7/100,0)"],
       ["Base menos retención", model.totalIvaRetencion, "MAX(0,ROUND(B3-B8,2))"],
       ["Utilidad %", model.utilidadPct],
       ["Valor utilidad", model.valorUtilidad, "ROUND(B9*B10/100,0)"],
       ["Gasto administrativo %", model.gastoAdminPct],
       ["Valor gasto administrativo", model.valorGastoAdmin, "ROUND(B9*B12/100,0)"],
-      [pass ? "Recurso autorizado por Línea A" : "Recurso intervención", model.recursoIntervencion, pass ? undefined : "MAX(0,ROUND(B9-B11-B13,2))"],
+      [pass ? "Recurso autorizado por Comercial" : "Recurso intervención", model.recursoIntervencion, pass ? undefined : "MAX(0,ROUND(B9-B11-B13,2))"],
       ["Imprevisto %", model.imprevistoPct],
       ["Valor imprevisto", model.valorImprevisto, pass ? "ROUND(B14*B15/100,2)" : "ROUND(B14*B15/100,0)"],
       ["Suvenires y comisiones", model.suveniresComisiones],
@@ -995,7 +995,7 @@ export function exportTechnicalFinancialControlGps009(
         <th class="num">VALOR TOTAL CONTRATO</th>
         <th class="num">IVA (${model.ivaPct}%)</th>
         <th class="num">VALOR ANTES DE IVA</th>
-        <th class="num">RETENCIÓN (${model.retencionPct}%)</th>
+        <th class="num">RETENCIÓN (${pass?.withholding_unspecified ? "sin informar" : model.retencionPct+"%"})</th>
         <th class="num">BASE MENOS RETENCIÓN</th>
       </tr>
     </thead>

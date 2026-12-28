@@ -77,3 +77,55 @@ Las verificaciones de dominio y PostgreSQL aislado cubren identidad, privacidad,
 La [revisión lógica del 11 de noviembre](logical-review-2026-11-11.md) documenta fallos reproducidos y correcciones adicionales, con pruebas de interacción del editor, cancelación de horas, versiones y persistencia de cobros.
 
 La [revisión funcional de Flutter](flutter-runtime-review-2026-11-11.md) amplía la comprobación a formularios, consultas simultáneas, cambios de cuenta, caché, reintentos, filtros, bandeja e inventario. Documenta 57 pruebas aprobadas y distingue el transporte aislado de la sincronización y las notificaciones pendientes de verificar en un dispositivo real.
+
+## Agenda y cobros · 24 de diciembre de 2026
+
+- Comercial entrega el total y la base sin IVA. Con `full_net_handoff` la retención es informativa y puede faltar. Los pases previos mantienen su tope original. El 009 y el cierre consultan el recurso aprobado.
+- En Lúdica se publican tarifas en pesos enteros. Los honorarios del plan individual se redondean por persona y visita al peso más cercano tras multiplicar minutos por tarifa y dividir entre 60. Las ejecuciones de Técnica conservan las horas reconocidas y la tarifa pactada.
+- Un cambio de equipo mantiene los registros del personal que sigue asignado. Los cambios de actividad, horario o ruta exigen revisar planes, informes, autorizaciones y avisos. La invalidación del transporte no elimina horas técnicas ya reconocidas.
+- En Calendario, el consultor asignado solicita transporte desde Campo y cobros. El valor estimado orienta la solicitud. Solo un encargado designado distinto del solicitante puede aprobarla. Una visita con varias ejecuciones comparte un único transporte y un único tope de otros viáticos por persona. Se debe registrar el viaje antes de radicar la primera cuenta de esa visita.
+- Los pagos de la línea se contrastan con el cierre sin duplicar gastos. Si faltan soportes o el importe pagado en la línea supera los pagos del cierre, se deja pendiente la utilidad hasta conciliar.
+
+### Radicación desde Calendario 1.0.3
+
+- Flutter envía las actividades solo en `detalles_actividades`. El campo histórico `items` se admite en lectura. La radicación nueva usa inserción para evitar reemplazar una cuenta existente.
+- Cuando se corrige una cuenta devuelta o con solicitud de detalles, se comprueban el identificador, el estado y la versión de `actualizado_en` en UTC. Ante un conflicto hay que actualizar el listado. La respuesta se contrasta con el titular, el estado, el número de actividades y el total en centavos.
+- En planes de campo, los honorarios se redondean por persona antes de sumar. El transporte conserva centavos. La presentación de duraciones en minutos enteros no modifica las horas reconocidas.
+
+### Mi jornada, control de cobros e historial (Calendario 1.0.6)
+
+- Con Mi jornada activo, el retorno de la conexión inicia la revisión de envíos. Un borrador no se radica por reconectar. Un rechazo de versión, permisos o reglas requiere revisión. Los avisos en pantalla dependen de la actualización de agenda recibida en la sesión.
+- Después de confirmar un informe de transporte personal, la app conserva por cuenta una referencia local para la misma dirección y coordenadas. Se muestran hasta 30 destinos y se dejan de sugerir los importes después de 60 días. Al recuperar la referencia se descarta la zona GPS previa y se pide comprobar lo pagado. No cambia la autorización.
+- Mis ingresos suma importes brutos de las cuentas consultadas por estado. No representa un extracto bancario. Preparar cuenta propone el mes actual y las ejecuciones elegibles. La vista previa se genera antes de cargar soportes y no envía el cobro. Android presenta el PDF por páginas y la web ofrece descargar el borrador.
+- El cierre agrupa alertas por etapa y comprueba horas, sumas de honorarios y viáticos, importes de ida y regreso y repetición de transporte para la misma visita y persona. Las diferencias exigen revisión. El historial de planes y movimientos complementarios de cotizaciones aceptadas se consulta por página en Dirección y Operaciones mediante service_audit_timeline. Se muestra el nombre actual del autor cuando existe.
+- En el mapa de Mi centro, al elegir una persona se puede contrastar el margen entre visitas con minutos consultados en Maps. La comparación manual es temporal y no altera la agenda.
+
+### Presentación mensual (Calendario 1.0.7)
+
+La aplicación envía al repositorio privado de auditoría un comprobante con ruta única de la cuenta. La función verify-pila-compliance distingue presentar, aprobar y bloquear explícitamente. La aprobación y el bloqueo requieren Dirección u Operaciones. Una carga sin archivo en la petición HTTP puede tener un soporte ya subido y no implica revocación. Se conserva la acción al reintentar y se comprueba el estado del registro anterior al escribir. Ver [primera jornada](piloto-operativo.md).
+
+## Inicio de visita e historial · 28 de diciembre de 2026
+
+SIGGY y Flutter permiten reportar el desplazamiento y la llegada antes de la hora programada. La base compartida compara el inicio de la visita con la hora del servidor. Hasta ese instante no permite completarla, incluirla entre las actividades cobrables, radicarla, aprobarla ni pagarla. Si la actividad se adelanta, coordinación debe ajustar el horario en la agenda. La aprobación de horas técnicas y el cierre de la visita siguen siendo pasos distintos.
+
+El historial registra el alta como `AGENDADO`, la cancelación como `DESAGENDADO` y un cambio de inicio o fin como `REPROGRAMADO`. Sin cambio de horario, un cambio de estado se registra como `CAMBIO_ESTADO` y las demás ediciones como `ACTUALIZADO`. El historial anterior se conserva.
+
+## Visitas pagadas
+
+Cuando una cuenta pasa a Pagada, SIGGY conserva cada visita vinculada y el plan, el informe y las solicitudes de transporte de la persona pagada. Una visita compartida conserva su horario y su equipo. En Técnica también se conservan la asignación, las horas reconocidas de la ejecución pagada y el vínculo con la cotización. El trabajo adicional requiere otra asignación.
+
+En Operaciones, abre la cuenta pagada y despliega **Correcciones de la cuenta pagada**. Operaciones y Dirección pueden guardar una nota permanente con el motivo. El servidor registra quién la escribió y cuándo. Las notas no modifican el pago, no generan transferencias y no reemplazan los ajustes contables que correspondan.
+
+## Agendar en Lúdica sin cotización
+
+En **Línea A → Agenda y programación → Agendar actividad** elige **Desde cotización** para recuperar una solicitud aceptada, **Orden ARL** si ya tienes el número de orden y la ARL, o **Actividad directa** para ingresar el servicio sin esos requisitos. Indica la empresa usuaria, el lugar, la fecha, la hora de inicio, la duración y el personal. La hora final se calcula al cambiar la duración.
+
+El entregable se añade a las indicaciones compartidas con Flutter. El número de orden, el presupuesto y el transporte previsto se guardan junto con la visita en una sola transacción. Los datos de planificación se consultan por separado con permisos de Lúdica, Operaciones o Dirección. No generan una cotización, una autorización de transporte ni una cuenta de cobro por sí solos.
+
+## Mis asignaciones
+
+El portal identifica al titular y al personal de apoyo con el ID de la cuenta, y conserva la ficha como referencia secundaria para visitas antiguas. El listado excluye cancelaciones. Flutter móvil incluye las visitas cargadas de otras fechas y separa las completadas. Abrir una notificación nueva de asignación consulta la visita correspondiente. Los avisos anteriores sin enlace no cambian.
+
+La función my_visit_brief exige sesión, cuenta activa, ficha activa y pertenencia actual al evento. Usa los minutos publicados del plan individual vigente o las horas de la asignación técnica vinculada al usuario. Si faltan, indica que siguen pendientes. No convierte automáticamente la duración del evento en horas para cobrar. La ficha distingue el plazo de actividad del vencimiento de la orden. Los cambios de planificación sin visita de calendario siguen en el espacio de la línea.
+
+La ficha my_visit_brief combina la tarea individual con el resumen de riesgos de la orden supervisada. En Lúdica entrega el soporte de la jornada y en Técnica el de la actividad. El servidor comprueba la asignación actual y no entrega los campos personalizados ni el presupuesto de la ARL. Flutter vuelve a consultar al actualizar, reintentar o cambiar de visita.

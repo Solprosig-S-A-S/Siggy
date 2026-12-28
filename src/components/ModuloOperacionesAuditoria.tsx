@@ -1,3 +1,8 @@
+import { SavedInput } from "./SavedOptions";
+import {openOrderReception} from "./OrderReception";
+import {resolveStoredFileUrl} from "../services/fileUploadService";
+import {getRuntimeConfig} from "../lib/supabase";
+import {parseStorageReference} from "../../supabase/functions/_shared/storageReferences.ts";
 import type { HomeSectionRequest } from "./WebHomeQueue";
 // ========================================================================================
 // MÓDULO 5: ADMINISTRACIÓN, BLOQUEO PILA, OCR MULTIMODAL Y AUDITORÍA SURA (OPERACIONES)
@@ -159,7 +164,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
     }
     return map;
   }, [facilitadores, calendarEvents, cuentasResumen]);
-  const [operacionesFilterState, setOperacionesFilterState] = useState<"TODOS" | "HABILITADOS" | "BLOQUEADOS">("TODOS");
+  const [operacionesFilterState, setOperacionesFilterState] = useState<"TODOS" | "HABILITADOS" | "BLOQUEADOS" | "POR REVISAR">("TODOS");
   const [operacionesSearchQuery, setOperacionesSearchQuery] = useState<string>("");
   const [pilaModalFacilitator, setPilaModalFacilitator] = useState<FacilitadorConPila | null>(null);
   const [pilaModalPlanilla, setPilaModalPlanilla] = useState<string>("");
@@ -174,13 +179,36 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
     Boolean(
       f.numero_planilla_pila &&
       !f.numero_planilla_pila.startsWith("PENDIENTE") &&
-      f.soporte_pago_url &&
+      f.soporte_pago_url && !f.soporte_pago_url.startsWith("bloqueo-manual:") &&
+      !f.soporte_pago_url.includes("/_siggy/files/") &&
       f.pila_periodo === currentPeriod
     );
+
+  const ready=(f:FacilitadorConPila)=>hasCurrentPeriodPila(f)&&f.verificado_por_operaciones&&!f.bloqueado_para_servicio;
+  const review=(f:FacilitadorConPila)=>hasCurrentPeriodPila(f)&&!ready(f);
+  async function openSupport(f:FacilitadorConPila){
+    const tab=window.open("about:blank","_blank");
+    if(tab)tab.opener=null;
+    try{
+      if(!tab)throw Error("Permite abrir una ventana para revisar el soporte.");
+      const cfg=getRuntimeConfig().supabaseUrl;
+      if(!cfg||parseStorageReference(f.soporte_pago_url,cfg).bucket!=="auditoria-operaciones")
+        throw Error("El soporte no pertenece al archivo de Operaciones.");
+      const url=await resolveStoredFileUrl(f.soporte_pago_url);
+      if(new URL(url).origin!==new URL(cfg).origin)throw Error("No se pudo confirmar el acceso al soporte.");
+      tab.location.replace(url);
+    }catch(error){
+      tab?.close();
+      setPilaTableNotice({tone:"danger",text:errorMessage(error,"Actualiza el soporte antes de revisarlo.")});
+    }
+  }
 
   const handleFacilitatorPilaAction = async (f: FacilitadorConPila) => {
     setPilaTableNotice(null);
     if (f.verificado_por_operaciones || hasCurrentPeriodPila(f)) {
+      if(!window.confirm(f.verificado_por_operaciones
+        ? "¿Bloquear la habilitación de "+f.nombre_completo+" del período "+f.pila_periodo+"?"
+        : "¿Confirmas que revisaste el comprobante de "+f.nombre_completo+" para "+currentPeriod+" y autorizas su habilitación?"))return;
       await onTogglePilaVerification(f.id);
       return;
     }
@@ -212,7 +240,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
     try {
       const upload = await SupabaseEnterpriseRepository.uploadFileToSupabaseBucket(
         "auditoria-operaciones",
-        `${currentPeriod}/${pilaModalFacilitator.id}_${pilaModalFile.name}`,
+        `${currentPeriod}/${pilaModalFacilitator.id}_${crypto.randomUUID()}_${pilaModalFile.name}`,
         pilaModalFile
       );
       if (!upload.uploadedToCloud) {
@@ -272,8 +300,9 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
   };
 
   const filteredFacilitadores = facilitadores.filter((f) => {
-    if (operacionesFilterState === "HABILITADOS" && !f.verificado_por_operaciones) return false;
-    if (operacionesFilterState === "BLOQUEADOS" && f.verificado_por_operaciones) return false;
+    if (operacionesFilterState === "POR REVISAR" && !review(f)) return false;
+    if (operacionesFilterState === "HABILITADOS" && !ready(f)) return false;
+    if (operacionesFilterState === "BLOQUEADOS" && ready(f)) return false;
     if (operacionesSearchQuery.trim()) {
       const q = operacionesSearchQuery.toLowerCase();
       return (
@@ -311,6 +340,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
   return (
     <main className="module-container">
       {/* SELECTOR DE SUB-PESTAÑAS DE OPERACIONES */}
+      <button type="button" className="action-btn-primary" onClick={openOrderReception}>Abrir recepción de órdenes</button>
       <nav className="module-subnav" aria-label="Secciones de Operaciones y Auditoría">
         {onSaveFacilitador && <button type="button" className="action-btn-primary" onClick={() => setShowRegisterModal(true)}>+ Facilitador</button>}
         <button
@@ -664,7 +694,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
 
           <div className="filter-search-bar">
             <div className="chip-cloud">
-              {(["TODOS", "HABILITADOS", "BLOQUEADOS"] as const).map((st) => (
+              {(["TODOS", "POR REVISAR", "HABILITADOS", "BLOQUEADOS"] as const).map((st) => (
                 <button
                   key={st}
                   type="button"
@@ -672,7 +702,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                   data-active={operacionesFilterState === st}
                   onClick={() => setOperacionesFilterState(st)}
                 >
-                  {st}
+                  {st}{st==="POR REVISAR"?" ("+facilitadores.filter(review).length+")":""}
                 </button>
               ))}
             </div>
@@ -798,6 +828,9 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                     </td>
                     <td>
                       <span>{f.especialidad || "Especialidad pendiente"}</span>
+                      {!f.user_id&&<div>Falta vincular la cuenta de acceso</div>}
+                      {!(f.tarifa_hora>0)&&<div>Falta definir la tarifa</div>}
+                      {(!f.banco_nombre||!f.numero_cuenta_bancaria||!f.documento_identidad)&&<div className="text-muted">Completar identificación o banco al cobrar</div>}
                     </td>
                     <td className="mono-code">{f.licencia_sst_numero}</td>
                     <td className="mono-code">{f.pila_periodo}</td>
@@ -807,16 +840,16 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
                       </div>
                       <small className="text-muted">
                         {f.arl_afiliada}
-                        {f.soporte_pago_url ? " · Soporte cargado" : " · Sin soporte"}
+                        {hasCurrentPeriodPila(f) ? <button type="button" className="action-btn-outline" onClick={()=>void openSupport(f)}>Ver soporte</button> : " · Sin soporte"}
                       </small>
                     </td>
                     <td>
                       <span
                         className="status-pill"
                         style={{ whiteSpace: "nowrap" }}
-                        data-tone={f.verificado_por_operaciones ? "safe" : "danger"}
+                        data-tone={ready(f) ? "safe" : review(f)?"warning":"danger"}
                       >
-                        {f.verificado_por_operaciones ? "Habilitado" : "Bloqueado"}
+                        {ready(f) ? "Habilitado" : review(f)?"Por revisar":"Falta soporte"}
                       </span>
                     </td>
                     <td>
@@ -987,7 +1020,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
               <div className="grid-two-columns">
                 <div className="field-group">
                   <label className="field-label">Especialidad <span style={{ color: "#b42318" }} aria-label="obligatorio">*</span></label>
-                  <input
+                  <SavedInput catalog="specialty"
                     required
                     maxLength={150}
                     type="text"
@@ -1000,7 +1033,7 @@ export const ModuloOperacionesAuditoria: React.FC<ModuloOperacionesAuditoriaProp
               </div>
 
               <div className="grid-two-columns">
-                <label>Municipio base *<input className="input-clean" required maxLength={100} value={base} onChange={e=>setBase(e.target.value)} /></label>
+                <label>Municipio base *<SavedInput catalog="municipality" className="input-clean" required maxLength={100} value={base} onChange={e=>setBase(e.target.value)} /></label>
                 <label>Línea<select className="input-clean" value={line} onChange={e=>setLine(e.target.value as typeof line)}>
                   <option value="MIXTA">Ambas</option><option value="LUDICA_VIVENCIAL">Lúdica</option><option value="TECNICA_HIGIENE">Técnica</option>
                 </select></label>

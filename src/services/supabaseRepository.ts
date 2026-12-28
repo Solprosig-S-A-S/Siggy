@@ -783,6 +783,7 @@ export const SupabaseEnterpriseRepository = {
       | "gerencia_general"
       | "facilitador_externo" = "admin_operaciones",
     fileForOcr?: File | null,
+    retryAction?: "presentar"|"aprobar"|"bloquear",
   ): Promise<{ syncedToCloud: boolean; error?: string }> {
     const assertAccount = captureAccountGuard();
     const previousStored = readLocal<FacilitadorConPila[]>(STORAGE_KEYS.FACILITADORES, []);
@@ -791,13 +792,10 @@ export const SupabaseEnterpriseRepository = {
       : undefined;
     writeLocal(STORAGE_KEYS.FACILITADORES, facilitadores);
     const actionKey = changedFacilitador ? `action:pila:${changedFacilitador.id}` : "";
-    const isRevokingBlock = Boolean(
-      changedFacilitador &&
-        !changedFacilitador.verificado_por_operaciones &&
-        (usuarioVerificador === "admin_operaciones" || usuarioVerificador === "gerencia_general") &&
-        !fileForOcr,
-    );
-    if (changedFacilitador) await queuePendingAction({ key: actionKey, type: "pila", payload: changedFacilitador, actor: usuarioVerificador });
+    const pilaAction=retryAction??(changedFacilitador?.verificado_por_operaciones?"aprobar":
+      fileForOcr||usuarioVerificador==="facilitador_externo"?"presentar":"bloquear");
+    const isRevokingBlock=pilaAction==="bloquear";
+    if (changedFacilitador) await queuePendingAction({ key: actionKey, type: "pila", payload: changedFacilitador, actor: usuarioVerificador, pilaAction });
     assertAccount();
 
     if (
@@ -815,7 +813,7 @@ export const SupabaseEnterpriseRepository = {
           | "image/jpeg"
           | undefined;
 
-        if (fileForOcr) {
+        if (fileForOcr && fileForOcr.size<=1_400_000) {
           archivoBase64 = await fileToBase64(fileForOcr);
           assertAccount();
           archivoMimeType =
@@ -844,7 +842,8 @@ export const SupabaseEnterpriseRepository = {
               soporte_pago_url: safeSoporteUrl,
               archivo_base64: archivoBase64,
               archivo_mime_type: archivoMimeType,
-              aprobar_por_operaciones: changedFacilitador.verificado_por_operaciones,
+              accion:pilaAction,
+              aprobar_por_operaciones: pilaAction==="aprobar",
               usuario_verificador: usuarioVerificador,
             },
           },
@@ -859,13 +858,13 @@ export const SupabaseEnterpriseRepository = {
         throw new Error(await edgeErrorMessage(fnError, "No se pudo registrar la planilla de seguridad social."));
       } catch (error) {
         assertAccount();
-        if (actionKey) await deleteLocalRecord(actionKey).catch(() => {});
-        const revertedVerified = isRevokingBlock && Boolean(previousTarget?.verificado_por_operaciones);
+        if (actionKey && !retryAction) await deleteLocalRecord(actionKey).catch(() => {});
+        const revertedVerified = Boolean(previousTarget?.verificado_por_operaciones);
         writeLocal(
           STORAGE_KEYS.FACILITADORES,
           facilitadores.map(person =>
             person.id === changedFacilitador.id
-              ? {
+              ? previousTarget ?? {
                   ...person,
                   verificado_por_operaciones: revertedVerified,
                   bloqueado_para_servicio: !revertedVerified,

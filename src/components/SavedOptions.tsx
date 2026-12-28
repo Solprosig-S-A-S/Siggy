@@ -5,16 +5,141 @@ import { getSupabaseClient } from "../lib/supabase";
 
 import "./SavedOptions.css";
 
-type Catalog = "service-modality" | "activity-ludic" | "activity-technical" | "topic" | "company-kind" | "service-type" | "expense-category" | "expense-concept"
-  | "budget-category" | "group" | "level" | "shift" | "stock-category" | "stock-unit"
-  | "equipment-model" | "inventory-location" | "insurer-format" | "agreement" | "resource" | "bank" | "equipment-name";
+const names={
+  "topic": "Temáticas",
+  "company-kind": "Tipos de empresa",
+  "service-type": "Servicios",
+  "service-modality": "Modalidades",
+  "activity-ludic": "Actividades de Lúdica",
+  "activity-technical": "Actividades de Técnica",
+  "specialty": "Especialidades",
+  "municipality": "Municipios",
+  "supplier": "Proveedores",
+  "expense-category": "Categorías de gastos",
+  "expense-concept": "Conceptos de gastos",
+  "budget-category": "Categorías de presupuesto",
+  "group": "Grupos",
+  "level": "Niveles",
+  "shift": "Jornadas",
+  "stock-category": "Categorías de bodega",
+  "stock-unit": "Unidades de medida",
+  "equipment-model": "Modelos de equipos",
+  "inventory-location": "Ubicaciones de inventario",
+  "insurer-format": "Formatos de aseguradoras",
+  "agreement": "Convenios",
+  "resource": "Materiales y recursos",
+  "bank": "Bancos",
+  "equipment-name": "Equipos"
+} as const;
+type Catalog=keyof typeof names;
+type Choice={scope:string;catalog:Catalog;label:string;visible:boolean};
+const Library= createContext<{
+  insurers:Map<string,string>;choices:Choice[];refresh:()=>void;loading:boolean;failed:boolean;
+}>({insurers:new Map(),choices:[],refresh:()=>{},loading:true,failed:false});
+function useLibrary(){
+  const [insurers,setInsurers]=useState(new Map<string,string>());
+  const [choices,set]=useState<Choice[]>([]);
+  const [version,reload]=useState(0);
+  const [loading,wait]=useState(true);
+  const [failed,fail]=useState(false);
+  useEffect(()=>{
+    if(technicalSimulation)return;
+    let live=true;
+    const guard=captureAccountGuard();
+    async function load(){
+      const db=getSupabaseClient();
+      if(!db)throw Error();
+      const rows:Choice[]=[];
+      for(let offset=0;live;offset+=250){
+        const {data,error}=await db.from("option_library").select("catalog,label,scope,visible")
+          .order("scope").order("catalog").order("normalized").range(offset,offset+249);
+        guard();
+        if(error||!data)throw Error();
+        rows.push(...data);
+        if(data.length<250)break;
+      }
+      if(live){set(rows);fail(false);}
+      const names=new Map<string,string>();
+      for(let offset=0;live;offset+=250){
+        const {data,error}=await db.from("arl_formats").select("name,active").order("name").range(offset,offset+249);
+        guard();
+        if(error||!data)break;
+        for(const row of data)names.set(insurerKey(row.name),row.active?row.name:"");
+        if(data.length<250)break;
+      }
+      if(live)setInsurers(names);
+    }
+    wait(true);
+    void load().catch(()=>{if(live)fail(true)}).finally(()=>{if(live)wait(false)});
+    const refresh=()=>reload(n=>n+1);
+    window.addEventListener("siggy-formats-updated",refresh);
+    window.addEventListener("focus",refresh);
+    window.addEventListener("online",refresh);
+    return ()=>{live=false;window.removeEventListener("siggy-formats-updated",refresh);window.removeEventListener("focus",refresh);window.removeEventListener("online",refresh)};
+  },[version]);
+  return {insurers,choices,loading,failed,refresh:()=>reload(n=>n+1)};
+}
+
+export function OptionManager({role}:{role:string}){
+  const {choices,refresh,loading,failed}=useContext(Library);
+  const {personal}=useContext(Options);
+  const [catalog,pick]=useState<Catalog>("topic");
+  const [team,share]=useState(false);
+  const [label,edit]=useState("");
+  const [search,find]=useState("");
+  const [notice,tell]=useState("");
+  const [busy,wait]=useState(false);
+  const scope=team?"team":getAccountStorageScope();
+  const canShare=["gerencia_general","admin_operaciones","tecnica_higiene","ludica_vivencial"].includes(role);
+  const rows=new Map<string,Choice>();
+  if(!team)for(const label of personal.get(catalog)||[])rows.set(fold(label),{scope,catalog,label,visible:true});
+  for(const row of choices)if(row.catalog===catalog && row.scope===scope)rows.set(fold(row.label),row);
+  async function write(label:string,visible:boolean,target=scope){
+    const guard=captureAccountGuard();
+    wait(true);tell("");
+    try{
+      const db=getSupabaseClient();
+      if(!db)throw Error();
+      const {error}=await db.from("option_library").upsert({scope:target,catalog,label:clean(label),visible},{onConflict:"scope,catalog,normalized"}).select("label").single();
+      guard();
+      if(error)throw error;
+      edit("");refresh();tell(visible?(target==="team"?"Opción compartida con el equipo.":"Opción guardada."):"Opción oculta. Se conservan los registros anteriores.");
+    }catch{tell("No se pudo guardar el cambio. Revisa la conexión y los permisos.");}
+    finally{wait(false)}
+  }
+  const filtered=[...rows.values()].filter(r=>fold(r.label).includes(fold(search))).sort((a,b)=>a.label.localeCompare(b.label,"es"));
+  return <section className="profile-panel option-manager">
+    <h3>Listas de opciones</h3>
+    <p>Los nombres que escribes en los campos con sugerencias quedan en tu lista personal. El equipo solo ve lo que compartas.</p>
+    <fieldset disabled={busy}>
+      <label>Lista<select value={catalog} onChange={e=>{pick(e.target.value as Catalog);edit("");find("");tell("")}}>
+        {Object.entries(names).sort((a,b)=>a[1].localeCompare(b[1],"es")).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+      </select></label>
+      <label>Visibilidad<select value={team?"team":"own"} onChange={e=>{share(e.target.value==="team");edit("");find("");tell("")}}>
+        <option value="own">Solo para mí</option><option value="team">Compartidas con el equipo</option>
+      </select></label>
+      {(!team||canShare)&&<form onSubmit={e=>{e.preventDefault();if(clean(label))void write(label,true)}}>
+        <input aria-label="Nueva opción" placeholder="Escribe una opción" maxLength={200} value={label} onChange={e=>edit(e.target.value)}/>
+        <button className="action-btn-primary" disabled={!clean(label)||loading}>{team?"Compartir":"Guardar"}</button>
+      </form>}
+      <input type="search" placeholder="Buscar en esta lista" aria-label="Buscar en esta lista" value={search} onChange={e=>find(e.target.value)}/>
+      {failed&&<button type="button" onClick={refresh}>No se pudo cargar · Reintentar</button>}
+      {notice&&<p role="status">{notice}</p>}
+      {!filtered.length&&<p>{loading?"Cargando…":"Sin opciones para esta selección."}</p>}
+      {filtered.map(r=><div className="option-line" key={r.label}><span>{r.label}{!r.visible?" · Oculta":""}</span>
+        {!team&&canShare&&r.visible&&<button type="button" onClick={()=>void write(r.label,true,"team")}>Compartir</button>}
+        {(!team||canShare)&&<button type="button" onClick={()=>void write(r.label,!r.visible)}>{r.visible?"Ocultar":"Restaurar"}</button>}
+      </div>)}
+    </fieldset>
+  </section>;
+}
 type Entry = { catalog: Catalog; label: string };
 const clean = (s: string) => s.trim().replace(/\s+/gu, " ");
 const fold = (s: string) => clean(s).toLocaleLowerCase("es");
 const prefix = technicalSimulation ? "simulation-suggestions:" : "suggestions:";
 const keyOf = (e: Entry) => prefix + e.catalog + ":" + fold(e.label);
-const Options = createContext<{ lists: Map<Catalog, string[]>; save: (e: Entry) => void }>({
-  lists: new Map(), save: () => {},
+const Options = createContext<{ personal:Map<Catalog,string[]>; lists: Map<Catalog, string[]>; save: (e: Entry) => void }>({
+  personal:new Map(),lists: new Map(), save: () => {},
 });
 
 function readCache() {
@@ -41,7 +166,8 @@ export function SavedOptionsProvider({children}: {children: React.ReactNode}) {
   const [guard] = useState(() => captureAccountGuard());
   const busy = useRef(false);
   const loaded = useRef(false);
-  const lists = useMemo(() => {
+  const library=useLibrary();
+  const personal = useMemo(() => {
     const result = new Map<Catalog, string[]>();
     for (const {catalog,label} of cache.entries.values()) {
       const values = result.get(catalog) || [];
@@ -50,6 +176,19 @@ export function SavedOptionsProvider({children}: {children: React.ReactNode}) {
     }
     return result;
   }, [cache, version]);
+
+  const lists=useMemo(()=>{
+    const combined=new Map<Catalog,string[]>();
+    const personalFlags=new Map(library.choices.filter(r=>r.scope!=="team").map(r=>[keyOf(r),r.visible]));
+    for(const [catalog,labels] of personal)combined.set(catalog,labels.filter(label=>personalFlags.get(keyOf({catalog,label}))!==false));
+    for(const row of library.choices){
+      if(!row.visible)continue;
+      const values=combined.get(row.catalog)||[];
+      if(!values.some(v=>fold(v)===fold(row.label)))values.push(row.label);
+      combined.set(row.catalog,values);
+    }
+    return combined;
+  },[personal,library.choices]);
 
   async function synchronize() {
     if (technicalSimulation || busy.current) return;
@@ -108,26 +247,30 @@ export function SavedOptionsProvider({children}: {children: React.ReactNode}) {
     } catch { warn("No se guardó la opción. Comprueba el espacio del navegador y tu sesión."); }
   }
 
-  return <Options.Provider value={{lists, save}}>
+  return <Library.Provider value={library}><Options.Provider value={{personal,lists, save}}>
     {warning && <div role="status" className="saved-options-warning">{warning}{" "}
       {!technicalSimulation && <button type="button" onClick={() => void synchronize()}>Reintentar</button>}
       <button type="button" onClick={() => warn("")}>Cerrar</button>
     </div>}
     {children}
-  </Options.Provider>;
+  </Options.Provider></Library.Provider>;
 }
 
 export const companyKinds = ["Empresa","ARL","Aseguradora","Caja de compensación","Intermediario"];
 
+const insurerKey=(s:string)=>fold(s).replace(/^arl\s+/,"").replace(/^colmena seguros$/,"colmena");
 type InputProps = React.InputHTMLAttributes<HTMLInputElement> & {
   catalog: Catalog; options?: readonly string[];
 };
 export function SavedInput({catalog, options = [], onBlur, onChange, onKeyDown, ...props}: InputProps) {
   const id = useId();
   const {lists, save} = useContext(Options);
+  const {insurers}=useContext(Library);
   const dirty = useRef(false);
   const choices = new Map<string,string>();
-  for (const option of [...options, ...(lists.get(catalog) ?? [])]) {
+  const agreement=catalog==="agreement";
+  for (const option of [...options, ...(lists.get(catalog) ?? []),...(agreement?insurers.values():[])]) {
+    if(agreement&&insurers.has(insurerKey(option))&&insurers.get(insurerKey(option))!==option)continue;
     if (option && option.length <= (props.maxLength ?? 200) && !choices.has(fold(option))) choices.set(fold(option), option);
   }
   function remember(input: HTMLInputElement) {
