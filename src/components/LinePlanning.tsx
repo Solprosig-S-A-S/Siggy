@@ -49,7 +49,7 @@ export function LinePlanning({ technical = false, people, onAgenda, initialCode,
   const q=sources.find(s=>s.id===id);
   const commitment=technical?projectTeam:q?.field;
   const summary=planSummary(rows,commitment);
-  const rateMissing=commitment?.missingRate||rows.some(r=>r.kind==="personal"&&!r.cost);
+  const rateMissing=commitment?.missingRate||rows.some(r=>r.kind==="personal"&&(!(r.cost>0)||!(perPersonMinutes(r)>0)));
   const available=q?Math.round((q.budget-summary.exposure)*100)/100:0;
   const [preferred,setPreferred]=useState<LinePrice>();
   const activePeople=people.filter(p=>p.activo!==false&&(!p.linea_operativa||p.linea_operativa==="MIXTA"||
@@ -157,14 +157,14 @@ export function LinePlanning({ technical = false, people, onAgenda, initialCode,
         ...(q.total!=null && q.net!=null ? {"Total con IVA":money(q.total),[q.authorized && q.net===q.budget?"Presupuesto · total sin IVA":"Total sin IVA"]:money(q.net)}:{}),
         ...(q.authorized && q.net===q.budget?{}:{[q.authorized ? "Presupuesto autorizado" : "Recurso estimado"]:money(q.budget)}),
         "Gasto previsto neto":money(summary.exposure),
-        [available<0?"Exceso previsto":"Disponible estimado"]:rateMissing&&available>=0?"Faltan tarifas":money(Math.abs(available)),
+        [available<0?"Exceso previsto":"Disponible estimado"]:rateMissing&&available>=0?"Faltan horas o tarifas":money(Math.abs(available)),
         "Tiempo del equipo":hours(summary.minutes)+(q.minutes!=null?" / "+hours(q.minutes):"")
       }).map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
       <OrderCard kind="quote" id={q.id} key={"card"+q.id}/>
       {agenda && <ServiceVisits key={q.id} source={q} sources={sources} agenda={agenda} dirty={dirty} busy={busy}/>}
       {commitment && <p><strong>{technical?"Asignaciones del proyecto":"Publicado en campo"}</strong> · {hours(commitment.minutes)} · Honorarios {money(commitment.fees)}
         {commitment.travel!=null?" · Transporte "+money(commitment.travel):""}</p>}
-      {rateMissing&&<p role="alert">Hay tarifas por definir. El costo previsto del equipo está incompleto.</p>}
+      {rateMissing&&<p role="alert">Hay horas o tarifas por definir. El costo previsto del equipo está incompleto.</p>}
       {available<0&&<p role="alert">El gasto previsto supera el recurso en {money(-available)}. Revisa las partidas antes de asignar más trabajo.</p>}
       {q.minutes!=null&&summary.minutes>q.minutes&&<p role="alert">Exceso de horas del equipo · {hours(summary.minutes-q.minutes)}</p>}
       {technical&&<p>Este cálculo compara el plan de gastos con los honorarios de todo el proyecto. El control mensual 009 conserva sus saldos por mes. Asigna consultores en Actividades y cronograma.</p>}

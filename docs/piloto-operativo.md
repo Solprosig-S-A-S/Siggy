@@ -51,8 +51,8 @@ Utiliza una cotización aprobada por línea. Comprueba que aparezca en la línea
 
 Por cada línea conserva el consecutivo de cotización, el identificador de la visita, el consecutivo del cobro y el resultado de la conciliación. En Mi centro revisa los pendientes de cierre y las diferencias entre importes. Si no hay evidencia de una etapa, márcala como pendiente. No registres pagos ni aprobaciones ficticias en servicios reales.
 
-## Incidencias reproducidas el 28 de diciembre de 2026
+## Rechazos y reasignaciones
 
-En una transacción revertida con dos usuarios ficticios y almacenamiento simulado, la función de entrega admitió un documento de una asignación rechazada. La revisión permitió aprobarlo. Al retirar y volver a asignar a la misma persona en el mismo evento, la aprobación seguía visible. Antes del piloto, revisar la respuesta vigente y comprobar que los archivos correspondan a la asignación actual. La prueba no acreditó un pago ni una radicación real.
+Si una persona rechaza la actividad, queda pendiente de reasignación. Se bloquean la entrega, la revisión, el cierre y la inclusión de esa asignación en nuevos cobros. Al retirar a una persona se conservan sus documentos históricos con la aprobación original fuera del conjunto vigente. Si vuelve al mismo evento deberá presentar los archivos de nuevo. En Android, usa la versión 1.0.12 (19) o posterior para entregar después de una reasignación.
 
-El saldo de la ficha suma honorarios con los datos disponibles. Una tarifa o duración pendiente puede elevar el saldo que aparece como disponible. Esperar a que todas las personas tengan tarifa y minutos publicados antes de usarlo para decidir un gasto.
+La ficha distingue honorarios parciales de un saldo estimado. Si faltan personas, horas o tarifas, o hay rechazos pendientes, el saldo queda pendiente. Un exceso ya conocido se muestra incluso cuando falten datos. La comprobación local de la ficha se ejecuta con `node scripts/check-assignment-balance.cjs`.

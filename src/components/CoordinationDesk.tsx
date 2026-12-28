@@ -64,7 +64,7 @@ export function CoordinationDesk({line,today}:{line:string;today:string}){
    <p>Documentos de esta actividad · {active.files.join(", ")||"Sin lista"}</p>
    <button type="button" disabled={busy} onClick={()=>void load(active)}>Editar requisitos de la actividad</button>
    <button type="button" disabled={busy} onClick={()=>void load(active,true)}>Restaurar los de la orden</button>
-   {active.person&&<AssignmentReview individual rows={[active]} count={1} total={Number(active.mins)} dirty={busy} reload={()=>load()}/>}
+   {active.person&&active.choice!=="declined"&&<AssignmentReview individual rows={[active]} count={1} total={Number(active.mins)} dirty={busy} reload={()=>load()}/>}
    <details><summary>Historial del equipo</summary>{active.history?.map((h,i)=><p key={i}>{date(h.date)} · {h.name} · {historyNames[h.action]} {h.reason}</p>)??"Sin cambios registrados"}</details>
    <OrderCard kind="event" id={active.ev}/>
   </section>}

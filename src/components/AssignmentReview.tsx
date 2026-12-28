@@ -3,7 +3,7 @@ import {getSupabaseClient} from "../lib/supabase";
 import {captureAccountGuard} from "../lib/accountStorage";
 
 type Proof={title:string;path:string|null;duplicate?:boolean;status:"approved"|"returned"|"pending"|"sent";note?:string;closed:boolean};
-export type Allocation={ev:string;executed?:number;activityId:string;person:string;worker_name:string;activity:string;mins:number|null;rate:number|null;docs:Proof[]};
+export type Allocation={ev:string;declined?:boolean;executed?:number;activityId:string;person:string;worker_name:string;activity:string;mins:number|null;rate:number|null;docs:Proof[]};
 const labels={approved:"Aprobado",returned:"Por corregir",pending:"Falta entregar",sent:"En revisión"};
 const duration=(m:number)=>Math.floor(m/60)+" h"+(m%60?" "+m%60+" min":"");
 const money=(n:number)=>"$"+n.toLocaleString("es-CO",{maximumFractionDigits:2});
@@ -14,13 +14,15 @@ export function AssignmentReview({rows,total,count,reload,dirty,individual,budge
  React.useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview.url);},[preview]);
  const [error,say]=useState("");
  const [opened,see]=useState<string[]>([]);
- const people=new Set(rows.map(r=>r.person)).size;
- const minutes=rows.reduce((n,r)=>n+(r.mins||0),0);
+ const current=rows.filter(r=>!r.declined);
+ const people=new Set(current.map(r=>r.person)).size;
+ const minutes=current.reduce((n,r)=>n+(r.mins||0),0);
  const closed=(r:Allocation)=>r.docs.length>0&&r.docs.every(d=>d.closed);
- const fees=rows.reduce((sum,r)=>sum+Math.round(Number(r.mins)*Number(r.rate)/60),0);
- const executed=rows.reduce((sum,r)=>sum+Number(r.executed||0),0);
- const done=rows.filter(closed).length;
- const ready=rows.every(r=>!!r.mins&&!!r.rate);
+ const fees=current.reduce((sum,r)=>sum+Math.round(Number(r.mins)*Number(r.rate)/60),0);
+ const executed=current.reduce((sum,r)=>sum+Number(r.executed||0),0);
+ const done=current.filter(closed).length;
+ const ready=current.length>0&&current.length===rows.length&&current.every(r=>Number(r.mins)>0&&Number(r.rate)>0)
+   &&(!count||people===count)&&(!total||minutes===total);
  async function act(r:Allocation,action:string,d?:Proof){
    if(busy)return;
    const guard=captureAccountGuard();
@@ -51,12 +53,13 @@ export function AssignmentReview({rows,total,count,reload,dirty,individual,budge
      <strong>{duration(minutes)} {total?"de "+duration(total):""} · {!total?"Sin total":minutes===total?"Horas completas":(minutes<total?"Faltan ":"Exceso de ")+duration(Math.abs(total-minutes))}</strong>
      <strong>{done} de {rows.length} asignaciones aprobadas</strong>
      <strong>{duration(executed)} reconocidas · {duration(Math.max(0,minutes-executed))} por ejecutar o reconocer</strong>
-     <strong>Honorarios previstos · {money(fees)}</strong>
-     {budget!=null&&<strong role="status">{budget<fees+travel?"Sobrecosto":"Saldo estimado"} · {money(budget-fees-travel)}<br/><small>Valor de orden menos honorarios y viáticos registrados</small></strong>}
+     <strong>{ready?"Honorarios previstos":"Honorarios parciales"} · {money(fees)}</strong>
+     {budget!=null&&!ready&&<strong role="status">Saldo pendiente · Revisa equipo, horas y tarifas{fees+travel>budget&&" · Exceso mínimo "+money(fees+travel-budget)}</strong>}
+     {budget!=null&&ready&&<strong role="status">{budget<fees+travel?"Sobrecosto":"Saldo estimado"} · {money(budget-fees-travel)}<br/><small>Valor de orden menos honorarios y viáticos registrados</small></strong>}
    </div>}
-   {!ready&&<p>Hay personas sin horas o tarifa publicadas. Revisa su asignación antes de cerrar.</p>}
+   {current.length!==rows.length&&<p role="status">Hay asignaciones rechazadas. Reasigna esas horas antes de confirmar el saldo.</p>}
    {dirty&&<p>Guarda los cambios de la ficha antes de revisar. El avance corresponde a los datos guardados.</p>}
-   {rows.map(r=><details open={individual||undefined} key={r.ev+r.person}>
+   {rows.map(r=>r.declined?<p key={r.ev+r.person}>{r.worker_name} · {r.activity} · Rechazada, pendiente de reasignación</p>:<details open={individual||undefined} key={r.ev+r.person}>
      <summary>{r.worker_name} · {r.activity} · {r.mins?duration(r.mins):"Horas pendientes"} · {r.rate?money(r.rate)+"/h":"Tarifa pendiente"} {r.mins&&r.rate?" · "+money(r.mins*r.rate/60):""} · {closed(r)?"En espera de facturación":r.docs.length?r.docs.filter(d=>d.status==="approved").length+"/"+r.docs.length+" documentos aprobados":"Sin lista obligatoria"}</summary>
      <small>Actividad {r.activityId.slice(0,8).toUpperCase()}</small>
      {r.docs.map(d=><div className="proof-row" key={d.title}>
