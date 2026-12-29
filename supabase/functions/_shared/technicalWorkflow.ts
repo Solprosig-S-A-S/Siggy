@@ -486,17 +486,7 @@ function ownedAssignment(
   );
   return row;
 }
-const allocationHours = (
-  data: TechnicalWorkspace,
-  item: TechnicalAssignment,
-) =>
-  item.status !== "cancelled"
-    ? item.hours
-    : data.executions
-        .filter(
-          (row) => row.assignmentId === item.id && row.review === "approved",
-        )
-        .reduce((sum, row) => sum + (row.recognizedHours ?? 0), 0);
+import {allocationHours} from "./technicalProjection.ts";
 export const technicalAllocationHours = allocationHours;
 // Cancelling planned scope releases only its unperformed portion. Accepted
 // outputs remain charged against their parent PDT and original order.
@@ -2197,6 +2187,10 @@ export function technicalOrderControl(data: TechnicalWorkspace, order: Technical
 
 // Existing activities already consumed their planned hours from the order.
 // Multiple rows can assign that same activity, so check their combined hours.
+export function directFixedProject(data: TechnicalWorkspace) {
+  return data.core.kind==="project" && data.core.origin==="provisional" && !data.core.quoteId && !data.orders.length;
+}
+
 export function technicalDistributionWarning(
   data: TechnicalWorkspace, month: string, orderId: string,
   rows: {activity: string; hours: number}[],

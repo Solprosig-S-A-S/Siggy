@@ -1,3 +1,4 @@
+import { readPages } from "./readPages";
 import { priceFromDirectCost } from "../../supabase/functions/_shared/quotationBudgetGate.ts";
 import { scanPayloadForMonetaryLeakage } from "../types/enterprise";
 import { normalizeMapLocation } from "../../supabase/functions/_shared/location.ts";
@@ -15,7 +16,7 @@ import { deleteLocalRecord } from "./localPersistence";
 import { queuePendingAction } from "./pendingChangesService";
 import { requestGeminiJson } from "./geminiClient";
 import { forgetQuotationDrafts, isDispatchedBudgetQuote, markQuoteSynced, mergeSavedQuotes, saveQuoteLocally } from "./quoteDraftService";
-import { bogotaDate } from "./ludicaCalendarService";
+import { bogotaDate, bogotaTime } from "./ludicaCalendarService";
 import { isDemoRecord } from "../lib/demoDataCleanup";
 // ========================================================================================
 // SIGGY SST ENTERPRISE v4.5 — REPOSITORIO TRANSACCIONAL 100% CONECTADO A SUPABASE CLOUD
@@ -74,7 +75,7 @@ const STORAGE_KEYS = {
   PAQUETES_SURA: "siggy_v45_paquetes_auditoria_sura",
 };
 
-const facilitatorDirectoryColumns = "id,user_id,nombre_completo,linea_operativa,especialidad,licencia_sst_numero,telefono,email,municipio_base,tarifa_hora,calificacion_promedio,activo,creado_en,technical_level";
+export const facilitatorDirectoryColumns = "id,user_id,nombre_completo,linea_operativa,especialidad,licencia_sst_numero,telefono,email,municipio_base,tarifa_hora,calificacion_promedio,activo,creado_en,technical_level";
 const facilitatorPaymentColumns = ["documento_identidad", "tipo_documento", "rut_numero", "regimen_tributario",
   "banco_nombre", "tipo_cuenta_bancaria", "numero_cuenta_bancaria", "titular_cuenta", "eps_nombre", "arl_nombre", "afp_nombre"] as const;
 
@@ -234,7 +235,7 @@ export const SupabaseEnterpriseRepository = {
     };
     if (Array.isArray(quote.propuesta_tecnica_payload.cantidades_ludica) && quote.estado === "BORRADOR_IA") {
       const { data, error } = await client.rpc("save_ludica_quotation_draft", {
-        p_quote: fields, p_company: companyFields, p_expected_updated_at: quote.actualizado_en ?? null,
+        p_quote: { ...fields, quantities_only: quote.quantitiesOnly === true }, p_company: companyFields, p_expected_updated_at: quote.actualizado_en ?? null,
       });
       assertAccount();
       if (error || typeof data?.id !== "string" || typeof data?.actualizado_en !== "string" ||
@@ -244,7 +245,7 @@ export const SupabaseEnterpriseRepository = {
         }
         throw new Error(error?.message || "Supabase no confirmó el guardado del borrador de Línea A.");
       }
-      const confirmedQuote = { ...quote, id: data.id, actualizado_en: data.actualizado_en,
+      const confirmedQuote = { ...quote, quantitiesOnly: undefined, id: data.id, actualizado_en: data.actualizado_en,
         requires_financial_review: data.requires_financial_review };
       markQuoteSynced(quote.codigo_consecutivo, quote, confirmedQuote);
       return { savedInCloud: true, confirmedQuote };
@@ -274,6 +275,7 @@ export const SupabaseEnterpriseRepository = {
     bandejaOperaciones: BandejaCorreoOperacionesRecord[];
     paquetesSura: PaqueteAuditoriaSuraRecord[];
     trainingDiffs: AiTrainingDiffRecord[];
+    warning?:string;
     source: "SUPABASE_LIVE_POSTGRES" | "LOCAL_PERSISTENT_ENGINE";
   }> {
     const assertAccount = captureAccountGuard();
@@ -324,30 +326,32 @@ export const SupabaseEnterpriseRepository = {
       return { ...empty, facilitadores, facilitatorAgenda, source: "SUPABASE_LIVE_POSTGRES" };
     }
     if (!isLiveSupabaseConfigured()) {
-      return { ...localState, source: "LOCAL_PERSISTENT_ENGINE" };
+      return { ...localState, warning:"Sin confirmación de Supabase. Estás viendo una copia local.",source: "LOCAL_PERSISTENT_ENGINE" };
     }
 
     try {
       const supabase = getSupabaseClient();
-      if (!supabase) return { ...localState, source: "LOCAL_PERSISTENT_ENGINE" };
+      if (!supabase) return { ...localState, warning:"Sin confirmación de Supabase. Estás viendo una copia local.",source: "LOCAL_PERSISTENT_ENGINE" };
       const isDirection = !identity?.role || identity.role === "gerencia_general";
       const canSeeLudica = !identity?.role || ["gerencia_general", "admin_operaciones", "ludica_vivencial"].includes(identity.role);
       const canSeeTecnica = !identity?.role || ["gerencia_general", "admin_operaciones", "tecnica_higiene"].includes(identity.role);
       const emptyRes = Promise.resolve({ data: [] as any[], error: null });
       const [zonasRes, insumosRes, diffsRes, dinamicasRes, tecnicasRes, facilitadoresRes, pilaRes, quotesRes, ordersRes, packagesRes, payments] = await Promise.all([
-        supabase.from("zonas_transporte").select("*").eq("activo", true),
-        supabase.from("insumos_catalogo").select("*").eq("activo", true),
+        readPages<any>(()=>supabase.from("zonas_transporte").select("*").eq("activo", true).order("id")),
+        readPages<any>(()=>supabase.from("insumos_catalogo").select("*").eq("activo", true).order("id")),
         isDirection ? supabase.from("ai_training_diffs").select("*").order("creado_en", { ascending: false }).limit(30) : emptyRes,
-        canSeeLudica ? supabase.from("dinamicas_ludicas").select("*").eq("activo", true) : emptyRes,
-        canSeeTecnica ? supabase.from("servicios_tecnicos_no_ludicos").select("*").eq("activo", true) : emptyRes,
-        supabase.from("facilitadores").select(facilitatorDirectoryColumns).eq("activo", true),
-        supabase.from("validaciones_seguridad_social").select("*").order("periodo_mes_anio", { ascending: false }),
+        canSeeLudica ? readPages<any>(()=>supabase.from("dinamicas_ludicas").select("*").eq("activo", true).order("id")) : emptyRes,
+        canSeeTecnica ? readPages<any>(()=>supabase.from("servicios_tecnicos_no_ludicos").select("*").eq("activo", true).order("id")) : emptyRes,
+        readPages<any>(()=>supabase.from("facilitadores").select(facilitatorDirectoryColumns).eq("activo", true).order("id")),
+        readPages<any>(()=>supabase.from("validaciones_seguridad_social").select("*").eq("periodo_mes_anio",bogotaDate().slice(0,7)).order("periodo_mes_anio", { ascending: false }).order("id")),
         supabase.rpc("get_my_quotations"),
-        isOpsOrAdmin ? supabase.from("ordenes_logistica_insumos").select("*, cotizaciones(codigo_consecutivo, municipio_destino, empresas(nombre_razon_social))") : emptyRes,
-        isOpsOrAdmin ? supabase.from("auditoria_sura_paquetes").select("*, cotizaciones(codigo_consecutivo, empresas(nombre_razon_social)), facilitadores(nombre_completo), validaciones_seguridad_social(numero_planilla_pila)") : emptyRes,
+        isOpsOrAdmin ? readPages<any>(()=>supabase.from("ordenes_logistica_insumos").select("*, cotizaciones(codigo_consecutivo, municipio_destino, empresas(nombre_razon_social))").order("id")) : emptyRes,
+        isOpsOrAdmin ? readPages<any>(()=>supabase.from("auditoria_sura_paquetes").select("*, cotizaciones(codigo_consecutivo, empresas(nombre_razon_social)), facilitadores(nombre_completo), validaciones_seguridad_social(numero_planilla_pila)").order("id")) : emptyRes,
         isOpsOrAdmin ? supabase.rpc("get_facilitator_payment_profiles") : emptyRes,
       ]);
       assertAccount();
+      const missing=[zonasRes, insumosRes, diffsRes, dinamicasRes, tecnicasRes, facilitadoresRes, pilaRes, quotesRes, ordersRes, packagesRes, payments]
+        .flatMap((res,i)=>res.error?[["zonas","insumos","historial IA","Lúdica","Técnica","facilitadores","seguridad social","cotizaciones","logística","soportes","perfiles de pago"][i]]:[]);
       const actual = (response: { data: any[] | null; error: unknown }) => response.error ? [] : (response.data ?? []).filter(row => !isDemoRecord(row));
       const merge = <T extends { id: string }>(local: T[], remote: T[]): T[] => [...remote, ...local.filter(row => !remote.some(item => item.id === row.id))];
       const dynamics: DinamicaRagItem[] = actual(dinamicasRes).map(row => ({
@@ -412,7 +416,7 @@ export const SupabaseEnterpriseRepository = {
         ...localState,
         bancoRag: merge(localState.bancoRag, [...refreshCatalogReferences(dynamics), ...technical]),
         // A successful empty directory is authoritative. Merging it revives deleted accounts.
-        facilitadores: facilitadoresRes.error ? localState.facilitadores : people,
+        facilitadores: facilitadoresRes.error || pilaRes.error ? [] : people,
         zonasTransporte: merge(localState.zonasTransporte, actual(zonasRes)),
         catalogoInsumos: merge(localState.catalogoInsumos, actual(insumosRes)),
         trainingDiffs: merge(localState.trainingDiffs, actual(diffsRes)),
@@ -424,13 +428,14 @@ export const SupabaseEnterpriseRepository = {
       writeLocal(STORAGE_KEYS.PAQUETES_SURA, state.paquetesSura);
       writeLocal(STORAGE_KEYS.COTIZACIONES, state.cotizaciones);
       writeLocal(STORAGE_KEYS.BANCO_RAG, state.bancoRag);
-      writeLocal(STORAGE_KEYS.FACILITADORES, state.facilitadores);
+      if(!pilaRes.error&&!facilitadoresRes.error)writeLocal(STORAGE_KEYS.FACILITADORES, state.facilitadores);
       writeLocal(STORAGE_KEYS.ZONAS, state.zonasTransporte);
       writeLocal(STORAGE_KEYS.INSUMOS, state.catalogoInsumos);
-      return { ...state, source: [zonasRes, insumosRes, diffsRes, dinamicasRes, tecnicasRes, facilitadoresRes].some(row => !row.error) ? "SUPABASE_LIVE_POSTGRES" : "LOCAL_PERSISTENT_ENGINE" };
+      return { ...state, source: missing.length ? "LOCAL_PERSISTENT_ENGINE":"SUPABASE_LIVE_POSTGRES",
+       warning:missing.length?"Consulta incompleta. Revisa "+missing.join(", ")+". Puede haber datos locales desactualizados."+ (pilaRes.error||facilitadoresRes.error?" Directorio temporalmente no disponible.":""):undefined };
     } catch {
       assertAccount();
-      return { ...localState, source: "LOCAL_PERSISTENT_ENGINE" };
+      return { ...localState, warning:"Sin confirmación de Supabase. Estás viendo una copia local.",source: "LOCAL_PERSISTENT_ENGINE" };
     }
   },
 
@@ -498,7 +503,7 @@ export const SupabaseEnterpriseRepository = {
         if (!supabase) throw new Error("La conexión con Supabase no está disponible.");
         const { error } = await supabase.functions.invoke("batch-quote-sura", {
           body: {
-            lote_nombre: `SABANA-SURA-${new Date().toISOString().slice(0, 10)}`,
+            lote_nombre: `SABANA-SURA-${bogotaDate()}`,
             items: nuevasCotizaciones.map((c) => ({
               cliente: {
                 canal: c.canal,
@@ -592,7 +597,7 @@ export const SupabaseEnterpriseRepository = {
       sello_firewall_1a: "VERIFICADO_CERO_PRECIOS",
       estado_aprobacion_cliente: "ENVIADO_ESPERANDO_FIRMA",
       aprobacion_email_id: aprobacionId,
-      fecha_despacho: new Date().toISOString().slice(0, 16).replace("T", " "),
+      fecha_despacho: localTimestamp(),
     };
 
     const currentBandeja = readLocal<BandejaCorreoOperacionesRecord[]>(
@@ -674,7 +679,7 @@ export const SupabaseEnterpriseRepository = {
       planillaPila: params.planillaPila,
       aprobacionEmailId: rpcRes.approval_reference || params.aprobacionEmailId,
       actaAsistenciaUrl: actaUrl,
-      fecha: new Date().toISOString().slice(0, 16).replace("T", " "),
+      fecha: localTimestamp(),
     };
 
     const currentPaquetes = readLocal<PaqueteAuditoriaSuraRecord[]>(
@@ -907,8 +912,9 @@ export const SupabaseEnterpriseRepository = {
     actaUrl: string;
     fotoUrl: string;
     observaciones: string;
-  }): Promise<{
+  }, retryKey?:string): Promise<{
     syncedInCloud: boolean;
+    reason?:string;
     nuevoPaquete: PaqueteAuditoriaSuraRecord;
     paquetesActualizados: PaqueteAuditoriaSuraRecord[];
     cotizacionesActualizadas: CotizacionGuardadaRecord[];
@@ -916,8 +922,9 @@ export const SupabaseEnterpriseRepository = {
     const assertAccount = captureAccountGuard();
     let syncedInCloud = false;
     const radicadoCampo = ""; // Evidence received is not an official ARL filing.
-    const actionKey = `action:evidence:${params.consecutivo}`;
-    await queuePendingAction({ key: actionKey, type: "evidence", payload: params });
+    let reason:string|undefined;
+    const actionKey = retryKey ?? `action:evidence:${params.consecutivo}:${crypto.randomUUID()}`;
+    if(!retryKey) await queuePendingAction({ key: actionKey, type: "evidence", payload: params });
     assertAccount();
 
     if (isLiveSupabaseConfigured() && !isLocalFileUrl(params.actaUrl) && !isLocalFileUrl(params.fotoUrl)) {
@@ -933,7 +940,7 @@ export const SupabaseEnterpriseRepository = {
         }
 
         if (cotRow?.id && UUID_REGEX.test(params.facilitadorId)) {
-          const { error } = await supabase.rpc(
+          const { data:confirmation,error } = await supabase.rpc(
             "rpc_registrar_evidencia_campo_facilitador",
             {
               p_cotizacion_id: cotRow.id,
@@ -944,15 +951,16 @@ export const SupabaseEnterpriseRepository = {
             },
           );
           assertAccount();
-          syncedInCloud = !error;
-        }
+          syncedInCloud = !error && confirmation?.status==="EVIDENCIA_CAMPO_REGISTRADA" && !!confirmation.paquete_auditoria_id;
+          if(!syncedInCloud)reason=error?.code==="P0001"?error.message:"El servidor no confirmó esta evidencia.";
+        }else reason="No se encontró la cotización o la persona en el servidor.";
       } catch {
         assertAccount();
         syncedInCloud = false;
       }
     }
 
-    if (syncedInCloud) await deleteLocalRecord(actionKey);
+    if (syncedInCloud && !retryKey) await deleteLocalRecord(actionKey);
     assertAccount();
     const nuevoPaquete: PaqueteAuditoriaSuraRecord = {
       id: typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `pkg-${Date.now()}`,
@@ -964,7 +972,7 @@ export const SupabaseEnterpriseRepository = {
       aprobacionEmailId: "",
       estado: "EVIDENCIA_PENDIENTE_AUDITORIA",
       actaAsistenciaUrl: params.actaUrl,
-      fecha: new Date().toISOString().slice(0, 16).replace("T", " "),
+      fecha: localTimestamp(),
     };
 
     const currentPaquetes = readLocal<PaqueteAuditoriaSuraRecord[]>(
@@ -990,7 +998,7 @@ export const SupabaseEnterpriseRepository = {
     writeLocal(STORAGE_KEYS.COTIZACIONES, cotizacionesActualizadas);
 
     return {
-      syncedInCloud,
+      syncedInCloud,reason,
       nuevoPaquete,
       paquetesActualizados,
       cotizacionesActualizadas,
@@ -1234,3 +1242,5 @@ export const SupabaseEnterpriseRepository = {
     };
   },
 };
+
+function localTimestamp(){const now=new Date();return bogotaDate(now)+" "+bogotaTime(now.toISOString())}

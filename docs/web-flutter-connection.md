@@ -1,6 +1,14 @@
 # Conexión entre SIGGY y Flutter
 
+## Accesos en la app
+
+Desde 1.0.13+20, Flutter lee los accesos de la cuenta verificada en `get_my_app_access` al entrar y al actualizar el directorio. La copia sin conexión mantiene las áreas de la última verificación. Operaciones puede coordinar ambas líneas. La cuenta de cobro personal sigue reservada al facilitador vinculado.
+
 ## Planes de campo
+
+Desde la migración 20261228000024, Lúdica y Técnica pueden consultar y publicar minutos, tarifa e instrucciones de las visitas de agenda propias. Los proyectos de espacio técnico conservan su planificación. Operaciones y Dirección coordinan ambas líneas. El estimado de transporte no autoriza pagos.
+
+La revisión de documentos puede adelantarse. La conclusión individual requiere que haya pasado la hora final, además de los requisitos de horas, tarifa y documentos aprobados. Actualiza la ficha en Flutter para consultar el resultado.
 
 La migración posterior `20261221000006_field_control.sql` añade `field_control()` para los totales por visita de Gerencia y Operaciones y `field_alerts()` para avisos individuales. El segundo devuelve hasta 100 referencias recientes sin datos comerciales. Incluye planes por leer de visitas abiertas, decisiones de las últimas 24 horas y solicitudes pendientes para encargados designados distintos del solicitante.
 
@@ -130,6 +138,58 @@ En SIGGY, abre Sugerencias desde el botón de escritorio o el menú móvil. En e
 - **Reportar fallo** prepara el apartado y el texto para WhatsApp. La persona revisa el mensaje y confirma el envío en WhatsApp. El fallo no se duplica en el buzón. Evita datos privados y contraseñas.
 - La función `suggestion_chat` recibe la identidad de la sesión. El destino se configura en `suggestion_destination`. El contacto de WhatsApp se entrega a cuentas activas que abren el buzón, sin incluirlo en los archivos públicos.
 
-Para publicar en el mismo origen autorizado, compila el calendario desde su proyecto con `flutter build web --no-pub --no-wasm-dry-run --base-href /calendario/ --no-web-resources-cdn`. Copia el contenido público de build/web en tmp/calendar-release de SIGGY antes de desplegar con npm run deploy:cloudflare. El despliegue valida la ruta y el proyecto Supabase. El Worker habilita la base local y WebAssembly únicamente en la página de arranque del calendario. La aplicación principal conserva sus cabeceras y el servidor conserva los orígenes autorizados.
+Para publicar en el mismo origen autorizado, compila el calendario desde su proyecto con `flutter build web --no-pub --no-wasm-dry-run --base-href /calendario/ --no-web-resources-cdn`. Puedes definir `SIGGY_FLUTTER_WEB` con la ruta a `build/web` para publicar directamente esa compilación. Si omites la variable, copia el contenido público de build/web en tmp/calendar-release de SIGGY antes de desplegar con npm run deploy:cloudflare. El despliegue valida la ruta y el proyecto Supabase. El Worker habilita la base local y WebAssembly únicamente en la página de arranque del calendario. La aplicación principal conserva sus cabeceras y el servidor conserva los orígenes autorizados.
 
 Las cuentas activas de Técnica, Operaciones y Gerencia pueden asignar horas disponibles de una actividad planeada. Una cancelación conserva las horas ya reconocidas. El personal consulta sus propias visitas y pendientes desde la agenda. Al confirmar una versión del plan se cierra el aviso de esa persona y esa versión.
+
+### Entregas en Flutter 1.0.15
+
+En assignment-proofs se conserva la ruta privada usuario/visita/archivo. El nombre depende de los bytes enviados, la persona, la visita, la generación, el requisito y la entrega anterior. Un reintento idéntico reutiliza la ruta sin sobrescribir el objeto. El RPC de entrega valida de nuevo la propiedad y vigencia. Un cambio de requisito o corrección genera una ruta independiente. No se deduplica entre personas. La optimización local intenta reducir imágenes grandes de una sola página y conserva el original ante advertencias, formatos excluidos o ahorro inferior al 10 %. Los PDF recibidos se envían intactos. La comprobación automática de nitidez no sustituye la revisión humana.
+
+En Flutter 1.0.16, las imágenes de las entregas se pueden enviar intactas con **Conservar imágenes originales**. Se recomienda para letra pequeña y evidencias que deban mantener sus metadatos. Con la optimización activa se evalúan imágenes desde 180 KB. Se recomprimen JPEG elegibles con calidad 82 y lado largo de hasta 2048 a 2560 píxeles según proporción. El PNG se vuelve a codificar sin conversión a JPEG. Se conserva el umbral de ahorro del 10 % y no se modifican las entregas existentes.
+
+### Escáner y entregas móviles · Flutter 1.0.17
+
+Desde la visita asignada, en **Mis entregas de esta actividad**, el facilitador pulsa **Preparar** en el requisito solicitado o **Corregir** si recibió una devolución. Elige cámara, fotos de la galería, informe escrito o archivo original. En el editor se mueven las cuatro esquinas, se ajustan el brillo y la escala de grises y se revisa la orientación. Con **Ver resultado** se comprueba el ajuste y con **Añadir página** se vuelve al documento. Se pueden ordenar páginas, volver a fotografiarlas, ampliarlas y eliminar una captura. Las capturas y el texto se preparan en memoria. Si se cierra el editor o Android termina la app se pueden perder cambios no enviados.
+
+**Usar este PDF** prepara el documento. **Enviar** confirma la entrega del requisito en la visita seleccionada y conserva el flujo de revisión de SIGGY. La advertencia de nitidez es orientativa. Para un PDF firmado o una planilla emitida por un tercero usa **Adjuntar archivo original**. El editor crea informes y permite anexar páginas, sin alterar PDF existentes. No reemplaza los formatos obligatorios ni genera firmas. El informe incluye los datos disponibles de orden, actividad, servicio, empresa usuaria e inicio.
+
+El escáner también prepara soportes de seguridad social y de cuentas de cobro, incluida la corrección. En campo, **Escanear recibo** permite editar la foto y conserva el formato de evidencia individual de la visita. Se mantiene separado del lector QR de asistencia.
+
+### Corrección automática y copias de PDF · Flutter 1.0.18
+
+Al abrir una foto nueva en el escáner, se compara el fondo con el centro del papel y se buscan cuatro esquinas de una zona clara continua. Si la detección no es concluyente se mantiene el encuadre. Se ajustan la perspectiva y la iluminación local procurando conservar la tinta de color. Revisa los bordes antes de añadir la página. Puedes volver a la imagen de entrada con **Volver al original**, arrastrar las esquinas, ajustar brillo o grises y usar **Limpiar papel**. **Deshacer último ajuste** recupera el paso anterior dentro de la edición de la página.
+
+En la aplicación Android, **Editar copia de un PDF** importa páginas como imágenes locales. Puedes reorganizarlas, retirarlas, corregirlas o añadir otros PDF y fotos antes de generar una copia para la entrega. La importación no sustituye el archivo de origen. La copia no mantiene la validez de firmas digitales, campos interactivos ni texto seleccionable. Usa **Adjuntar archivo original** cuando se necesite conservarlos. Los PDF protegidos pueden no abrirse. Se respeta el límite de la entrega y se rechaza la importación completa si la suma supera el límite. La versión web permite escanear fotos y adjuntar el PDF original.
+
+## Correcciones por página · calendario 1.0.19
+
+En SIGGY abre **Ver archivo**. Haz clic en el punto que debe corregirse o escribe una indicación general para esa página. Pulsa **Agregar comentario** antes de pasar a otra página. **Devolver al facilitador** envía hasta 25 observaciones de 3 a 500 caracteres en una sola devolución. La comparación muestra la misma página de dos versiones. Si se reordenaron páginas, verifica la numeración. El historial corresponde al mismo requisito, persona, visita y asignación vigente.
+
+En Campo y cobros abre **Documento por corregir** y consulta **Historial y comentarios**. En Android, **Corregir páginas** importa la copia PDF devuelta y abre la primera página señalada. Las marcas se refieren al orden original y no se imprimen. Repite la foto o reemplázala desde la galería. Para conservar firmas digitales o enviar una imagen corregida usa **Sustituir**. El documento reenviado queda en revisión. La conclusión y el paso a facturación siguen requiriendo la aprobación de los documentos de esa persona.
+
+La devolución genera una notificación interna. El calendario consulta los pendientes con sesión verificada en línea. Solicita una notificación local por actividad al detectar una devolución y otra al volver a consultar en un nuevo día de Bogotá mientras siga pendiente. Depende del permiso del dispositivo. No hay entrega push con la app terminada. El historial y los recordatorios requieren la migración 20261229000004.
+
+### Android 1.0.20 · avisos de corrección en segundo plano
+
+Al iniciar sesión con un facilitador activo y confirmar los permisos, Android programa una consulta de correcciones con JobScheduler cada 15 minutos, sujeta a conexión y ahorro de batería. Puede ejecutarse tras cerrar la vista de la app y tras reiniciar el dispositivo. Forzar la detención suspende la tarea hasta reabrir la app. El aviso abre la aplicación. Consulta **Campo y cobros** para ver las observaciones. La revisión con la app en uso continúa cada minuto. Los avisos inmediatos de otros módulos mantienen su funcionamiento anterior.
+
+La migración 20261229000005 vincula una autorización limitada a la sesión de Supabase. Solo permite obtener identificadores opacos de correcciones pendientes, sin archivos, nombres, comentarios ni credenciales de acceso al calendario. Se renueva al usar la app y caduca como máximo en 30 días. Al salir se cancela la tarea local. La eliminación de la sesión en Supabase elimina el permiso asociado. Las funciones validan cuenta y facilitador activos.
+
+### 1.0.21 · entregas y avisos
+
+Android utiliza una sola ruta para mostrar las correcciones en primer y segundo plano. Cada documento devuelto tiene un identificador diario independiente. El toque abre la entrega o un selector de actividades tras verificar la sesión. Las marcas del escáner acompañan a la página original al reordenar y dejan de superponerse al sustituirla. Una página retirada conserva el comentario para consulta.
+
+La migración 20261229000006 separa el historial de actas y fotos del portal web de los requisitos individuales de una asignación. Los reintentos reutilizan la entrega original. El portal solo da por recibida la evidencia tras la confirmación del servidor. Dirección y Operaciones pueden revisar las versiones en el seguimiento del servicio. Un envío pendiente en el navegador necesita sincronización.
+
+### Comprobar una entrega de campo
+
+El texto de los entregables se muestra en la visita. Para solicitar archivos individuales desde la app, en la ficha de orden usa «Pasar entregables a la lista de Flutter», revisa un título por línea y guarda antes de la primera entrega. Revisa también las excepciones de cada actividad. Publica minutos, tarifa y transporte por persona. Si no hay estimación de transporte se propone 0, editable antes de publicar. El cierre documental y completar la visita son pasos separados.
+
+## Correcciones de recepción y entregas · 29 de diciembre de 2026
+
+En Colmena se pueden omitir cantidades. Si se informan las tres, lo ejecutado más lo pendiente debe sumar lo solicitado. Las horas programables quedan limitadas al saldo, redondeado a minutos. Si falta el pendiente se calcula con lo solicitado menos lo ejecutado.
+
+Desde la compilación 29, Flutter compara el contenido antes de reenviar una entrega devuelta. La migración 20261229000008 también compara los identificadores ETag disponibles en Storage para el mismo evento, facilitador y requisito. Una copia idéntica no sustituye la devolución. El revisor sigue comprobando la corrección y la legibilidad.
+
+En cuentas de cobro, los viáticos adicionales por encima de lo autorizado se conservan para edición y se excluyen del total. Corrige el importe o espera su autorización antes de radicar.

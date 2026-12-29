@@ -1,5 +1,7 @@
+import {OrderWorkspace} from "./OrderWorkspace";
 
 import {siteRows} from "../services/arlAssistance";
+import {directFixedProject} from "../../supabase/functions/_shared/technicalWorkflow";
 import {OrderBoard} from "./OrderBoard";
 import {ConsultantSlot} from "./TeamAvailability";
 import {OrderCard} from "./OrderCard";
@@ -452,8 +454,8 @@ export default function ServiceWorkbook({
             {!technicalSimulation && canManageTechnical(actor)&&<>
               <OrderBoard key={selected+lastOrder+(agendaOrder?.id||"")} preferred={lastOrder||agendaOrder?.order_id||undefined}
                 actions={<span>Órdenes recibidas · Técnica</span>}
-                orders={[...project.orders,...(project.core.quoteId?[{
-                  id:null,reference:project.core.quoteReference||"Orden de cotización",arl:project.core.arl,serviceType:project.core.title,notes:project.core.scope,
+                orders={[...project.orders,...(project.core.quoteId || directFixedProject(project) || project.activities.some(a=>!a.orderId) ?[{
+                  id:null,reference:project.core.quoteReference||(project.core.quoteId?"Orden de cotización":"Proyecto fijo · sin orden"),arl:project.core.arl,serviceType:project.core.title,notes:project.core.scope,
                   authorizedHours:brief?.hours??null,status:"active",startDate:project.core.startDate,endDate:project.core.endDate
                 }]:[])].map(order=>{
                   const activities=project.activities.filter(a=>a.orderId===order.id);
@@ -464,15 +466,16 @@ export default function ServiceWorkbook({
                   const source=order.id?linkedOrders.find(r=>r.order_id===order.id):undefined;
                   const remaining=order.authorizedHours==null?null:Math.max(0,order.authorizedHours-stats.planned);
                   const locked=busy||!!blocked||project.state==="closed"||order.status!=="active";
+                  const requiresOrder=!order.id&&!project.core.quoteId&&!directFixedProject(project);
                   const start=order.startDate>project.core.startDate?order.startDate:project.core.startDate;
                   const end=order.endDate<project.core.endDate?order.endDate:project.core.endDate;
                   return {id:order.id??project.core.id,company:project.core.company,reference:order.reference,title:order.serviceType||order.arl,
                     origin:source?.details.origin==="direct"?"Directa":source?source.issuer:order.id?"Orden":project.core.quoteId?"Cotización":"Proyecto",
                     summary:[order.authorizedHours!=null?order.authorizedHours+" h autorizadas":"Sin límite de horas",+stats.planned.toFixed(2)+" h en actividades",+stats.assigned.toFixed(2)+" h asignadas"].join(" · "),
                     render:()=> <>
-                      {order.id?<OrderCard kind="manual" id={order.id}/>:project.core.quoteId&&<OrderCard kind="quote" id={project.core.quoteId}/>}
+                      {order.id?<OrderCard kind="manual" id={order.id} assignmentRevision={JSON.stringify(project.assignments)}/>:project.core.quoteId&&<OrderCard kind="quote" id={project.core.quoteId} assignmentRevision={JSON.stringify(project.assignments)}/>}
                       <div className="operator-actions">
-                        <button className="action-btn-primary" type="button" disabled={locked||remaining===0||start>end}
+                        <button className="action-btn-primary" type="button" disabled={locked||requiresOrder||remaining===0||start>end}
                           onClick={()=>operations.edit("activity",{...emptyTechnicalItem("activity",project,actor),
                             orderId:order.id,title:source?.service||order.serviceType||"",description:source?.instructions||order.notes||"",
                             deliverables:source?.delivery||"",month:start.slice(0,7),dueDate:end,plannedHours:0})}>+ Crear actividad</button>
@@ -485,24 +488,27 @@ export default function ServiceWorkbook({
                           </button>)}
                         <span>{order.status!=="active"?"Orden inactiva o provisional":remaining===0?"Todas las horas están en actividades":remaining!=null?+remaining.toFixed(2)+" h por planificar":""}</span>
                       </div>
-                      {activities.map(a=>{
-                        const assigned=project.assignments.filter(v=>v.activityId===a.id&&v.status!=="cancelled");
-                        const used=assigned.reduce((s,v)=>s+technicalAllocationHours(project,v),0);
-                        const left=+(a.plannedHours-used).toFixed(4);
-                        return <div className="operator-item" key={a.id}>
-                          <strong>{a.title} · {a.month} · {+used.toFixed(2)} de {a.plannedHours} h asignadas</strong>
-                          <div className="operator-actions">
-                            <button type="button" disabled={locked} onClick={()=>operations.edit("activity",{...a})}>Editar actividad</button>
-                            {a.status==="planned"&&left>0&&!project.activities.some(child=>child.parentId===a.id)&&
-                            <button type="button" className="action-btn-primary" disabled={locked} onClick={()=>operations.edit("assignment",{
-                              ...emptyTechnicalItem("assignment",project,actor),activityId:a.id,hours:0,notes:a.description||a.title,location:assigned.find(v=>v.location)?.location??project.core.sourceTechnical?.location??null,
-                              documentDueDate:a.dueDate||end
-                            })}>+ Asignar consultor · {left} h libres</button>}
-                          </div>
-                          {assigned.map(v=><div key={v.id} className="operator-actions"><span>{v.personName} · {v.hours} h {v.hourlyPay!=null&&finance?" · $"+Math.round(v.hours*v.hourlyPay).toLocaleString("es-CO"):""}</span>
-                            <button type="button" disabled={locked} onClick={()=>operations.edit("assignment",{...v})}>{v.start?"Revisar asignación":"Programar visita"}</button></div>)}
-                        </div>
-                      })}
+                      <OrderWorkspace finance={finance} due={end} total={order.authorizedHours==null?null:Math.round(order.authorizedHours*60)}
+                        people={people.filter(p=>p.role==="consultant").map(p=>({id:p.id,user:p.userId,name:p.name,skill:p.specialty||p.level,rate:p.hourlyRate,ready:!!p.userId}))}
+                        tasks={activities.map(a=>{
+                          const assigned=project.assignments.filter(v=>v.activityId===a.id&&v.status!=="cancelled");
+                          const used=assigned.reduce((s,v)=>s+technicalAllocationHours(project,v),0);
+                          const left=+(a.plannedHours-used).toFixed(4);
+                          return {id:a.id,title:a.title,detail:a.month+" · "+ +used.toFixed(2)+" de "+a.plannedHours+" h asignadas",
+                            edit:locked?undefined:()=>operations.edit("activity",{...a}),
+                            add:!locked&&a.status==="planned"&&left>0&&!project.activities.some(child=>child.parentId===a.id)?id=>{
+                              const p=people.find(v=>v.id===id);
+                              operations.edit("assignment",{
+                                ...emptyTechnicalItem("assignment",project,actor),activityId:a.id,hours:0,notes:a.description||a.title,
+                                location:assigned.find(v=>v.location)?.location??project.core.sourceTechnical?.location??null,
+                                documentDueDate:a.dueDate||end,
+                                ...(p&&p.facilitatorId?{facilitatorId:p.facilitatorId,personName:p.name,userId:p.userId||null,hourlyPay:finance?p.hourlyRate??null:null}:{})
+                              })
+                            }:undefined,action:"Asignar · "+left+" h libres",
+                            members:assigned.map(v=>({key:v.id,user:v.userId,name:v.personName,start:v.start,end:v.end,
+                              mins:Math.round(v.hours*60),rate:v.hourlyPay,edit:locked?undefined:()=>operations.edit("assignment",{...v})}))
+                          }
+                        })}/>
                     </>};
                 })}/>
             </>}

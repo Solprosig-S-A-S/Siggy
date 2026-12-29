@@ -158,6 +158,8 @@ export interface FacilitadorConPila {
 }
 
 export interface CotizacionGuardadaRecord {
+  /** Local pending action. Cleared after the server confirms the revision. */
+  quantitiesOnly?: boolean;
   actualizado_en?: string;
   activity_location?: MapLocation | null;
   requires_financial_review?: boolean;

@@ -18,7 +18,7 @@ function localThreshold(text:string, metric:Rule["metric"]){
   if(amounts.length!==1 || /\d\s*(mil|millones?|millon|k|m)\b|\d[eE][+-]?\d/.test(text))
     throw new Error("Escribe una sola cifra completa. Por ejemplo, $100.000 o 10,5 %.");
   const raw=amounts[0];
-  const pesos=["saldo","egresos","reserva"].includes(metric) || /\$|\bcop\b|\bpesos\b/i.test(text);
+  const pesos=["saldo","previsto","egresos","reserva"].includes(metric) || /\$|\bcop\b|\bpesos\b/i.test(text);
   if(pesos && /^[+-]?\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(raw))
     return Number(raw.replace(/\./g,"").replace(",","."));
   if(!/^[+-]?\d+(?:[.,]\d+)?$/.test(raw) ||
@@ -33,24 +33,29 @@ export async function proposeRule(text:string,ask?:typeof requestGeminiJson):Pro
   const variable=/@([a-z][a-z0-9_]{0,39})(?![\p{L}\p{N}_])/iu.exec(name)?.[1];
   if((name.match(/@/g)?.length??0)!==(variable?1:0))throw new Error("Usa una sola celda con nombre por regla. Por ejemplo, @HorasBase.");
   const s=name.replace(/@[a-z][a-z0-9_]*/ig,"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  const forecast=/\b(?:previst|proyectad|estimad|planificad)[oa]s?\b|proyeccion/.test(s)&&/saldo|presupuesto/.test(s);
+  const percent=/%|por ciento/.test(s);
+  if(forecast&&/caja|saldo real/.test(s))throw new Error("Elige un solo saldo, previsto o de caja.");
   if(ask){
-    const answer=await ask("Interpreta una sola regla de supervisión de un proyecto SST. Devuelve una condición numérica y una acción de la lista. No registres operaciones. Si no se puede representar la solicitud, usa compatible=false. Usa porcentaje para saldo porcentual y saldo para COP. No inventes cifras. Devuelve un título breve en español. Métricas "+JSON.stringify(ruleMetrics)+" Acciones "+JSON.stringify(ruleActions),
+    const answer=await ask("Interpreta una sola regla de supervisión de un proyecto SST. Devuelve una condición numérica y una acción de la lista. No registres operaciones. Si no se puede representar la solicitud, usa compatible=false. Para caja usa saldo o porcentaje. Para el saldo previsto tras reserva, gastos y honorarios usa previsto o porcentajePrevisto. No inventes cifras. Devuelve un título breve en español. Métricas "+JSON.stringify(ruleMetrics)+" Acciones "+JSON.stringify(ruleActions),
       [{text:name}],{type:"object",required:["compatible","name","metric","operator","threshold","action"],properties:{
         compatible:{type:"boolean"},name:{type:"string"},metric:{type:"string",enum:metrics},operator:{type:"string",enum:[...comparisons]},
         threshold:{type:"number"},action:{type:"string",enum:actions},
       }}) as Rule & {compatible:boolean};
     if(answer?.compatible!==true)throw new Error("No se puede expresar esta petición con los indicadores disponibles. Selecciona una condición manual.");
-    const {metric,operator,threshold,action}=answer;
+    const {operator,threshold,action}=answer;
+    const metric=forecast&&!variable?(percent?"porcentajePrevisto":"previsto"):answer.metric;
+    if(!forecast && /caja|saldo real/.test(s) && ["previsto","porcentajePrevisto"].includes(metric))throw new Error("Selecciona el indicador de caja.");
     if((metric==="celda")!==Boolean(variable))throw new Error("La propuesta no coincide con la celda solicitada. Revisa el indicador.");
-    if(action!=="indicator" && /\d/.test(s) && (/\$|\bcop\b|\bpesos\b|%|por ciento/.test(s)||["saldo","egresos","reserva"].includes(metric))){
+    if(action!=="indicator" && /\d/.test(s) && (/\$|\bcop\b|\bpesos\b|%|por ciento/.test(s)||["saldo","previsto","egresos","reserva"].includes(metric))){
       const explicit=localThreshold(s,metric);
-      if(explicit!==threshold || (metric==="porcentaje" && /\$|\bcop\b|\bpesos\b/.test(s)) ||
-        (["saldo","egresos","reserva"].includes(metric) && /%|por ciento/.test(s)))
+      if(explicit!==threshold || ((metric==="porcentaje" || metric==="porcentajePrevisto") && /\$|\bcop\b|\bpesos\b/.test(s)) ||
+        (["saldo","previsto","egresos","reserva"].includes(metric) && /%|por ciento/.test(s)))
         throw new Error("La cifra o la unidad propuesta por la IA no coincide con la instrucción. Revisa el umbral manualmente.");
     }
     result={...blank(),name:answer.name,metric,operator,threshold,action};
   }else{
-    const metric:Rule["metric"]|undefined=variable?"celda":/atras|vencid|retras/.test(s)?"atraso":/document|soporte/.test(s)?"documentos":
+    const metric:Rule["metric"]|undefined=variable?"celda":forecast?(percent?"porcentajePrevisto":"previsto"):/atras|vencid|retras/.test(s)?"atraso":/document|soporte/.test(s)?"documentos":
       /sin tarifa|falta.*tarifa/.test(s)?"tarifas":/sin (asign|consultor)/.test(s)?"sinAsignar":
       /horas.*(aprobad|reconocid)/.test(s)?"reconocidas":/avance/.test(s)?"avance":/revision/.test(s)?"revision":
       /provisional/.test(s)?"ordenes":/egreso|pagad/.test(s)?"egresos":/reserva/.test(s)?"reserva":
@@ -66,7 +71,7 @@ export async function proposeRule(text:string,ask?:typeof requestGeminiJson):Pro
       />=|≥|como minimo|mayor o igual|al menos|no menos de/.test(s)?">=":
       /menos|menor|baja|debajo|inferior|</.test(s)?"<":
       /igual|=/.test(s)?"=":/mayor|mas de|super|encima|exced|>/.test(s)?">":undefined;
-    if(action!=="indicator" && (amount===undefined && (comparison || ["celda","reconocidas","saldo","porcentaje","avance","reserva","egresos"].includes(metric)) ||
+    if(action!=="indicator" && (amount===undefined && (comparison || ["celda","reconocidas","saldo","porcentaje","previsto","porcentajePrevisto","avance","reserva","egresos"].includes(metric)) ||
       amount!==undefined && !comparison))throw new Error(invalidInstruction);
     result={...blank(),name:name.slice(0,160),metric,action,threshold:amount??0,operator:comparison??">"};
   }

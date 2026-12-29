@@ -2068,7 +2068,7 @@ export function Gps003And011PdtHeaderWorkbench({
                     </div>
                   )}
                   {(editingVisitLocation || !hasCoordinates(visitLocation)) && (
-                    <CoordinateLocationPicker value={visitLocation} onChange={setVisitLocation} />
+                    <CoordinateLocationPicker focusCartagena value={visitLocation} onChange={setVisitLocation} />
                   )}
                 </div>
               </div>

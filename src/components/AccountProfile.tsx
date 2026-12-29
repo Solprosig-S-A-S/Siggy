@@ -1,3 +1,4 @@
+import {hasLineAccess} from "../services/authService";
 import React,{useEffect,useRef,useState} from "react";
 import type {AuthenticatedIdentity} from "../services/authService";
 import {passwordComposition,profileRequest,readPortrait,updateAccess,type ProfileFields,type ProfileSnapshot} from "../services/accountProfile";
@@ -128,6 +129,8 @@ export function AccountProfile({identity,onClose,onSignOut,onSaved,onOpenTutoria
   const capabilities:[string,boolean][]=[
     ["Generar y editar propuestas",hasPermission(identity.role,"generate")],
     ["Revisar costos comerciales",canSeeEconomics(identity.role,"LUDICA_VIVENCIAL")],
+    ["Editar catálogo de Lúdica",hasLineAccess(identity,"ludica_vivencial")||hasPermission(identity.role,"ludica_catalog")],
+    ["Editar catálogo de Técnica",hasLineAccess(identity,"tecnica_higiene")||hasPermission(identity.role,"technical_catalog")],
     ["Verificar seguridad social",hasPermission(identity.role,"verify_pila")],
     ["Auditar la operación",hasPermission(identity.role,"audit")],
     ["Administrar usuarios",hasPermission(identity.role,"manage_users")],
@@ -141,7 +144,7 @@ export function AccountProfile({identity,onClose,onSignOut,onSaved,onOpenTutoria
     <div className="profile-rail">
     <header>
       {fields?.portrait?<img src={fields.portrait} alt="Foto de perfil"/>:<span className="profile-monogram" aria-hidden="true">{name.split(/\s+/).slice(0,2).map(s=>s[0]).join("").toUpperCase()}</span>}
-      <div><small>{ROLE_LABELS[identity.role]}</small><h2 id="profile-name">{name}</h2><span>{identity.email}</span></div>
+      <div><small>{(identity.accesses??[identity.role]).map(r=>ROLE_LABELS[r]).join(" · ")}</small><h2 id="profile-name">{name}</h2><span>{identity.email}</span></div>
     </header>
     <nav aria-label="Secciones de Mi cuenta">{tabs.map(t=>
       <button key={t} type="button" disabled={busy} aria-pressed={page===t} onClick={()=>selectPage(t)}>{t}{t==="Mi perfil"&&dirty?" •":""}</button>)}</nav>
@@ -220,7 +223,8 @@ export function AccountProfile({identity,onClose,onSignOut,onSaved,onOpenTutoria
           }}>Cerrar otras sesiones</button></>}
       </div>}
       {page==="Accesos"&&<div className="profile-panel">
-        <h3>{ROLE_LABELS[identity.role]}</h3>
+        <h3>Accesos de tu cuenta</h3>
+        <p>{(identity.accesses??[identity.role]).map(r=>ROLE_LABELS[r]).join(" · ")}</p>
         <p>{identity.facilitatorId?"Ficha de facilitador vinculada. ":""}Dirección administra los permisos desde Usuarios.</p>
         <ul className="auth-permissions-list">{capabilities.map(([label,allowed])=>
           <li key={label} data-allowed={allowed}><span className="auth-perm-indicator">{allowed?"Autorizado":"Restringido"}</span>{label}</li>)}</ul>

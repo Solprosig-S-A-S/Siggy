@@ -8,3 +8,9 @@
 
 /local-files-sw.js
   Cache-Control: no-cache
+
+/
+  Cache-Control: no-store
+
+/index.html
+  Cache-Control: no-store

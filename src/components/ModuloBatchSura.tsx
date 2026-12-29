@@ -1,3 +1,9 @@
+import { batchLine, batchRows, batchRoute } from "../services/batchInput";
+import { priceFromDirectCost } from "../../supabase/functions/_shared/quotationBudgetGate";
+import { EMPTY_FACILITADOR } from "../lib/emptyEnterpriseData";
+import { normalizeProposalTimeline } from "../services/proposalStructure";
+import { bogotaDate } from "../services/ludicaCalendarService";
+import { captureAccountGuard } from "../lib/accountStorage";
 import { DailyHistory } from "./DailyHistory";
 import { appStorage as localStorage } from "../lib/accountStorage";
 import { quoteFieldErrors } from "../../supabase/functions/_shared/inputConstraints.ts";
@@ -40,6 +46,7 @@ import {
 
 export interface BatchRowItem {
   dinamicaId?: string;
+  route?: Awaited<ReturnType<typeof batchRoute>>;
   consecutivo: string;
   canal: CanalCliente;
   nombreArl?: string;
@@ -174,7 +181,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `SABANA_LIQUIDADA_SURA_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `SABANA_LIQUIDADA_SURA_${bogotaDate()}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -189,31 +196,24 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
       linea === "NO_LUDICA" ? "TECNICA_HIGIENE" : "LUDICA_VIVENCIAL";
     const lineItems = bancoRag.filter((d) => d.linea === targetLinea);
     const tematicaLower = tematica.trim().toLowerCase();
-    return (
-      lineItems.find(
-        (d) =>
-          (d.tematica_sst ?? d.tematica ?? "").toLowerCase() === tematicaLower ||
-          d.titulo.toLowerCase().includes(tematicaLower) ||
-          tematicaLower.includes((d.tematica_sst ?? d.tematica ?? "").toLowerCase().slice(0, 14)),
-      ) ??
-      undefined
-    );
+    const matches=lineItems.filter(d=>[d.titulo,d.tematica_sst,d.tematica,d.codigo_dinamica].some(v=>v?.trim().toLowerCase()===tematicaLower));
+    if(matches.length)return matches.length===1?matches[0]:undefined;
+    const related=lineItems.filter(d=>d.titulo.toLowerCase().includes(tematicaLower));
+    return related.length===1?related[0]:undefined;
   };
 
   const handleExecuteMassiveBatch = async () => {
     if (isSavingBatch) return;
-    const rawLines = csvText
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-
+    let rawLines:string[][];
+    try{rawLines=batchRows(csvText)}catch(e){setStatusMessage((e as Error).message);return}
+    const guard=captureAccountGuard();
     const out: BatchRowItem[] = [];
+    const routes=new Map<BatchRowItem,string[]>();
     const errors: string[] = [];
     if (!rawLines.length) { setStatusMessage("Carga un archivo o escribe solicitudes reales para procesar."); return; }
 
-    rawLines.forEach((line, idx) => {
-      const parts = line.split(/[;,|\t]/).map((s) => s.trim());
-      if (parts.length < 10) { errors.push(`Fila ${idx + 1}: faltan columnas.`); return; }
+    rawLines.forEach((parts, idx) => {
+      if (parts.length !== 10 && parts.length !== 14) { errors.push(`Fila ${idx + 1}: usa 10 columnas o 14 con coordenadas.`); return; }
       // Saltar fila de encabezado si el archivo CSV de Excel incluye títulos
       if (
         idx === 0 &&
@@ -224,6 +224,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
         return;
       }
 
+      if(!parts[0]){errors.push(`Fila ${idx+1}: indica Particular o la ARL.`);return}
       const canal: CanalCliente =
         ((parts[0] || "").trim().toUpperCase() === "PARTICULAR" ? "PARTICULAR" : "ARL_SURA");
       const rawCanal = (parts[0] || "").replace(/_/g, " ").trim();
@@ -231,12 +232,13 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
         ? (/^ARL/i.test(rawCanal) ? rawCanal : (rawCanal && rawCanal.toUpperCase() !== "CONVENIO" ? `ARL ${rawCanal}` : "ARL"))
         : undefined;
       const empresaNombre = parts[1], nit = parts[2], emailEmpresa = parts[3], municipio = parts[4];
-      const linea: "LUDICA" | "NO_LUDICA" = parts[5]?.toUpperCase() === "NO_LUDICA" ? "NO_LUDICA" : "LUDICA";
+      const linea=batchLine(parts[5]);
+      if(!linea){errors.push(`Fila ${idx+1}: elige Lúdica o Técnica.`);return}
       if (!canUseLine(normalizedRole, linea)) {
         errors.push(`Fila ${idx + 1}: tu perfil no tiene acceso para procesar solicitudes de la línea ${linea}.`);
         return;
       }
-      const tematica = parts[6], aforo = Number(parts[7]), espacio = parts[8]?.toUpperCase() as TipoEspacio, horas = Number(parts[9]);
+      const tematica = parts[6], aforo = Number(parts[7]), espacio = parts[8]?.toUpperCase() as TipoEspacio, horas = Number(parts[9].replace(",","."));
       const formatErrors = quoteFieldErrors({ company: empresaNombre, nit, email: emailEmpresa, location: municipio, participants: aforo, hours: horas });
       if (formatErrors.length) { errors.push(`Fila ${idx + 1}: ${formatErrors.join(" ")}`); return; }
       if (!empresaNombre || !nit || !emailEmpresa || !municipio || !tematica || !(aforo > 0) || !(horas > 0) || !["ABIERTO", "CERRADO", "MIXTO", "CANCHA", "AUDITORIO"].includes(espacio)) {
@@ -260,19 +262,16 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
       const matchedSkus = catalogoInsumos.filter((i) =>
         (matchedDinamica.insumos_skus ?? []).includes(i.sku),
       );
+      if((matchedDinamica.insumos_skus??[]).some(sku=>!matchedSkus.some(item=>item.sku===sku))){
+        errors.push(`Fila ${idx+1}: faltan insumos en el catálogo.`);return;
+      }
       const baseKitCost =
         matchedSkus.length > 0
           ? matchedSkus.reduce((acc, i) => acc + i.costo_unitario, 0)
           : 0;
       const insumosDomicilio = multiplicadorInsumos * baseKitCost;
       const operativo = honorarios + insumosDomicilio + transporteFijo;
-      const margenPct = canal === "ARL_SURA" ? 18 : 28;
-      const valorMargen = Math.round(operativo * (margenPct / 100));
-      const baseGravable = operativo + valorMargen;
-      const ivaPct = canal === "ARL_SURA" ? 0 : 19;
-      const valorIva = Math.round(baseGravable * (ivaPct / 100));
-      const totalPropuesta = baseGravable + valorIva;
-
+      const {ivaPorcentaje:ivaPct,totalPropuesta}=priceFromDirectCost(operativo,canal);
       const arlTag = canal === "ARL_SURA"
         ? ((detectedArl || "ARL").replace(/^ARL[\s_]*/i, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase() || "ARL")
         : "PART";
@@ -300,11 +299,25 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
         totalPropuesta,
         firewallVerificado: true,
       });
+      if(parts.slice(10).some(Boolean)){
+        if(parts.slice(10).some(v=>!v)){out.pop();errors.push(`Fila ${idx+1}: completa las cuatro coordenadas.`);return}
+        routes.set(out[out.length-1],parts);
+      }
     });
 
-    setProcessedRows(out);
+    if(errors.length||!out.length){setStatusMessage(errors.join(" ")||"No hay filas de datos.");return}
     setIsSavingBatch(true);
     try {
+      const cache=new Map<string,NonNullable<BatchRowItem["route"]>>();
+      for(const [row,parts] of routes){
+        const key=JSON.stringify([parts[4],...parts.slice(10)]);
+        const route=cache.get(key)??await batchRoute(parts);
+        guard();cache.set(key,route);
+        row.route=route;
+        row.transporteFijo=route.amount;
+        row.totalPropuesta=priceFromDirectCost(row.honorarios+row.insumosDomicilio+route.amount,row.canal).totalPropuesta;
+      }
+      setProcessedRows(out);
       localStorage.setItem("siggy_batch_prepared_rows", JSON.stringify(out));
       await onBatchGenerated(out);
       setStatusMessage(`Solicitudes procesadas: ${out.length}. ${errors.join(" ")}`);
@@ -313,28 +326,30 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
   };
 
   const handleDownloadRowPdf = (row: BatchRowItem, tipo: "1A" | "1B") => {
-    const dinamica = resolveDinamicaForRow(row.linea, row.tematica);
+    const dinamica = bancoRag.find(d=>d.id===row.dinamicaId);
     const zona =
-      zonasTransporte.find((z) => z.codigo_zona === row.codigoZona) ??
-      zonasTransporte[0];
+      zonasTransporte.find((z) => z.codigo_zona === row.codigoZona);
 
-    if (!dinamica || !zona || !facilitadores.length) { setStatusMessage("Faltan registros reales para compilar el documento. Completa el catálogo y los facilitadores."); return; }
+    if (!dinamica || !zona) { setStatusMessage("Faltan registros reales para compilar el documento. Revisa el catálogo y la zona."); return; }
     const factorAforo = Math.max(1, Math.ceil(row.aforo / 35));
     const multiplicadorInsumos = Math.max(1, Math.ceil(row.aforo / 30));
     const tarifaHora =
       row.canal === "ARL_SURA"
         ? dinamica.tarifa_hora_sura
         : dinamica.tarifa_hora_particular;
-    if (typeof tarifaHora !== "number" || !Number.isFinite(tarifaHora) || tarifaHora <= 0 || !dinamica.fases_cronograma?.length) { setStatusMessage("Completa la tarifa y el cronograma reales antes de emitir el documento."); return; }
+    if (typeof tarifaHora !== "number" || !Number.isFinite(tarifaHora) || tarifaHora <= 0 ) { setStatusMessage("Completa la tarifa antes de emitir el documento."); return; }
     const subtotalOperativo =
       row.honorarios + row.insumosDomicilio + row.transporteFijo;
-    const margenPorcentaje = row.canal === "ARL_SURA" ? 18 : 28;
-    const valorMargen = Math.round(
-      subtotalOperativo * (margenPorcentaje / 100),
-    );
-    const baseGravable = subtotalOperativo + valorMargen;
-    const valorIva = Math.round(baseGravable * (row.ivaPct / 100));
-
+    const {margenPorcentaje,valorMargen,baseGravable,valorIva,totalPropuesta}=priceFromDirectCost(subtotalOperativo,row.canal);
+    if(totalPropuesta!==row.totalPropuesta||Math.round(row.horas*tarifaHora*factorAforo)!==row.honorarios){
+      setStatusMessage("La tarifa o el cálculo cambió. Revisa el borrador guardado antes de emitir.");return;
+    }
+    const minutes=Math.round(row.horas*60);
+    let phases;
+    try{
+      phases=dinamica.fases_cronograma?.length?normalizeProposalTimeline(dinamica.fases_cronograma,minutes):
+        [{minuto_inicio:0,minuto_fin:minutes,fase:row.tematica,objetivo_momento:dinamica.objetivo_pedagogico||"",descripcion_vivencial:dinamica.descripcion_metodologica||""}];
+    }catch(e){setStatusMessage((e as Error).message);return}
     const matchedInsumos = catalogoInsumos.filter((i) =>
       (dinamica.insumos_skus ?? []).includes(i.sku),
     );
@@ -356,7 +371,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
       duracionHoras: row.horas,
       espacio: row.espacio,
       dinamica,
-      cronogramaEscalado: dinamica.fases_cronograma,
+      cronogramaEscalado: phases,
       notasMetodologicas:
         `Intervención generada en procesamiento masivo por lotes bajo estándares del Firewall Comercial ${row.nombreArl || "ARL"}.`,
       insumosIncluidos: skusToRender.map((i) => ({
@@ -367,10 +382,9 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
         subtotal: i.costo_unitario * multiplicadorInsumos,
       })),
       zonaTransporte: zona,
-      facilitador:
-        row.linea === "NO_LUDICA"
-          ? facilitadores[1] ?? facilitadores[0]
-          : facilitadores[0],
+      facilitador:EMPTY_FACILITADOR,
+      quoteFromBudget:true,
+      equipoPrevisto:[`${factorAforo} por asignar · ${row.horas} h por persona`],
       liquidacion: {
         tarifaHora,
         factorAforo,
@@ -383,7 +397,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
         baseGravable,
         ivaPorcentaje: row.ivaPct,
         valorIva,
-        totalPropuesta: baseGravable + valorIva,
+        totalPropuesta,
       },
     };
 
@@ -432,6 +446,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
               SST;Aforo;Espacio;Horas
             </code>
           </p>
+          <p>Usa Lúdica o Técnica. Para estimar ida y regreso en Cartagena, agrega cuatro columnas al final con latitud y longitud de salida y luego de llegada. Sin puntos se usa la tarifa de zona.</p>
           <textarea
             rows={6}
             className="input-clean mono-code"
@@ -513,7 +528,7 @@ export const ModuloBatchSura: React.FC<ModuloBatchSuraProps> = ({
                       </td>
                       <td className="mono-code">
                         {canSeeFinancials
-                          ? formatCOPCurrency(r.transporteFijo)
+                          ? <>{formatCOPCurrency(r.transporteFijo)}<small>{r.route?.source||" · Tarifa de zona"}</small></>
                           : "RLS OCULTO"}
                       </td>
                       <td className="mono-code">{r.ivaPct}%</td>

@@ -17,6 +17,12 @@ const TechnicalClientReviewPage=React.lazy(()=>import("./components/technical/Te
 
 const QuoteAcceptancePage = React.lazy(() => import("./components/QuoteAcceptancePage").then(module => ({ default: module.QuoteAcceptancePage })));
 const SatisfactionPage = React.lazy(() => import("./components/SatisfactionPage").then(module => ({ default: module.SatisfactionPage })));
+// Remove the cache-busting parameter without discarding a public link or its fragment.
+const entryUrl = new URL(location.href);
+if (entryUrl.searchParams.has("_siggy_reload")) {
+  entryUrl.searchParams.delete("_siggy_reload");
+  history.replaceState(history.state, "", entryUrl.href);
+}
 const hash = location.hash;
 const Route = hash.startsWith("#encuesta-satisfaccion=") ? SatisfactionPage :
   hash.startsWith("#aceptar-cotizacion=") ? QuoteAcceptancePage :

@@ -47,7 +47,7 @@ interface PortalFacilitadorExternoProps {
     actaUrl: string,
     fotoUrl: string,
     observaciones: string,
-  ) => void | Promise<void>;
+  ) => boolean | Promise<boolean>;
 }
 
 export const PortalFacilitadorExterno: React.FC<
@@ -234,10 +234,11 @@ export const PortalFacilitadorExterno: React.FC<
         serviciosVisibles.some(row => row.codigo_consecutivo === consecutivoCampo) ||
         actividadesAsignadas.some(row => row.consecutivo_siggy === consecutivoCampo);
       if (!consecutivoCampo || !hasAssignedConsecutivo || !actaFile || !fotoEventoFile) throw new Error("Selecciona una actividad asignada y adjunta el acta y la fotografía reales.");
-      const acta = await SupabaseEnterpriseRepository.uploadFileToSupabaseBucket("auditoria-operaciones", `actas/${consecutivoCampo}_${actaFile.name}`, actaFile);
-      const foto = await SupabaseEnterpriseRepository.uploadFileToSupabaseBucket("dinamicas-galeria", `ejecucion/${consecutivoCampo}_${fotoEventoFile.name}`, fotoEventoFile);
+      const delivery=crypto.randomUUID();
+      const acta = await SupabaseEnterpriseRepository.uploadFileToSupabaseBucket("auditoria-operaciones", `actas/${delivery}_${actaFile.name}`, actaFile);
+      const foto = await SupabaseEnterpriseRepository.uploadFileToSupabaseBucket("dinamicas-galeria", `ejecucion/${delivery}_${fotoEventoFile.name}`, fotoEventoFile);
       const actaUrl = acta.url, fotoUrl = foto.url;
-      await onFieldEvidenceSubmitted(
+      const registered=await onFieldEvidenceSubmitted(
         consecutivoCampo,
         facilitadorActual.nombre_completo,
         actaUrl,
@@ -245,7 +246,7 @@ export const PortalFacilitadorExterno: React.FC<
         observacionesCampo,
       );
       setOcrStatusText(
-        isLocalFileUrl(actaUrl) || isLocalFileUrl(fotoUrl) ? "Evidencias guardadas en este equipo; pendientes de sincronizar." : "Archivos subidos y evidencias registradas para revisión de Operaciones. La radicación ante la ARL es un paso posterior.",
+        !registered || isLocalFileUrl(actaUrl) || isLocalFileUrl(fotoUrl) ? "Evidencias guardadas en este equipo; pendientes de sincronizar." : "Archivos subidos y evidencias registradas para revisión de Operaciones. La radicación ante la ARL es un paso posterior.",
       );
     } catch (error) { setOcrStatusText(error instanceof Error ? error.message : "No se pudo registrar la evidencia."); } finally {
       setIsSubmittingEvidence(false);

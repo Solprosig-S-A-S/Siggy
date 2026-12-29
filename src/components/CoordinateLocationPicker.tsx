@@ -225,6 +225,10 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false, fo
     </small> : routeMap.summary)}
     <div ref={container} className="coordinate-map" aria-label="Mapa interactivo OpenStreetMap. Haz clic para colocar el marcador." />
     {(mapError || error) && <p className="coordinate-error" role="alert">{error || mapError}</p>}
+    {focusCartagena && value && hasCoordinates(value) &&
+      (value.longitude<cartagenaSearchArea[0] || value.longitude>cartagenaSearchArea[2] ||
+       value.latitude<cartagenaSearchArea[1] || value.latitude>cartagenaSearchArea[3]) &&
+      <p role="alert" className="coordinate-error">Punto fuera de Cartagena y alrededores. Verifica la dirección antes de asignar.</p>}
     <p className="coordinate-help">{endpoint
       ? "Haz clic en el mapa para cambiar " + (endpoint === "origin" ? "la salida (A)." : "la llegada (B).")
       : "Selecciona el acceso exacto de la actividad. El punto de llegada se usa también para la agenda."}

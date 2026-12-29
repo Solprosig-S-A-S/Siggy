@@ -51,8 +51,10 @@ export function mergeOrder(format:Format,local:OrderValues,result:unknown,custom
     values[key]=s;
     filled.push(label);
   }
-  if(values.hours&&values.rate&&values.budget&&format!=="Seguros Bolívar"&&
-     Math.abs(Number(values.hours)*Number(values.rate)-Number(values.budget))>0.5){
+  if(format==="Colmena"&&local.remaining&&Number(local.remaining)===0)delete values.hours;
+  const pricedHours=format==="Colmena"?values.requested||values.hours:values.hours;
+  if(pricedHours&&values.rate&&values.budget&&format!=="Seguros Bolívar"&&
+     Math.abs(Number(pricedHours)*Number(values.rate)-Number(values.budget))>0.5){
     check.push("horas × tarifa y valor total, incluidos adicionales");
     if(!local.budget)delete values.budget;
   }
@@ -88,7 +90,10 @@ export async function assistOrder(format:Format,raw:string,file?:File,allowAI=tr
     if(!local[key]||local[key]==="Pendiente")local[key]=value;
   }
   if(Object.keys(extra).length)issue="";
-  if(format==="Colmena")localSites(local);
+  if(format==="Colmena"){
+    if(local.remaining&&Number(local.remaining)===0)delete local.hours;
+    localSites(local);
+  }
   const need=Object.keys(custom).some(k=>!local[k])||scan||pages>1||!local.company||!local.service||!local.starts||!local.budget||(format!=="Otra ARL"&&!local.rate)||
     !local.reference||(!local.hours&&format!=="Seguros Bolívar")||
     (format==="Seguros Bolívar"&&(!local.quantity||!local.pact||!local.schedule||!local.program))||

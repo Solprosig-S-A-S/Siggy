@@ -36,10 +36,11 @@ export class AppErrorBoundary extends React.Component<
   }
 
   static getDerivedStateFromError(error: unknown): Partial<AppErrorBoundaryState> {
+    const moduleFailed = error instanceof Error && /dynamically imported module|module script|loading chunk|preload css/i.test(error.message);
     return {
       hasError: true,
-      errorTitle: "Se produjo una interrupción inesperada en la pantalla",
-      errorDetail: errorMessage(error, "Error de ejecución en el navegador."),
+      errorTitle: moduleFailed ? "No se pudo cargar esta parte de SIGGY" : "Se produjo una interrupción inesperada en la pantalla",
+      errorDetail: moduleFailed ? "Comprueba la conexión y pulsa Recargar aplicación para obtener la versión actual." : errorMessage(error, "Error de ejecución en el navegador."),
       errorCode: error instanceof Error && error.name ? error.name : "RUNTIME_BOUNDARY_ERROR",
       currentPath: typeof window !== "undefined" ? window.location.pathname : "/",
       copied: false,
@@ -66,7 +67,13 @@ export class AppErrorBoundary extends React.Component<
 
   handleReload = (): void => {
     if (typeof window !== "undefined") {
-      window.location.assign("/");
+      const url = new URL(window.location.href);
+      if (isUnknownRoute(url.pathname)) {
+        window.location.assign("/");
+        return;
+      }
+      url.searchParams.set("_siggy_reload", String(Date.now()));
+      window.location.replace(url.href);
     }
   };
 

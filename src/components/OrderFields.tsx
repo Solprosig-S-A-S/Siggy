@@ -4,7 +4,7 @@ import {ArlFormatMenu} from "./ArlFormatMenu";
 import {customFields,snapshot,fallbackFormats,type ArlFormat} from "../services/arlFormats";
 import {getAccountStorageScope} from "../lib/accountStorage";
 import React,{useEffect,useState} from "react";
-import {extras,formats,type Format,type OrderValues} from "../services/arlImport";
+import {colmenaQuantityIssue,extras,formats,type Format,type OrderValues} from "../services/arlImport";
 import {assistOrder,siteRows} from "../services/arlAssistance";
 import type {ArlReceipt} from "./ArlInbox";
 
@@ -82,7 +82,8 @@ export function OrderFields({row,line,direct,requestId,original,orders}:{orders:
     } catch(e){setFailedRead(true);setMessage((e instanceof Error?e.message:"Revisa el formato de la orden.")+(Object.values(values).some(Boolean)?" Se conservan los datos anteriores.":""));}
     finally{setReading(false);}
   }
-  const quantity=values.quantity||values.hours;
+  const quantityIssue=format==="Colmena"?colmenaQuantityIssue(values):"";
+  const quantity=values.quantity||(format==="Colmena"&&values.requested)||values.hours;
   return <>
     {!row && draftStatus && <div className="arl-wide arl-draft"><span>{draftStatus}</span>
       <button type="button" disabled={reading} onClick={()=>{
@@ -137,7 +138,9 @@ export function OrderFields({row,line,direct,requestId,original,orders}:{orders:
         ?"Tras la supervisión aparecerá en la agenda para asignar equipo."
         :"Indica el día exacto de la visita. La vigencia por sí sola no reserva horario."}</small>}
       <strong className="arl-wide arl-heading">Horas y valores</strong>
-      {input("hours","Horas autorizadas",!values.quantity,"number")}
+      {format==="Colmena"&&values.remaining&&<small>Solicitado {values.requested||"—"} · Ejecutado {values.done||"—"} · Pendiente {values.remaining}. Verifica las horas antes de enviar.</small>}
+      {input("hours",format==="Colmena"?"Horas pendientes a programar":"Horas autorizadas",!values.quantity,"number")}
+      {quantityIssue&&<strong className="arl-wide" role="alert">{quantityIssue}</strong>}
       {input("budget","Valor total de la orden (COP)",true,"number")}
       {input("transport","Transporte (COP)",false,"number")}
       {!manual && template && <strong className="arl-wide arl-heading">Datos de {template.name}</strong>}

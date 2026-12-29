@@ -155,11 +155,8 @@ async function synchronizeAccountChanges(): Promise<string> {
         assertAccount();
         if (isLocalFileUrl(payload.actaUrl) || isLocalFileUrl(payload.fotoUrl))
           throw new Error("Las evidencias todavía están pendientes de subida.");
-        if (
-          !(await repository.registrarEvidenciaCampoFacilitador(payload))
-            .syncedInCloud
-        )
-          throw new Error("Supabase no confirmó el registro de evidencias.");
+        const delivered=await repository.registrarEvidenciaCampoFacilitador(payload,action.key);
+        if(!delivered.syncedInCloud)throw new Error(delivered.reason||"Supabase no confirmó el registro de evidencias.");
       } else {
         const { event, requestQuote, requestCard } = action.payload;
         if (requestQuote) {

@@ -6,6 +6,7 @@
 // arman un carrito/pedido para dotar la actividad de campo y llevar el inventario exacto.
 // ========================================================================================
 
+import { readPages } from "./readPages";
 import { appStorage as localStorage, captureAccountGuard, getAccountScope } from "../lib/accountStorage";
 import { isDemoRecord } from "../lib/demoDataCleanup";
 import { getSupabaseClient, isLiveSupabaseConfigured } from "../lib/supabase";
@@ -134,11 +135,11 @@ export const PedidosBodegaService = {
       try {
         const client = getSupabaseClient();
         if (client) {
-          const { data, error } = await client
+          const { data, error } = await readPages<any>(()=>client
             .from("insumos_catalogo")
             .select("*")
             .order("categoria", { ascending: true })
-            .order("sku", { ascending: true });
+            .order("sku", { ascending: true }).order("id"));
           assertAccount();
 
           if (!error && data) {
@@ -210,7 +211,7 @@ export const PedidosBodegaService = {
       try {
         const client = getSupabaseClient();
         if (client) {
-          let query = client
+          const {data,error}=await readPages<any>(()=>{let query = client
             .from("pedidos_bodega_actividad")
             .select("*")
             .order("creado_en", { ascending: false });
@@ -219,7 +220,7 @@ export const PedidosBodegaService = {
             query = query.eq("event_id", eventId);
           }
 
-          const { data, error } = await query;
+          return query.order("id")});
           assertAccount();
           if (!error && data) {
             const remoteRows = data as PedidoBodegaRecord[];

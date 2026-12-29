@@ -6,6 +6,10 @@ El flujo es: **solicitud pública → revisión administrativa → invitación p
 
 No hay contraseñas compartidas de la aplicación, selección manual de roles, administrador de demostración ni permisos deducidos del correo. La contraseña de la revisión por ngrok es una protección adicional del enlace, independiente de estas cuentas.
 
+## Accesos simultáneos
+
+Dirección abre **Usuarios → Editar accesos** para combinar Operaciones con Lúdica, Técnica o ambas. Operaciones coordina ambas líneas. Cada acceso de línea añade las herramientas de su catálogo. La cuenta utiliza sus permisos simultáneamente y los consulta en **Mi cuenta → Accesos**. Los permisos de Dirección y Facilitador permanecen separados. Una suspensión conserva los permisos adicionales sin permitir su uso hasta la reactivación. Sustituir el perfil principal retira los permisos adicionales anteriores.
+
 ## Perfiles
 
 En [Mi centro de trabajo](mi-centro.md), cada consulta conserva los permisos de su origen. El seguimiento comercial se consulta por línea y las solicitudes recibidas por enlace solo están disponibles para Dirección y Operaciones. Las nuevas tablas tienen RLS y carecen de acceso directo para los perfiles de la web. El envío público emplea el enlace de aceptación vigente y la identidad del destinatario determinada por el servidor. Los avisos de los facilitadores se limitan a su propia ficha, actividades y cuentas.

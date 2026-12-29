@@ -443,6 +443,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
   const effectiveCantidadTech = cantidadEquiposTech !== undefined ? cantidadEquiposTech : internalCantTech;
   const handleSetCantidadTech = setCantidadEquiposTech || setInternalCantTech;
 
+  const [stockError,setStockError]=useState(false);
   const [techDisponibilidad, setTechDisponibilidad] = useState<{
     disponibles: number;
     total: number;
@@ -456,10 +457,11 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
       try {
         const res = await InventarioTechService.checkDisponibilidad(effectiveTipoTech);
         if (active) {
+          setStockError(false);
           setTechDisponibilidad({ disponibles: res.disponibles, total: res.total });
         }
       } catch {
-        // Fallback seguro
+        if(active){setStockError(true);setTechDisponibilidad({disponibles:0,total:0})}
       } finally {
         if (active) setIsCheckingTech(false);
       }
@@ -494,11 +496,13 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
         ? "Propuesta aprobada"
         : currentSavedQuote?.estado === "DESPACHADO"
           ? "Despachada / Esperando firma"
-          : agentTraceLogs.length > 0
+          : generationFeedback?.state === "success" || agentTraceLogs.length > 0
             ? "Borrador generado"
             : currentSavedQuote
               ? "Propuesta guardada"
-              : "Sin generar";
+              : proposalDraft.methodology.trim() || proposalDraft.objective.trim()
+                ? "Borrador en edición"
+                : "Sin generar";
 
   const handleViewDocument = () => {
     setMobileCol(3);
@@ -2039,7 +2043,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
                     title="Alternar inclusión de equipos tecnológicos"
                   >
                     {effectiveRequiereTech ? (
-                      techDisponibilidad.disponibles >= effectiveCantidadTech ? (
+                      stockError?<span>Inventario sin confirmar</span>:techDisponibilidad.disponibles >= effectiveCantidadTech ? (
                         <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                           <svg width={11} height={11} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}><polyline points="20 6 9 17 4 12"/></svg>
                           <span>{techDisponibilidad.disponibles}/{techDisponibilidad.total} EN BODEGA</span>
@@ -2112,7 +2116,7 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
 
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "var(--bg-surface-subtle)", padding: "6px 10px", borderRadius: 6, fontSize: 11 }}>
                       <span style={{ color: "var(--ink-secondary)" }}>
-                        Disponibilidad en Bodega El Nuevo Bosque: <strong>{isCheckingTech ? "Consultando..." : `${techDisponibilidad.disponibles} de ${techDisponibilidad.total}`}</strong>
+                        Disponibilidad en Bodega El Nuevo Bosque: <strong>{isCheckingTech ? "Consultando..." : stockError?"Sin confirmar":`${techDisponibilidad.disponibles} de ${techDisponibilidad.total}`}</strong>
                       </span>
                       {onNavigateToInventarioTech && (
                         <button

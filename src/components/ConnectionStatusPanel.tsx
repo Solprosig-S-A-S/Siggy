@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { captureAccountGuard } from "../lib/accountStorage";
 import { getRuntimeConfig, getSupabaseClient } from "../lib/supabase";
 import { listPendingFiles, readLocalRecords } from "../services/localPersistence";
 import { synchronizePendingChanges } from "../services/pendingChangesService";
@@ -37,8 +38,39 @@ async function checkAiAndMail(accessToken: string): Promise<ServiceCheck[]> {
   }
 }
 
+interface Usage {database:number;history:number;files:number;bytes:number;proofs:number;unknown:number}
+function formatBytes(n:number){
+  const unit=n>=1e9?3:n>=1e6?2:n>=1000?1:0;
+  return (n/1000**unit).toLocaleString("es-CO",{maximumFractionDigits:2})+" "+["B","KB","MB","GB"][unit];
+}
+function StorageBudget({usage}:{usage:Usage}){
+  const [limits,setLimits]=useState(["500","1000"]);
+  const boxes=[
+    {name:"Base de datos",value:usage.database,detail:"Historial técnico incluido · "+formatBytes(usage.history)},
+    {name:"Archivos",value:usage.bytes,detail:usage.files+" archivos · "+usage.proofs+" de asignaciones"+(usage.unknown?" · "+usage.unknown+" sin tamaño informado":"")}
+  ];
+  return <section aria-label="Almacenamiento del proyecto" style={{marginBlock:16}}>
+    <h3>Almacenamiento de SIGGY</h3>
+    <p>Consumo actual del proyecto. Los umbrales son referencias editables para esta consulta. No indican el plan contratado ni el consumo de otros proyectos.</p>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(240px,100%),1fr))",gap:12}}>
+      {boxes.map(({name,value,detail},i)=>{
+        const pct=Number(limits[i])>0?value/(Number(limits[i])*10000):null;
+        const tone=pct==null?"":pct>=95?"Crítico":pct>=85?"Alto":pct>=70?"Revisar":"";
+        return <div key={name} style={{padding:14,border:"1px solid #819bad55",borderRadius:12,display:"grid",gap:7}}>
+          <strong>{name} · {formatBytes(value)}</strong>
+          <small>{detail}</small>
+          <label>Umbral en MB <input style={{width:110}} type="number" min="1" value={limits[i]} onChange={e=>setLimits(limits.map((v,j)=>i===j?e.target.value:v))}/></label>
+          {pct!=null&&<><progress aria-label={name} style={{width:"100%",accentColor:tone?"#b85b0b":"#087972"}} value={pct} max={100}/>
+          <span role="status">{tone&&tone+" · "}{pct.toLocaleString("es-CO",{maximumFractionDigits:2})}% del umbral</span></>}
+        </div>
+      })}
+    </div>
+  </section>
+}
+
 export function ConnectionStatusPanel({ offline, onClose }: { offline: boolean; onClose: () => void }) {
   const [status, setStatus] = useState<{ message: string; failed?: boolean } | null>(null);
+  const [usage,setUsage]=useState<Usage>();
   const [checks, setChecks] = useState<ServiceCheck[]>([]);
   const [pending, setPending] = useState<{ files: number; records: number; quotes: number } | null>(null);
   const [pendingError, setPendingError] = useState(false);
@@ -82,6 +114,8 @@ export function ConnectionStatusPanel({ offline, onClose }: { offline: boolean; 
         return;
       }
       setChecks([]);
+      setUsage(undefined);
+      const guard=captureAccountGuard();
       const client = getSupabaseClient();
       if (!client) throw new Error("Supabase requiere configuración para comprobar los servicios.");
       const { data } = await client.auth.getSession();
@@ -116,6 +150,13 @@ export function ConnectionStatusPanel({ offline, onClose }: { offline: boolean; 
             message: `${archived} copias confirmadas · ${queued} pendientes · ${processing} en proceso · ${errors} con error. Solo incluye objetos registrados de Storage; requiere configuración y revisión de activación.` });
         }
       } catch { /* The optional status does not grant access or assert activation. */ }
+      try {
+        const {data,error}=await client.rpc("siggy_storage_summary").abortSignal(AbortSignal.timeout(10000));
+        guard();
+        if(!error&&data)setUsage(data);
+        else if(error&&error.code!=="42501")results.push({name:"Almacenamiento",ok:false,message:"No se pudo medir el consumo."});
+      } catch { results.push({name:"Almacenamiento",ok:false,message:"No se pudo consultar el consumo."}); }
+      guard();
       setChecks(results);
       setStatus({ message: results.every(row => row.ok) ? "Servicios disponibles." : "Revisa los servicios marcados como no disponibles." });
     } catch (error) {
@@ -144,6 +185,7 @@ export function ConnectionStatusPanel({ offline, onClose }: { offline: boolean; 
         </div>
       </header>
       <p role="status" data-status={status?.failed ? "error" : undefined}>{busy === "check" ? "Comprobando servicios…" : busy === "sync" ? "Sincronizando cambios…" : offline ? "La sincronización estará disponible cuando vuelva la conexión." : status?.message}</p>
+      {usage&&<StorageBudget usage={usage}/>}
       {checks.length > 0 && <ul>{checks.map(row => <li key={row.name} data-ok={row.ok}><strong>{row.name}</strong><span>{row.message}</span></li>)}</ul>}
     </section>
   );

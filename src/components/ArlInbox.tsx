@@ -3,6 +3,7 @@ import {OperationsPanel,type PanelActions} from "./OperationsPanel";
 import {OrderCard} from "./OrderCard";
 import {ArlRegister} from "./ArlRegister";
 import {OrderFields,readOrderDraft,clearOrderDraft} from "./OrderFields";
+import {colmenaQuantityIssue} from "../services/arlImport";
 import {orderLabels} from "../services/arlFormats";
 import React, { useEffect, useRef, useState } from "react";
 import { captureAccountGuard } from "../lib/accountStorage";
@@ -56,7 +57,7 @@ export function ArlSummary({ row }: { row: ArlReceipt }) {
       row.budget !== null && "Total " + money(row.budget),
       row.transport !== null && "Transporte " + money(row.transport)].filter(Boolean).join(" · ")}</span>
     {row.destination==="ludic"&&row.minutes!=null&&<strong>
-      {+((row.scheduled_minutes||0)/60).toFixed(2)} h agendadas · {+((row.minutes-(row.scheduled_minutes||0))/60).toFixed(2)} h por agendar
+      {+((row.scheduled_minutes||0)/60).toFixed(2)} h de agenda · {+((row.minutes-(row.scheduled_minutes||0))/60).toFixed(2)} h de agenda disponibles. Las horas-persona se suman por separado.
     </strong>}
     <dl className="arl-facts">
       {Object.entries({"Empresa cliente":row.details?.client||row.issuer,"Informe requerido":row.details?.report||"Pendiente",
@@ -170,6 +171,10 @@ export function ArlInbox({ line, onWork, disabled, revision, dashboard,central,o
         throw new Error("El día de visita debe estar dentro de la vigencia.");
       const labels=text("origin")==="direct"?{}:orderLabels(text("issuer"),text("formatSnapshot"));
 
+      if("remaining" in labels){
+        const issue=colmenaQuantityIssue({hours:text("hours"),requested:text("requested"),done:text("done"),remaining:text("remaining")});
+        if(issue)throw Error(issue);
+      }
       if(fields.some(([k,,limit])=>text(k).length>limit)||text("instructions").length>1000)
         throw Error("Resume los campos marcados antes de enviar.");
       if(minutes!==null && (minutes<1||minutes>600000))throw Error("Indica entre un minuto y 10.000 horas.");
@@ -187,7 +192,7 @@ export function ArlInbox({ line, onWork, disabled, revision, dashboard,central,o
         .eq("id",review.id).eq("needs_review",true).select("*").single()
         : await db.from("arl_intake").insert({...payload,id:request.current}).select("*").single();
       guard();
-      if(error) throw new Error(error.code==="23505" ? "La orden ya está registrada. En Bolívar revisa el pacto de la empresa y la secuencia de la orden." : error.message);
+      if(error) throw new Error(error.code==="23505" ? ("pact" in labels?"La orden ya está registrada. Revisa el pacto y la secuencia.":"La orden ya está registrada. Revisa el número de orden.") : error.message);
       if(!saved || saved.id!==(review?.id||request.current))throw Error("No se pudo confirmar la orden. Actualiza la bandeja.");
       let warning="";
       if(!review&&original.current){
@@ -222,7 +227,7 @@ export function ArlInbox({ line, onWork, disabled, revision, dashboard,central,o
       <button type="button" onClick={refresh}>Actualizar</button>
     </div>}
     {management&&creating&&<button type="button" disabled={busy} onClick={()=>{setReview(undefined);setCreating(false);setMessage("");}}>Volver al registro</button>}
-    {creating && <form onSubmit={receive}>
+    {creating && <form onSubmit={receive} onChange={()=>{if(!busy && message)setMessage("")}}>
       <fieldset disabled={busy}>
         <legend>{review?"Supervisión de orden":"Recepción de orden"}</legend>
         <OrderFields orders={rows} original={original} requestId={request.current} line={line} direct={manual} key={review?.id||"new"} row={review}/>

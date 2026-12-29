@@ -1,3 +1,4 @@
+import {StaffProfiles} from "./StaffProfiles";
 import { SavedInput } from "./SavedOptions";
 import { errorMessage } from "../lib/errors";
 import React, { useEffect, useMemo, useState } from "react";
@@ -432,7 +433,7 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
 
   const load = async () => {
     const data = await invoke({ action: "list" });
-    setUsers(data.users || []);
+    setUsers((data.users || []).map((user:{role:AppRole})=>({...user,savedRole:user.role})));
     setFacilitators(data.facilitators || []);
     setRequests(data.requests || []);
   };
@@ -759,6 +760,8 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
                               ))}
                             </select>
 
+                            {user.savedRole!==user.role && <small>Al sustituir el perfil se retiran los permisos adicionales. Guarda el cambio antes de suspender o reactivar.</small>}
+                            {!isSelf && user.active && user.savedRole===user.role && <StaffProfiles refresh={load} key={user.user_id} target={user.user_id} role={user.role} disabled={busy}/>}
                             {(user.role === "facilitador_externo" || user.facilitator_id) && (
                               <select
                                 className="input-clean user-facilitator-select"
@@ -795,7 +798,8 @@ export function UserAccessPanel({ identity }: { identity: AuthenticatedIdentity 
                             <input
                               type="checkbox"
                               checked={user.active}
-                              disabled={busy || isSelf}
+                              title={user.savedRole!==user.role?"Guarda el cambio de perfil antes de modificar el estado.":undefined}
+                              disabled={busy || isSelf || user.savedRole!==user.role}
                               onChange={event => {
                                 const nextActive = event.target.checked;
                                 if (nextActive && user.role === "facilitador_externo" && !user.facilitator_id) {

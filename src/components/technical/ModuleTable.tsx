@@ -254,7 +254,11 @@ export function ModuleTable({ model, change, locked, modules, project, prefs,fin
                       <input type={f.kind === "date" ? "date" : "text"} aria-label={label} aria-invalid={invalid || undefined} disabled={locked}
                         inputMode={["number","money"].includes(f.kind) ? "decimal" : undefined}
                         placeholder={f.kind === "money" ? "COP" : undefined}
-                        value={raw} maxLength={moduleLimits.cell} onChange={e => fill(i,j,e.target.value)} />}
+                        value={raw} maxLength={moduleLimits.cell} onChange={e => fill(i,j,e.target.value)}
+                        onBlur={e=>{if(f.kind==="money"){
+                          const normalized=pastedAmount(e.currentTarget.value,true);
+                          if(normalized!==e.currentTarget.value)fill(i,j,normalized);
+                        }}} />}
                   {range.fillHandle(i,j)}</div>
                 </td>;
               })}

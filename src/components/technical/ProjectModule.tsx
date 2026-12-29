@@ -101,13 +101,19 @@ export function ProjectModule({ project, prefix, locked, finance, source, save, 
     input.focus({preventScroll:true});
     if (start!==null && end!==null) input.setSelectionRange(start,end);
   },[locked,sectionId]);
+  React.useEffect(()=>{
+    if (!dirty || technicalSimulation) return;
+    const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};
+    window.addEventListener("beforeunload",warn);
+    return ()=>window.removeEventListener("beforeunload",warn);
+  },[dirty]);
   // Never publish an abandoned/recovered draft on mount or a design/access change.
   React.useEffect(()=>{
     if (!source || !dirty || !automatic || !autoEnabled || stale || locked || editing || offline || error || historyError) return;
     let timer = window.setTimeout(function attempt() {
       if (!active.current || saving.current) return;
       if (pendingAutoSave.has(drafts) || document.querySelector("dialog[open], .pm-picking") || document.hidden) {
-        timer = window.setTimeout(attempt,1200);
+        timer = window.setTimeout(attempt,500);
         return;
       }
       pendingAutoSave.add(drafts);
@@ -115,7 +121,7 @@ export function ProjectModule({ project, prefix, locked, finance, source, save, 
       if (input instanceof HTMLInputElement && input.closest(".pm-grid") && document.getElementById(sectionId)?.contains(input))
         resumeInput.current={input,start:input.selectionStart,end:input.selectionEnd};
       void commit("save").finally(()=>pendingAutoSave.delete(drafts));
-    },4000);
+    },900);
     return () => window.clearTimeout(timer);
   },[model,modules,dirty,automatic,autoEnabled,stale,locked,editing,offline,error,historyError]);
   function step(forward:boolean) {
@@ -242,7 +248,7 @@ export function ProjectModule({ project, prefix, locked, finance, source, save, 
   const status = <>
     {prefs.warning && <p role="alert">{prefs.warning}</p>}
     <small role="status" className={dirty ? "pm-dirty" : ""}>{dirty ? "Borrador en esta pestaña · "+
-      (saving.current ? "guardando…" : offline ? "sin conexión" : automatic && autoEnabled && !error && !historyError && !stale && !editing ? "guardado automático pendiente" : "falta guardar") :
+      (saving.current ? "guardando…" : offline ? "sin conexión" : automatic && autoEnabled && !error && !historyError && !stale && !editing ? "guardado automático pendiente" : "pulsa Guardar para sincronizar") :
       source ? (technicalSimulation ? "Guardado en el simulador" : "Versión guardada del proyecto") : "Sin crear"}</small>
     {warning && <p role="alert">{warning}</p>}
     {historyError && <p role="alert">{historyError} Los cambios ya guardados se conservan.</p>}

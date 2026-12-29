@@ -1,3 +1,7 @@
+# Cantidades de Lúdica y presupuesto
+
+Guardar cantidades conserva el presupuesto, los importes y la asignación registrados. El presupuesto queda pendiente de revisión. La cuenta con Operaciones y Lúdica puede editar cantidades y revisar los costos en la misma sesión. Si la versión cambia, vuelve a abrir el borrador antes de guardar.
+
 # Conexiones, borradores y emisión
 
 La portada mantiene su diseño. El acceso ahora requiere una cuenta real habilitada por administración; consulta [Usuarios y permisos](access-control.md) para activar el login y las solicitudes.

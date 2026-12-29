@@ -17,6 +17,7 @@ import { CoordinateLocationPicker } from "../CoordinateLocationPicker";
 import { formatCOPCurrency } from "../../lib/supabase";
 import { technicalSimulation } from "../../lib/technicalSimulationMode";
 import { storeAndUploadFile } from "../../services/fileUploadService";
+import { directFixedProject } from "../../../supabase/functions/_shared/technicalWorkflow";
 import { technicalActivityDateRange, technicalMovementOrderId } from "../../services/technicalWorkflowService";
 import type {
   TechnicalActor,
@@ -104,7 +105,7 @@ export function TechnicalRecordForm({
           data.finance,
         ].some((rows) => rows.some((row) => row.id === initial.id)),
     );
-  const draftKey = `technical-form:${actor.id}:${actor.role}:${data?.core.id || "standalone"}:${kind}:${draftScope || (existing ? String(initial.id) : String((kind==="activity" ? initial.orderId : kind==="assignment" ? initial.activityId : null) || initial.quoteId || "new"))}`;
+  const draftKey = `technical-form:${actor.id}:${actor.role}:${data?.core.id || "standalone"}:${kind}:${draftScope || (existing ? String(initial.id) : String((kind==="activity" ? initial.orderId : kind==="assignment" ? initial.facilitatorId ? [initial.activityId,initial.facilitatorId].join(":") : initial.activityId : null) || initial.quoteId || "new"))}`;
   const sourceFingerprint = JSON.stringify(existing ? initial : { ...initial, id: undefined });
   const draft = useTechnicalFormDraft(
     draftKey,
@@ -219,7 +220,7 @@ export function TechnicalRecordForm({
     event.preventDefault();
     if (!draft.ready || draft.candidate || busy || uploading || companyPending) return;
     if (showCompanies && !item.company) { setError("Selecciona la empresa usuaria."); return; }
-    if (!technicalSimulation && kind==="activity" && !item.orderId && !data?.core.quoteId) { setError("Elige la orden de esta actividad."); return; }
+    if (!technicalSimulation && kind==="activity" && !item.orderId && !data?.core.quoteId && !(data && (directFixedProject(data) || (existing && data.core.kind==="project" && data.core.origin==="provisional" && !initial.orderId)))) { setError("Elige la orden de esta actividad."); return; }
     draft.beginSubmit();
     setBusy(true);
     setError("");
@@ -410,7 +411,7 @@ export function TechnicalRecordForm({
             }}
           >
             <option value="">
-              {kind==="activity" && field.key==="orderId" && !technicalSimulation ? (data?.core.quoteId ? "Orden de cotización · "+data.core.quoteReference : "Seleccionar orden") : field.nullable ? "Sin relacionar" : "Seleccionar"}
+              {kind==="activity" && field.key==="orderId" && !technicalSimulation ? (data?.core.quoteId ? "Orden de cotización · "+data.core.quoteReference : data && (directFixedProject(data) || (existing && !initial.orderId && data.core.kind==="project")) ? "Proyecto fijo · sin orden" : "Seleccionar orden") : field.nullable ? "Sin relacionar" : "Seleccionar"}
             </option>
             {field.options
               ?.filter(
@@ -566,7 +567,7 @@ export function TechnicalRecordForm({
             ×
           </button>
         </header>
-        <form onSubmit={submit} onInvalidCapture={(event) => {
+        <form onSubmit={submit} onChange={()=>{if(error)setError("")}} onInvalidCapture={(event) => {
           let details = (event.target as HTMLElement).closest("details");
           while (details) {
             details.open = true;
@@ -815,7 +816,7 @@ export function TechnicalRecordForm({
                   La ubicación y el horario programados se comparten con la
                   agenda. El mapa conserva coordenadas reales.
                 </p>
-                <CoordinateLocationPicker
+                <CoordinateLocationPicker focusCartagena
                   value={item.location as MapLocation | null}
                   onChange={(point) => set("location", point)}
                 />

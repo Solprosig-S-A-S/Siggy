@@ -5,15 +5,15 @@ import {AssignmentReview,type Allocation} from "./AssignmentReview";
 import {OrderCard} from "./OrderCard";
 import {fold} from "../services/workCenter";
 
-type Entry=Allocation&{line:string;company:string;issuer:string;number:string;orderKey:string;start:string;due:string;choice:string;reason:string;finished:boolean;files:string[];history?:{name:string;action:string;date:string;reason?:string}[]};
-const historyNames:Record<string,string>={assigned:"Asignación o cambio de horario",removed:"Retiro del equipo",accepted:"Aceptó",declined:"Rechazó"};
-function state(r:Entry){
+export type Entry=Allocation&{line:string;company:string;issuer:string;number:string;orderKey:string;start:string;due:string;choice:string;reason:string;finished:boolean;files:string[];history?:{name:string;action:string;date:string;reason?:string}[]};
+export const historyNames:Record<string,string>={assigned:"Asignación o cambio de horario",removed:"Retiro del equipo",accepted:"Aceptó",declined:"Rechazó"};
+export function state(r:Entry){
  if(!r.person)return "Sin asignar";
  if(r.choice==="declined")return "Reasignar";
  if(r.docs.some(d=>d.status==="sent"))return "Revisar documentos";
  if(r.docs.some(d=>d.status==="returned"))return "En corrección";
  if(r.docs.some(d=>d.status==="pending"))return "Faltan archivos";
- if(r.docs.length)return r.docs.every(d=>d.closed)?"Conclusión aprobada":"Aprobar conclusión";
+ if(r.docs.length)return r.docs.every(d=>d.closed)?"Conclusión aprobada":Date.parse(r.endsAt||"")>Date.now()?"En espera de finalización":"Aprobar conclusión";
  return r.finished?"Visita terminada":r.choice==="accepted"?"Aceptada":"Sin respuesta";
 }
 const date=(s:string)=>new Date(s).toLocaleString("es-CO",{timeZone:"America/Bogota",dateStyle:"short",timeStyle:"short"});

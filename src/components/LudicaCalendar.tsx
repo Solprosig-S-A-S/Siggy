@@ -16,6 +16,8 @@ import {
 } from "../../supabase/functions/_shared/location.ts";
 import { getSupabaseClient } from "../lib/supabase";
 import { appStorage, captureAccountGuard } from "../lib/accountStorage";
+import { cartagenaSearchArea } from "../services/placeSearchService";
+import { facilitatorDirectoryColumns } from "../services/supabaseRepository";
 import { CoordinateLocationPicker } from "./CoordinateLocationPicker";
 import {
   canManageCalendarCategory,
@@ -81,6 +83,7 @@ type EventForm = {
   title: string;
   company: string;
   address: string;
+  preserveAddress?: boolean;
   location: MapLocation | null;
   facilitatorId: string;
   team?: string[];
@@ -121,13 +124,14 @@ function shiftMonth(day: string, offset: number) {
   return bogotaDate(date);
 }
 
+const emptyDirectory: FacilitadorConPila[] = [];
 export const LudicaCalendar: React.FC<Props> = ({
   currentRole,
   quotes = [],
   preferredOrder,ordersView=false,scope = "all",
   servicePanel,
   catalogoDinamicas = [],
-  facilitadores = [],
+  facilitadores: initialDirectory = emptyDirectory,
   actorName,
   requestQuote,
   getFieldBudget,
@@ -177,7 +181,8 @@ export const LudicaCalendar: React.FC<Props> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [fieldRequest,showPlan]=useState<{id:string}>();
+  const [fieldRevision,refreshPlans]=useState(0);
+  const [fieldRequest,showPlan]=useState<{id:string;worker?:string}>();
 
 
   const [technicalVisits,setTechnicalVisits]=useState<ArlReceipt[]>([]);
@@ -268,6 +273,46 @@ export const LudicaCalendar: React.FC<Props> = ({
   const canEditCategory = (category: string) =>
     Boolean(role && (line==="all" || isLudicCategory(category)===(line==="ludic")) && canManageCalendarCategory(role, category));
   const canManage = ALL_CALENDAR_CATEGORIES.some(canEditCategory);
+  const canPlan = manager || role==="ludica_vivencial" || role==="tecnica_higiene";
+  const planEvents = scopedEvents.filter(e=>manager || canEditCategory(e.category));
+  const [directory, setDirectory] = useState<FacilitadorConPila[]>();
+  const facilitadores = directory ?? initialDirectory;
+  useEffect(()=>{setDirectory(undefined);},[role,initialDirectory]);
+  const [directoryWarning,setDirectoryWarning] = useState("");
+  const editing = !!form;
+  useEffect(()=>{
+    if(!canManage) setDirectory(undefined);
+    const client = getSupabaseClient();
+    if (!client || !canManage || !editing) return;
+    let active=true, loading=false;
+    const refresh = async()=>{
+      if(loading || document.hidden) return;
+      loading=true;
+      try {
+        const period=bogotaDate().slice(0,7);
+        const [people,checks]=await Promise.all([
+          client.from("facilitadores").select(facilitatorDirectoryColumns).eq("activo",true).order("nombre_completo"),
+          client.from("validaciones_seguridad_social").select("facilitador_id,verificado_por_operaciones,bloqueado_para_servicio").eq("periodo_mes_anio",period)
+        ]);
+        if(!active)return;
+        if(people.error || checks.error) throw Error();
+        const verified=new Map(checks.data.map(c=>[c.facilitador_id,c]));
+        setDirectory(people.data.map(person=>{
+          const check=verified.get(person.id);
+          return {...person,documento_identidad:"",numero_planilla_pila:"",arl_afiliada:"",eps_afiliada:"",soporte_pago_url:"",
+            pila_periodo:check?period:"",verificado_por_operaciones:!!check?.verificado_por_operaciones,
+            bloqueado_para_servicio:!check || !!check.bloqueado_para_servicio};
+        }));
+        setDirectoryWarning("");
+      } catch {
+        if(active)setDirectoryWarning("No se pudo actualizar el equipo. Se muestra la última lista disponible.");
+      } finally {loading=false;}
+    };
+    void refresh();
+    const timer=window.setInterval(refresh,30000);
+    window.addEventListener("focus",refresh);
+    return ()=>{active=false;window.clearInterval(timer);window.removeEventListener("focus",refresh);};
+  },[editing,canManage,role]);
   const actualCatalog = catalogoDinamicas.filter((row) =>
     currentRole === "tecnica_higiene"
       ? row.linea === "TECNICA_HIGIENE"
@@ -491,6 +536,7 @@ export const LudicaCalendar: React.FC<Props> = ({
       title: event?.title ?? order?.title ?? "",
       company: event?.company_name_snapshot ?? order?.company ?? "",
       address: event?.location_address ?? order?.address ?? "",
+      preserveAddress: !!(event?.location_address || order?.address),
       facilitatorId: initialFacilitatorId,
       team: event?.co_workers ?? available.slice(1).map(p=>p.user_id!),
       date: event ? bogotaDate(new Date(event.start_time)) : date<bogotaDate()?"":date,
@@ -529,7 +575,7 @@ export const LudicaCalendar: React.FC<Props> = ({
     updateForm({
       date:slot ? (slot.date<today?"":slot.date) : !row.event_id && row.details?.visitDate && row.details.visitDate>=today ? row.details.visitDate : "",
       receipt: row, company: row.company, title: row.service, arlName: row.details?.origin==="direct"?"":row.issuer,
-      address: row.address, category: "ludica_arl",
+      address: row.address, preserveAddress: !!row.address, category: "ludica_arl",
       end:visitEnd(start,remaining),
       description: [row.instructions,row.contact && "Contacto: "+row.contact].filter(Boolean).join("\n"),
       direct: {source:row.details?.origin==="direct"?"direct":"arl",intake_id:row.id,reference:row.reference,budget:split?null:row.budget,transport:split?null:row.transport,deliverable:row.delivery}
@@ -573,7 +619,15 @@ export const LudicaCalendar: React.FC<Props> = ({
         throw new Error("Elige personal activo de Lúdica o mixto.");
       if (form.id && !form.reason.trim())
         throw new Error("Indica el motivo de la modificación.");
+      const meetingPoint = form.address.trim() || form.location?.label ||
+        (form.location ? `${form.location.latitude}, ${form.location.longitude}` : "");
       const existing = form.original;
+      if(form.status!=="cancelled" && form.location && hasCoordinates(form.location)){
+        const [west,south,east,north]=cartagenaSearchArea;
+        const {latitude,longitude}=form.location;
+        if((longitude<west || longitude>east || latitude<south || latitude>north) &&
+          !window.confirm("El punto está fuera de Cartagena y alrededores ("+latitude+", "+longitude+"). ¿Confirmas que la actividad es en ese lugar?")) return;
+      }
       const support = [...new Set(form.team ?? existing?.co_workers ?? [])]
         .filter(id => id !== facilitator?.user_id);
       if (support.some(id => !existing?.co_workers?.includes(id) &&
@@ -595,7 +649,7 @@ export const LudicaCalendar: React.FC<Props> = ({
         id: form.id ?? newEventId.current ?? crypto.randomUUID(),
         title: form.title.trim(),
         company_name_snapshot: form.company.trim(),
-        location_address: form.address.trim(),
+        location_address: meetingPoint,
         activity_type:form.activityType?.trim() || null,
         category: form.category,
         description: activityInstructions(form),
@@ -607,7 +661,7 @@ export const LudicaCalendar: React.FC<Props> = ({
         co_workers: support,
         assigned_worker_name: facilitator?.nombre_completo ?? "",
         activity_location: form.location
-          ? { ...form.location, label: form.address.trim() }
+          ? { ...form.location, label: meetingPoint }
           : null,
         latitude: form.location?.latitude,
         longitude: form.location?.longitude,
@@ -700,12 +754,13 @@ export const LudicaCalendar: React.FC<Props> = ({
     setFormError("");
     try {
       const existing = form.original;
+      const meetingPoint = existing?.location_address || form.address.trim();
       const data: LudicaCalendarEvent = {
         ...existing,
         id: form.id,
         title: form.title.trim(),
         company_name_snapshot: form.company.trim(),
-        location_address: form.address.trim(),
+        location_address: meetingPoint,
         activity_type:form.activityType?.trim() || null,
         category: form.category,
         description: activityInstructions(form),
@@ -721,7 +776,7 @@ export const LudicaCalendar: React.FC<Props> = ({
             ?.nombre_completo || "",
         status: "cancelled",
         activity_location: form.location
-          ? { ...form.location, label: form.address.trim() }
+          ? { ...form.location, label: meetingPoint }
           : null,
         latitude: form.location?.latitude,
         longitude: form.location?.longitude,
@@ -797,10 +852,17 @@ export const LudicaCalendar: React.FC<Props> = ({
     <section className="ludica-calendar" aria-label={line==="technical"?"Agenda de Técnica":line==="ludic"?"Agenda de Lúdica":"Agenda operativa"}>
       {scope==="ludic" && canEditCategory("ludica_arl") &&
         <ArlInbox line="ludic" onReceipts={setReceipts} onWork={scheduleReceipt} disabled={saving} revision={events.length+":"+refreshRevision.current} />}
-      {ordersView && canEditCategory("ludica_arl")?<LudicOrders preferred={preferredOrder} receipts={receipts} people={facilitadores} events={scopedEvents}
-        requests={visibleBacklog} field={manager?id=>showPlan({id}):undefined} busy={saving||loading} plan={onPlanLudicService} schedule={scheduleReceipt}
+      {ordersView && canEditCategory("ludica_arl")?<LudicOrders revision={fieldRevision} preferred={preferredOrder} receipts={receipts} people={facilitadores} events={scopedEvents}
+        requests={visibleBacklog} field={canPlan?(id,worker)=>showPlan({id,worker}):undefined} busy={saving||loading} plan={onPlanLudicService} schedule={scheduleReceipt}
 
-        edit={e=>openForm(bogotaDate(new Date(e.start_time)),e)}
+        edit={(e,id)=>{
+          openForm(bogotaDate(new Date(e.start_time)),e);
+          const person=facilitadores.find(f=>f.id===id);
+          if(person?.user_id){
+            if(e.assigned_worker_id)updateForm({team:[...new Set([...(e.co_workers??[]),person.user_id])]});
+            else updateForm({facilitatorId:person.id,status:e.status==="pending"?"scheduled":e.status});
+          }
+        }}
         start={q=>{openForm(today,undefined,q);setShowFullDetails(true)}}
         repeat={e=>{
           openForm(today);
@@ -876,9 +938,9 @@ export const LudicaCalendar: React.FC<Props> = ({
           )}
         </div>
       </header>
-      {manager && line!=="technical" && <FieldCoordination events={scopedEvents} focusDate={focusDate} facilitadores={facilitadores} getFieldBudget={getFieldBudget} />}
+      {canPlan && <FieldCoordination events={planEvents} focusDate={focusDate} facilitadores={facilitadores} getFieldBudget={getFieldBudget} />}
       </>}
-      {ordersView && manager && fieldRequest && <FieldCoordination events={scopedEvents} request={fieldRequest} focusDate={focusDate} facilitadores={facilitadores} getFieldBudget={getFieldBudget}/>}
+      {ordersView && canPlan && fieldRequest && <FieldCoordination onPublished={()=>refreshPlans(n=>n+1)} events={planEvents} request={fieldRequest} focusDate={focusDate} facilitadores={facilitadores} getFieldBudget={getFieldBudget}/>}
       {notice && (
         <div className="ludica-calendar-notice" role="status">
           <p>{notice}</p>
@@ -1029,7 +1091,7 @@ export const LudicaCalendar: React.FC<Props> = ({
             setForm(null);
           }}
         >
-          <form onSubmit={submit}>
+          <form onSubmit={submit} onChange={()=>{if(formError&&!saving)setFormError("")}}>
             <div className="ludica-event-dialog-heading">
               <div>
                 <span>
@@ -1291,19 +1353,27 @@ export const LudicaCalendar: React.FC<Props> = ({
               </div>}
               {(showFullDetails || form.backlogId) &&
                 (showFullDetails || showLocationEditor || !hasCoordinates(form.location)) && (
-                <CoordinateLocationPicker
-                  key={form.id || newEventId.current}
-                  value={form.location}
-                  disabled={saving}
-                  onChange={(place) =>
-                    updateForm({
-                      location: place,
-                      address:
-                        place?.label ||
-                        (place ? `${place.latitude}, ${place.longitude}` : ""),
-                    })
-                  }
-                />
+                <>
+                  <label>Dirección o punto de encuentro que recibirá el facilitador
+                    <input className="input-clean" value={form.address} disabled={saving} maxLength={255}
+                      onChange={e=>updateForm({address:e.target.value,preserveAddress:!!e.target.value.trim()})}/>
+                  </label>
+                  <CoordinateLocationPicker focusCartagena
+                    key={form.id || newEventId.current}
+                    value={form.location}
+                    disabled={saving}
+                    onChange={place=>setForm(previous=>previous && ({
+                      ...previous,location:place,
+                      address:previous.preserveAddress ? previous.address :
+                        place?.label || (place ? `${place.latitude}, ${place.longitude}` : "")
+                    }))}
+                  />
+                  {form.preserveAddress && form.location?.label && form.location.label!==form.address &&
+                    <button type="button" className="action-btn-outline" disabled={saving}
+                      onClick={()=>updateForm({address:form.location!.label,preserveAddress:false})}>
+                      Usar dirección del mapa · {form.location.label}
+                    </button>}
+                </>
               )}
               {(showFullDetails || form.backlogId) && (
               <>
@@ -1416,9 +1486,8 @@ export const LudicaCalendar: React.FC<Props> = ({
                   margin: "4px 0 10px",
                 }}
               >
-                Sin facilitador con seguridad social verificada, la actividad se guarda como
-                pendiente; no se confirma su ejecución. El facilitador debe
-                estar vinculado para sincronizarse con la aplicación de campo.
+                Para asignar, elige una persona con seguridad social verificada y cuenta vinculada.
+                Si aún no está habilitada, selecciona «Sin asignar» y guarda la actividad pendiente.
               </p>
               </>
               )}
@@ -1532,6 +1601,7 @@ export const LudicaCalendar: React.FC<Props> = ({
                 <strong>Qué revisar por este cambio</strong>
                 <ul>{scheduleWarnings.map(message => <li key={message}>{message}</li>)}</ul>
               </aside>}
+              {directoryWarning && <p role="status">{directoryWarning}</p>}
               {formError && (
                 <p className="ludica-event-error" role="alert">
                   {formError}

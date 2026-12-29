@@ -57,8 +57,14 @@ serve(async (req: Request) => {
   if (preflight) return preflight;
 
   try {
-    const accessContext = await requireAccess(req, ["gerencia_general", "ludica_vivencial", "tecnica_higiene"]);
+    const accessContext = await requireAccess(req, ["gerencia_general", "ludica_vivencial", "tecnica_higiene", "admin_operaciones"]);
     const input = IngestDinamicaSchema.parse(JSON.parse(await readRequestText(req, 2_000_000)));
+    if (accessContext.role==="admin_operaciones") {
+      const {data,error}=await accessContext.client.rpc("get_my_app_access");
+      const needed=input.linea==="TECNICA_HIGIENE" ? "tecnica_higiene" : "ludica_vivencial";
+      if(error || !data?.active || data.role!==accessContext.role || !data.accesses?.includes(needed))
+        throw new AccessError("Falta el permiso de edición de esta línea.",403);
+    }
     assertLine(accessContext.role, input.linea);
     const supabase = accessContext.admin;
     const allowEconomics = canSeeEconomics(accessContext.role, input.linea);

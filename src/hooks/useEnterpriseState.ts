@@ -45,8 +45,10 @@ export function useEnterpriseState(identity: AuthenticatedIdentity) {
   const [facilitatorAgenda, setFacilitatorAgenda] = useState<FacilitatorAgendaItem[]>([]);
   const [trainingDiffs, setTrainingDiffs] = useState<AiTrainingDiffRecord[]>([]);
 
+  const [enterpriseWarning,setWarning]=useState("");
   const refreshEnterpriseState = useCallback(async () => {
     const state = await SupabaseEnterpriseRepository.loadInitialEnterpriseState(identity);
+    setWarning(state.warning||"");
     setFacilitatorAgenda(state.facilitatorAgenda || []);
     setBancoRag(state.bancoRag);
     setFacilitadores(state.facilitadores);
@@ -61,7 +63,7 @@ export function useEnterpriseState(identity: AuthenticatedIdentity) {
   }, [identity]);
 
   return {
-    enterpriseLoaded,
+    enterpriseWarning,enterpriseLoaded,
     bancoRag,
     setBancoRag,
     facilitadores,

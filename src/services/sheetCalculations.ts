@@ -1,3 +1,4 @@
+import {monthlyAllocations,plannedBalanceFor} from "../../supabase/functions/_shared/technicalProjection";
 import {
   technicalAllocationHours,
   technicalMonthlyBalance,
@@ -116,18 +117,7 @@ export interface MonthlyControlRow {
 }
 
 export function monthlyControlBreakdown(data:TechnicalWorkspace):MonthlyControlRow[]{
-  const activities=new Map(data.activities.map(a=>[a.id,a.month]));
-  const allocations=new Map<string,{hours:number;cost:number;pendingRates:number}>();
-  for(const a of data.assignments){
-    const month=activities.get(a.activityId);
-    if(!month)continue;
-    const row=allocations.get(month)??{hours:0,cost:0,pendingRates:0};
-    const h=technicalAllocationHours(data,a);
-    row.hours+=h;
-    row.cost+=h*(a.hourlyPay??0);
-    if(h>0&&a.hourlyPay==null)row.pendingRates+=1;
-    allocations.set(month,row);
-  }
+  const allocations=monthlyAllocations(data);
   const paidByMonth=new Map<string,{consultants:number;operating:number}>();
   for(const mov of data.finance){
     if(mov.status!=="paid")continue;
@@ -159,7 +149,7 @@ export function monthlyControlBreakdown(data:TechnicalWorkspace):MonthlyControlR
     const fees=staff?.cost??0;
     const pendingRates=staff?.pendingRates??0;
     const committedTotal=pendingRates>0?null:reserve+fixedCosts+fees;
-    const plannedBalance=authorized==null||!period||committedTotal==null?null:authorized-committedTotal;
+    const plannedBalance=plannedBalanceFor(authorized,reserve,fixedCosts,fees,pendingRates);
     const additionalPaid=actual?.additional??0;
     const totalPaid=actual?.expenses??0;
     const realBalance=authorized!=null&&actual?actual.balance:null;

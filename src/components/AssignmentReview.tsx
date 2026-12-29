@@ -1,19 +1,27 @@
+import {ProofDialog} from "./ProofDialog";
 ﻿import React,{useState} from "react";
 import {getSupabaseClient} from "../lib/supabase";
 import {captureAccountGuard} from "../lib/accountStorage";
 
 type Proof={title:string;path:string|null;duplicate?:boolean;status:"approved"|"returned"|"pending"|"sent";note?:string;closed:boolean};
-export type Allocation={ev:string;declined?:boolean;executed?:number;activityId:string;person:string;worker_name:string;activity:string;mins:number|null;rate:number|null;docs:Proof[]};
+export type Allocation={ev:string;endsAt?:string;declined?:boolean;executed?:number;activityId:string;person:string;worker_name:string;activity:string;mins:number|null;rate:number|null;docs:Proof[]};
 const labels={approved:"Aprobado",returned:"Por corregir",pending:"Falta entregar",sent:"En revisión"};
 const duration=(m:number)=>Math.floor(m/60)+" h"+(m%60?" "+m%60+" min":"");
 const money=(n:number)=>"$"+n.toLocaleString("es-CO",{maximumFractionDigits:2});
 
 export function AssignmentReview({rows,total,count,reload,dirty,individual,budget,travel=0}:{individual?:boolean;budget?:number;travel?:number;rows:Allocation[];total:number;count:number;reload:()=>Promise<void>;dirty:boolean}){
  const [busy,wait]=useState(false);
- const [preview,show]=useState<{url:string;title:string;pdf:boolean}>();
- React.useEffect(()=>()=>{if(preview)URL.revokeObjectURL(preview.url);},[preview]);
+ const [preview,show]=useState<{file:Blob;title:string;path:string;editable:boolean}>();
  const [error,say]=useState("");
  const [opened,see]=useState<string[]>([]);
+ const [now,tick]=useState(Date.now);
+ React.useEffect(()=>{
+   const next=Math.min(...rows.map(r=>Date.parse(r.endsAt||"")).filter(t=>t>now));
+   if(!Number.isFinite(next))return;
+   const timer=window.setTimeout(()=>tick(Date.now()),Math.max(1,Math.min(2147483647,next-Date.now()+100)));
+   return ()=>window.clearTimeout(timer);
+ },[rows,now]);
+ const waiting=(r:Allocation)=>Date.parse(r.endsAt||"")>now;
  const current=rows.filter(r=>!r.declined);
  const people=new Set(current.map(r=>r.person)).size;
  const minutes=current.reduce((n,r)=>n+(r.mins||0),0);
@@ -30,27 +38,24 @@ export function AssignmentReview({rows,total,count,reload,dirty,individual,budge
    try{
      const db=getSupabaseClient();
      if(!db)throw Error("Conecta SIGGY para revisar entregas.");
-     if(action==="view"&&d?.path){
+     if((action==="view"||action==="returned")&&d?.path){
        const file=await db.storage.from("assignment-proofs").download(d.path);
        guard();
        if(file.error)throw Error("No se pudo descargar el soporte.");
        if(!["image/png","image/jpeg","application/pdf"].includes(file.data.type))throw Error("Formato no disponible para vista previa.");
-       const url=URL.createObjectURL(file.data);
-       show({url,title:r.worker_name+" · "+d.title,pdf:file.data.type==="application/pdf"});
-       see(prev=>[...prev,d.path!]);return;
+       show({file:file.data,title:r.worker_name+" · "+d.title,path:d.path,editable:d.status==="sent"&&!dirty});
+       return;
      }
-     const note=action==="returned"?window.prompt("¿Qué debe corregir "+r.worker_name+"?")?.trim():null;
-     if(action==="returned"&&!note)return;
      if(action==="close"&&!window.confirm("¿Aprobar la conclusión de "+r.worker_name+" en "+r.activity+" y dejarla en espera de facturación?"))return;
-     const res=await db.rpc("review_assignment",{p_event:r.ev,p_worker:r.person,p_action:action,p_path:d?.path??null,p_note:note??null});
+     const res=await db.rpc("review_assignment",{p_event:r.ev,p_worker:r.person,p_action:action,p_path:d?.path??null,p_note:null});
      guard();if(res.error)throw Error(res.error.message);
      await reload();
    }catch(e){say(e instanceof Error?e.message:"No se confirmó la revisión.");}finally{wait(false);}
  }
  return <section className="assignment-review">
    {!individual&&<div className="allocation-stats">
-     <strong>{people} {count?"de "+count:""} personas · {!count?"Define el equipo":people===count?"Equipo completo":people<count?"Faltan "+(count-people):"Sobran "+(people-count)}</strong>
-     <strong>{duration(minutes)} {total?"de "+duration(total):""} · {!total?"Sin total":minutes===total?"Horas completas":(minutes<total?"Faltan ":"Exceso de ")+duration(Math.abs(total-minutes))}</strong>
+     <strong>{people} {count?"de "+count:""} {(count||people)===1?"persona":"personas"} · {!count?"Define el equipo":people===count?"Equipo completo":people<count?"Faltan "+(count-people):"Sobran "+(people-count)}</strong>
+     <strong>Horas-persona · {duration(minutes)} {total?"de "+duration(total):""} · {!total?"Sin total":minutes===total?"Horas completas":(minutes<total?"Faltan ":"Exceso de ")+duration(Math.abs(total-minutes))}</strong>
      <strong>{done} de {rows.length} asignaciones aprobadas</strong>
      <strong>{duration(executed)} reconocidas · {duration(Math.max(0,minutes-executed))} por ejecutar o reconocer</strong>
      <strong>{ready?"Honorarios previstos":"Honorarios parciales"} · {money(fees)}</strong>
@@ -71,13 +76,9 @@ export function AssignmentReview({rows,total,count,reload,dirty,individual,budge
        </>}
      </div>)}
      {r.docs.some(d=>d.status==="sent")&&<small>Abre el archivo y comprueba su contenido y legibilidad antes de aprobarlo.</small>}
-     {!closed(r)&&r.docs.length>0&&<button type="button" className="action-btn-primary" disabled={busy||dirty||!r.mins||!r.rate||r.docs.some(d=>d.status!=="approved")} onClick={()=>void act(r,"close")}>Aprobar conclusión individual</button>}
+     {!closed(r)&&r.docs.length>0&&<button type="button" className="action-btn-primary" disabled={busy||dirty||waiting(r)||!r.mins||!r.rate||r.docs.some(d=>d.status!=="approved")} onClick={()=>void act(r,"close")}>{waiting(r)?"Disponible al terminar · "+new Date(r.endsAt!).toLocaleString("es-CO",{timeZone:"America/Bogota",dateStyle:"short",timeStyle:"short"}):"Aprobar conclusión individual"}</button>}
    </details>)}
-   {preview&&<div className="proof-preview"><strong>{preview.title}</strong>
-     <a href={preview.url} download={preview.title+(preview.pdf?".pdf":"")}>Descargar</a>
-     <button type="button" onClick={()=>show(undefined)}>Cerrar vista</button>
-     {preview.pdf?<iframe title={preview.title} src={preview.url}/>:<img alt={preview.title} src={preview.url}/>}
-   </div>}
+   {preview&&<ProofDialog view={preview} close={()=>show(undefined)} seen={()=>see(prev=>prev.includes(preview.path)?prev:[...prev,preview.path])} reload={reload}/>}
    <div role="status">{error}</div>
  </section>;
 }

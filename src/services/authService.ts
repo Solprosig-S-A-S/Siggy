@@ -5,8 +5,14 @@ export interface AuthenticatedIdentity {
   id: string;
   email: string;
   role: AppRole;
+  accesses?: AppRole[];
   displayName: string;
   facilitatorId: string | null;
+}
+
+/** Only the server may grant line permissions on top of Operations. */
+export function hasLineAccess(identity:AuthenticatedIdentity, line:"ludica_vivencial"|"tecnica_higiene"){
+  return identity.role===line || (identity.role==="admin_operaciones" && !!identity.accesses?.includes(line));
 }
 
 export async function getCurrentSessionEmail(): Promise<string | null> {
@@ -41,6 +47,9 @@ export async function verifyCurrentIdentity(): Promise<AuthenticatedIdentity | n
     id: data.user.id,
     email: data.user.email || "",
     role,
+    accesses: role==="admin_operaciones" && Array.isArray(row.accesses)
+      ? [role, ...(["ludica_vivencial","tecnica_higiene"] as const).filter(r=>row.accesses.includes(r))]
+      : [role],
     displayName: row.display_name || data.user.email || "Cuenta",
     facilitatorId: row.facilitator_id || null,
   };

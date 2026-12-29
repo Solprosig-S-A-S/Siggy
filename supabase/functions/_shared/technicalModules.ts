@@ -237,6 +237,7 @@ function cellValue(field: ModuleField, raw: string): Value {
   }
   if (!isNumericField(field)) return null;
   check(/^[+-]?\d+(?:[.,]\d+)?$/.test(raw.trim()), "Escribe el número sin separador de miles.");
+  if(field.kind==="money"&&/^[+-]?[1-9]\d{0,2}\.\d{3}$/.test(raw.trim()))throw new Error("Importe ambiguo. Confirma el valor en pesos sin separadores de miles.");
   return finite(Number(raw.replace(",", ".")));
 }
 

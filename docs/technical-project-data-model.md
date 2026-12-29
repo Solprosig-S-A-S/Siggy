@@ -59,3 +59,11 @@ Las pruebas locales pueden comenzar con los controles automatizados y el modo de
 Los datos operativos residen en el expediente JSON. La recepción comercial, la planeación agrupada y las revisiones de informes, del 011 y de actas utilizan las funciones technical-workflow y technical-client-review. Ambas figuran activas en el servidor. La migración 20261119000001_technical_review_deadlines.sql incorpora los plazos y avisos y figura en el historial remoto. La matriz de la reunión detalla las reglas por proceso.
 
 `npm run check:deployment` pasa con la configuración privada actual. La [verificación del 26 de noviembre de 2026](verification-2026-11-26.md) confirma 43 migraciones remotas de 44 locales y 12 funciones activas en su versión anterior. Falta la migración de seguridad 20261125000001 y el despliegue de funciones posterior a ella. También faltan el flujo autorizado de bodega/custodia de campo, el frontend revisado, la configuración final de Auth y correo, y las pruebas compartidas con los demás perfiles y Flutter. La presencia de migraciones y funciones no acredita todavía el recorrido de guardado con una sesión real. El modo explícito «Trabajar en este navegador» permite conservar y probar los datos localmente.
+
+## Planificación de proyectos independientes
+
+Un proyecto fijo de origen provisional sin cotización ni órdenes permite crear actividades y asignaciones desde el proyecto. Al incorporar órdenes se conservan las actividades independientes previas y las nuevas se vinculan a una orden. Los servicios puntuales y las órdenes de ARL conservan su flujo. La cotización aceptada mantiene su propio vínculo.
+
+El saldo previsto del 009 descuenta la reserva, gastos fijos y honorarios comprometidos del recurso autorizado. Si faltan tarifas, las reglas de proyección esperan. El porcentaje usa el recurso autorizado como base. Las reglas existentes de caja siguen usando ingresos y salidas pagadas. Revisa el indicador al recuperar automatizaciones antiguas.
+
+Las ediciones de datos de un módulo con autoguardado activo se sincronizan tras 900 ms sin cambios si hay conexión y no hay conflictos. La pestaña avisa antes de salir con cambios pendientes. Los diseños y borradores recuperados requieren guardado explícito.

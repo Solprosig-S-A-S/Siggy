@@ -61,13 +61,20 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
   const [formBateria, setFormBateria] = useState(100);
   const [formUbicacion, setFormUbicacion] = useState("Sede El Nuevo Bosque (Bodega Tech)");
 
+  const [readFailure,failed]=useState(false);
+  const request=React.useRef(0);
   const loadData = async () => {
+    const id=++request.current;
+    try {
     const [disps, custs] = await Promise.all([
       InventarioTechService.getInventarioTecnologico(),
       InventarioTechService.getCustodias(),
     ]);
+    if(id!==request.current)return;
+    failed(false);
     setDispositivos(disps);
     setCustodias(custs);
+    }catch{if(id===request.current)failed(true)}
   };
 
   useEffect(() => {
@@ -167,6 +174,7 @@ export const ModuloInventarioTecnologico: React.FC<ModuloInventarioTecnologicoPr
 
   const enCustodia = dispositivos.filter((d) => d.estado_operativo === "EN_CUSTODIA_CAMPO").length;
 
+  if(readFailure)return <div role="alert">Inventario sin confirmar. <button type="button" onClick={()=>void loadData()}>Reintentar</button></div>;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <section className="work-panel">

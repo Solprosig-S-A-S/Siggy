@@ -1,7 +1,10 @@
 import type { TechnicalWorkspace } from "./technicalWorkflow.ts";
 import {calculateModule,isNumericField,type TechnicalModule} from "./technicalModules.ts";
 
+import {monthlyAllocations,plannedBalanceFor} from "./technicalProjection.ts";
+
 export const ruleMetrics = {
+  previsto:"009 · Saldo previsto (COP)", porcentajePrevisto:"009 · Saldo previsto (%)",
   celda:"Celda numérica con nombre",
   saldo: "009 · Saldo mensual de caja (COP)", porcentaje: "009 · Saldo mensual de caja (%)",
   reserva: "009 · Reserva del mes (COP)", egresos: "009 · Egresos pagados (COP)",
@@ -57,12 +60,19 @@ export function evaluateRules(data:TechnicalWorkspace, today:string, rules=data.
     if(!metrics.has(key))metrics.set(key,[]);
     metrics.get(key)!.push({value,label,section,id});
   }
+  const allocations=monthlyAllocations(data);
   for (const p of data.periods) {
     if (!p.approved || p.authorizedAmount==null) continue;
     let income=p.authorizedAmount,paid=0;
     for (const f of data.finance) if(f.month===p.month && f.status==="paid") {
       if(f.type==="additional_resource")income+=f.amount;
       if(f.type==="expense" || f.type==="consultant_payment")paid+=f.amount;
+    }
+    const staff=allocations.get(p.month);
+    const forecast=plannedBalanceFor(p.authorizedAmount,p.reserveAmount,p.fixedCosts,staff?.cost??0,staff?.pendingRates??0);
+    if(forecast!=null){
+      add("previsto",forecast,"budget",p.month,p.id);
+      if(p.authorizedAmount>0)add("porcentajePrevisto",forecast*100/p.authorizedAmount,"budget",p.month,p.id);
     }
     add("saldo",income-paid,"budget",p.month,p.id);
     if(income>0)add("porcentaje",(income-paid)*100/income,"budget",p.month,p.id);

@@ -1,3 +1,5 @@
+import { readPages } from "../services/readPages";
+import {resolveStoredFileUrl} from "../services/fileUploadService";
 import React, { useEffect, useState } from "react";
 import type { CuentaCobroFacilitador, ItemCuentaCobro } from "../types/enterprise";
 import type { LudicaCalendarEvent } from "../services/ludicaCalendarService";
@@ -8,7 +10,31 @@ import { billingTime } from "../lib/billingTime";
 const money = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 type ServiceClaim = Pick<CuentaCobroFacilitador, "id" | "numero_consecutivo" | "estado" | "items">;
 
-export function ServiceWarehouseAndBilling({ code, visits }: { code: string; visits: LudicaCalendarEvent[] }) {
+type Evidence={id:string;received_at:string;attendance:string;photos:string[];notes?:string};
+function EvidenceHistory({quoteId}:{quoteId:string}){
+ const [rows,set]=useState<Evidence[]>([]),[error,say]=useState("");
+ useEffect(()=>{
+  const db=getSupabaseClient();let active=true;
+  if(!db)return;
+  void readPages<Evidence>(()=>db.from("field_evidence_versions").select("id,received_at,attendance,photos,notes").eq("quote_id",quoteId).order("received_at",{ascending:false}).order("id"))
+    .then(res=>{if(active){if(res.error)say("No se pudo consultar el historial de evidencias.");else set(res.data??[])}})
+    .catch(()=>{if(active)say("No se pudo consultar el historial de evidencias.")});
+  return ()=>{active=false};
+ },[quoteId]);
+ async function open(path:string){
+  try{
+    const url=await resolveStoredFileUrl(path);
+    if(!url.startsWith("https://"))throw Error();
+    const link=document.createElement("a");link.href=url;link.target="_blank";link.rel="noopener noreferrer";link.click();
+  }catch{say("No se pudo abrir el soporte. Revisa la conexión y tus permisos.")}
+ }
+ return <>{error&&<p role="alert">{error}</p>}{rows.length>0&&<details>
+  <summary>Evidencias de campo · {rows.length} entregas</summary>
+  {rows.map(r=><div key={r.id}><p>{new Date(r.received_at).toLocaleString("es-CO",{timeZone:"America/Bogota"})} · {r.notes}</p>
+    {[r.attendance,...r.photos].map((path,i)=><button type="button" key={i} onClick={()=>void open(path)}>{i?"Foto "+i:"Ver acta"}</button>)}</div>)}
+ </details>}</>
+}
+export function ServiceWarehouseAndBilling({ quoteId,code, visits }: { quoteId:string;code: string; visits: LudicaCalendarEvent[] }) {
   const [warehouse, setWarehouse] = useState<PedidoBodegaRecord[]>();
   const [claims, setClaims] = useState<ServiceClaim[]>();
   const [loading, setLoading] = useState(true);
@@ -24,7 +50,7 @@ export function ServiceWarehouseAndBilling({ code, visits }: { code: string; vis
       const base = () => client.from("pedidos_bodega_actividad")
         .select("id,numero_pedido,estado_pedido,total_items_planeados,total_items_despachados,total_items_devueltos")
         .order("creado_en", { ascending: false });
-      const responses = await Promise.all([base().eq("consecutivo_siggy", code), ...(ids.length ? [base().in("event_id", ids)] : [])]);
+      const responses = await Promise.all([readPages<any>(()=>base().eq("consecutivo_siggy", code).order("id")), ...(ids.length ? [readPages<any>(()=>base().in("event_id", ids).order("id"))] : [])]);
       if (responses.some(response => response.error)) return;
       if (active) setWarehouse([...new Map(responses.flatMap(response => response.data ?? [])
         .map(row => [row.id, row as PedidoBodegaRecord])).values()]);
@@ -32,8 +58,8 @@ export function ServiceWarehouseAndBilling({ code, visits }: { code: string; vis
     const readClaims = async () => {
       const base = () => client.from("cuentas_cobro_facilitadores").select("id,numero_consecutivo,consecutivo,estado,detalles_actividades");
       const responses = await Promise.all([
-        base().contains("detalles_actividades", [{ consecutivo_siggy: code }]),
-        ...ids.map(id => base().contains("detalles_actividades", [{ evento_id: id }])),
+        readPages<any>(()=>base().contains("detalles_actividades", [{ consecutivo_siggy: code }]).order("id")),
+        ...ids.map(id => readPages<any>(()=>base().contains("detalles_actividades", [{ evento_id: id }]).order("id"))),
       ]);
       if (responses.some(response => response.error)) return;
       if (active) setClaims([...new Map(responses.flatMap(response => response.data ?? []).map(row => [row.id, {
@@ -49,6 +75,7 @@ export function ServiceWarehouseAndBilling({ code, visits }: { code: string; vis
 
   if (loading) return <p role="status">Consultando Bodega y cobros…</p>;
   return <>
+    <EvidenceHistory quoteId={quoteId}/>
     <h4>Bodega</h4>
     {!warehouse ? <p>No fue posible consultar los pedidos.</p> : warehouse.length ? <ul>{warehouse.map(order => (
       <li key={order.id}>{order.numero_pedido} · {order.estado_pedido.replaceAll("_", " ")} · {order.total_items_planeados} previstos,

@@ -94,7 +94,8 @@ function BudgetPreview({budget,team,drafts}:{budget:Budget;team:Member[];drafts:
 }
 
 interface FieldProps {
-  request?:{id:string};
+  onPublished?:()=>void;
+  request?:{id:string;worker?:string};
   events: LudicaCalendarEvent[];
   focusDate: string;
   facilitadores?: readonly Pick<FacilitadorConPila, "user_id" | "tarifa_hora">[];
@@ -169,7 +170,7 @@ function suggestPlan(visit: Visit, plan: QuoteBudget | null, facilitadores: Fiel
   return result;
 }
 
-export function FieldCoordination({request,events,focusDate,facilitadores,getFieldBudget}:FieldProps){
+export function FieldCoordination({onPublished,request,events,focusDate,facilitadores,getFieldBudget}:FieldProps){
   const [suggestions, suggest] = useState<Record<string,Suggestion>>({});
   const [id,select] = useState("");
   const [visit,show] = useState<Visit>();
@@ -233,6 +234,7 @@ export function FieldCoordination({request,events,focusDate,facilitadores,getFie
         dirty.current.delete(person.worker);
         preview(prev=>({...prev,[person.worker]:undefined}));
         notify("Plan publicado para "+person.name+".");
+        onPublished?.();
         show({...visit,budget:data.budget,team:team.map(p=>p===person ? {...p,revision:data.revision,invalid:false,
           acknowledged:false,reported:false,report_revision:null,spent:null,incident:undefined,inventory:undefined,feedback:undefined,...values}:p)});
       }else{
@@ -265,8 +267,18 @@ export function FieldCoordination({request,events,focusDate,facilitadores,getFie
     if(!request || !panel.current)return;
     panel.current.open=true;
     panel.current.scrollIntoView({block:"start"});
-    void run(request.id);
+    if(request.id!==id||!visit)void run(request.id);
   },[request]);
+  const requestedWorker=request?.id===id?request.worker:undefined;
+  React.useEffect(()=>{
+    if(!requestedWorker||!visit||!panel.current)return;
+    const target=Array.from(panel.current.querySelectorAll<HTMLFormElement>("form[data-worker]"))
+      .find(form=>form.dataset.worker===requestedWorker);
+    if(target){
+      target.focus({preventScroll:true});
+      target.scrollIntoView({block:"center"});
+    }
+  },[request,requestedWorker,!!visit]);
   return <details ref={panel} className="premium-card field-coordination">
     <summary>Planes de campo y seguimiento por persona</summary>
     <div className="field-selector">
@@ -305,7 +317,9 @@ export function FieldCoordination({request,events,focusDate,facilitadores,getFie
         {visit.budget?<BudgetPreview budget={visit.budget} team={team} drafts={previews}/>:
           <p>Sin presupuesto aceptado disponible para comparar los planes de esta visita.</p>}
         <div className="field-grid">
-          {team.map(p=><form key={id+p.worker+p.revision} onChange={e=>change(p,e.currentTarget)}
+          {requestedWorker&&!team.some(p=>p.worker===requestedWorker)&&<p role="status">La persona ya no figura en esta visita. Actualiza el equipo antes de editar.</p>}
+          {team.map(p=><form data-worker={p.worker} tabIndex={-1} aria-label={"Plan de "+p.name}
+            style={p.worker===requestedWorker?{outline:"2px solid #13877f",outlineOffset:2}:undefined} key={id+p.worker+p.revision} onChange={e=>change(p,e.currentTarget)}
             onSubmit={e=>{e.preventDefault();void run(id,p,e.currentTarget);}}>
             <h4>{p.name} · {p.primary?"Responsable":"Apoyo"}</h4>
             <strong>{status(p)}</strong>
@@ -326,7 +340,7 @@ export function FieldCoordination({request,events,focusDate,facilitadores,getFie
             <div className="field-amounts">
               <label>Minutos<input name="minutes" required type="number" min={1} max={Math.min(1440,Math.floor((Date.parse(visit.end_time)-Date.parse(visit.start_time))/60000))} defaultValue={p.minutes ?? suggestions[p.worker]?.minutes ?? ""} disabled={busy}/></label>
               <label>COP por hora<input name="hourly_rate" required type="number" min={1} max={1e9} defaultValue={p.hourly_rate ?? suggestions[p.worker]?.hourly_rate ?? ""} disabled={busy}/></label>
-              <label>Transporte estimado (COP)<input name="travel_estimate" required type="number" min={0} max={1e9} defaultValue={p.travel_estimate ?? suggestions[p.worker]?.travel_estimate ?? ""} disabled={busy}/></label>
+              <label>Transporte estimado (COP)<input name="travel_estimate" required type="number" min={0} max={1e9} defaultValue={p.travel_estimate ?? suggestions[p.worker]?.travel_estimate ?? 0} disabled={busy}/></label>
             </div>
             <small>El transporte requiere autorización del encargado.</small>
             {previews[p.worker]&&<output>Sin publicar · Honorarios y transporte {preciseMoney(Math.round(previews[p.worker]!.minutes*previews[p.worker]!.hourly_rate/60)+previews[p.worker]!.travel_estimate)}</output>}

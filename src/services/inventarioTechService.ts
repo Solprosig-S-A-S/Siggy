@@ -1,3 +1,4 @@
+import { readPages } from "./readPages";
 // ========================================================================================
 // SERVICIO DE INVENTARIO TECNOLÓGICO Y CADENA DE CUSTODIA (SOLPROSIG TECH CORE)
 // ========================================================================================
@@ -44,10 +45,10 @@ export const InventarioTechService = {
       try {
         const client = getSupabaseClient();
         if (client) {
-          const { data, error } = await client
+          const { data, error } = await readPages<any>(()=>client
             .from("inventario_tecnologico")
             .select("*")
-            .order("codigo_activo", { ascending: true });
+            .order("codigo_activo", { ascending: true }).order("id"));
           assertAccount();
 
           if (!error && data) {
@@ -72,22 +73,13 @@ export const InventarioTechService = {
               actualizado_en: row.actualizado_en,
             }));
 
-            // Merge local and remote
-            const merged = [...remote];
-            local.forEach((item) => {
-              if (!merged.some((m) => m.id === item.id || m.codigo_activo === item.codigo_activo)) {
-                merged.push(item);
-              }
-            });
-            localStorage.setItem(STORAGE_KEYS.INVENTARIO, JSON.stringify(merged));
-            return merged;
+            try{localStorage.setItem(STORAGE_KEYS.INVENTARIO, JSON.stringify(remote));}catch{/* La consulta vigente tiene prioridad. */}
+            return remote;
           }
         }
-      } catch {
-        // Fallback local seguro
-      }
+      } catch {assertAccount();}
+      throw new Error("No se pudo confirmar el inventario en Supabase. Reintenta antes de reservar.");
     }
-
     return local;
   },
 
@@ -247,13 +239,13 @@ export const InventarioTechService = {
       try {
         const client = getSupabaseClient();
         if (client) {
-          const { data, error } = await client
+          const { data, error } = await readPages<any>(()=>client
             .from("custodia_dispositivos")
             .select("*")
-            .order("fecha_prestamo", { ascending: false });
+            .order("fecha_prestamo", { ascending: false }).order("id"));
           assertAccount();
 
-          if (!error && data && data.length > 0) {
+          if (!error && data) {
             const remote: CustodiaDispositivo[] = data.map((row: any) => ({
               id: row.id,
               dispositivo_id: row.dispositivo_id,
@@ -278,17 +270,13 @@ export const InventarioTechService = {
               creado_en: row.creado_en,
               actualizado_en: row.actualizado_en,
             }));
-            const merged = [
-              ...remote,
-              ...local.filter((item) => !remote.some((r) => r.id === item.id)),
-            ];
-            localStorage.setItem(STORAGE_KEYS.CUSTODIAS, JSON.stringify(merged));
-            return merged;
+            try{localStorage.setItem(STORAGE_KEYS.CUSTODIAS, JSON.stringify(remote));}catch{/* La consulta vigente tiene prioridad. */}
+            return remote;
           }
         }
-      } catch {}
+      } catch {assertAccount();}
+      throw new Error("No se pudo confirmar el inventario en Supabase. Reintenta antes de reservar.");
     }
-
     return local;
   },
 

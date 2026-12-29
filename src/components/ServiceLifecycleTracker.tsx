@@ -414,7 +414,7 @@ export function ServiceLifecycleTracker({
                         <button type="button" className="action-btn-outline" onClick={() => onOpenEvent?.(visit.id)}>Abrir en Agenda</button>}
                   </li>)}</ul> : <p>Sin visitas vinculadas.</p>}
                   {canAccessModule(role, "OPERACIONES_PILA_AUDITORIA") &&
-                    <ServiceWarehouseAndBilling key={quote.id} code={quote.codigo_consecutivo} visits={item.visits} />}
+                    <ServiceWarehouseAndBilling key={quote.id} quoteId={quote.id} code={quote.codigo_consecutivo} visits={item.visits} />}
                 </div>}
               </li>
             );

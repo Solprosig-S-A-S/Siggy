@@ -60,6 +60,7 @@ import { DocumentImage, ProposalGenerationFeedback, ProposalGenerationOptions, S
 import {canLeaveLinePlan} from "./services/linePlanning";
 import { quoteScope, scaleQuotePhases } from "./services/quoteScope";
 import { normalizeProposalTimeline, totalProposalMinutes } from "./services/proposalStructure";
+import { hasLineAccess } from "./services/authService";
 import { AccountProfile } from "./components/AccountProfile";
 import { ModuleQuickGuideBanner } from "./components/ModuleQuickGuideBanner";
 import type { ServicioTecnicoHigiene } from "./types/enterprise";
@@ -126,6 +127,7 @@ const ESPACIOS_CHIPS: TipoEspacio[] = [
 export function App({ identity, onSignOut, onProfileName }: { identity: AuthenticatedIdentity; onProfileName?: (name:string)=>void; onSignOut: () => Promise<void> }) {
   const assertAccount = useMemo(captureAccountGuard, [identity.id, identity.role]);
   const currentRole = identity.role;
+  const ludicAccess = hasLineAccess(identity,"ludica_vivencial");
   useAssistantSync(identity);
   const authenticatedEmail = identity.email;
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
@@ -205,7 +207,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
   };
   const requirePermission = (permission: Permission) => {
     assertAccount();
-    if (getAccountScope() !== identity.id || !hasPermission(currentRole, permission)) throw new Error("Tu cuenta no tiene permiso para esta operación.");
+    if (getAccountScope() !== identity.id || (!hasPermission(currentRole, permission) && !(permission==="ludica_catalog" && ludicAccess))) throw new Error("Tu cuenta no tiene permiso para esta operación.");
   };
 
   const requireLine = (line: string) => {
@@ -215,7 +217,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
 
   // Estado hidratado desde Supabase / Persistencia Local
   const {
-    enterpriseLoaded,
+    enterpriseWarning,enterpriseLoaded,
     bancoRag,
     setBancoRag,
     facilitadores,
@@ -656,7 +658,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
   useEffect(() => {
     const stored = cotizacionesGuardadas.find(row => row.codigo_consecutivo === consecutivoActual);
     if (!stored || !workspaceReady) return;
-    if (currentRole === "ludica_vivencial" && Array.isArray(stored.propuesta_tecnica_payload.cantidades_ludica)) return;
+    if (stored.quantitiesOnly || (!canSeeFinancials && Array.isArray(stored.propuesta_tecnica_payload.cantidades_ludica))) return;
     const snapshot = buildCurrentQuoteSnapshot(stored);
     if (JSON.stringify(snapshot) === JSON.stringify(stored)) return;
     try {
@@ -674,7 +676,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
       const quote = composeLudicaDraft(storedActiveQuote, proposalDraft, {
         experienceIds: generationOptions.experienceIds,
         input, role: currentRole, line: currentLine, topic: tematicaSst, supplies: [],
-      }, requestedQuoteRows);
+      }, requestedQuoteRows, ludicAccess);
       setConsecutivoActual(quote.codigo_consecutivo);
       const keep = (value: CotizacionGuardadaRecord) => setCotizacionesGuardadas(rows =>
         [value, ...rows.filter(row => row.codigo_consecutivo !== value.codigo_consecutivo)]);
@@ -682,8 +684,15 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
       const result = await SupabaseEnterpriseRepository.saveCurrentQuote(quote);
       assertAccount();
       if (result.confirmedQuote) keep(result.confirmedQuote);
+      if (canSeeFinancials) {
+        setQuoteBudget(previous => {
+          const plan = budgetFromRequestedRows(quote.propuesta_tecnica_payload.cantidades_ludica,
+            previous ?? quote.propuesta_economica_payload?.matriz_presupuesto);
+          return plan ? {...plan, reviewed:false} : null;
+        });
+      }
       setOperationBanner({ tone: result.savedInCloud ? "safe" : "warning", text: result.savedInCloud
-        ? `Borrador ${quote.codigo_consecutivo} disponible para Operaciones en el Cotizador.`
+        ? `Cantidades guardadas en ${quote.codigo_consecutivo}. Revisa el presupuesto antes de confirmar.`
         : `Borrador ${quote.codigo_consecutivo} guardado en este navegador. Sincronízalo para compartirlo con Operaciones.` });
     } catch (error) {
       setOperationBanner({ tone: "danger", text: error instanceof Error ? error.message : "No se pudo guardar el borrador de Línea A." });
@@ -2099,6 +2108,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
       {decisionCode && <QuoteDecision key={decisionCode} code={decisionCode} close={()=>askDecision("")} done={(approved,id)=>void finishDecision(approved,id)}/>}
       {/* 1. BARRA SUPERIOR DE COMANDO Y NAVEGACIÓN DE MACROPROCESOS */}
       <AppTopCommandBar
+        accesses={identity.accesses}
         currentRole={currentRole}
         activeModule={activeModule}
         setActiveModule={setActiveModule}
@@ -2196,6 +2206,8 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
       )}
 
       {/* 3. NOTIFICACIÓN OPERATIVA GLOBAL */}
+      {enterpriseWarning&&<div className="operation-banner" data-tone="warning" role="alert">{enterpriseWarning}
+       <button type="button" onClick={()=>void refreshEnterpriseState().catch(()=>setOperationBanner({tone:"danger",text:"No se pudieron actualizar los datos."}))}>Reintentar</button></div>}
       {operationBanner && (
         <div
           className="operation-banner"
@@ -2481,7 +2493,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
           proposalDraft={proposalDraft}
           onUpdateProposal={handleUpdateProposal}
           onSaveManualTechnicalQuote={saveManualTechnicalQuote}
-          ludicaQuantities={currentRole === "ludica_vivencial" && !quoteArchived && (!storedActiveQuote || storedActiveQuote.estado === "BORRADOR_IA") ? {
+          ludicaQuantities={ludicAccess && currentLine==="LUDICA_VIVENCIAL" && !quoteArchived && (!storedActiveQuote || storedActiveQuote.estado === "BORRADOR_IA") ? {
             rows: requestedQuoteRows,
             disabled: isRunningPipeline || !workspaceReady,
             onChange: setRequestedQuoteRows,
@@ -2572,7 +2584,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
               const results = await Promise.allSettled(quotes.map(quote => SupabaseEnterpriseRepository.saveCurrentQuote(quote)));
               const codes = new Set(quotes.map(row => row.codigo_consecutivo));
               setCotizacionesGuardadas(prev => [...quotes, ...prev.filter(row => !codes.has(row.codigo_consecutivo))]);
-              const errors = results.filter(row => row.status === "rejected");
+              const errors = results.filter(row => row.status === "rejected" || !row.value.savedInCloud);
               if (errors.length) throw new Error(`${quotes.length} borradores preparados; ${errors.length} escrituras requieren revisión. Los borradores disponibles quedan en el historial local.`);
               setOperationBanner({ tone: "safe", text: `${quotes.length} borradores de lote guardados en el historial. Puedes abrirlos, editarlos y enviarlos a la agenda.` });
             }}
@@ -2605,6 +2617,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
       {activeModule === "LUDICA_ESTUDIO_PEDAGOGICO" && canAccessModule(currentRole, "LUDICA_ESTUDIO_PEDAGOGICO") && (
         <main className="module-container">
           <LineaLudicaStudio
+            ludicAccess={ludicAccess}
             quotes={cotizacionesGuardadas.filter(q=>canUseLine(currentRole,q.linea_operativa))}
             currentRole={currentRole}
             actorName={authenticatedEmail}
@@ -2823,8 +2836,9 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
               if (!matchedQuote) throw new Error("Selecciona una actividad registrada y asignada a este facilitador.");
               const matchedFac =
                 facilitadores.find(
-                  (f) => f.id === matchedQuote.facilitador_id || f.nombre_completo === facilitadorNombre,
-                ) ?? selectedFacilitador;
+                  (f) => f.id === matchedQuote.facilitador_id,
+                );
+              if(!matchedFac)throw Error("No se pudo confirmar la persona asignada.");
               if (currentRole === "facilitador_externo" && (matchedFac.id !== identity.facilitatorId || matchedQuote.facilitador_id !== identity.facilitatorId)) throw new Error("Solo puedes registrar evidencias de tus actividades asignadas.");
               if (currentRole !== "facilitador_externo") requirePermission("audit");
 
@@ -2847,9 +2861,10 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
                 setCotizacionEstado("EJECUTADO_AUDITADO");
               }
               setOperationBanner({
-                tone: "safe",
-                text: res.syncedInCloud ? `Evidencia registrada en Supabase para ${consecutivo}. Pendiente de auditoría.` : `Evidencia de ${consecutivo} conservada en este navegador. Pendiente de sincronizar; no está radicada ante la ARL.`,
+                tone: res.syncedInCloud?"safe":"warning",
+                text: res.syncedInCloud ? `Evidencia registrada en Supabase para ${consecutivo}. Pendiente de auditoría.` : (res.reason?res.reason+" ":"")+`Evidencia de ${consecutivo} conservada en este navegador. Pendiente de sincronizar; no está radicada ante la ARL.`,
               });
+              return res.syncedInCloud;
             }}
           />
         </main>
@@ -2897,7 +2912,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
           </button>)}
         <button className="m-nav-item" type="button" onClick={() => setIsMobileSheetOpen(true)}><WorkspaceIcon name="menu"/>Menú</button>
       </nav>
-      {isMobileSheetOpen && <div className="account-navigation-overlay" onClick={() => setIsMobileSheetOpen(false)}><div ref={navigationDialog} className="account-navigation-sheet" role="dialog" aria-modal="true" aria-label="Mi cuenta y navegación" onClick={event => event.stopPropagation()}><header><div><strong>{identity.displayName}</strong><p>{ROLE_LABELS[currentRole]}</p></div><button type="button" aria-label="Cerrar menú" onClick={() => setIsMobileSheetOpen(false)}>X</button></header><nav>{([ ["MAPA_PROCESOS", "Mapa de procesos"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["BATCH_MASIVO_SURA", "Lotes"], ["LUDICA_ESTUDIO_PEDAGOGICO", currentRole === "tecnica_higiene" ? "Agenda · Línea B" : "Agenda y lúdica"], ["TECNICA_CONSULTORIA_SST", "Consultoría técnica"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones y seguridad social"], ["LOGISTICA_TRANSPORTE", "Logística"], ["FACILITADOR_PORTAL", "Portal del facilitador"], ["DIRECCION_GOBERNANZA_RAG", "Gobernanza"], ["USUARIOS_ACCESOS", "Usuarios y accesos"], ["TUTORIAL", "Tutorial"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).map(([module, label]) => <button type="button" key={module} aria-current={activeModule === module ? "page" : undefined} onClick={() => { setActiveModule(module); setIsMobileSheetOpen(false); }}>{label}</button>)}
+      {isMobileSheetOpen && <div className="account-navigation-overlay" onClick={() => setIsMobileSheetOpen(false)}><div ref={navigationDialog} className="account-navigation-sheet" role="dialog" aria-modal="true" aria-label="Mi cuenta y navegación" onClick={event => event.stopPropagation()}><header><div><strong>{identity.displayName}</strong><p>{(identity.accesses??[currentRole]).map(r=>ROLE_LABELS[r]).join(" · ")}</p></div><button type="button" aria-label="Cerrar menú" onClick={() => setIsMobileSheetOpen(false)}>X</button></header><nav>{([ ["MAPA_PROCESOS", "Mapa de procesos"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["BATCH_MASIVO_SURA", "Lotes"], ["LUDICA_ESTUDIO_PEDAGOGICO", currentRole === "tecnica_higiene" ? "Agenda · Línea B" : "Agenda y lúdica"], ["TECNICA_CONSULTORIA_SST", "Consultoría técnica"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones y seguridad social"], ["LOGISTICA_TRANSPORTE", "Logística"], ["FACILITADOR_PORTAL", "Portal del facilitador"], ["DIRECCION_GOBERNANZA_RAG", "Gobernanza"], ["USUARIOS_ACCESOS", "Usuarios y accesos"], ["TUTORIAL", "Tutorial"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).map(([module, label]) => <button type="button" key={module} aria-current={activeModule === module ? "page" : undefined} onClick={() => { setActiveModule(module); setIsMobileSheetOpen(false); }}>{label}</button>)}
         {currentRole!=="facilitador_externo"&&<button type="button" onClick={()=>{setIsMobileSheetOpen(false);openOrderReception()}}>Recepción de órdenes</button>}
         <button type="button" onClick={() => { setIsMobileSheetOpen(false); openSuggestions(n => n + 1); }}>Sugerencias</button>
         <button type="button" onClick={() => { setIsMobileSheetOpen(false); setCenter("assistant"); }}>Asistente</button>

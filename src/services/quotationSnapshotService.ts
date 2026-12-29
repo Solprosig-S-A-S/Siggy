@@ -70,9 +70,9 @@ function emptyQuotationDraft({ input, line, topic }: QuotationSnapshotContext): 
   };
 }
 
-export function composeLudicaDraft(stored: CotizacionGuardadaRecord | undefined, draft: StructuredProposalDraft, context: QuotationSnapshotContext, quantities: RequestedQuoteRow[]): CotizacionGuardadaRecord {
+export function composeLudicaDraft(stored: CotizacionGuardadaRecord | undefined, draft: StructuredProposalDraft, context: QuotationSnapshotContext, quantities: RequestedQuoteRow[], ludicAccess=false): CotizacionGuardadaRecord {
   const { input, line, role, topic } = context;
-  if (role !== "ludica_vivencial" || line !== "LUDICA_VIVENCIAL" ||
+  if ((role !== "ludica_vivencial" && !(role==="admin_operaciones" && ludicAccess)) || line !== "LUDICA_VIVENCIAL" ||
       (stored && (stored.estado !== "BORRADOR_IA" || stored.linea_operativa !== line))) {
     throw new Error("Abre un borrador editable de Línea A antes de guardar.");
   }
@@ -85,11 +85,16 @@ export function composeLudicaDraft(stored: CotizacionGuardadaRecord | undefined,
   }
   const base = stored ?? emptyQuotationDraft(context);
   const quote = composeQuotationSnapshot({
-    ...base, propuesta_economica_payload: {},
+    ...base,
     propuesta_tecnica_payload: { ...base.propuesta_tecnica_payload, flujo_presupuesto: true, linea_misional: line, cantidades_ludica: cleaned },
   }, draft, { ...context, supplies: [], budget: null });
   if (!quote.firewall_precios_verificado) throw new Error("Revisa los importes detectados en la propuesta metodológica.");
-  return quote;
+  // Quantities are a request for review, never a replacement for the priced matrix.
+  return {
+    ...quote, quantitiesOnly: true, requires_financial_review: true,
+    facilitador_id: base.facilitador_id, facilitador_nombre: base.facilitador_nombre,
+    propuesta_economica_payload: base.propuesta_economica_payload,
+  };
 }
 /** Pure composition. Storage, access checks and user notifications stay at their boundaries. */
 export function composeQuotationSnapshot(stored: CotizacionGuardadaRecord, draft: StructuredProposalDraft, context: QuotationSnapshotContext): CotizacionGuardadaRecord {
@@ -104,7 +109,7 @@ export function composeQuotationSnapshot(stored: CotizacionGuardadaRecord, draft
   const financial = pricedBudget?.financial ?? input.liquidacion;
   const canRecalculate = budget ? true : !storedBudget && !planningDraft && Boolean(input.dinamica.id && input.zonaTransporte.id && financial.tarifaHora > 0 && Number.isFinite(financial.totalPropuesta));
   return {
-    ...updated, activity_location: input.activityLocation, empresa_nombre: input.empresaNombre, empresa_nit: input.empresaNit,
+    ...updated, quantitiesOnly: undefined, activity_location: input.activityLocation, empresa_nombre: input.empresaNombre, empresa_nit: input.empresaNit,
     contacto_email: input.contactoEmail, gestor_sura_email: input.gestorSuraEmail,
     nombre_arl: resolvedArl,
     canal: input.canal, linea_operativa: line, tematica: topic,

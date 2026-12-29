@@ -38,6 +38,7 @@ import {LinePlanning} from "./LinePlanning";
 
 interface LineaLudicaStudioProps {
   currentRole?: RolSistema;
+  ludicAccess?: boolean;
   actorName?: string | null;
   requestQuote?: string | null;
   planFocus?: { orderId?:string; code: string; quoteId?: string; request: string } | null;
@@ -65,7 +66,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
   facilitadores = [],
   onAddDinamica,
   onSelectForCotizador,
-  currentRole = "ludica_vivencial",
+  currentRole = "ludica_vivencial", ludicAccess,
   actorName,
   requestQuote,
   planFocus,
@@ -80,7 +81,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
 }) => {
   const normalizedRole = normalizeRole(currentRole) ?? "ludica_vivencial";
   const canSeeLudicaCatalog = canUseLine(normalizedRole, "LUDICA");
-  const canEditLudicaCatalog = hasPermission(normalizedRole, "ludica_catalog");
+  const canEditLudicaCatalog = !!ludicAccess || hasPermission(normalizedRole, "ludica_catalog");
   const canEditLudicaRates = canSeeEconomics(normalizedRole, "LUDICA");
   const [view, setView] = useState<"agenda" | "catalogo" | "plan" | "orders">(
     canSeeLudicaCatalog && planFocus && !planFocus.orderId ? "plan" : canSeeLudicaCatalog&&!focusActivityId&&!requestQuote?"orders":"agenda");

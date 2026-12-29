@@ -11,6 +11,7 @@ import { RolSistema } from "../types/enterprise";
 
 interface AppTopCommandBarProps {
   currentRole: RolSistema;
+  accesses?: RolSistema[];
   activeModule: ActiveModule;
   setActiveModule: (mod: ActiveModule) => void;
   cotizacionesCount: number;
@@ -34,7 +35,7 @@ const ROLE_SHORT_LABELS: Record<RolSistema, string> = {
 };
 
 export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
-  currentRole,
+  currentRole, accesses,
   activeModule,
   setActiveModule,
   cotizacionesCount,
@@ -247,9 +248,9 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
           <WorkspaceIcon name="cloud" /><span>Sincronización</span>
         </button>
         <button type="button" className="action-btn-outline command-account" onClick={onOpenAuthModal}
-          aria-label={`Mi cuenta (${ROLE_SHORT_LABELS[currentRole]})`} title="Mi cuenta y permisos">
+          aria-label={`Mi cuenta (${(accesses??[currentRole]).map(r=>ROLE_SHORT_LABELS[r]).join(", ")})`} title={(accesses??[currentRole]).map(r=>ROLE_SHORT_LABELS[r]).join(" · ")}>
           <WorkspaceIcon name="person" />
-          <span>Mi cuenta<small>{ROLE_SHORT_LABELS[currentRole]}</small></span>
+          <span>Mi cuenta<small>{accesses && accesses.length>1 ? accesses.length+" accesos" : ROLE_SHORT_LABELS[currentRole]}</small></span>
         </button>
         <button
           type="button"

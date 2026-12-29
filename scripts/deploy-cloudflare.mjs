@@ -50,7 +50,7 @@ if (readFileSync(resolve(root, "dist/_headers"), "utf8") !== readFileSync(resolv
   throw new Error("Las cabeceras de seguridad no se copiaron correctamente. No se publicó ningún cambio.");
 }
 // Keep the calendar on the same authorized origin. Only stage compiled public assets.
-const calendar = resolve(root,"tmp/calendar-release");
+const calendar = resolve(root,env.SIGGY_FLUTTER_WEB || "tmp/calendar-release");
 if (!readFileSync(resolve(calendar,"index.html"),"utf8").includes('<base href="/calendario/">') ||
     !readFileSync(resolve(calendar,"main.dart.js"),"utf8").includes(new URL(env.VITE_SUPABASE_URL).hostname)) {
   throw new Error("Comprueba la ruta /calendario/ y el proyecto Supabase de Flutter Web.");

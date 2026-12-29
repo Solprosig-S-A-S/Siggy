@@ -410,3 +410,21 @@ En Mi cuenta → Mis listas se organizan las sugerencias de cada campo por catá
 ## Panel operativo
 
 Al abrir Mi centro con un perfil interno, la bandeja reúne órdenes recibidas y pendientes de las fuentes autorizadas. Los botones filtran la lista. Una orden puede aparecer en varios filtros. Dirección y Operaciones pueden filtrar por línea. Las cuentas abiertas generales aparecen al consultar ambas líneas. En una orden pendiente el supervisor puede corregirla. En una aprobada, Abrir en Lúdica o Técnica lleva a la orden seleccionada. El vencimiento del panel se refiere a la vigencia indicada por la entidad emisora.
+
+## Órdenes y asignaciones en Lúdica y Técnica
+
+Selecciona la orden en tu línea. En **Mapa**, cada rama corresponde a una actividad. Abre una persona para consultar su horario, respuesta y entregas disponibles. **Elegir persona** permite seleccionar por nombre o especialidad. También puedes arrastrar a la persona a la actividad. El formulario se abre para revisar los datos y la asignación se confirma al guardar. En Lúdica se conserva el equipo de la visita y las horas individuales se ajustan en la coordinación de campo. En Técnica cada asignación se programa por separado.
+
+**Tabla** compara las horas por persona y, con permiso, las tarifas y los honorarios estimados. La duración de una visita compartida puede diferir de la suma de las horas individuales. Las respuestas rechazadas se excluyen del total. **Calendario** muestra la semana en hora de Cartagena. Usa **Ampliar área** para ocultar la lista de órdenes. Para revisar archivos y aprobar la conclusión abre **Equipo, horas y documentos de la orden**. El avance móvil corresponde a los documentos de la persona en esa visita.
+
+**Asignar con formulario** está disponible en las tres vistas cuando la orden tiene actividades que admiten nuevas asignaciones. Selecciona actividad y persona, pulsa **Continuar** y confirma los datos en el formulario de la línea. Desde **Tabla** también puedes pulsar **Asignar persona** en la fila de la actividad. Para modificar un trabajo existente usa **Editar asignación** en Técnica o **Horas y tarifa** en Lúdica. En Lúdica, **Editar equipo** permite cambiar integrantes y la visita conserva su horario común.
+
+## Órdenes, horas y disponibilidad · diciembre de 2026
+
+En cotizaciones, el total comercial queda como referencia. El saldo operativo usa el recurso autorizado por Comercial. Si falta la autorización, no se calcula el saldo sobre el importe con IVA. El saldo de asignaciones solo descuenta honorarios y viáticos. Consulta la planificación para los demás costos.
+
+La duración en agenda corresponde al tiempo de la visita. Las horas-persona suman los minutos de cada integrante. Una visita de dos horas con tres personas asignadas dos horas cada una consume seis horas-persona. Los rechazos se excluyen del reparto. En Colmena comprueba las cantidades solicitada, ejecutada y pendiente. Revisa si las horas disponibles cubren las sedes y el equipo antes de enviar la orden.
+
+En Lotes, usa un separador consistente y encierra entre comillas los textos que lo contengan. Las diez columnas son canal, empresa usuaria, NIT, correo, municipio, línea, temática, aforo, espacio y horas. Indica Lúdica o Técnica. Puedes añadir latitud y longitud de salida y latitud y longitud de llegada para estimar un viaje de ida y regreso en Cartagena. Sin coordenadas se muestra la tarifa de zona. Confirma fechas, equipo y trayectos al editar el borrador. El documento de lote no asigna personas. Si falta el detalle del cronograma se muestra la actividad como un solo bloque por su duración registrada.
+
+En la cuadrícula técnica usa importes sin separadores de miles o el formato colombiano. Al confirmar una celda monetaria escrita como 25.000 se normaliza a 25000. En caso de duda verifica el importe antes de guardar.

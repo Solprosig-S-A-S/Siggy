@@ -3,7 +3,7 @@ export const formats = ["SURA","Colmena","Seguros Bolívar","Otra ARL"] as const
 export type Format = typeof formats[number];
 export const extras: Record<Format,OrderValues> = {
   SURA:{riskNotes:"Anexo de riesgos",created:"Elaboración",companyCode:"Identificación en la orden",city:"Municipio",provider:"Prestador indicado",classification:"Clasificación",payment:"Plazo de pago",risk:"Clase de riesgo",rate:"Valor por hora",travel:"Viáticos",additional:"Transporte adicional"},
-  Colmena:{sites:"Sedes y horas",created:"Publicación",companyCode:"Código de empresa",line:"Línea de Colmena",program:"Programa",component:"Componente",owner:"Responsable de Colmena",city:"Ciudad",email:"Correo",rate:"Tarifa",done:"Cantidad ejecutada",remaining:"Cantidad pendiente",count:"Entregables solicitados",note:"Nota"},
+  Colmena:{requested:"Cantidad solicitada",sites:"Sedes y horas",created:"Publicación",companyCode:"Código de empresa",line:"Línea de Colmena",program:"Programa",component:"Componente",owner:"Responsable de Colmena",city:"Ciudad",email:"Correo",rate:"Tarifa",done:"Cantidad ejecutada",remaining:"Cantidad pendiente",count:"Entregables solicitados",note:"Nota"},
   "Seguros Bolívar":{pact:"Pacto de la empresa",schedule:"Número de cronograma",companyCode:"IT empresa",policy:"Póliza",from:"Pacto desde",until:"Pacto hasta",city:"Ciudad",advisor:"Asesor",program:"Programa",code:"Código de actividad",kind:"Tipo de servicio",quantity:"Cantidad programada",rate:"Costo unitario",hotel:"Alojamiento",food:"Alimentación",idle:"Tiempo muerto",materials:"Material complementario",status:"Estado"},
   "Otra ARL":{}
 };
@@ -25,6 +25,24 @@ function clock(v:string){
   if(!m||(m[3] && +m[1]===0)||+m[2]>59||+m[1]>(m[3]?12:23))return "";
   return String(m[3]?+m[1]%12+(/^p/i.test(m[3])?12:0):+m[1]).padStart(2,"0")+":"+m[2];
 }
+// Los totales de Colmena describen la orden completa. El calendario usa minutos.
+export function colmenaQuantityIssue(values: Partial<OrderValues>): string {
+  const raw=[values.requested,values.done,values.remaining].map(v=>v?.trim().replace(",",".")||"");
+  if(raw.some(v=>v && !/^\d{1,9}(?:\.\d{1,6})?$/.test(v)))
+    return "Usa cantidades no negativas en solicitado, ejecutado y pendiente.";
+  const [requested,done,remaining]=raw.map(v=>v ? Math.round(Number(v)*1e6) : null);
+  if(requested!==null){
+    if(done!==null && done>requested)return "La cantidad ejecutada supera la solicitada.";
+    if(remaining!==null && remaining>requested)return "La cantidad pendiente supera la solicitada.";
+    if(done!==null && remaining!==null && done+remaining!==requested)
+      return "La cantidad ejecutada más la pendiente debe coincidir con la solicitada.";
+  }
+  const available=remaining??(requested!==null?requested-(done??0):null);
+  if(available!==null && values.hours && Math.round(Number(values.hours)*60)>Math.round(available*60/1e6))
+    return "Las horas a programar superan el saldo de Colmena. Revisa las cantidades.";
+  return "";
+}
+
 export function parseOrder(format:Format,source:string):OrderValues{
   const prepared=format==="Colmena"?source.replace(/(^|[\t\r\n|]) *(fecha de publicaci[oó]n|l[ií]nea|programa|componente|actividad|cantidad solicitada|ejecutada|pendiente|tarifa|valor total|fecha inicio|fecha fin|responsable por colmena|ciudad desarrollo|correo electr[oó]nico|lugar realizaci[oó]n|duraci[oó]n|horario|contacto para esta actividad|entregables|cantidad de entregables|nota|observaciones) *(?=[\t\r\n|])/gi,"$1$2:"):source;
   const s=prepared.normalize("NFC").replace(/[\u00ad\u200b\u200e\u200f\ufeff]/g,"")
@@ -58,15 +76,18 @@ export function parseOrder(format:Format,source:string):OrderValues{
       if(key==="observaciones")break;
     }
     if (!fields.actividad && !fields["cantidad solicitada"] && !fields["valor total"]) throw Error("No se distinguieron los campos de Colmena. Copia la tabla con sus títulos y separadores o completa el formulario manualmente.");
-    const company=get(/empresa\s*:*\s*(\d+\s*-\s*.*?)\s+linea\s*:/i);
+    const company=get(new RegExp("\\bempresa\\s*:*\\s*(\\d+\\s*-\\s*.+?)(?=\\s+(?:"+labels.join("|")+")\\s*:+|$)","i"));
     const amount=(k:string)=>fields[k]?.match(/^\d+(?:[.,]\d+)?/)?.[0].replace(",",".")||"";
     const count=amount("cantidad de entregables");
+    const requested=amount("cantidad solicitada"),done=amount("ejecutada"),remaining=amount("pendiente");
+    const available=remaining!=="" ? Number(remaining) : Number(requested)-Number(done);
     const delivery=(count?fields["cantidad de entregables"].slice(count.length):fields.entregables||"").trim();
     const report=/(?:^|\s)\d+[.)]\s*informes?\b/i.test(delivery) ? "Sí" : "Pendiente";
     return {reference,created:date(fields["fecha de publicacion"]||""),companyCode:company.split("-")[0].trim(),company:company.replace(/^\d+\s*-\s*/,""),
       line:fields.linea,program:fields.programa,component:fields.componente,service:fields.actividad,
-      hours:/\bhoras?\b/i.test(fields["cantidad solicitada"])?amount("cantidad solicitada"):"",
-      done:amount("ejecutada"),remaining:amount("pendiente"),rate:money(fields.tarifa||""),budget:money(fields["valor total"]||""),
+      requested,done,remaining,
+      hours:/\bhoras?\b/i.test(fields["cantidad solicitada"]) && available>0 ? String(+available.toFixed(6)):"",
+      rate:money(fields.tarifa||""),budget:money(fields["valor total"]||""),
       starts:date(fields["fecha inicio"]||""),ends:date(fields["fecha fin"]||""),
       owner:fields["responsable por colmena"],city:fields["ciudad desarrollo"],email:fields["correo electronico"],
       address:fields["lugar realizacion"],visitDate:date(fields.horario||""),time:clock(fields.horario||""),contact:fields["contacto para esta actividad"],
@@ -83,11 +104,11 @@ export function parseOrder(format:Format,source:string):OrderValues{
     for(const re of [/(?<!fecha )\bpacto\s*:*\s*(\d+)\b(?![/-])/g,/numero[ _]cronograma\s*:*\s*(\d+)/g]){
       if(new Set([...flat.matchAll(re)].map(m=>m[1])).size>1)throw Error("Hay varios identificadores. Pega una orden a la vez.");
     }
-    return {reference:sequence,schedule:ref,pact,companyCode:val("it[ _]empresa"),company:get(/razon social\s*:*\s*(.*?)\bgrupo empresarial/i),
+    return {reference:sequence,schedule:ref,pact,companyCode:val("it[ _]empresa"),company:get(/razon social\s*:*\s*(.*?)(?=(?<!\S)(?:grupo empresarial|nombre grupo empresarial|cod centro trabajo|numero[ _]cronograma|direccion|nombre ciudad|nro pacto|numero poliza|programacion|codigo actividad)\b|$)/i),
       policy:val("numero poliza"),from:val("pacto desde"),until:val("pacto hasta"),nit:val("codigo\\s*\\/\\s*nit"),
-      city:get(/nombre ciudad\s*:*\s*(.*?)\b(?:numero poliza|programacion)/i),advisor:get(/asesor\s*:*\s*\d+ asesor\s*:*\s*(.*?)\bresponsable salud/i),
+      city:get(/nombre ciudad\s*:*\s*(.*?)(?=(?<!\S)(?:numero poliza|programacion|riesgo principal|nro pacto|pacto|programa|codigo actividad|vlr |fecha programacion|estado actividad)\b|$)/i),advisor:get(/asesor\s*:*\s*\d+ asesor\s*:*\s*(.*?)\bresponsable salud/i),
       contact:get(/responsable salud ocupacional\s*:*\s*(.*?)\bcargo/i),program:get(/\bprograma\b\s*:*\s*(.*?)\bcodigo actividad/i),
-      code:val("codigo actividad"),service:get(/codigo actividad\s*:*\s*[\d.]+ (?:\.{3} )?(.*?)\btipo servicio/i),
+      code:val("codigo actividad"),service:get(/codigo actividad\s*:*\s*[\d.]+ (?:\.{3} )?(.*?)(?=(?<!\S)(?:tipo servicio|clase servicio|vlr |cantidad programada|fecha programacion|estado actividad)\b|$)/i),
       kind:get(/tipo servicio\s*:*\s*\S+ (?:\.{3} )?(.*?)\bclase servicio/i),quantity:val("cantidad programada"),
       rate:cost("costo unitario"),starts:date(val("fecha programacion")),time:clock(get(/\bhora\s*:*\s*(\d{1,2}(?:\s*:\s*\d\d)?(?:\s*[ap]\.?\s*m\.?)?)/i)),
       transport:cost("transporte"),budget:cost("total costo actividad"),hotel:cost("alojamiento"),
