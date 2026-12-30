@@ -712,7 +712,10 @@ export async function commitTechnicalCommand(
   command: TechnicalCommand,
   actor: TechnicalActor,
   localOnly = false,
+  intakeSteps: Extract<TechnicalCommand,{type:"order"|"planning_batch"}>[] = [],
 ): Promise<TechnicalEnvelope> {
+  if(intakeSteps.length&&(localOnly||technicalSimulation||!isLiveSupabaseConfigured()||original?.pending.length))
+    throw Error("Sincroniza el proyecto antes de asignar la orden.");
   const simulatedQuoteId = technicalSimulation && command.type === "create" && command.core.origin === "quotation"
     ? command.core.quoteId : null;
   if (simulatedQuoteId && command.type === "create") {
@@ -758,7 +761,8 @@ export async function commitTechnicalCommand(
         await practiceServices().validateSimulatedService(data);
         guard();
       }
-      const commands = [...(original?.pending || []), command];
+      for(const step of intakeSteps)data=applyTechnicalCommand(data,step,actor);
+      const commands = [...(original?.pending || []), command,...intakeSteps];
       let record: TechnicalEnvelope;
       if (!localOnly && isLiveSupabaseConfigured()) {
         if (commands.length > 100 && original)

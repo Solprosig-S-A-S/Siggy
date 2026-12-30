@@ -206,6 +206,8 @@ const baseChapters: TutorialChapter[] = [
       ["Elige actividad y persona", "Desde el PDT o Asignaciones selecciona una actividad activa y un consultor. Indica las horas que le corresponden. Si participan varias personas, divide las horas entre sus asignaciones."],
       ["Escribe el precio", "En Valor hora pactado introduce el valor acordado en COP. Si se propone una tarifa del directorio, revísala y modifícala cuando corresponda. El nivel del consultor y el precio pactado son campos separados."],
       ["Comprueba los límites", "Revisa el máximo de la orden, el máximo operativo autorizado y el saldo del mes. Si aparece un exceso, corrige el valor o las horas, o solicita la autorización del cambio en el origen. Guarda y verifica la asignación confirmada."],
+      ["Prepara materiales si hacen falta","En Materiales pulsa Elegir de bodega y escribe la cantidad. También puedes anotar un material libre. Puedes asignar aunque falten unidades. En Bodega selecciona la visita para añadir lo pendiente al carrito. Solo el despacho descuenta existencias."],
+      ["Ajusta el mapa de asignaciones", "En Organizar actividades usa − y + para cambiar el tamaño. Ajustar muestra las ramas al ancho disponible. Pulsa el porcentaje para volver al 100 %."],
       ["Programa las visitas", "Para asignar fecha y mapa usa Programar visita con fecha y mapa o el formulario completo. Selecciona el documento requerido y su plazo. Para seguimiento semanal elige Reporte semanal. Revisa cada visita generada cuando uses repetición."],
       ["Reasigna conservando lo realizado", "Abre la asignación y selecciona el nuevo consultor. Si ya tiene ejecuciones, pagos o visitas documentadas, conserva el registro anterior y crea la continuación. Comprueba cuánto trabajo aceptado se retiene y cuántas horas quedan disponibles."],
     ],
@@ -496,5 +498,16 @@ export function tutorialChapters(role: AppRole): TutorialChapter[] {
   };
   const catalog = baseChapters.find(c=>c.id==="catalogo-ludico")!;
   after.lotes = [catalog];
+  if(role==="gerencia_general") after.inicio.push({
+    id:"diagnostico",title:"Diagnóstico operativo",audience:"Dirección",
+    introduction:"En Mi centro abre Gerencia para consultar los avisos de la operación.",
+    steps:[
+      ["Filtra los avisos","Revisar datos señala posibles inconsistencias. Entregas agrupa soportes pendientes. Gestión reúne tareas como planificar una orden."],
+      ["Consulta el registro","Busca por número o nombre. Usa Ver orden o Revisar para comprobar el origen del aviso."],
+      ["Actualiza","Después de corregir el registro pulsa Volver a revisar."],
+    ],
+    verification:"Comprueba la hora de consulta y si hay resultados parciales.",
+    help:"Los cambios pendientes de sincronización en el teléfono todavía no aparecen en el servidor."
+  });
   return baseChapters.filter(c=>c!==catalog).flatMap(guide=>[guide,...(after[guide.id]??[])]);
 }

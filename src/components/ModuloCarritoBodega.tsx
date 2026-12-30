@@ -1,3 +1,4 @@
+import {PlannedMaterials} from "./ActivityMaterials";
 import { SavedInput, SavedSelect } from "./SavedOptions";
 import { DailyHistory } from "./DailyHistory";
 import {findInventoryCode,InventoryLabel,InventoryReader} from "./InventoryQr";
@@ -243,14 +244,14 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
     }
   };
 
-  const agregarAlCarrito = (item: InsumoBodegaItem) => {
+  const agregarAlCarrito = (item: InsumoBodegaItem, quantity=1) => {
     setCarrito((prev) => {
       const idx = prev.findIndex((c) => c.sku === item.sku);
       if (idx >= 0) {
         const clon = [...prev];
         clon[idx] = {
           ...clon[idx],
-          cantidad_solicitada: clon[idx].cantidad_solicitada + 1,
+          cantidad_solicitada: clon[idx].cantidad_solicitada + quantity,
         };
         return clon;
       }
@@ -260,7 +261,7 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
           sku: item.sku,
           nombre_insumo: item.nombre_insumo,
           categoria: item.categoria,
-          cantidad_solicitada: 1,
+          cantidad_solicitada: quantity,
           unidad_medida: item.unidad_medida,
           es_retornable: item.es_retornable,
           ubicacion_bodega: item.ubicacion_bodega,
@@ -685,9 +686,16 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                       value={selectedServiceKey}
                       onChange={(e) => {
                         const key = e.target.value;
-                        setSelectedServiceKey(key);
                         const match = serviceOptions.find((opt) => opt.key === key);
-                        if (!match) return;
+                        if (carrito.length && destinoEventId && destinoEventId!==match?.eventId &&
+                            !window.confirm("¿Trasladar los materiales del carrito al nuevo destino?")) return;
+                        setSelectedServiceKey(key);
+                        if (!match) {
+                          setDestinoEventId(""); setDestinoConsecutivo("");
+                          setDestinoEmpresa(empresaNombre); setDestinoActividad(actividadTitulo);
+                          setDestinoFacilitador(facilitadorNombre);
+                          return;
+                        }
                         setDestinoEventId(match.eventId || "");
                         setDestinoConsecutivo(match.consecutivo || "");
                         setDestinoEmpresa(match.empresa);
@@ -736,6 +744,8 @@ export const ModuloCarritoBodega: React.FC<ModuloCarritoBodegaProps> = ({
                 )}
               </div>
 
+              {destinoEventId&&<PlannedMaterials key={destinoEventId} event={destinoEventId} catalog={catalogo}
+                cart={carrito} disabled={isLoading} add={agregarAlCarrito}/>}
               {/* Lista de Ítems en Carrito */}
               <div style={{ maxHeight: 280, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
                 {carrito.length === 0 ? (

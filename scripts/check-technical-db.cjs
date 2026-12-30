@@ -68,9 +68,31 @@ const uuid = () => crypto.randomUUID();
     assert.ok(migrations.includes("20261110000001_technical_project_workflow.sql"));
     assert.ok(migrations.includes("20261201000009_technical_support_findings.sql"));
     for (const name of migrations) {
-      await db.exec(
-        fs.readFileSync(path.join("supabase/migrations", name), "utf8"),
-      );
+      const sql = fs.readFileSync(path.join("supabase/migrations", name), "utf8").trimStart();
+      if (name === "20261229000003_technical_history_deltas.sql") {
+        // Only the audit sections belong to this baseline. Quote review and
+        // coordination require their own schemas outside the technical fixture.
+        const storage = fs.readFileSync("supabase/migrations/20261229000002_storage_efficiency.sql", "utf8");
+        const audit = storage.split("-- Editing a budget alone")[0];
+        const deltas = sql.split("-- Filter the existing protected projection")[0];
+        assert.ok(audit.length < storage.length && deltas.length < sql.length);
+        await db.exec(audit + "\nCOMMIT;");
+        await db.exec(deltas + "\nCOMMIT;");
+        const history = await db.query("SELECT public.technical_audit_restore(a,public.technical_audit_diff(a,b,ARRAY[]::text[]))=b AS ok FROM (SELECT '{\"x\":[1,2]}'::jsonb a, '{\"x\":[1,null]}'::jsonb b) d");
+        assert.equal(history.rows[0].ok, true);
+      } else if (name === "20261229000010_technical_intake_activities.sql") {
+        await db.exec(`
+          CREATE TABLE public.arl_intake(id uuid PRIMARY KEY, destination text, needs_review boolean,
+            order_id uuid, edit_version int, minutes int, reviewed_at timestamptz, reviewed_by uuid);
+          ALTER TABLE public.arl_intake ENABLE ROW LEVEL SECURITY;
+          CREATE POLICY supervise_order ON public.arl_intake FOR UPDATE USING (false);
+        `);
+        await db.exec(sql);
+        const files = fs.readFileSync("supabase/migrations/20261230000001_activity_delivery_files.sql", "utf8");
+        await db.exec(files.trimStart().split("alter table public.ludic_order_details")[0]);
+      } else {
+        await db.exec(sql);
+      }
     }
     await db.exec(fs.readFileSync("supabase/migrations/20261130000001_guard_budget_quote_intake.sql", "utf8"));
     // The test harness uses a minimal quote table and a stand-in for the existing commercial save RPC.
@@ -151,6 +173,19 @@ const uuid = () => crypto.randomUUID();
         [id, role],
       );
     };
+    {
+      const intake = uuid();
+      await db.query("INSERT INTO public.arl_intake(id,destination,edit_version,minutes) VALUES($1,'technical',1,60)",[intake]);
+      const activity = {id:uuid(),title:"Prueba",description:"Material para la actividad: papel",minutes:60,requiredFiles:"Acta"};
+      const save = (revision, item) => db.query("SELECT public.save_technical_intake_activities($1,1,$2,$3) AS revision",[intake,revision,JSON.stringify([item])]);
+      await session(worker,"authenticated");
+      await assert.rejects(save(0,activity),/No tienes acceso/);
+      await session(tech,"authenticated");
+      assert.equal((await save(0,activity)).rows[0].revision,1);
+      await assert.rejects(save(0,activity),/Otra persona/);
+      await assert.rejects(save(1,{...activity,minutes:61}),/superan/);
+      assert.equal((await save(1,{...activity,description:"",requiredFiles:""})).rows[0].revision,2);
+    }
     await session(admin, "service_role");
     await db.exec("ALTER TABLE public.cuentas_cobro_facilitadores ADD COLUMN archivos_purgados boolean NOT NULL DEFAULT false, ADD COLUMN fecha_purga timestamptz");
     await db.exec(fs.readFileSync("supabase/migrations/20261218000002_billing_daily_recovery.sql","utf8"));

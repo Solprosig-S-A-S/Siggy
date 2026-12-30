@@ -1,0 +1,6 @@
+.assignment-hints{display:grid;grid-column:1/-1;gap:6px;min-width:0;font-size:14px;overflow-wrap:anywhere}
+.assignment-hints:empty{display:none}
+.assignment-hints summary{cursor:pointer;font-weight:600;padding:8px 0}
+.assignment-hints button,.assignment-pay .fare-hint{white-space:normal;min-height:38px;border-radius:9px;border:1px solid var(--border-strong,#abc7cd);background:var(--surface-secondary,#edf7fb);color:var(--ink-primary,#103649);padding:7px 10px;grid-column:1/-1;text-align:left}
+.assignment-hints button:hover,.assignment-pay .fare-hint:hover{border-color:#118578}
+.assignment-hints.cost-warning{background:#fff6e4;color:#754412;border-left:3px solid #d18409;padding:9px 12px;border-radius:7px}

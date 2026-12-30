@@ -91,9 +91,6 @@ export function ArlFormatMenu({selected,choose,disabled}:{selected?:ArlFormat;ch
           <option value="both">PDF o texto</option><option value="pdf">PDF</option><option value="text">Texto pegado</option><option value="manual">Manual</option>
         </select></label>
       </div>
-      <label>Documentos requeridos por defecto · uno por línea
-        <textarea disabled={busy||disabled} rows={3} maxLength={500} placeholder="Solo los exigidos por este convenio" value={edit.documents||""} onChange={e=>setEdit({...edit,documents:e.target.value})}/>
-      </label>
       <label>Campos adicionales, uno por línea. Usa * para recordar revisarlo si falta.
         <textarea disabled={busy||disabled} rows={3} maxLength={3000} placeholder={"Código de autorización *\nCentro de trabajo"} value={edit.labels} onChange={e=>setEdit({...edit,labels:e.target.value})}/>
       </label>

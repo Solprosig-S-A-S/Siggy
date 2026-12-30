@@ -64,6 +64,7 @@ try{
   await split.locator("summary").click();
   await split.locator("select").selectOption("a");
   await split.locator("select").selectOption("b");
+  await split.getByRole("button",{name:"Repartir por igual"}).click();
   await split.getByText("Aplicar al plan").click();
   assert.equal(await team.first().locator("select").inputValue(),"a");
   assert.equal(await team.count(),2);
@@ -73,7 +74,7 @@ try{
   await page.getByText(/Plan guardado/).waitFor();
   const saved=await page.evaluate(()=>window.saved);
   assert.equal(saved.p_revision,2);
-  assert.deepEqual(saved.p_items.map(r=>[r.person,Math.round(r.quantity*60),r.cost]),[["a",91,40000],["b",91,40000]]);
+  assert.deepEqual(saved.p_items.map(r=>[r.person,Math.round(r.quantity*60),r.cost]),[["a",91,1],["b",91,1]]);
   await page.getByText("Abrir agenda").click();
   assert.equal(await page.evaluate(()=>window.agenda),"pilot");
   await page.getByText("+ Facilitador",{exact:true}).click();

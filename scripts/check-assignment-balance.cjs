@@ -7,7 +7,7 @@ const source = fs.readFileSync("src/components/AssignmentReview.tsx","utf8");
 const built = transformSync(source,{loader:"tsx",format:"cjs"}).code;
 const component = {exports:{}};
 new Function("module","require",built)(component,id=>{
-  if(id==="react")return React;
+  if(id==="./ProofDialog")return {};if(id==="react")return React;
   if(["../lib/supabase","../lib/accountStorage"].includes(id))return {};
   throw Error(id);
 });

@@ -50,7 +50,7 @@ import {
 } from "./services/supabaseRepository";
 
 // Subcomponentes modulares especializados
-import {openOrderReception} from "./components/OrderReception";
+import {OrderReception} from "./components/OrderReception";
 import { AppTopCommandBar } from "./components/AppTopCommandBar";
 import { ModuleHeading } from "./components/ModuleHeading";
 import { EMPTY_DINAMICA, EMPTY_FACILITADOR, EMPTY_ZONA } from "./lib/emptyEnterpriseData";
@@ -132,6 +132,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
   const authenticatedEmail = identity.email;
   const [showAuthModal, setShowAuthModal] = useState<boolean>(false);
 
+  const receptionGuard = useRef<(() => boolean) | null>(null);
   const [activeModule, updateActiveModule] = useState<ActiveModule>(() => moduleFromSearch(window.location.search, currentRole));
   const [isMobileSheetOpen, setIsMobileSheetOpen] = useState(false);
   const [suggestionRequest, openSuggestions] = useState(0);
@@ -139,7 +140,12 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
   const [offline, setOffline] = useState(() => !navigator.onLine);
   useEffect(() => {
     const restoreModule = () => {
-      updateActiveModule(moduleFromSearch(window.location.search, currentRole));
+      const next = moduleFromSearch(window.location.search, currentRole);
+      if (next !== "RECEPCION_ORDENES" && receptionGuard.current?.() === false) {
+        window.history.pushState(window.history.state, "", modulePath("RECEPCION_ORDENES", new URL(window.location.href)));
+        return;
+      }
+      updateActiveModule(next);
       setIsMobileSheetOpen(false);
     };
     const updateConnection = () => setOffline(!navigator.onLine);
@@ -189,7 +195,7 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
       setOperationBanner({ tone: "warning", text: "Tu perfil no tiene acceso a este módulo." });
       return;
     }
-    if(module!==activeModule&&!canLeaveLinePlan())return;
+    if (module !== activeModule && (!canLeaveLinePlan() || receptionGuard.current?.() === false)) return;
     const path = modulePath(module, new URL(window.location.href));
     if (path !== window.location.pathname + window.location.search + window.location.hash) {
       window.history.pushState(window.history.state, "", path);
@@ -296,6 +302,12 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
   const [proposalImages, setProposalImages] = useState<DocumentImage[]>([]);
   const [logisticsFocus, setLogisticsFocus] = useState<{ id: string; request: string } | null>(null);
   const [catalogImagesLoading, setCatalogImagesLoading] = useState(false);
+  useEffect(() => {
+    const open = () => setActiveModule("RECEPCION_ORDENES");
+    window.addEventListener("siggy-open-reception", open);
+    return () => window.removeEventListener("siggy-open-reception", open);
+  }, [activeModule, currentRole]);
+
   const quoteImageContext = useRef({});
   const [documentLayout, setDocumentLayout] = useState<DocumentLayout>(() => normalizeDocumentLayout(null));
   const [proposalSpecificObjectives, setProposalSpecificObjectives] = useState<string[]>([]);
@@ -2574,6 +2586,9 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
         />
       )}
 
+      {activeModule === "RECEPCION_ORDENES" && canAccessModule(currentRole, activeModule) && (
+        <OrderReception guard={receptionGuard} />
+      )}
       {activeModule === "BATCH_MASIVO_SURA" && canAccessModule(currentRole, "BATCH_MASIVO_SURA") && (
         <main className="module-container">
           <ModuloBatchSura
@@ -2912,8 +2927,8 @@ export function App({ identity, onSignOut, onProfileName }: { identity: Authenti
           </button>)}
         <button className="m-nav-item" type="button" onClick={() => setIsMobileSheetOpen(true)}><WorkspaceIcon name="menu"/>Menú</button>
       </nav>
-      {isMobileSheetOpen && <div className="account-navigation-overlay" onClick={() => setIsMobileSheetOpen(false)}><div ref={navigationDialog} className="account-navigation-sheet" role="dialog" aria-modal="true" aria-label="Mi cuenta y navegación" onClick={event => event.stopPropagation()}><header><div><strong>{identity.displayName}</strong><p>{(identity.accesses??[currentRole]).map(r=>ROLE_LABELS[r]).join(" · ")}</p></div><button type="button" aria-label="Cerrar menú" onClick={() => setIsMobileSheetOpen(false)}>X</button></header><nav>{([ ["MAPA_PROCESOS", "Mapa de procesos"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["BATCH_MASIVO_SURA", "Lotes"], ["LUDICA_ESTUDIO_PEDAGOGICO", currentRole === "tecnica_higiene" ? "Agenda · Línea B" : "Agenda y lúdica"], ["TECNICA_CONSULTORIA_SST", "Consultoría técnica"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones y seguridad social"], ["LOGISTICA_TRANSPORTE", "Logística"], ["FACILITADOR_PORTAL", "Portal del facilitador"], ["DIRECCION_GOBERNANZA_RAG", "Gobernanza"], ["USUARIOS_ACCESOS", "Usuarios y accesos"], ["TUTORIAL", "Tutorial"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).map(([module, label]) => <button type="button" key={module} aria-current={activeModule === module ? "page" : undefined} onClick={() => { setActiveModule(module); setIsMobileSheetOpen(false); }}>{label}</button>)}
-        {currentRole!=="facilitador_externo"&&<button type="button" onClick={()=>{setIsMobileSheetOpen(false);openOrderReception()}}>Recepción de órdenes</button>}
+      {isMobileSheetOpen && <div className="account-navigation-overlay" onClick={() => setIsMobileSheetOpen(false)}><div ref={navigationDialog} className="account-navigation-sheet" role="dialog" aria-modal="true" aria-label="Mi cuenta y navegación" onClick={event => event.stopPropagation()}><header><div><strong>{identity.displayName}</strong><p>{(identity.accesses??[currentRole]).map(r=>ROLE_LABELS[r]).join(" · ")}</p></div><button type="button" aria-label="Cerrar menú" onClick={() => setIsMobileSheetOpen(false)}>X</button></header><nav>{([ ["MAPA_PROCESOS", "Mapa de procesos"], ["COTIZADOR_TRI_PANEL", "Cotizador"], ["RECEPCION_ORDENES", "Recepción de órdenes"], ["BATCH_MASIVO_SURA", "Lotes"], ["LUDICA_ESTUDIO_PEDAGOGICO", currentRole === "tecnica_higiene" ? "Agenda · Línea B" : "Agenda y lúdica"], ["TECNICA_CONSULTORIA_SST", "Consultoría técnica"], ["OPERACIONES_PILA_AUDITORIA", "Operaciones y seguridad social"], ["LOGISTICA_TRANSPORTE", "Logística"], ["FACILITADOR_PORTAL", "Portal del facilitador"], ["DIRECCION_GOBERNANZA_RAG", "Gobernanza"], ["USUARIOS_ACCESOS", "Usuarios y accesos"], ["TUTORIAL", "Tutorial"] ] as Array<[ActiveModule, string]>).filter(([module]) => canAccessModule(currentRole, module)).map(([module, label]) => <button type="button" key={module} aria-current={activeModule === module ? "page" : undefined} onClick={() => { setActiveModule(module); setIsMobileSheetOpen(false); }}>{label}</button>)}
+
         <button type="button" onClick={() => { setIsMobileSheetOpen(false); openSuggestions(n => n + 1); }}>Sugerencias</button>
         <button type="button" onClick={() => { setIsMobileSheetOpen(false); setCenter("assistant"); }}>Asistente</button>
       </nav><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowCloudModal(true); window.scrollTo(0, 0); }}>Sincronización</button><button className="action-btn-outline" type="button" onClick={() => { setIsMobileSheetOpen(false); setShowAuthModal(true); }}>Mi cuenta</button><button className="action-btn-outline" type="button" onClick={onSignOut}>Cerrar sesión</button></div></div>}

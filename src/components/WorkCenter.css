@@ -181,5 +181,5 @@ body:has(.wc[open]){overflow:hidden}
 .wc .ops-row strong{font-size:15px}
 .wc .ops-panel .ops-alert{font-weight:650;color:var(--wc-warn-ink);background:var(--wc-warn);padding:3px 7px;border-radius:6px;margin-top:4px}
 .wc .ops-detail{border-top:1px solid var(--wc-border);padding:12px 16px}
-.wc .ops-panel .arl-facts>div{background:var(--wc-bg)}
+
 @media(max-width:880px){.wc .ops-row{grid-template-columns:1fr 1.5fr}.wc .ops-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}

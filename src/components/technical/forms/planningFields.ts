@@ -79,6 +79,9 @@ export function planningFields({
         type: "textarea",
       },
       {
+        key: "requiredFiles",label:"Archivos que debe subir cada facilitador · Uno por línea",type:"textarea",
+      },
+      {
         key: "deliverables",
         label: "Entregable tarea y criterio de cumplimiento",
         type: "textarea",
@@ -107,7 +110,7 @@ export function planningFields({
       },
       {
         key: "facilitatorId",
-        label: "Consultor activo",
+        label: "Facilitador",
         type: "select",
         options: people
           .filter((person) => person.role === "consultant" && person.active)
@@ -116,21 +119,21 @@ export function planningFields({
       },
       {
         key: "hours",
-        label: "Horas para esta asignación/visita",
+        label: "Horas de esta persona",
         type: "number",
       },
       {
         key: "hourlyPay",
-        label: "Pago pactado por hora (COP)",
+        label: "Pago por hora (COP)",
         type: "number",
         nullable: true,
       },
       {
         key: "start",
-        label: "Inicio en hora de Cartagena (opcional al planear)",
+        label: "Inicio · Cartagena",
         type: "datetime-local",
       },
-      { key: "end", label: "Fin en hora de Cartagena", type: "datetime-local" },
+      { key: "end", label: "Fin · Cartagena", type: "datetime-local" },
       {
         key: "requiredDocumentType",
         label: "Documento acordado para esta visita (si aplica)",

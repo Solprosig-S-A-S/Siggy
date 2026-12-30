@@ -369,7 +369,7 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
   }>();
   useEffect(() => {
     setPreview(undefined);
-    if (!liveBilling || mode !== "FACILITADOR" || !currentFacilitadorId || !selectedPeriodo || !calendarEvents.length) return;
+    if (!liveBilling || mode !== "FACILITADOR" || !currentFacilitadorId || !selectedPeriodo) return;
     let disposed = false;
     const identity = { person: currentFacilitadorId, period: selectedPeriodo };
     void calendarWork(identity.person, identity.period).then(work => {
@@ -380,6 +380,11 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
   const declared = draftTarifa.trim() ? Number(draftTarifa) : (facilitadorActual?.tarifa_hora || null);
   const work = preview && preview.person === currentFacilitadorId && preview.period === selectedPeriodo ? preview.work : undefined;
   const estimates = previewFees(work ?? [], declared);
+  const billWarnings=work?.flatMap(r=>{
+    const issue=r.eligible!==true?"Revisar tarifa":r.transport_ceiling!=null&&r.transport_amount>r.transport_ceiling?
+      "Transporte por encima de la autorización":null;
+    return issue?[{name:r.titulo||"Actividad",issue}]:[];
+  })??[];
 
   // Actividades del calendario del periodo seleccionado
   const eventosPeriodo = calendarEvents.filter((ev) => {
@@ -949,7 +954,15 @@ const BillingPanel:React.FC<ModuloCuentasCobroFacilitadorProps> = ({
                 </span>
               </div>
 
-              {eventosPeriodo.length === 0 ? (
+              {liveBilling&&<div role="status">
+                {work===undefined?"Consultando trabajo del período…":work===null?"No se pudo consultar el trabajo del período.":
+                  work.length===0?"Sin registros para preparar la cuenta.":<>
+                  <strong>{work.length} {work.length===1?"registro":"registros"} para el borrador</strong>
+                  {" · Transporte registrado "+formatBillingCurrency(work.reduce((n,r)=>n+(r.field_revision!=null&&Number.isFinite(r.transport_amount)?r.transport_amount:0),0))}
+                  {billWarnings.length>0&&<ul>{billWarnings.map((item,i)=><li key={i}>{item.name} · {item.issue}</li>)}</ul>}
+                </>}
+              </div>}
+              {eventosPeriodo.length === 0&&work?.length ? null : eventosPeriodo.length === 0 ? (
                 <p className="text-muted" style={{ padding: "12px 0" }}>
                   No tienes actividades agendadas en el periodo{" "}
                   {selectedPeriodo}.

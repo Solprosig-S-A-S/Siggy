@@ -1,0 +1,14 @@
+
+.pilot-audit{background:var(--wc-sheet);color:var(--wc-ink);padding:clamp(12px,2vw,24px);border:1px solid var(--wc-border);border-radius:16px;margin-bottom:16px}
+.pilot-audit>header,.pilot-tools,.pilot-line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.pilot-audit h3{font-size:1.3rem;margin:0 0 4px}
+.pilot-audit small,.pilot-audit p{color:var(--wc-light)}
+.pilot-tools{justify-content:start;margin:14px 0}
+.pilot-tools input{flex:1 1 210px;min-width:0}
+.pilot-audit button,.pilot-tools input{min-height:42px;border:1px solid var(--wc-border);background:var(--wc-sheet);color:inherit;border-radius:10px;padding:6px 12px}
+.pilot-audit button[aria-pressed=true],.pilot-audit button:hover{background:#086a67;color:white}
+.pilot-line{padding:12px 0;border-top:1px solid var(--wc-border)}
+.pilot-line>div{flex:1 1 200px;border-left:4px solid #3678a8;padding-left:12px;overflow-wrap:anywhere}
+.pilot-line strong{display:block;margin-top:3px}
+.pilot-line[data-level="1"]>div{border-color:#cb4242}
+.pilot-line[data-level="2"]>div{border-color:#ce850a}

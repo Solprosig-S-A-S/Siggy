@@ -49,7 +49,7 @@ try{
   const forms=page.locator("form");
   assert.equal(await forms.first().locator("[name=hourly_rate]").inputValue(),"85");
   assert.equal(await forms.last().locator("[name=hourly_rate]").inputValue(),"100");
-  assert.equal(await forms.first().locator("[name=travel_estimate]").inputValue(),"");
+  assert.equal(await forms.first().locator("[name=travel_estimate]").inputValue(),"0");
   for (const row of [forms.last(),forms.first()]){
     await row.getByText("Revisar metodología",{exact:false}).click();
     await row.locator('[name=minutes]').fill("24");
@@ -118,7 +118,7 @@ try{
   await page.getByText(/tarea de Lúdica/).waitFor();
   assert.equal(await forms.first().locator("[name=instructions]").inputValue(),"Coordinar grupos");
   assert.equal(await forms.first().locator("[name=hourly_rate]").inputValue(),"110");
-  assert.equal(await forms.first().locator("[name=travel_estimate]").inputValue(),"");
+  assert.equal(await forms.first().locator("[name=travel_estimate]").inputValue(),"0");
   await page.evaluate(()=>{
     const previous=window.rpc;
     window.rpc=async()=>{

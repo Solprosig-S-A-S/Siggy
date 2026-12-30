@@ -1,0 +1,4 @@
+﻿.assignment-pay{display:flex;align-items:end;flex-wrap:wrap;gap:12px;padding:8px 0;grid-column:1/-1}
+.assignment-pay.assignment-pay label{min-width:0;flex:1 1 130px;display:grid;grid-template-columns:1fr;gap:4px;font-size:13px;background:none;padding:0}
+.assignment-pay input{width:100%;min-width:0;min-height:40px;box-sizing:border-box}
+.assignment-pay output{flex:1 1 145px;align-self:center;font-weight:650;font-variant-numeric:tabular-nums}

@@ -1,7 +1,9 @@
+import { WorkspaceIcon } from "./WorkspaceIcon";
 import React from "react";
 
 const MODULE_ICONS: Record<string, string[]> = {
   COTIZADOR_TRI_PANEL: ["M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z", "M8 7h8M8 11h2m4 0h2M8 15h2m4 0h2M8 18h2m4 0h2"],
+  RECEPCION_ORDENES: ["M4 4h16l2 10v6H2v-6L4 4Z", "M2 14h6l2 3h4l2-3h6"],
   BATCH_MASIVO_SURA: ["m12 3 9 5-9 5-9-5 9-5Z", "m3 12 9 5 9-5M3 16l9 5 9-5"],
   LUDICA_ESTUDIO_PEDAGOGICO: ["m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z"],
   TECNICA_CONSULTORIA_SST: ["m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z", "m8 12 3 3 5-6"],
@@ -13,13 +15,14 @@ const MODULE_ICONS: Record<string, string[]> = {
 };
 
 const MODULE_PRESENTATION: Record<string, { section: string; title: string; description: string; mark: string }> = {
-  COTIZADOR_TRI_PANEL: { section: "Gestión comercial", title: "Cotizador de servicios", description: "Configura el servicio, construye la propuesta con Gemini y revisa el documento final.", mark: "01" },
+  COTIZADOR_TRI_PANEL: { section: "Gestión comercial", title: "Cotizador de servicios", description: "Define el servicio, calcula el presupuesto y prepara la propuesta.", mark: "01" },
+  RECEPCION_ORDENES: { section: "Coordinación", title: "Recepción de órdenes", description: "Registra la orden y envíala a Lúdica o Técnica. Las cotizaciones aprobadas llegan directamente a su línea.", mark: "ARL" },
   BATCH_MASIVO_SURA: { section: "Gestión comercial", title: "Lotes masivos ARL", description: "Importa solicitudes, revisa los datos y procesa tus cotizaciones en un solo lugar.", mark: "02" },
-  LUDICA_ESTUDIO_PEDAGOGICO: { section: "Línea A · Lúdica", title: "Experiencias y agenda", description: "Administra el calendario, programa las actividades y gestiona tu banco de experiencias.", mark: "A" },
+  LUDICA_ESTUDIO_PEDAGOGICO: { section: "Línea A · Lúdica", title: "Experiencias y agenda", description: "Organiza las actividades, el equipo y la agenda de Lúdica.", mark: "A" },
   TECNICA_CONSULTORIA_SST: { section: "Línea B · Consultoría", title: "Operación técnica y proyectos", description: "Organiza órdenes, presupuesto, planificación, consultores, entregables y seguimiento del proyecto.", mark: "B" },
   OPERACIONES_PILA_AUDITORIA: { section: "Control operativo", title: "Operaciones y auditoría", description: "Revisa documentos, valida evidencias y da seguimiento a la operación.", mark: "03" },
   LOGISTICA_TRANSPORTE: { section: "Recursos y entregas", title: "Logística y transporte", description: "Organiza los despachos de materiales, los insumos y las tarifas de transporte.", mark: "04" },
-  FACILITADOR_PORTAL: { section: "Equipo de campo", title: "Portal del facilitador", description: "Presenta tu planilla, consulta tu habilitación y gestiona las evidencias del servicio.", mark: "05" },
+  FACILITADOR_PORTAL: { section: "Equipo de campo", title: "Portal del facilitador", description: "Consulta tus asignaciones, entrega soportes y revisa tus cuentas de cobro.", mark: "05" },
   DIRECCION_GOBERNANZA_RAG: { section: "Conocimiento y mejora", title: "Centro de conocimiento", description: "Reúne documentos de referencia y mejoras para las propuestas de Gemini.", mark: "06" },
   USUARIOS_ACCESOS: { section: "Dirección y seguridad", title: "Usuarios y accesos", description: "Administra cuentas activas, invitaciones, perfiles de rol y fichas de facilitadores.", mark: "07" },
 };
@@ -50,7 +53,7 @@ export function ModuleHeading({ module, currentRole, onNavigateToMap }: { module
       </div>
       {onNavigateToMap && (
         <button type="button" className="action-btn-outline module-heading-action" onClick={onNavigateToMap}>
-          Mapa de procesos <span aria-hidden="true">↗</span>
+          <WorkspaceIcon name="map"/>Mapa de procesos
         </button>
       )}
     </section>

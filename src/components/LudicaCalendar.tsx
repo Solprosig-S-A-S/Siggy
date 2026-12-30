@@ -1,7 +1,14 @@
+import {IntakeAssignment,type LudicMapVisit} from "./IntakeAssignment";
+import {SheetDialog} from "./SheetDialog";
+import "./ServiceSheet.css";
+import {calendarWirePayload} from "../services/calendarWireContract";
+import {validateCalendarEvent} from "../services/ludicaCalendarService";
+import {OrderFocus} from "./OrderFocus";
 import type { TechnicalQuotationEntry } from "../services/technicalWorkflowService";
 import { SavedInput } from "./SavedOptions";
 import {LudicOrders} from "./LudicOrders";
-import { ArlInbox, ArlSummary, hasRemainingVisit, type ArlReceipt } from "./ArlInbox";
+import { ArlInbox, QuoteTicket, ArlSummary, hasRemainingVisit, type ArlReceipt } from "./ArlInbox";
+import {contactAndNotes} from "../services/orderParts";
 import {siteRows} from "../services/arlAssistance";
 import { agendaLine, isLudicCategory, type AgendaScope } from "../services/lineAgenda";
 import type { ServiceAgenda } from "./ServiceVisits";
@@ -24,6 +31,11 @@ import {
   hasPermission,
   normalizeRole,
 } from "../../supabase/functions/_shared/accessControl.ts";
+import {SlotHint,CostWarning,ReuseActivity} from "./AssignmentHints";
+import {patternKey,learn,fit,habits} from "../services/assignmentHints";
+import {AssignmentPay,assignmentPay,type PayDraft} from "./AssignmentPay";
+import {ActivityFiles} from "./IntakeActivities";
+import {ActivityMaterials,materialsOf,withMaterials} from "./ActivityMaterials";
 import React, { useEffect, useRef, useState } from "react";
 import {
   CotizacionGuardadaRecord,
@@ -78,6 +90,7 @@ interface Props {
   onRequestBodega?: (event: LudicaCalendarEvent) => void;
 }
 type EventForm = {
+  plans?:Record<string,PayDraft & {minutes?:string;instructions?:string}>;
   original?: LudicaCalendarEvent;
   id?: string;
   title: string;
@@ -187,6 +200,8 @@ export const LudicaCalendar: React.FC<Props> = ({
 
   const [technicalVisits,setTechnicalVisits]=useState<ArlReceipt[]>([]);
   const [receipts,setReceipts]=useState<ArlReceipt[]>([]);
+  const [teamOrder,openTeam]=useState<string|null>(preferredOrder??null);
+  useEffect(()=>{openTeam(preferredOrder??null)},[preferredOrder]);
   const [form, setForm] = useState<EventForm | null>(null);
   const occupied=useBusyTeam(form?.date,form?.start,form?.end,form?.id);
   const linkedReceipt=form?.receipt ?? (form?.id && form.direct ? receipts.find(r=>r.id===form.direct?.intake_id||r.event_id===form.id) : undefined);
@@ -274,9 +289,30 @@ export const LudicaCalendar: React.FC<Props> = ({
     Boolean(role && (line==="all" || isLudicCategory(category)===(line==="ludic")) && canManageCalendarCategory(role, category));
   const canManage = ALL_CALENDAR_CATEGORIES.some(canEditCategory);
   const canPlan = manager || role==="ludica_vivencial" || role==="tecnica_higiene";
-  const planEvents = scopedEvents.filter(e=>manager || canEditCategory(e.category));
   const [directory, setDirectory] = useState<FacilitadorConPila[]>();
   const facilitadores = directory ?? initialDirectory;
+  const quickTeam=form&&!form.id&&form.status!=="cancelled"&&canPlan&&isLudicCategory(form.category)&&
+    (form.direct||form.backlogId)&&form.facilitatorId?facilitadores.filter(f=>f.user_id&&
+      (f.id===form.facilitatorId||form.team?.includes(f.user_id))):[];
+  const quickPlans=quickTeam.map(f=>{
+    const worker=f.user_id!,draft=form!.plans?.[worker]??{};
+    const pay=assignmentPay(draft,f.tarifa_hora);
+    const duration=minutes(form!.end)-minutes(form!.start);
+    const instruction=materialsOf(form!.receipt?.instructions||form!.description).text;
+    const safe=instruction.split("\n").filter(s=>!(/[$€£@]|\b(COP|USD|IVA|tarifa|honorarios|precio|margen)\b/i.test(s))).join("\n").trim();
+    return {worker,minutes:draft.minutes===undefined?duration:Number(draft.minutes),hourly_rate:pay.rate??0,
+      travel_estimate:pay.travel??0,instructions:(draft.instructions??(safe.length>=3?safe:form!.title)).trim()};
+  });
+  const activityKey=patternKey("A",form?.receipt?.issuer||form?.arlName||"",form?.title||"");
+  const routine=React.useMemo(()=>habits(activityKey),[activityKey]);
+  const ranking=new Map(facilitadores.map(p=>{
+    const eligible=p.user_id&&p.activo!==false&&p.verificado_por_operaciones&&!p.bloqueado_para_servicio;
+    const score=form&&!form.id&&eligible?fit(events,p.user_id!,p.especialidad||"",form.title,routine.workers,
+      form.date,form.start,minutes(form.end)-minutes(form.start),form.location):{score:0,label:""};
+    return [p.id,occupied?.includes(p.user_id||"")?{score:-11,label:""}:score] as const;
+  }));
+  const plannedTravel=quickPlans.reduce((n,p)=>n+p.travel_estimate,0);
+  const planEvents = scopedEvents.filter(e=>manager || canEditCategory(e.category));
   useEffect(()=>{setDirectory(undefined);},[role,initialDirectory]);
   const [directoryWarning,setDirectoryWarning] = useState("");
   const editing = !!form;
@@ -324,6 +360,7 @@ export const LudicaCalendar: React.FC<Props> = ({
   const visibleBacklog = backlog.filter(row => (line==="all" || agendaLine(row)===line) &&
     (canEditCategory(row.category) || (row.technicalPlanning && quoteCodes.has(row.consecutivo_siggy))))
     .sort((a,b)=>Number(b.consecutivo_siggy===requestQuote)-Number(a.consecutivo_siggy===requestQuote));
+  const linkedQuote = form?.backlogId ? visibleBacklog.find(q=>q.id===form.backlogId) : undefined;
   const otherQuotes = quotes.filter(q=>(line==="all" || (q.linea_operativa==="LUDICA_VIVENCIAL")===(line==="ludic")) &&
     !visibleBacklog.some(o=>o.quoteId ? o.quoteId===q.id : o.consecutivo_siggy===q.codigo_consecutivo));
   const refresh = async () => {
@@ -562,28 +599,54 @@ export const LudicaCalendar: React.FC<Props> = ({
     : null;
   const updateForm = (patch: Partial<EventForm>) =>
     setForm((previous) => (previous ? { ...previous, ...patch } : null));
-  function scheduleReceipt(row: ArlReceipt) {
-    const slot=receiptSlot(row);
-    const start = row.at_time?.slice(0,5) || "08:00";
-    const remaining=(row.minutes??0)-(row.scheduled_minutes||0);
-    const end = minutes(start) + remaining;
-    const split=!!row.visit_ids?.length || end>=1440;
-    openForm(today, undefined, undefined, start);
-    if(!row.visit_ids?.length)newEventId.current = row.id;
-    setShowFullDetails(true);
-    setShowLocationEditor(true);
-    updateForm({
-      date:slot ? (slot.date<today?"":slot.date) : !row.event_id && row.details?.visitDate && row.details.visitDate>=today ? row.details.visitDate : "",
-      receipt: row, company: row.company, title: row.service, arlName: row.details?.origin==="direct"?"":row.issuer,
-      address: row.address, preserveAddress: !!row.address, category: "ludica_arl",
-      end:visitEnd(start,remaining),
-      description: [row.instructions,row.contact && "Contacto: "+row.contact].filter(Boolean).join("\n"),
-      direct: {source:row.details?.origin==="direct"?"direct":"arl",intake_id:row.id,reference:row.reference,budget:split?null:row.budget,transport:split?null:row.transport,deliverable:row.delivery}
+  const [mapOrder,setMapOrder]=useState<ArlReceipt>();
+  const mapArea=useRef<HTMLDivElement>(null);
+  function organize(row:ArlReceipt){
+    if(row.destination!=="ludic"||row.needs_review||!canEditCategory("ludica_arl"))return;
+    setMapOrder({...row,minutes:row.minutes==null?null:row.minutes-(row.scheduled_minutes??0)});
+  }
+  async function publishMap(entries:LudicMapVisit[],pending:import("./IntakeActivities").PreparedActivity[],revision:number){
+    if(!mapOrder||!entries.length||!canEditCategory("ludica_arl"))throw Error("Actualiza las órdenes de Lúdica.");
+    const guard=captureAccountGuard();
+    const db=getSupabaseClient();
+    if(!db)throw Error("Conecta SIGGY antes de publicar.");
+    const row=mapOrder;
+    const direct=row.details.origin==="direct";
+    const whole=entries.length===1&&!row.visit_ids?.length&&(!row.minutes||entries[0].minutes===row.minutes);
+    const batch=entries.map(({activity,person,minutes,rate,travel,start,end,location})=>{
+      const address=location.label||row.address||[location.latitude,location.longitude].join(", ");
+      const event:LudicaCalendarEvent={
+        id:crypto.randomUUID(),title:activity.title.trim(),category:"ludica_arl",status:"scheduled",
+        description:[activity.description,contactAndNotes(row)].filter(Boolean).join("\n"),
+        start_time:start,end_time:end,facilitador_id:person.facilitatorId!,assigned_worker_id:person.userId!,
+        assigned_worker_name:person.name,co_workers:[],company_name_snapshot:row.company,arl_name:direct?null:row.issuer,
+        location_address:address,activity_location:location,latitude:location.latitude,longitude:location.longitude,is_locked_by_admin:true
+      };
+      validateCalendarEvent(event,events);
+      const safe=materialsOf(activity.description).text.split("\n").filter(s=>!(/[$€£@]|\b(COP|USD|IVA|tarifa|honorarios|precio|margen)\b/i.test(s))).join("\n").trim();
+      return {activity:activity.id,event:calendarWirePayload(event,actorName||currentRole,"Asignación desde el mapa de Lúdica"),
+        details:{source:direct?"direct":"arl",reference:row.reference,intake_id:row.id,required_files:activity.requiredFiles??"",
+          budget:whole?row.budget:null,transport:whole?row.transport:null,deliverable:""},
+        team:[{worker:person.userId,minutes,hourly_rate:rate,travel_estimate:travel,instructions:safe.length>=3?safe:event.title}]};
     });
+    setSaving(true);
+    try{
+      const {error}=await db.rpc("publish_ludic_map",{p_id:row.id,p_version:row.edit_version??0,p_revision:revision,
+        p_scheduled:row.scheduled_minutes??0,p_pending:pending,p_batch:batch});
+      guard();
+      if(error)throw Error(error.message);
+      setMapOrder(undefined);
+      setFocusDate(entries[0].start.slice(0,10));
+      setNotice("Asignaciones guardadas en la agenda de Lúdica.");
+      window.dispatchEvent(new Event("siggy-orders-updated"));
+      void refresh();
+      openTeam(row.id);
+    }finally{setSaving(false)}
   }
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!form || !canManage || saving) return;
+    const checkAccount=captureAccountGuard();
     if (!form.id && isLudicCategory(form.category) && !form.direct?.intake_id && !form.quote.trim()) {
       setFormError("Selecciona una orden recibida o una cotización aprobada de Lúdica antes de agendar.");
       return;
@@ -644,6 +707,15 @@ export const LudicaCalendar: React.FC<Props> = ({
         throw new Error(
           "Para confirmar la actividad, asigna un facilitador habilitado por operaciones.",
         );
+      if(quickPlans.length){
+        if(quickPlans.length!==support.length+1)throw Error("Revisa las cuentas del equipo antes de publicar.");
+        for(const plan of quickPlans){
+          if(!Number.isInteger(plan.minutes)||plan.minutes<=0||plan.minutes>minutes(form.end)-minutes(form.start))
+            throw Error("Revisa los minutos de cada persona dentro de la duración de la visita.");
+          if(!Number.isInteger(plan.hourly_rate)||plan.hourly_rate<=0||!Number.isInteger(plan.travel_estimate)||plan.travel_estimate<0)
+            throw Error("Indica la tarifa por hora y el transporte en pesos enteros.");
+        }
+      }
       const data: LudicaCalendarEvent = {
         ...existing,
         id: form.id ?? newEventId.current ?? crypto.randomUUID(),
@@ -676,9 +748,17 @@ export const LudicaCalendar: React.FC<Props> = ({
         actorName || currentRole,
         form.reason.trim() || "Actividad creada desde la agenda",
         form.backlogId ? form.quote : undefined,
+        quickPlans,
       );
       refreshRevision.current++;
       setLoading(false);
+      if(savedSource.source==="cloud"&&!form.id&&isLudicCategory(form.category)&&quickPlans.length){
+        try{
+          checkAccount();
+          learn({id:savedSource.event.id,key:activityKey,workers:quickPlans.map(p=>p.worker),
+            docs:(form.direct?.required_files||"").split("\n"),materials:materialsOf(form.description).materials});
+        }catch{/* Local suggestions are optional. */}
+      }
       if (form.backlogId) removeLocalBacklogOrder(form.backlogId);
       setEvents((previous) => [
         ...previous.filter((row) => row.id !== savedSource.event.id),
@@ -838,7 +918,7 @@ export const LudicaCalendar: React.FC<Props> = ({
   for(const row of [...receipts,...technicalVisits]){
     if((line!=="all" && line!==row.destination) || events.some(e=>e.id===row.id || e.ludic_order_details?.intake_id===row.id))continue;
     addVisit("arl-"+row.id,receiptSlot(row),row.company,[row.issuer,row.reference,row.service].join(" · "),
-      ()=>row.destination==="technical"?onPlanArl?.(row):scheduleReceipt(row));
+      ()=>row.destination==="technical"?onPlanArl?.(row):organize(row));
   }
   for(const order of visibleBacklog){
     if((order.technicalPlanning && !onPlanAcceptedQuote) || events.some(e=>e.status!=="cancelled" && e.consecutivo_siggy===order.consecutivo_siggy))continue;
@@ -850,10 +930,35 @@ export const LudicaCalendar: React.FC<Props> = ({
   ).length;
   return (
     <section className="ludica-calendar" aria-label={line==="technical"?"Agenda de Técnica":line==="ludic"?"Agenda de Lúdica":"Agenda operativa"}>
+      {mapOrder&&canEditCategory("ludica_arl")&&<div className="service-sheet" style={{display:"contents"}}>
+        <SheetDialog wide title={"Organizar actividades · "+mapOrder.issuer+" "+mapOrder.reference} busy={saving}
+          allowDismiss={()=>!mapArea.current?.querySelector('[aria-busy="true"]')&&(!mapArea.current?.querySelector('[data-unsaved],[data-assignment]')||window.confirm("¿Salir y descartar los cambios sin confirmar?"))}
+          onDismiss={()=>setMapOrder(undefined)}>
+          <div ref={mapArea}>
+            <IntakeAssignment key={mapOrder.id} row={mapOrder} busy={saving} publishLudic={publishMap}
+              people={facilitadores.filter(f=>f.user_id&&f.activo!==false&&f.verificado_por_operaciones&&!f.bloqueado_para_servicio&&f.linea_operativa!=="TECNICA_HIGIENE")
+                .map(f=>({id:f.id,facilitatorId:f.id,userId:f.user_id!,role:"consultant",active:true,name:f.nombre_completo,specialty:f.especialidad||"",hourlyRate:f.tarifa_hora}))}/>
+            <details><summary>Ver orden completa</summary><ArlSummary row={receipts.find(r=>r.id===mapOrder.id)??mapOrder} readOnly/></details>
+          </div>
+        </SheetDialog>
+      </div>}
       {scope==="ludic" && canEditCategory("ludica_arl") &&
-        <ArlInbox line="ludic" onReceipts={setReceipts} onWork={scheduleReceipt} disabled={saving} revision={events.length+":"+refreshRevision.current} />}
-      {ordersView && canEditCategory("ludica_arl")?<LudicOrders revision={fieldRevision} preferred={preferredOrder} receipts={receipts} people={facilitadores} events={scopedEvents}
-        requests={visibleBacklog} field={canPlan?(id,worker)=>showPlan({id,worker}):undefined} busy={saving||loading} plan={onPlanLudicService} schedule={scheduleReceipt}
+        <>
+        {ordersView&&<nav className="ludic-work-tabs" aria-label="Trabajo con órdenes">
+          <button type="button" aria-pressed={teamOrder===null} onClick={()=>{showPlan(undefined);openTeam(null)}}>Órdenes recibidas</button>
+          <button type="button" aria-pressed={teamOrder!==null} onClick={()=>{if(teamOrder===null)openTeam("")}}>Actividades y equipo</button>
+        </nav>}
+        <div hidden={!ordersView||teamOrder!==null}><ArlInbox line="ludic" embeddedTab={ordersView} expanded={ordersView} onTeam={openTeam}
+          incoming={ordersView?({search,empty})=>{
+            const plain=(value:string)=>value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+            const pending=visibleBacklog.filter(q=>!q.technicalPlanning&&q.estado_orden!=="AGENDADA_EN_CALENDARIO"&&
+              plain(search).split(/\s+/).every(term=>plain([q.title,q.company,q.consecutivo_siggy,q.arl].join(" ")).includes(term)));
+            return pending.length?pending.map(q=><QuoteTicket key={q.id} code={q.consecutivo_siggy} title={q.title} company={q.company}
+              hours={q.durationMinutes/60} disabled={saving||loading} label="Agendar" open={()=>{openForm(today,undefined,q);setShowFullDetails(true)}}/>)
+              :empty?<p role="status">{loading?"Consultando…":search?"Sin coincidencias.":"No hay órdenes ni cotizaciones en esta vista."}</p>:null;
+          }:undefined} onReceipts={setReceipts} onWork={organize} disabled={saving} revision={events.length+":"+refreshRevision.current} /></div></>}
+      {ordersView && canEditCategory("ludica_arl")?(teamOrder===null?null:<LudicOrders revision={fieldRevision} preferred={teamOrder||undefined} receipts={receipts} people={facilitadores} events={scopedEvents}
+        requests={visibleBacklog} field={canPlan?(id,worker)=>showPlan({id,worker}):undefined} busy={saving||loading} plan={onPlanLudicService} schedule={organize}
 
         edit={(e,id)=>{
           openForm(bogotaDate(new Date(e.start_time)),e);
@@ -870,7 +975,7 @@ export const LudicaCalendar: React.FC<Props> = ({
             location:e.activity_location||null,address:e.location_address,category:e.category,activityType:e.activity_type||"",
             date:"",start:"",end:"",facilitatorId:"",team:[]});
           setShowFullDetails(true);setShowLocationEditor(true);
-        }}/> : servicePanel ? servicePanel({
+        }}/>) : servicePanel ? servicePanel({
         events:scopedEvents, requests:visibleBacklog, loading, online:source==="cloud", refresh,
         schedule:order=>openForm(today,undefined,order),
         edit:event=>openForm(bogotaDate(new Date(event.start_time)),event),
@@ -940,7 +1045,7 @@ export const LudicaCalendar: React.FC<Props> = ({
       </header>
       {canPlan && <FieldCoordination events={planEvents} focusDate={focusDate} facilitadores={facilitadores} getFieldBudget={getFieldBudget} />}
       </>}
-      {ordersView && canPlan && fieldRequest && <FieldCoordination onPublished={()=>refreshPlans(n=>n+1)} events={planEvents} request={fieldRequest} focusDate={focusDate} facilitadores={facilitadores} getFieldBudget={getFieldBudget}/>}
+      {ordersView && teamOrder!==null && canPlan && fieldRequest && <FieldCoordination onPublished={()=>refreshPlans(n=>n+1)} events={planEvents} request={fieldRequest} focusDate={focusDate} facilitadores={facilitadores} getFieldBudget={getFieldBudget}/>}
       {notice && (
         <div className="ludica-calendar-notice" role="status">
           <p>{notice}</p>
@@ -1114,18 +1219,23 @@ export const LudicaCalendar: React.FC<Props> = ({
               </button>
             </div>
             <div className="ludica-event-fields">
-              {linkedReceipt && <ArlSummary row={linkedReceipt}/>}
+              {linkedReceipt ? <>
+                <OrderFocus source={linkedReceipt.issuer} reference={linkedReceipt.reference} company={linkedReceipt.company} service={linkedReceipt.service}
+                  status={linkedReceipt.minutes==null?undefined:Number(((linkedReceipt.scheduled_minutes??0)/60).toFixed(2))+" de "+Number((linkedReceipt.minutes/60).toFixed(2))+" h programadas"}/>
+                <details><summary>Ver orden completa</summary><ArlSummary row={linkedReceipt} readOnly hideIdentity/></details>
+              </> : linkedQuote&&<OrderFocus source="Cotización" reference={linkedQuote.consecutivo_siggy} company={linkedQuote.company}
+                service={linkedQuote.title} status={linkedQuote.durationMinutes>0?Number((linkedQuote.durationMinutes/60).toFixed(2))+" h cotizadas":undefined}/>}
               {!form.id && linkedReceipt && siteRows(linkedReceipt.details.sites,(linkedReceipt.minutes||0)/60).map(site=>
                 <button type="button" key={site.name} disabled={site.hours*60>(linkedReceipt.minutes||0)-(linkedReceipt.scheduled_minutes||0)||!visitEnd(form.start,site.hours*60)}
                   onClick={()=>updateForm({title:linkedReceipt.service+" · "+site.name,end:visitEnd(form.start,site.hours*60)})}>
                   Usar {site.name} · {site.hours} h
                 </button>)}
-              {linkedReceipt && <p>Elige la fecha y el horario de esta jornada. Registra solo su parte del presupuesto y del transporte. Si quedan horas, vuelve a la orden y pulsa «Añadir jornada».</p>}
+              {linkedReceipt && <p>Registra solo el presupuesto y el transporte de esta jornada.</p>}
               {!servicePanel && !ordersView && !form.original && !form.receipt && scope === "ludic" && (
                 <label>Orden recibida
                   <select value="" onChange={e=>{
                     const row=receipts.find(r=>r.id===e.target.value);
-                    if(row)scheduleReceipt(row);
+                    if(row){setForm(null);organize(row);}
                   }}>
                     <option value="">Selecciona una orden aprobada…</option>
                     {receipts.filter(hasRemainingVisit).map(r=><option key={r.id} value={r.id}>{r.reference} · {r.company} · {r.service}</option>)}
@@ -1345,12 +1455,18 @@ export const LudicaCalendar: React.FC<Props> = ({
                   <input type="number" min={0} max={999999999999} step={1} placeholder="Por definir" value={form.direct![key]??""}
                     onChange={e=>updateForm({direct:{...form.direct!,[key]:e.target.value===""?null:Number(e.target.value)}})}/>
                 </label>)}
-                <label>Entregable para el facilitador
+                <label>¿Qué debe entregar el facilitador?
                   <input placeholder="Ej. Grabar un vídeo testimonial" maxLength={500} value={form.direct.deliverable}
                     onChange={e=>updateForm({direct:{...form.direct!,deliverable:e.target.value}})}/>
                 </label>
+                {!form.id&&<ReuseActivity pattern={activityKey} description={form.description} documents={form.direct.required_files||""}
+                  limit={10000} disabled={saving} apply={(description,required_files)=>updateForm({description,direct:{...form.direct!,required_files}})}/>}
+                <ActivityFiles value={form.direct.required_files??""} disabled={saving}
+                  onChange={required_files=>updateForm({direct:{...form.direct!,required_files}})}/>
                 <small>El facilitador recibe el entregable y las indicaciones. El presupuesto y el transporte son internos. El transporte previsto no autoriza un pago.</small>
               </div>}
+              <ActivityMaterials value={form.description} disabled={saving} limit={10000}
+                onChange={description=>updateForm({description})}/>
               {(showFullDetails || form.backlogId) &&
                 (showFullDetails || showLocationEditor || !hasCoordinates(form.location)) && (
                 <>
@@ -1358,7 +1474,7 @@ export const LudicaCalendar: React.FC<Props> = ({
                     <input className="input-clean" value={form.address} disabled={saving} maxLength={255}
                       onChange={e=>updateForm({address:e.target.value,preserveAddress:!!e.target.value.trim()})}/>
                   </label>
-                  <CoordinateLocationPicker focusCartagena
+                  <CoordinateLocationPicker focusCartagena suggestedAddress={form.address}
                     key={form.id || newEventId.current}
                     value={form.location}
                     disabled={saving}
@@ -1453,9 +1569,11 @@ export const LudicaCalendar: React.FC<Props> = ({
                   <option value="">
                     Sin asignar · pendiente de coordinación
                   </option>
-                  {facilitadores.filter(p=>(!form.backlogId&&form.category!=="ludica_arl"&&form.category!=="pausa_activa")||p.linea_operativa!=="TECNICA_HIGIENE"||p.id===form.facilitatorId).map((person) => (
+                  {facilitadores.filter(p=>(!form.backlogId&&form.category!=="ludica_arl"&&form.category!=="pausa_activa")||p.linea_operativa!=="TECNICA_HIGIENE"||p.id===form.facilitatorId)
+                    .sort((a,b)=>ranking.get(b.id)!.score-ranking.get(a.id)!.score).map((person) => (
                     <option key={person.id} value={person.id}>
                       {person.nombre_completo} {person.especialidad && " · "+person.especialidad}
+                      {ranking.get(person.id)?.label&&" · "+ranking.get(person.id)?.label}
                       {occupied?.includes(person.user_id||"")?" · horario ocupado":!person.user_id ? " · sin cuenta vinculada" : person.activo===false ? " · inactivo" : person.bloqueado_para_servicio ||
                       !person.verificado_por_operaciones
                         ? " · pendiente de habilitación"
@@ -1467,7 +1585,7 @@ export const LudicaCalendar: React.FC<Props> = ({
               {(role === "admin_operaciones" || role === "gerencia_general" || role==="ludica_vivencial") && !form.original?.technical_workspace_id &&
                 <details>
                   <summary>Personal de apoyo ({form.team?.length ?? 0})</summary>
-                  <p>Publica el plan de cada persona después de guardar. Al cambiar el equipo se revisan los planes y los topes de transporte.</p>
+                  <p>{form.id?"Revisa los planes al cambiar el equipo.":"Las horas y tarifas de cada persona se publican al guardar."}</p>
                   {facilitadores.filter(f=>f.id!==form.facilitatorId && f.user_id&&((!form.backlogId&&form.category!=="ludica_arl"&&form.category!=="pausa_activa")||f.linea_operativa!=="TECNICA_HIGIENE"||form.team?.includes(f.user_id))).map(f=>{
                     const id=f.user_id!;
                     const selected=form.team?.includes(id) ?? false;
@@ -1479,6 +1597,25 @@ export const LudicaCalendar: React.FC<Props> = ({
                     </label>;
                   })}
                 </details>}
+              {!!quickPlans.length&&<>
+                <SlotHint day={form.date} time={form.start} minutes={minutes(form.end)-minutes(form.start)}
+                  workers={quickPlans.map(p=>p.worker)} rows={events} location={form.location} disabled={saving}
+                  apply={(start,end)=>updateForm({start,end})}/>
+                <CostWarning total={quickPlans.reduce((n,p)=>n+Math.round(p.minutes*p.hourly_rate/60),plannedTravel)}
+                  budget={form.direct?.budget} allowance={form.direct?.transport} travel={plannedTravel}/>
+              </>}
+              {quickPlans.map((plan,i)=>{
+                const worker=plan.worker,draft=form.plans?.[worker]??{};
+                const update=(patch:typeof draft)=>updateForm({plans:{...form.plans,[worker]:{...draft,...patch}}});
+                return <div key={worker} style={{gridColumn:"1/-1"}}>
+                  <strong>{quickTeam[i].nombre_completo} · {plan.minutes||0} min</strong>
+                  <AssignmentPay place={form.location} address={form.address} minutes={plan.minutes} base={quickTeam[i].tarifa_hora} value={draft} name={quickTeam[i].nombre_completo} onChange={update} disabled={saving}/>
+                  <details><summary>Ajustar minutos e indicaciones</summary>
+                    <label>Minutos de esta persona<input type="number" min={1} value={draft.minutes??plan.minutes} onChange={e=>update({minutes:e.target.value})}/></label>
+                    <label>Tarea para el facilitador<textarea maxLength={6000} value={draft.instructions??plan.instructions} onChange={e=>update({instructions:e.target.value})}/></label>
+                  </details>
+                </div>;
+              })}
               <p
                 style={{
                   fontSize: 12,
@@ -1571,13 +1708,13 @@ export const LudicaCalendar: React.FC<Props> = ({
                   </label>
                   {form.quote && <p>Cotización vinculada · {form.quote}</p>}
                   <label>
-                    Indicaciones y materiales
+                    Indicaciones
                     <textarea
                       rows={3}
-                      maxLength={10000}
-                      value={form.description}
+                      maxLength={Math.max(0,10000-form.description.length+materialsOf(form.description).text.length)}
+                      value={materialsOf(form.description).text}
                       onChange={(event) =>
-                        updateForm({ description: event.target.value })
+                        updateForm({ description: withMaterials(event.target.value,materialsOf(form.description).materials) })
                       }
                     />
                   </label>

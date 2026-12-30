@@ -187,7 +187,7 @@ export function TechnicalWorkspace({
   const [destination, setDestination] = useState<TechnicalProjectDestination & { projectId: string }>();
   useEffect(() => {
     if (focusWorkspace) {
-      setPanel(Boolean(focusWorkspace.quoteId || focusWorkspace.assignmentId || focusWorkspace.reviewSection));
+      setPanel(Boolean(focusWorkspace.assignmentId || focusWorkspace.reviewSection));
       const targetSection = focusWorkspace.reviewSection || (focusWorkspace.assignmentId ? "assignments" : "overview");
       setSelected(focusWorkspace.id);
       setSection(targetSection);
@@ -463,7 +463,7 @@ export function TechnicalWorkspace({
       cancelled = true;
     };
   }, [internal, fallback, guard, directoryOpen]);
-  const command = async (value: TechnicalCommand) => {
+  const command = async (value: TechnicalCommand, intakeSteps:Extract<TechnicalCommand,{type:"order"|"planning_batch"}>[] = []) => {
     if (busyRef.current)
       throw new Error("Espera a que termine el guardado actual.");
     busyRef.current = true;
@@ -476,6 +476,7 @@ export function TechnicalWorkspace({
         value,
         actor,
         localOnly,
+        intakeSteps,
       );
       guard();
       latestRecordRef.current = saved;
@@ -495,7 +496,7 @@ export function TechnicalWorkspace({
         setSelected(saved.data.core.id);
         setNotice(
           saved.source === "cloud"
-            ? "Proyecto guardado y agenda sincronizada."
+            ? intakeSteps.length?"Asignaciones guardadas. Las visitas programadas se sincronizaron con la agenda.":"Proyecto guardado y agenda sincronizada."
             : technicalSimulation ? "Guardado en el simulador de este navegador."
               : "Guardado en este equipo; pendiente de sincronizar con otros dispositivos.",
         );
@@ -720,8 +721,9 @@ export function TechnicalWorkspace({
     const quote = entries.find((row) => row.id === focusWorkspace.quoteId);
     if (quote) {
       handledQuoteFocus.current = focusWorkspace.request;
-      setSelected("");
+      setPanel(false);setSelected("");
       setIncomingQuery("");
+      if(sheetEnabled)return;
       setNotice(
         `Entrada comercial seleccionada: ${quote.codigo_consecutivo}. Revisa el alcance y recibe la planificación.`,
       );
@@ -806,11 +808,16 @@ export function TechnicalWorkspace({
   const closePanel = () => {
     if (!busy) setPanel(false);
   };
-  const panelRef = useTechnicalDialog(closePanel, Boolean(sheetEnabled && panel && !form && !review && !comparing));
+  const detailOpen = sheetEnabled && panel && !!data;
+  const panelRef = useTechnicalDialog(closePanel, Boolean(detailOpen && !form && !review && !comparing));
   const sheetNavigation = useRef<((id:string)=>void)|null>(null);
   const selectSheet = async (id: string) => {
     if (id !== selected && !canLeaveLinePlan()) return;
     if (busy || busyRef.current) return;
+    if(!id){
+      setPanel(false);setSelected("");setSection("overview");setDestination(undefined);setNotice("");setError("");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -833,7 +840,7 @@ export function TechnicalWorkspace({
         records={records}
         team={people.map(p=>({...p,specialty:facilitators.find(f=>f.id===p.facilitatorId)?.especialidad||undefined}))}
         selected={selected}
-        initialEntry={initialEntry}
+        initialEntry={initialEntry??(!selected&&focusWorkspace?.quoteId?entries.find(e=>e.id===focusWorkspace.quoteId):undefined)}
         busy={busy || loading}
         notice={notice}
         warning={warning}
@@ -843,7 +850,21 @@ export function TechnicalWorkspace({
         onSelect={selectSheet}
         onCommand={command}
         onMore={projects.nextCursor && !projects.loadingMore ? projects.loadMore : undefined}
-        onManage={() => setPanel(true)}
+        resume={!selected&&resumable&&lastProject?<button type="button" disabled={busy||loading}
+          onClick={()=>openProject(resumable.data.core.id,lastProject.section)}>Retomar {resumable.data.core.title}</button>:undefined}
+        settings={!technicalSimulation?<div className="technical-workspace">
+          {identity.role==="gerencia_general"&&!reviewSettings&&<button type="button" disabled={busy} onClick={async()=>{
+            try{const next=await loadTechnicalReviewSettings();guard();setReviewSettings(next)}
+            catch{setError("No se pudieron consultar las reglas de revisión y cobro.")}
+          }}>Consultar reglas de revisión y cobro</button>}
+          {identity.role==="gerencia_general"&&reviewSettings&&<TechnicalReviewerSettings
+            people={people} settings={reviewSettings} onSave={setReviewSettings}/>}
+          <label className="technical-check">
+            <input type="checkbox" checked={localOnly} disabled={busy||!!form}
+              onChange={e=>{if(canLeaveLinePlan()){setPanel(false);setLocalOnly(e.target.checked)}}}/>
+            Trabajar en este navegador
+          </label>
+        </div>:undefined}
         quotationExpenses={!technicalSimulation && data?.core.quoteId ? team => <QuotationExpenses
           key={data.core.quoteId} quoteId={data.core.quoteId!} people={facilitators} team={team}/> : undefined}
         operations={{
@@ -860,7 +881,7 @@ export function TechnicalWorkspace({
       aria-label="Operación técnica de proyectos"
       data-accent={selectedSection.accent}
     >
-      {(!sheetEnabled || panel) && (
+      {(!sheetEnabled || detailOpen) && (
       <div
         className={sheetEnabled ? "technical-dock" : "technical-standalone"}
         role={sheetEnabled && !form && !review ? "dialog" : undefined}
@@ -891,7 +912,8 @@ export function TechnicalWorkspace({
               type="button"
               disabled={busy || Boolean(form)}
               onClick={() => {
-                setSelected("");
+                if(!canLeaveLinePlan())return;
+                setPanel(false);setSelected("");setDestination(undefined);
                 setSection("overview");
               }}
             >
@@ -918,7 +940,7 @@ export function TechnicalWorkspace({
           </button>
         </div>
       </div>
-      {!selected && identity.role === "gerencia_general" && reviewSettings && <TechnicalReviewerSettings
+      {!sheetEnabled && !selected && identity.role === "gerencia_general" && reviewSettings && <TechnicalReviewerSettings
         people={people} settings={reviewSettings} onSave={setReviewSettings} />}
       <div className="technical-connection">
         <span>
@@ -928,7 +950,7 @@ export function TechnicalWorkspace({
               : `${record.pending.length} cambio(s) en este equipo`
             : "Datos operativos registrados"}
         </span>
-        <label className="technical-check">
+        {!sheetEnabled&&<label className="technical-check">
           <input
             type="checkbox"
             checked={localOnly}
@@ -936,7 +958,7 @@ export function TechnicalWorkspace({
             onChange={(event) => setLocalOnly(event.target.checked)}
           />
           Trabajar en este navegador
-        </label>
+        </label>}
         {!technicalSimulation && record && record.pending.length > 0 && (
           <button
             type="button"

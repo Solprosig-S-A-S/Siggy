@@ -70,7 +70,7 @@ export function TechnicalLineModule({
         aria-label="Áreas de la línea técnica"
       >
         {[
-          ["operation", "Órdenes, asignaciones y proyectos"],
+          ["operation", "Órdenes y proyectos"],
           ...(calendar?[["calendar","Agenda técnica"]]:[]),
           ["observations", "Observaciones y alertas"],
           ["directory", "Consultores"],

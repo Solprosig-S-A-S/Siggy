@@ -9,11 +9,12 @@ import type {Card} from "./OrderCard";
 import {historyNames,state,type Entry} from "./CoordinationDesk";
 import {useBusyTeam} from "./TeamAvailability";
 import "../styles/order-workspace.css";
+import {AssignmentPay,assignmentPay,type PayDraft} from "./AssignmentPay";
 
 export const BoardData=React.createContext<Card|undefined>(undefined);
 type Person={id:string;user?:string|null;name:string;skill?:string|null;rate?:number|null;ready:boolean};
-type Member={editLabel?:string;key:string;user?:string|null;name:string;start?:string|null;end?:string|null;mins?:number|null;rate?:number|null;edit?:()=>void};
-type Activity={id:string;title:string;detail:string;start?:string;end?:string;members:Member[];edit?:()=>void;add?:(id?:string)=>void;action?:string};
+type Member={editLabel?:string;key:string;user?:string|null;name:string;start?:string|null;end?:string|null;mins?:number|null;rate?:number|null;travel?:number|null;edit?:()=>void};
+type Activity={id:string;title:string;detail:string;start?:string;end?:string;members:Member[];edit?:()=>void;add?:(id?:string)=>void;requiredFiles?:string;availableMinutes?:number;quick?:(id:string,rate:number|null,travel:number|null)=>Promise<boolean>;action?:string};
 const day=(iso:string)=>bogotaDate(new Date(iso));
 const addDays=(date:string,n:number)=>new Date(Date.parse(date+"T12:00Z")+n*86400000).toISOString().slice(0,10);
 const monday=(date:string)=>addDays(date,-((new Date(date+"T12:00Z").getUTCDay()+6)%7));
@@ -73,7 +74,7 @@ export function OrderWorkspace({tasks,people,finance=true,total,due,revision}:{r
    const live=m.start?rows.find(r=>match(r)&&Date.parse(m.start!)===Date.parse(r.start)):undefined;
    const saved=m.start?card?.roster?.filter(match):undefined;
    const data=live??(saved?.length===1&&t.members.filter(v=>v.user===m.user).length===1?saved[0]:undefined);
-   return {...m,live,declined:live?live.choice==="declined":data?.declined,docs:data?.docs??[],mins:m.mins??data?.mins,rate:m.rate??data?.rate};
+   return {...m,travel:m.travel??data?.travelEstimate,live,declined:live?live.choice==="declined":data?.declined,docs:data?.docs??[],mins:m.mins??data?.mins,rate:m.rate??data?.rate};
  })}));
  const members=groups.flatMap(g=>g.items).filter(m=>!m.declined);
  const docs=members.flatMap(m=>m.docs);
@@ -82,7 +83,8 @@ export function OrderWorkspace({tasks,people,finance=true,total,due,revision}:{r
  const complete=members.every(m=>Number(m.mins)>0);
  const fees=members.length&&members.length===groups.reduce((n,t)=>n+t.members.length,0)&&complete&&members.every(m=>Number(m.rate)>0)?members.reduce((n,m)=>n+Math.round(m.mins!*m.rate!/60),0):null;
  const budget=operationalBudget(card??undefined);
- const remaining=fees!=null&&budget!=null?budget-fees-Number(b?.travel||0):null;
+ const travel=Math.max(Number(b?.travel||0),members.reduce((n,m)=>n+Number(m.travel??0),0));
+ const remaining=fees!=null&&budget!=null?budget-fees-travel:null;
  const deadline=String(b?.due||due||"");
  const distinct=people.filter(p=>fold(p.name+" "+(p.skill||"")).includes(fold(query)));
  const dates=tasks.flatMap(t=>t.start?[day(t.start)]:t.members.flatMap(m=>m.start?[day(m.start)]:[])).sort();
@@ -98,13 +100,15 @@ export function OrderWorkspace({tasks,people,finance=true,total,due,revision}:{r
    if(!p||!t.add)return;
    const issue=unavailable(t,p);
    if(issue){say(p.name+" · "+issue);return}
-   say("");focus(t.id);openPicker(false);choose("");t.add(id);
+   say("");
+   if(t.quick){openAssignment(t,p);return}
+   focus(t.id);openPicker(false);choose("");t.add(id);
  }
  function person(m:typeof members[number]){
    const label=m.declined?"Reasignar":m.live?state(m.live):m.start?"Con horario":"Sin horario";
    return <details className="ow-person" key={m.key}>
      <summary>{avatar(m.name)}<span><b>{m.name}</b><small>{m.start?shortDate(day(m.start))+" · "+bogotaTime(m.start)+(m.end?" – "+bogotaTime(m.end):""):"Por programar"}</small></span>
-       <span>{m.mins!=null?hours(m.mins):"Horas por definir"}{finance&&m.rate!=null&&<small>{money(m.rate)}/h</small>}</span>
+       <span>{m.mins!=null?hours(m.mins):"Horas por definir"}{finance&&m.rate!=null&&<small>{money(m.rate)}/h</small>}{m.travel!=null&&<small>Transporte previsto {money(m.travel)}</small>}</span>
        <em className={m.declined||m.docs.some(d=>d.status==="returned")?"ow-alert":!m.start||m.docs.some(d=>d.status==="pending")?"ow-wait":""}>{label}</em></summary>
      <div>{m.docs.map((d,i)=><p key={i}>{d.title} · <b>{proofs[d.status]}</b>{d.note&&" · "+d.note}</p>)}
        {m.live?.reason&&<p>{m.live.reason}</p>}
@@ -114,8 +118,11 @@ export function OrderWorkspace({tasks,people,finance=true,total,due,revision}:{r
      </div>
    </details>
  }
+ const [pay,changePay]=useState<Record<string,PayDraft>>({});
  const candidate=people.find(p=>p.id===worker);
- const issue=selected&&candidate?unavailable(selected,candidate):"";
+ const payKey=target+":"+worker;
+ const cost=assignmentPay(pay[payKey],candidate?.rate);
+ const issue=selected?.quick&&cost.invalid?"Revisa los importes.":selected&&candidate?unavailable(selected,candidate):"";
  const schedule=tasks.flatMap(t=>t.start?[{title:t.title,name:t.members.map(m=>m.name).join(", ")||"Sin asignar",start:t.start,end:t.end,edit:t.edit}]:t.members.flatMap(m=>m.start?[{title:t.title,name:m.name,start:m.start,end:m.end,edit:m.edit}]:[])).sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
  return <section className="ow" aria-label="Distribución de la orden">
    <div className="ow-stats">
@@ -123,13 +130,13 @@ export function OrderWorkspace({tasks,people,finance=true,total,due,revision}:{r
     {metric("users","Personas",new Set(members.map(m=>m.user||m.key)).size,Number(b?.teamSize))}
     {metric("proof","Doc. aprobados",docs.filter(d=>d.status==="approved").length,docs.length)}
     {finance&&<div><small><Icon name="analysis"/>Honorarios estimados</small><strong>{fees===null?"Por definir":money(fees)}</strong>{budget!=null&&<small>Presupuesto {money(budget)}</small>}</div>}
-    {finance&&remaining!=null&&<div><small><Icon name="folder"/>Saldo estimado</small><strong className={remaining<0?"ow-alert":""}>{money(remaining)}</strong><small>Solo descuenta honorarios y viáticos</small></div>}
+    {finance&&remaining!=null&&<div><small><Icon name="folder"/>Saldo estimado</small><strong className={remaining<0?"ow-alert":""}>{money(remaining)}</strong><small>Incluye {money(travel)} de viáticos y transporte</small></div>}
     {deadline&&<div><small><Icon name="calendar"/>Vencimiento</small><strong className={deadline<today?"ow-alert":""}>{shortDate(deadline)}</strong></div>}
    </div>
-   {!error&&members.some(m=>m.live)&&!docs.length&&<p role="status">Sin archivos obligatorios para subir. Si la orden pide entregables, revisa la ficha de la orden, añade los documentos de origen y guarda la lista por persona.</p>}
+   {!error&&members.some(m=>m.live)&&!docs.length&&<p role="status">Sin archivos obligatorios. Define los entregables al crear o editar la actividad.</p>}
    {!complete&&<small>El total solo suma las horas individuales definidas.</small>}
    <div className="ow-bar ow-tools"><div role="group" aria-label="Vista de la orden">{["Mapa","Tabla","Calendario"].map(v=><button key={v} type="button" aria-pressed={view===v} onClick={()=>{show(v);focus("");openPicker(false)}}><Icon name={v==="Mapa"?"map":v==="Tabla"?"template":"calendar"}/>{v}</button>)}</div>
-    {!!assignable.length&&<button type="button" className="ow-assign" aria-expanded={picker} onClick={()=>picker?openPicker(false):openAssignment()}><Icon name="users"/>Asignar con formulario</button>}
+    {!!assignable.length&&<button type="button" className="ow-assign" aria-expanded={picker} onClick={()=>picker?openPicker(false):openAssignment()}><Icon name="users"/>{assignable.some(t=>t.quick)?"Asignar facilitador":"Asignar con formulario"}</button>}
     <button type="button" onClick={()=>reload(prev=>prev+1)} title="Actualizar respuestas" aria-label="Actualizar respuestas"><Icon name="refresh"/></button></div>
    {picker&&!!assignable.length&&<fieldset className="ow-picker">
     <legend><Icon name="page"/> Preparar asignación</legend>
@@ -148,9 +155,16 @@ export function OrderWorkspace({tasks,people,finance=true,total,due,revision}:{r
       })}
      </select>
     </label>
-    <div role="status">{issue||(!people.length?"Sin personas disponibles en esta línea.":"Revisa los datos en el siguiente formulario antes de guardar.")}</div>
+    {selected?.quick&&candidate&&<AssignmentPay minutes={selected.availableMinutes??0} base={candidate.rate} value={pay[payKey]}
+      name={candidate.name} onChange={v=>changePay({...pay,[payKey]:v})}/>}
+    <div role="status">{issue||(!people.length?"Sin personas disponibles en esta línea.":selected?.quick?selected.action+" · Horario pendiente":"Revisa los datos en el siguiente formulario antes de guardar.")}</div>
     <div className="ow-bar">
-      <button type="button" className="ow-assign" disabled={!selected||!candidate||!!issue} onClick={()=>selected&&candidate&&assign(selected,candidate.id)}>Continuar <Icon name="right"/></button>
+      <button type="button" className="ow-assign" disabled={!selected||!candidate||!!issue} onClick={async()=>{
+        if(!selected||!candidate||issue)return;
+        if(!selected.quick){assign(selected,candidate.id);return}
+        if(await selected.quick(candidate.id,cost.rate,cost.travel)){changePay({});openPicker(false);focus("");choose("")}
+      }}>{selected?.quick?"Asignar":"Continuar"} <Icon name="right"/></button>
+      {selected?.quick&&<button type="button" disabled={!candidate||!!issue} onClick={()=>selected.add?.(candidate?.id)}>Ajustar horas o agendar</button>}
       <button type="button" onClick={()=>{openPicker(false);focus("");choose("")}}>Cancelar</button>
     </div>
    </fieldset>}
@@ -188,6 +202,7 @@ export function OrderWorkspace({tasks,people,finance=true,total,due,revision}:{r
        onDrop={e=>{if(t.add&&e.dataTransfer.types.includes(dragType)){e.preventDefault();assign(t,e.dataTransfer.getData(dragType))}}}>
         <div className="ow-heading"><span aria-label={"Actividad "+(i+1)}>{String(i+1).padStart(2,"0")}</span>
           <div><h4>{t.title}</h4><small>{t.detail}</small></div></div>
+        {t.requiredFiles&&<details><summary>Requisitos de entrega</summary><ul>{t.requiredFiles.split("\n").filter(Boolean).map((title,i)=><li key={i}>{title}</li>)}</ul></details>}
         {t.items.map(person)}
         {!t.items.length&&<p className="ow-empty"><Icon name="users"/>Sin equipo asignado</p>}
         <div className="ow-bar">
@@ -196,7 +211,7 @@ export function OrderWorkspace({tasks,people,finance=true,total,due,revision}:{r
           if(selected?.id===t.id){focus("");return}
           focus(t.id);searchRef.current?.focus();searchRef.current?.scrollIntoView({block:"nearest"});
         }}><Icon name="person"/>Elegir persona</button>}
-        {t.add&&<button type="button" onClick={()=>t.add?.()}>{t.action||"Asignar"}</button>}
+        {t.add&&<button type="button" onClick={()=>t.add?.()}>{t.quick?"Horario y pago":t.action||"Asignar"}</button>}
         {t.edit&&<button type="button" onClick={t.edit}>Ver actividad</button>}</div>
      </article>)}</div>
      {tasks.some(t=>t.add)&&<aside><h4><Icon name="users"/>Equipo de la línea</h4>

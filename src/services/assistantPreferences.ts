@@ -5,7 +5,7 @@ import { sections, type Area } from "./workAreas";
 const key = "assistant.preferences.v1";
 const areas: Area[] = ["visit", "person", "quote", "request", "project", "order", "message", "bill"];
 const sources: Partial<Record<ActiveModule, Area>> = {
-  COTIZADOR_TRI_PANEL: "quote", BATCH_MASIVO_SURA: "quote", LUDICA_ESTUDIO_PEDAGOGICO: "visit",
+  RECEPCION_ORDENES: "request", COTIZADOR_TRI_PANEL: "quote", BATCH_MASIVO_SURA: "quote", LUDICA_ESTUDIO_PEDAGOGICO: "visit",
   TECNICA_CONSULTORIA_SST: "project", LOGISTICA_TRANSPORTE: "order",
   FACILITADOR_PORTAL: "visit", OPERACIONES_PILA_AUDITORIA: "person",
 };

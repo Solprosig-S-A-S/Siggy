@@ -14,7 +14,7 @@ global.localStorage = {
   setItem: (key, value) => storage.set(key, value),
   removeItem: key => storage.delete(key),
 };
-global.window = { dispatchEvent() {}, location: { search: "" } };
+global.window = { confirm(message) { assert.match(message,/fuera de Cartagena/); return true; }, dispatchEvent() {}, location: { search: "" } };
 global.CustomEvent = class { constructor(type) { this.type = type; } };
 const cloudClient = { auth: { getSession: async () => ({ data: { session: { user: { id: "test-account" } } } }) }, rpc: async (name, args) => { writes.push({ rpc: name, args }); return { data: { ...args.p_event, updated_at: "2030-01-01T00:00:00Z" }, error: cloudError }; }, from: table => {
   let payload, operation, offset = 0, end;
@@ -222,10 +222,11 @@ function load(relative) {
     assert.ok(!markup.includes("SINCRONIZACIÓN EN VIVO"), `${file}: false presence`);
   }
   // Exercise the actual form handlers using a small hook harness, without a DOM or network.
-  const savedHooks = { useState: React.useState, useRef: React.useRef, useEffect: React.useEffect };
+  const savedHooks = { useMemo: React.useMemo, useState: React.useState, useRef: React.useRef, useEffect: React.useEffect };
   const slots = []; let cursor = 0;
   React.useState = initial => { const index = cursor++; if (!(index in slots)) slots[index] = typeof initial === "function" ? initial() : initial; return [slots[index], update => { slots[index] = typeof update === "function" ? update(slots[index]) : update; }]; };
   React.useRef = initial => { const index = cursor++; if (!(index in slots)) slots[index] = { current: initial }; return slots[index]; };
+  React.useMemo = factory => factory();
   React.useEffect = () => {};
   const find = (node, predicate) => {
     if (!node || typeof node !== "object") return null;

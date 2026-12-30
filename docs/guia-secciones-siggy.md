@@ -146,7 +146,7 @@ Comercial fija la línea en la cotización y registra los datos de las empresas,
 
 Módulo dedicado a la gestión pedagógica de dinámicas experienciales y a la programación unificada de actividades en calendario (`LineaLudicaStudio`).
 
-### 4.1 Sub-pestaña `Agenda y programación`
+### 4.1 Sub-pestaña `Agenda`
 
 ![Línea A - Agenda y programación](./screenshots/04a_ludica_agenda.png)
 
@@ -287,7 +287,7 @@ El soporte de seguridad social es el comprobante de pago de la planilla integrad
 
 Módulo de cadena de suministro física, tarifas geográficas y bodega (`ModuloLogisticaTransporte` + `ModuloCarritoBodega`).
 
-### 7.1 Sub-pestaña `Despachos a Domicilio & Tarifas`
+### 7.1 Sub-pestaña `Despachos y tarifas`
 
 ![Logística - Despachos y transporte](./screenshots/07a_logistica_despachos.png)
 
@@ -295,7 +295,7 @@ Módulo de cadena de suministro física, tarifas geográficas y bodega (`ModuloL
 - **Ciclo de entregas (`Despachos y transporte`)**: administra las órdenes logísticas vinculadas a cotizaciones (`ordenes_logistica_insumos`), permitiendo filtrar por estado (`Todas las órdenes`, `Programadas`, `Solicitadas`, `En ruta`, `Entregadas`) y avanzar el estado operativo de cada despacho.
 - **Tabulador de zonas de transporte**: en la parte inferior permite crear zonas geográficas (`zonas_transporte`) con municipios incluidos, proveedor, peajes, viáticos y editar en línea la tarifa base de transporte que luego consume automáticamente el Cotizador.
 
-### 7.2 Sub-pestaña `Bodega, Códigos SKU & Carrito de Pedidos`
+### 7.2 Sub-pestaña `Bodega y pedidos`
 
 ![Logística - Bodega y SKU](./screenshots/07b_logistica_bodega.png)
 
@@ -423,8 +423,111 @@ Selecciona la orden en tu línea. En **Mapa**, cada rama corresponde a una activ
 
 En cotizaciones, el total comercial queda como referencia. El saldo operativo usa el recurso autorizado por Comercial. Si falta la autorización, no se calcula el saldo sobre el importe con IVA. El saldo de asignaciones solo descuenta honorarios y viáticos. Consulta la planificación para los demás costos.
 
+En el mapa de asignación, escribe las horas de cada persona en formato decimal o en horas y minutos. Por ejemplo, 1,5 y 1:30 equivalen a 90 minutos. Si una cifra es inválida, el reparto conserva la última distribución válida y la confirmación queda pendiente. **Repartir por igual** borra los ajustes de esa actividad y distribuye los minutos disponibles entre sus integrantes.
+
 La duración en agenda corresponde al tiempo de la visita. Las horas-persona suman los minutos de cada integrante. Una visita de dos horas con tres personas asignadas dos horas cada una consume seis horas-persona. Los rechazos se excluyen del reparto. En Colmena comprueba las cantidades solicitada, ejecutada y pendiente. Revisa si las horas disponibles cubren las sedes y el equipo antes de enviar la orden.
 
 En Lotes, usa un separador consistente y encierra entre comillas los textos que lo contengan. Las diez columnas son canal, empresa usuaria, NIT, correo, municipio, línea, temática, aforo, espacio y horas. Indica Lúdica o Técnica. Puedes añadir latitud y longitud de salida y latitud y longitud de llegada para estimar un viaje de ida y regreso en Cartagena. Sin coordenadas se muestra la tarifa de zona. Confirma fechas, equipo y trayectos al editar el borrador. El documento de lote no asigna personas. Si falta el detalle del cronograma se muestra la actividad como un solo bloque por su duración registrada.
 
 En la cuadrícula técnica usa importes sin separadores de miles o el formato colombiano. Al confirmar una celda monetaria escrita como 25.000 se normaliza a 25000. En caso de duda verifica el importe antes de guardar.
+
+## Recepción de órdenes
+
+Abre **Recepción de órdenes** desde el menú principal, la búsqueda o el acceso de Operaciones. Tiene su propia página en `?modulo=recepcion`. Usa **Cotizador** para volver a la propuesta. Al salir de una edición, se pide confirmación. Los borradores de órdenes nuevas se conservan en la pestaña y las correcciones de supervisión sin enviar se descartan.
+
+En Colmena, **Distribución por sede** permite añadir o quitar filas y cambiar horas por ubicación. El reparto se compara con las horas pendientes de programación. Puedes guardar un reparto incompleto para revisión. La agenda de Lúdica y el plan de Técnica ofrecen las sedes cuando la suma coincide y cada sede tiene un nombre único.
+
+Comprueba el nombre, teléfono y correo del contacto. Cuando la orden trae un correo general distinto se conserva aparte. Cada entregable tiene un nombre y sus instrucciones. El nombre alimenta la lista de documentos para Flutter. Si la fuente está cortada, revisa las instrucciones antes de aprobar. Los registros anteriores se separan al abrir el formulario sin reescribirlos en bloque.
+
+**SURA** separa el contacto, el teléfono, el responsable de empresa y el prestador. En el formato de orden de compra con centro de trabajo y horas, revisa el reparto sugerido y los informes de actividad y facturación. El anexo de riesgos se incorpora cuando la referencia coincide. Las fechas de entrega no fijan por sí solas la hora de la visita.
+
+**Seguros Bolívar** conserva por separado pacto de empresa, cronograma y secuencia de orden. Si no hay secuencia, se asigna una referencia provisional al guardar. El código de centro no sustituye el nombre de sede. La cantidad programada de materiales o servicios no equivale a horas. El reparto solo se sugiere con horas explícitas. Verifica el cargo del contacto y los entregables antes de enviar a supervisión.
+
+### Verificación contra el original
+
+Al pegar una orden de ARL, la opción **Conservar el mensaje original** guarda el texto junto a la ficha. Puedes desmarcarla antes del envío. Supervisión y los perfiles con acceso a la orden pueden consultarlo en **Mensaje original recibido**. No se incorpora como texto de la actividad ni como entregable. Para PDF sigue disponible el adjunto original cuando se confirma la subida. Los datos que no se conservaron en órdenes anteriores no se recuperan automáticamente.
+
+Despliega los grupos de datos de la ARL para comparar códigos y valores con la fuente. Revisa los campos vacíos y las instrucciones truncadas. Los valores cero se conservan. Si el portal presenta varias opciones sin indicar la elegida, verifica la selección antes de completar ese dato. El límite compartido del registro es de 20 000 bytes de datos adicionales. Si se supera, se avisa antes del envío.
+
+### Órdenes pendientes y destino
+
+Selecciona **Línea A · Lúdica** o **Línea B · Técnica** antes de enviar. Si sales antes de elegir, la orden nueva solo queda como borrador en esa pestaña. Las órdenes anteriores sin destino aparecen con **Asignar línea**. El autor usa **Editar orden** para corregir una pendiente y **Guardar cambios** para mantenerla en supervisión. Puedes confirmarla tú mismo si tienes acceso operativo a la línea de destino. Si alguien ya modificó la orden, actualiza la bandeja y revisa la versión nueva.
+
+La tarjeta muestra empresa, actividad, vencimiento, horas y valor. Abre **Ver detalles y documentos** para consultar las indicaciones completas, soportes y datos del formato.
+
+En **Órdenes recibidas** de Técnica y Lúdica se muestran por separado los conteos en supervisión y por planificar. Quien registró la orden puede editarla. Usa **Confirmar y planificar** en Técnica o **Confirmar y agendar** en Lúdica. También puede revisarla otra persona autorizada. Solo las aprobadas quedan disponibles para vincular proyectos o agendar actividades.
+
+En Técnica abre **Actividades de la orden** y tendrás la primera actividad lista para editar con nombre, duración e indicaciones de la orden. Pulsa **Guardar actividad** directamente o usa **Crear por sede** antes de editar. Con **Otra actividad** agregas una fila con el tiempo disponible. Guarda los cambios para compartirlo con el equipo de Técnica. En el servicio, pulsa **Abrir actividades y asignar equipo**. Los campos de la orden están en **Revisar datos de la orden**. Crea las actividades preparadas juntas o individualmente. En el mapa, elige un facilitador por actividad y guarda su horario. Desde **Todas las recibidas**, usa **Actividades y equipo** para volver al tablero. Las tarjetas de preparación no reservan horas en agenda ni notifican a los facilitadores. Las asignaciones se hacen desde el tablero de la orden registrada.
+
+En **Actividades**, cada fila tiene su propio nombre, horas y minutos. Usa **Descripción** para personalizar las indicaciones de una sola actividad. **Repartir por igual** distribuye todos los minutos autorizados entre las filas y asigna el sobrante de un minuto a cada una de las primeras filas que corresponda. **Deshacer** revierte el último reparto o eliminación antes de seguir editando. Guarda las actividades antes de salir.
+
+En el mapa de Técnica selecciona la actividad y el facilitador. Revisa las horas individuales y el pago por hora. El formulario sugiere el saldo inferior a un día y calcula el fin a partir del inicio. Ajusta las horas si participan varias personas. **Asignar y agendar** envía la visita al calendario de la persona vinculada tras la sincronización. Una asignación sin horario queda pendiente de agendar. El mapa de ubicación, los documentos y la repetición se despliegan cuando se necesitan.
+
+### Asignar desde una orden recibida en Técnica
+
+Pulsa **Confirmar y asignar** o **Asignar facilitadores**. Elige a la persona en cada actividad y pulsa **Asignar**. Puedes repetir la misma persona en todas las sedes. SIGGY usa las actividades guardadas o propone una por sede si sus horas coinciden con el total. El servicio se crea con los datos de la orden. Para elegir un proyecto distinto antes de asignar, abre **Más opciones**.
+
+Cada persona elegida recibe las horas de su actividad. Las filas sin persona quedan en el tablero. Si deseas dividir las horas entre varias personas, abre **Repartir horas con otra persona** y asigna las horas restantes en el tablero. Una asignación rápida conserva el estado **Por programar**. Para que aparezca en el calendario, abre la asignación y completa el horario y el punto en el mapa.
+
+### Pago por asignación en Técnica
+
+Al elegir una persona, SIGGY propone su tarifa por hora si está disponible. Para cada actividad puedes cambiar la tarifa y escribir el transporte estimado de esa persona en COP. Si el transporte queda vacío, solo se muestran los honorarios. Un cero indica que no prevés ese gasto. El total previsto suma los honorarios por los minutos asignados y el transporte individual una sola vez. El importe de transporte de la orden es una referencia independiente.
+
+La estimación se guarda en la asignación y puede revisarse desde el mapa. El encargado conserva la autorización del transporte en Cuentas de cobro. Para calcular el saldo, SIGGY descuenta el mayor entre los viáticos totales de la orden y la suma del transporte estimado por persona. Incluye el transporte al registrar el total de viáticos.
+
+### Requisitos de entrega y calendario
+
+En Lúdica y Técnica, abre **Documentos a entregar**. Marca los documentos frecuentes o añade un nombre. Los nombres nuevos de hasta 200 caracteres se guardan en tu lista personal. Para compartirlos u ocultarlos, abre **Mi cuenta → Mis listas → Documentos de entrega**. Ocultarlos conserva las actividades anteriores. Las instrucciones extensas se conservan en el entregable. Cada integrante tiene su propia entrega e historial. Los archivos de la actividad se suman a los requisitos generales de la orden, sin repetir nombres idénticos. Una lista personalizada en Seguimiento tiene prioridad. Si hay entregas o cobros, se protege la lista utilizada.
+
+En Técnica elige al facilitador y pulsa **Agendar ahora** para confirmar el inicio en hora de Cartagena y el punto del mapa. SIGGY calcula el fin con las horas de esa persona. Las visitas deben terminar el mismo día. Si falta el horario o el lugar, puedes dejar la asignación pendiente y programarla desde el tablero. En las órdenes de Lúdica revisa **Archivos por persona** al agendar la jornada.
+
+El facilitador abre la visita en Calendario y consulta los documentos que debe subir. Antes de enviar, verifica que estén completos, derechos y legibles. El equipo revisa las entregas por persona y puede aprobarlas o devolverlas con una observación. La persona puede corregir el archivo sin perder el historial.
+
+En Lúdica, al agendar una orden directa o una cotización con equipo, revisa las horas, la tarifa y el transporte de cada persona. Al guardar se publican juntos la visita y los planes individuales. Si algún plan falla, corrige el dato y vuelve a guardar. En visitas existentes usa **Horas y tarifa**. Antes del cierre confirma las horas realizadas y aprueba los archivos requeridos.
+
+### Asignar desde una orden técnica
+
+La tarjeta de la orden reúne el origen, el número, la empresa y el servicio. En el cotizador se muestra la duración cotizada. Lúdica indica las horas programadas en agenda y Técnica, las asignadas al equipo. En Logística, pulsa el código de despacho para consultar su destino y estado.
+
+Abre **Organizar actividades**. El mapa conecta la orden con sus actividades y el equipo de cada una. Usa **Editar actividad** para cambiar el nombre y la duración. Pulsa **Crear otra actividad** en la tarjeta para añadir una rama a la misma orden. Recibe las horas libres. Si no quedan, ajusta la duración de otra actividad o elige repartir las horas entre todas. En **Documentos a entregar** edita la lista de requisitos. Si corresponde, divide la actividad por sedes. Arrastra cada persona a la misma actividad o elige **Añadir facilitador** varias veces. Las horas se reparten en minutos entre las personas sin horas manuales. **Repartir por igual** en el equipo restablece el reparto de esa actividad. Ajusta el pago, el transporte y el calendario por persona. Si el equipo comparte una visita, completa el calendario de una persona y pulsa **Usar inicio y lugar**. Se copian la fecha, la hora de inicio y el punto del mapa a quienes aún no han abierto su horario en esa actividad. Cada persona conserva sus horas y su pago. Revisa las horas de salida antes de confirmar. Guardar actividades conserva el plan sin asignar personas. Confirma la asignación para registrar el equipo y abrir el tablero. Si la orden trae una fecha exacta o una hora, el mapa conserva cada dato disponible. Cuando solo hay un intervalo, elige el día de visita. El inicio de vigencia se puede elegir con un clic cuando corresponda. Las visitas sin horario y ubicación quedan por agendar.
+
+**Nuevo servicio** toma la empresa usuaria y la cliente de la orden. Si falta una ficha en el directorio, se utiliza la información de la orden sin crear registros en el directorio. Puedes vincular una empresa existente o registrarla con sus datos completos.
+
+En **Órdenes recibidas** puedes buscar tanto órdenes como cotizaciones aceptadas pendientes de la línea. En Técnica, pulsa **Organizar actividades** para una orden o **Planificar** para una cotización con recursos confirmados. **Proyectos y servicios** contiene la búsqueda de proyectos y el alta directa. En Lúdica, usa **Agendar** en las cotizaciones pendientes y abre **Actividades y equipo** para el seguimiento.
+
+### Dónde trabajar con órdenes
+
+- **Técnica → Órdenes y proyectos** abre la pestaña **Órdenes recibidas**. Usa las pestañas superiores para cambiar de sección. En **Proyectos y servicios** se filtra por estado o tipo, se retoma un proyecto y se crea un servicio directo. Abre la orden dentro del proyecto para distribuir horas y revisar entregas. La pestaña **Configuración** reúne el modo local y, para Gerencia, las reglas de revisión y cobro.
+- **Lúdica → Órdenes** reúne solicitudes y cotizaciones. En **Actividades y equipo** se consultan las asignaciones. La agenda conserva el acceso a las órdenes cuando programas una actividad.
+- **Mi centro → Panel operativo** permite revisar una orden y abrirla en su línea. En **Reglas**, Gerencia configura los documentos y porcentajes predeterminados. Los registros de consulta siguen en **Gerencia**.
+
+En el mapa de Técnica puedes copiar el equipo a las actividades que siguen sin personas. Se reparten las horas de cada actividad por igual, con las tarifas de cada perfil. Revisa los ajustes individuales. **Agenda prevista** ordena las visitas por fecha y permite saltar a cada asignación. El estimado suma honorarios y transporte registrado.
+
+### Materiales opcionales
+En la orden, abre **Materiales** para elegir o escribir un recurso y su cantidad. Puedes dejarlo vacío. Las actividades nuevas toman las indicaciones de la orden y permiten ajustar sus materiales por separado. Para cambiarlos después, edita la actividad en Técnica o el evento en Lúdica. Se guardan en las indicaciones que recibe el calendario. Las sugerencias se gestionan en **Mi cuenta → Mis listas → Materiales y recursos**. Anotar materiales no reserva existencias ni modifica el presupuesto o los documentos exigidos.
+
+
+En Organizar actividades, el mapa permite acercar y alejar del 25 % al 175 %, ajustar al ancho y volver al 100 % pulsando el porcentaje. La escala es local y conserva las asignaciones.
+
+
+Materiales es opcional en la orden y la actividad. Elegir de bodega vincula una referencia y su cantidad. El disponible se calcula restando pedidos solicitados al stock físico. Se puede continuar aunque falten unidades o no haya conexión con Bodega. Editar el nombre libera el vínculo. En Bodega, al seleccionar la visita, se puede añadir al carrito la cantidad todavía pendiente. Las visitas de una misma actividad técnica comparten el cálculo. Los materiales libres quedan visibles para gestión manual. Solo el despacho descuenta inventario.
+
+En Lúdica y Técnica, define los entregables al crear o editar cada actividad. La recepción de la orden y el análisis del documento omiten estos requisitos. Cada actividad puede tener una lista distinta o quedar sin documentos obligatorios.
+
+En Documentos frecuentes escribe el nombre y pulsa + Añadir o Enter. Se incorpora a la actividad y se guarda en Mis listas para tu cuenta y perfil. Para reutilizar un requisito escrito en una actividad, pulsa Guardar en frecuentes. Quitar la selección de una actividad conserva la opción.
+
+## Ayudas de asignación
+
+En Lúdica, abre Órdenes recibidas para confirmar o agendar. Con Ver equipo pasas a la orden en Actividades y equipo para gestionar las visitas y personas. Los campos vacíos de una empresa se pueden completar desde una ficha o una orden anterior. Revisa siempre la sede.
+
+Las sugerencias de equipo consideran la especialidad, los cruces visibles y la proximidad de una visita anterior con coordenadas. La sugerencia de horario mantiene la duración y busca intervalos de 15 minutos entre las 7 y las 18 del día elegido. El margen de traslado es orientativo. Antes de mostrar la propuesta se consulta el horario compartido. El servidor vuelve a validar al guardar.
+
+La referencia de transporte sale de Alto Bosque, ida y vuelta. Se incorpora solo al pulsar Usar estimado. Los avisos comparan honorarios y transporte capturados con el valor de la orden y el transporte previsto cuando existen. El importe de la orden puede incluir impuestos y otros gastos.
+
+Cada navegador recuerda por cuenta y perfil hasta 200 asignaciones recientes durante un máximo de 180 días de uso. Cuando se repiten en al menos dos de las diez últimas actividades del mismo nombre, línea y entidad, pueden sugerirse personas, documentos y materiales con sus cantidades. Se conservan identificadores, etiquetas y cantidades para estas sugerencias. No se envían a un modelo de IA. La cuenta se prepara con los registros del período disponibles en el servidor y vuelve a validarse al radicar.
+
+### Mapa de órdenes recibidas
+
+En Lúdica y Técnica abre **Organizar actividades**. Añade las actividades, marca sus entregables y arrastra o elige a cada facilitador. En Lúdica completa el horario y el punto de cada visita antes de publicar el equipo. Guardar las actividades conserva el plan sin asignar personas. En Técnica también se admiten asignaciones pendientes de fecha.
+
+El estado rojo indica que la orden sigue sin asignar. Ámbar indica reparto parcial o una diferencia de horas. Verde indica asignación completa. La revisión de entregas se muestra por separado. Abre **Revisar archivos por facilitador**, comprueba cada archivo y confirma o solicita la corrección. Tras completar la visita y verificar las horas y documentos, aprueba la conclusión individual.

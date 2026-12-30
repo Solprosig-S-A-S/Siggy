@@ -32,13 +32,14 @@ export function LudicOrders({preferred,receipts,events,requests,people,schedule,
  const orders:OperatorOrder[]=receipts.map(r=>{
    const visits=active.filter(e=>e.ludic_order_details?.intake_id===r.id||r.visit_ids?.includes(e.id)||e.id===r.event_id);
    return {id:r.id,origin:r.details?.origin==="direct"?"Directa":r.issuer,company:r.company,title:r.service,reference:r.reference,
-     summary:r.service+" · "+visits.length+" actividades",
+     summary:[visits.length===1?"1 actividad":visits.length+" actividades",
+       r.minutes!=null?+((r.scheduled_minutes??0)/60).toFixed(2)+" de "+ +(r.minutes/60).toFixed(2)+" h programadas":""].filter(Boolean).join(" · "),
      render:()=> <>
        <OrderCard kind="arl" id={r.id}/>
-       <details><summary>Datos recibidos y documentos</summary><ArlSummary row={r}/></details>
+       <details><summary>Datos de la orden</summary><ArlSummary row={r} readOnly hideIdentity/></details>
        <div className="operator-actions">
          {hasRemainingVisit(r)?<button type="button" disabled={busy} className="action-btn-primary" onClick={()=>schedule(r)}>+ Crear actividad</button>:<span>Sin jornadas pendientes</span>}
-         {r.minutes!=null&&<span>{+((r.scheduled_minutes??0)/60).toFixed(2)} de {+(r.minutes/60).toFixed(2)} h programadas</span>}
+
        </div>
        {activity(visits)}
      </>};
@@ -50,7 +51,7 @@ export function LudicOrders({preferred,receipts,events,requests,people,schedule,
    const first=visits[0];
    const id=q?.quoteId||first?.cotizacion_id||undefined;
    orders.push({id:"quote-"+code,origin:"Cotización",reference:code,company:q?.company||first?.company_name_snapshot||"",
-     title:q?.title||first?.title||"",summary:visits.length+" actividades vinculadas",
+     title:q?.title||first?.title||"",summary:visits.length===1?"1 actividad vinculada":visits.length+" actividades vinculadas",
      render:()=> <>
        {id&&<OrderCard kind="quote" id={id}/>}
        <div className="operator-actions">
@@ -64,5 +65,5 @@ export function LudicOrders({preferred,receipts,events,requests,people,schedule,
    orders.push({id:e.id,origin:"Agenda",reference:e.ludic_order_details?.reference||"Actividad directa",company:e.company_name_snapshot,title:e.title,
     summary:"Actividad registrada sin orden agrupada",render:()=> <><OrderCard kind="event" id={e.id}/>{activity([e])}</>});
  }
- return <OrderBoard preferred={preferred} key={preferred} orders={orders} loading={busy} actions={<span>Órdenes recibidas · Lúdica</span>}/>;
+ return <OrderBoard preferred={preferred} key={preferred} orders={orders} loading={busy} actions={null}/>;
 }

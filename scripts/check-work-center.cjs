@@ -40,7 +40,7 @@ const internal=make("gerencia_general");
     {revision:2,entry:2,day:today,kind:"expense",reference:"G",amount:24,net:20,paid:0},
     {revision:1,entry:1,day:today,kind:"invoice",reference:"F",amount:240,net:200,paid:0}
   ]};
-  const paid={...b,estado:"PAGADA",total_viaticos:25.1,items:[{evento_id:"one",subtotal:75,transport_amount:20.1}]};
+  const paid={...b,estado:"PAGADA",total_viaticos:25.1,total_liquidado:100.1,total_horas:1,total_honorarios:75,items:[{evento_id:"one",horas:1,tarifa_hora:75,subtotal:75,transport_amount:20.1}]};
   const input={...source,events:[{...e,status:"completed"}],quotes:[{...q,total_propuesta:240}]};
   const extra={...more,bills:[paid],settlements:[sourceRow]};
   const closing=(overrides={},role="gerencia_general")=>buildWork({...input,identity:{role,id:"u"}},{...extra,...overrides},today)
@@ -88,7 +88,7 @@ const internal=make("gerencia_general");
   const project={core:{id:"p1",quoteId:q.id,title:"Proyecto",endDate:today},state:"closed",orders:[],documents:[],
     periods:[],assignments:[{id:"a1",facilitatorId:"a",userId:"u",hourlyPay:50}],executions:[{id:"x",review:"approved",date:today,recognizedHours:2,assignmentId:"a1"}],
     finance:[{type:"consultant_payment",amount:100,month:"2026-12",status:"paid",assignmentId:"a1"}]};
-  const techBill={...paid,id:"tech",total_viaticos:0,items:[{evento_id:"technical",technical_execution_id:"x",technical_workspace_id:"p1",subtotal:100}]};
+  const techBill={...paid,id:"tech",total_viaticos:0,total_horas:2,total_honorarios:100,total_liquidado:100,items:[{horas:2,tarifa_hora:50,evento_id:"technical",technical_execution_id:"x",technical_workspace_id:"p1",subtotal:100}]};
   const mixed=closing({projects:[project],bills:[paid,techBill]});
   assert.equal(mixed.earned,100);
   assert.equal(mixed.profit,-0.1);

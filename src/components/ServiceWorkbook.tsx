@@ -1,11 +1,14 @@
+import {receiptCompanies} from "./ServiceClients";
+import {IntakeAssignment} from "./IntakeAssignment";
+import {IntakeActivities,orderSites} from "./IntakeActivities";
 import {OrderWorkspace} from "./OrderWorkspace";
 
-import {siteRows} from "../services/arlAssistance";
+
 import {directFixedProject} from "../../supabase/functions/_shared/technicalWorkflow";
 import {OrderBoard} from "./OrderBoard";
 import {ConsultantSlot} from "./TeamAvailability";
 import {OrderCard} from "./OrderCard";
-import {ArlInbox,ArlSummary,arlNotes,type ArlReceipt} from "./ArlInbox";
+import {ArlInbox,ArlSummary,QuoteTicket,arlNotes,type InboxFilter,type ArlReceipt} from "./ArlInbox";
 import { WorkspaceIcon } from "./WorkspaceIcon";
 import { ModalityField, SavedInput } from "./SavedOptions";
 import { ActionMenu } from "./ActionMenu";
@@ -99,34 +102,54 @@ type WorkbookProps = {
   onClearError: () => void;
   onRefresh: () => Promise<void>;
   onSelect: (id: string) => Promise<void>;
-  onCommand: (command: TechnicalCommand) => Promise<void>;
+  onCommand: (command: TechnicalCommand, intakeSteps?:Extract<TechnicalCommand,{type:"order"|"planning_batch"}>[]) => Promise<void>;
   onMore?: () => Promise<void>;
-  onManage: () => void;
+  resume?:React.ReactNode;
+  settings?:React.ReactNode;
   quotationExpenses?: (team: import("../services/linePlanning").TeamCommitment) => React.ReactNode;
   operations: Operations;
 };
 
 export default function ServiceWorkbook({
   agendaOrder,actor, records, team, selected, initialEntry, busy, notice, warning, saveError,
-  onClearError, onRefresh, onSelect, onCommand, onMore, onManage, operations, quotationExpenses,
+  onClearError, onRefresh, onSelect, onCommand, onMore, resume, settings, operations, quotationExpenses,
 }: WorkbookProps) {
   const people = team.filter((p) => p.active && p.facilitatorId);
   const directors = team.filter((p) => p.active && !p.facilitatorId);
   const [directory, setDirectory] = useState<Company[]>([]);
   const [query, setQuery] = useState("");
+  const [filterState,setFilterState]=useState("");
+  const [filterKind,setFilterKind]=useState("");
   const [reload, setReload] = useState(0);
   const [directoryError, setDirectoryError] = useState("");
   const [resource, setResource] = useState<{ id: string; brief: Brief | null; error?: string }>();
   const [stacked, setStacked] = useState(false);
 
+  const tabs=["Órdenes recibidas","Proyectos y servicios",...(settings?["Configuración"]:[])];
+  const tabId=React.useId();
+  const [page,showPage]=useState(selected&&!initialEntry?1:0);
+  const tabBar=useRef<HTMLDivElement>(null);
   const [lastOrder,chooseOrder]=useState("");
+  const [jump,jumpTo]=useState("");
+  useEffect(()=>{
+    if(!jump||busy||!records.find(r=>r.data.core.id===selected)?.data.orders.some(o=>o.id===jump))return;
+    document.querySelector(".operator-orders")?.scrollIntoView({block:"start"});
+    jumpTo("");
+  },[jump,busy,selected,records,page]);
 
   const [receipt,setReceipt]=useState<ArlReceipt>();
+  const intakeArea=useRef<HTMLDivElement>(null);
+  function leaveIntake(){
+    const area=intakeArea.current;
+    if(area?.querySelector('[aria-busy="true"]'))return false;
+    return !area?.querySelector('[data-unsaved],[data-assignment]')||window.confirm("¿Salir y descartar los cambios sin confirmar?");
+  }
   const [receipts,setReceipts]=useState<ArlReceipt[]>([]);
   const linkedOrders=receipts.filter(r=>r.project_id===selected);
   const [link,setLink]=useState("");
   useEffect(()=>{
     if(!agendaOrder)return;
+    showPage(agendaOrder.order_id?1:0);
     chooseOrder("");
     setReceipt(agendaOrder.order_id?undefined:agendaOrder);
     setLink(agendaOrder.project_id||"");
@@ -238,6 +261,21 @@ export default function ServiceWorkbook({
   const finance = canManageTechnicalFinance(actor);
   const current = records.find((record) => record.data.core.id === selected);
   const project = current?.data;
+  const dailyInbox=!technicalSimulation&&canManageTechnical(actor);
+  const activePage=dailyInbox?page:1;
+  useEffect(()=>{if(selected)showPage(1)},[selected]);
+  useEffect(()=>{if(initialEntry)showPage(0)},[initialEntry?.id]);
+  function navigate(index:number){
+    if(index!==1){setExpanded(false);setPan(false)}
+    showPage(index);
+  }
+  function tabKeys(event:React.KeyboardEvent<HTMLButtonElement>,index:number){
+    const next=event.key==="ArrowRight"?(index+1)%tabs.length:event.key==="ArrowLeft"?(index+tabs.length-1)%tabs.length:
+      event.key==="Home"?0:event.key==="End"?tabs.length-1:-1;
+    if(next<0)return;
+    event.preventDefault();navigate(next);
+    tabBar.current?.querySelectorAll("button")[next]?.focus();
+  }
   const resolved = resource?.id === selected ? resource : undefined;
   const brief = resolved?.brief ?? null;
   useEffect(() => {
@@ -278,7 +316,7 @@ export default function ServiceWorkbook({
     }
   }
   const matches = records.filter(({ data }) =>
-    [
+    (!filterState||data.state===filterState)&&(!filterKind||data.core.kind===filterKind)&&[
       data.core.company,
       data.core.companyNit,
       data.core.title,
@@ -304,6 +342,55 @@ export default function ServiceWorkbook({
     );
   const blocked =
     !technicalSimulation && current && (current.pending.length > 0 || current.source !== "cloud");
+  function renderDistribution(row:ArlReceipt){
+    if(!project)return null;
+    const order=project.orders.find(o=>o.id===row.order_id);
+    if(!order||order.status!=="active")return null;
+
+    const locked=busy||!!blocked||project.state==="closed"||!resolved||!!resolved.error;
+    const minutes=Math.floor(((order.authorizedHours??0)-technicalOrderControl(project,order).planned+.00009)*60);
+    const start=order.startDate>project.core.startDate?order.startDate:project.core.startDate;
+    const end=order.endDate<project.core.endDate?order.endDate:project.core.endDate;
+    const sameMonth=start.slice(0,7)===end.slice(0,7);
+    const period=project.periods.find(p=>p.month===start.slice(0,7));
+    const costs=project.assignments.map(v=>({
+      month:project.activities.find(a=>a.id===v.activityId)?.month,
+      value:technicalAllocationHours(project,v)*(v.hourlyPay??0)
+    }));
+    const resource=brief?.resource??project.core.sourceTechnical?.operatingAmount;
+    const balances:number[]=[];
+    if(resource!=null)balances.push(resource-costs.reduce((sum,c)=>sum+c.value,0)-
+      project.periods.reduce((sum,p)=>sum+(p.approved?p.reserveAmount+p.fixedCosts:0),0));
+    if(period?.authorizedAmount!=null)balances.push(period.authorizedAmount-period.fixedCosts-period.reserveAmount-
+      costs.reduce((sum,c)=>sum+(c.month===period.month?c.value:0),0));
+    const limits=[order.paymentCeiling,period?.approved?period.hourlyCeiling:null].filter((n):n is number=>n!=null);
+    const persons=people.filter(p=>p.role==="consultant");
+    return <div className="order-distribution">
+      <details><summary>Ver orden completa</summary><ArlSummary row={row} readOnly/></details>
+      {minutes>0&&<details><summary>Repartir horas disponibles entre varias personas</summary>
+      {minutes>0&&sameMonth&&start<=end&&<TeamSplit key={order.id+minutes} technical minutes={minutes}
+        task={row.service} budget={balances.length?Math.min(...balances):null} busy={locked} ceiling={limits.length?Math.min(...limits):null}
+        people={persons.map(p=>({id:p.id,name:[p.name,p.specialty||p.level].filter(Boolean).join(" · "),rate:p.hourlyRate}))}
+        apply={shares=>{
+          if(shares.length>39)throw Error("Elige hasta 39 personas por reparto.");
+          const activityId=crypto.randomUUID();
+          return save({type:"planning_batch",steps:[
+            {type:"activity",item:{id:activityId,parentId:null,title:row.service,description:row.instructions,
+              month:start.slice(0,7),orderId:order.id,requirement:"",finding:"",action:"",deliverables:"",
+              requiredFiles:"",plannedHours:minutes/60,hourType:"operational",billable:true,dueDate:end,status:"planned",reason:""}},
+            ...shares.map(s=>{
+              const p=persons.find(person=>person.id===s.id)!;
+              return {type:"assignment" as const,item:{id:crypto.randomUUID(),activityId,facilitatorId:p.id,
+                personName:p.name,userId:p.userId||null,hours:s.minutes/60,hourlyPay:s.rate,
+                start:"",end:"",location:null,notes:[s.task,arlNotes(row)].filter(Boolean).join("\n"),
+                status:"planned" as const,reason:"",requiredDocumentType:"visit_record" as const,documentDueDate:end}};
+            })
+          ]});
+        }}/>}
+      {minutes>0&&!sameMonth&&<p>Distribuye las horas por mes en Actividades y cronograma.</p>}
+      </details>}
+    </div>;
+  }
   const searchTools = (
     <>
       <input
@@ -313,6 +400,13 @@ export default function ServiceWorkbook({
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
+      <select aria-label="Estado del proyecto" value={filterState} onChange={e=>setFilterState(e.target.value)}>
+        <option value="">Todos los estados</option>
+        {["planning","active","closed"].map(value=><option key={value} value={value}>{TECHNICAL_LABELS[value]}</option>)}
+      </select>
+      <select aria-label="Tipo de servicio" value={filterKind} onChange={e=>setFilterKind(e.target.value)}>
+        <option value="">Todos los tipos</option><option value="project">Proyectos</option><option value="single">Servicios puntuales</option>
+      </select>
       <button type="button" disabled={busy} onClick={() => { setReload((n) => n + 1); void onRefresh(); }}>
         Actualizar
       </button>
@@ -320,7 +414,7 @@ export default function ServiceWorkbook({
   );
   return (
     <section
-      data-start={!project || undefined}
+      data-start={activePage!==1||!project||undefined}
       className={`service-sheet service-book${compact ? " is-compact" : ""}${stacked ? " is-stacked" : ""}${expanded ? " is-expanded" : ""}${pan ? " can-pan" : ""}${dragging ? " is-panning" : ""}`}
       style={{ "--service-view-scale": zoom / 100 } as React.CSSProperties}
       data-density={density.value.size}
@@ -330,24 +424,38 @@ export default function ServiceWorkbook({
       onPointerCancel={endPan}
       onLostPointerCapture={endPan}
     >
-      {!technicalSimulation && canManageTechnical(actor) &&
-        <ArlInbox line="technical" onReceipts={setReceipts} disabled={busy} revision={String(reload)+":"+String(project?.orders.length)}
+      {dailyInbox&&<div className="technical-pages" ref={tabBar} role="tablist" aria-label="Trabajo de Técnica">
+        {tabs.map((name,index)=><button type="button" key={name} role="tab" id={tabId+"-tab-"+index}
+          aria-selected={activePage===index} aria-controls={tabId+"-panel-"+index} tabIndex={activePage===index?0:-1}
+          onKeyDown={event=>tabKeys(event,index)} onClick={()=>navigate(index)}>
+            <WorkspaceIcon name={index===0?"inbox":index===1?"folder":"rules"}/>{name}
+          </button>)}
+      </div>}
+      {dailyInbox&&<div className="technical-page" role="tabpanel" id={tabId+"-panel-0"} aria-labelledby={tabId+"-tab-0"} hidden={activePage!==0}>
+        <ArlInbox line="technical" embeddedTab
+          incoming={filter=><IncomingServices key={initialEntry?.id??"queue"} filter={filter} directory={directory} busy={busy} save={save} directors={directors} initialEntry={initialEntry}/>}
+          onReceipts={setReceipts} disabled={busy} revision={String(reload)+":"+String(project?.orders.length)}
           onWork={row=>{
             onClearError();
+            if(row.order_id&&row.project_id){
+              if(row.project_id===selected)showPage(1);
+              chooseOrder(row.order_id);jumpTo(row.order_id);
+              if(row.project_id!==selected)void onSelect(row.project_id);
+              return;
+            }
             setReceipt(row);
             setLink(row.project_id||"");
             if(row.project_id && row.project_id!==selected) void onSelect(row.project_id);
-          }}/>}
-      {!technicalSimulation && !project&&canManageTechnical(actor)&&<div className="operator-actions">
-        <strong>Órdenes y asignaciones</strong>
-        <span>Abre Órdenes recibidas para vincular una orden aprobada a un servicio. Las cotizaciones se reciben desde el pase comercial.</span>
+          }}/>
       </div>}
+      <div className="technical-page project-shelf" role={dailyInbox?"tabpanel":undefined} id={tabId+"-panel-1"}
+        aria-labelledby={dailyInbox?tabId+"-tab-1":undefined} hidden={activePage!==1}>
       <div className="sheet-tools service-book-toolbar">
-        <h2>Planeación por cliente</h2>
-        {!project && (
-          <button type="button" disabled={busy} onClick={onManage}>Bandeja y gestión</button>
-        )}
-        {project && searchTools}
+        {dailyInbox?<div className="project-heading"><strong>Proyectos por empresa</strong>
+          <span>Abre un proyecto para ver sus módulos, presupuesto y cronograma.</span>
+        </div>:<h2>Planeación por cliente</h2>}
+        {resume}
+
         <button
           type="button"
           disabled={busy}
@@ -360,16 +468,16 @@ export default function ServiceWorkbook({
           + Proyecto o servicio directo
         </button>
       </div>
-      <div className="service-intake">
-        {!project && searchTools}
-        <IncomingServices
+      <div className="service-intake project-filters">
+        {searchTools}
+        {!dailyInbox&&<IncomingServices
           directory={directory}
           busy={busy}
           save={save}
           key={initialEntry?.id ?? "incoming"}
           directors={directors}
           initialEntry={initialEntry}
-        />
+        />}
       </div>
       <nav className="sheet-tabs" aria-label="Proyectos por empresa usuaria">
         {Array.from(groups, ([key, group]) => (
@@ -386,6 +494,10 @@ export default function ServiceWorkbook({
         ))}
         {onMore && <button type="button" disabled={busy} onClick={() => void onMore()}>Más proyectos</button>}
       </nav>
+      {!creating&&!busy&&!matches.length&&<p className="project-empty" role="status"><WorkspaceIcon name="folder"/>{query.trim()||filterState||filterKind?"Sin proyectos con esos filtros.":"Aún no hay proyectos. Puedes crear uno aquí o asignar una orden recibida."}</p>}
+      </div>
+      {dailyInbox&&settings&&<div className="technical-page order-settings" role="tabpanel" id={tabId+"-panel-2"}
+        aria-labelledby={tabId+"-tab-2"} hidden={activePage!==2}>{settings}</div>}
       {warning && !technicalSimulation && <p role="status">{warning}</p>}
       {directoryError && <p className="sheet-error" role="alert">{directoryError}</p>}
       {busy && <p role="status">Consultando SIGGY…</p>}
@@ -399,14 +511,26 @@ export default function ServiceWorkbook({
           {notice}
         </p>
       )}
-      {!project && !creating && !busy && !matches.length && (
-        <p role="status">{query.trim() ? "No hay proyectos para esta búsqueda." : "Recibe un pase o crea el primer servicio."}</p>
-      )}
       <SheetError.Provider value={saveError}>
-        {receipt && !creating && <SheetDialog title="Vincular orden recibida" busy={busy} showError onDismiss={()=>setReceipt(undefined)}>
-          <ArlSummary row={receipt}/>
+        {receipt && !creating && <SheetDialog wide title={"Organizar actividades · "+receipt.issuer+" "+receipt.reference} busy={busy} showError allowDismiss={leaveIntake} onDismiss={()=>setReceipt(undefined)}>
+          <div ref={intakeArea}>
+          <IntakeAssignment key={receipt.id} row={receipt} people={people} busy={busy}
+            project={receipt.project_id===selected&&!blocked?project:undefined}
+            submit={async (first,steps)=>{
+              await onCommand(first,steps);
+              showPage(1);chooseOrder(receipt.id);jumpTo(receipt.id);setReceipt(undefined);setReload(n=>n+1);
+            }}/>
+          </div>
+          <details key={receipt.id+"-info"} className="ia-options ia-secondary">
+            <summary>Ver orden completa</summary>
+            <ArlSummary row={receipt} readOnly/>
+          </details>
+          <details className="ia-options ia-secondary"><summary>Servicio y proyecto</summary>
+          <div className="ia-overview"><small>{receipt.issuer} · Orden {receipt.reference}</small>
+            <strong>{receipt.company}</strong><span>{receipt.service}{receipt.minutes!=null?" · "+ +(receipt.minutes/60).toFixed(2)+" h":""}</span>
+          </div>
           {!receipt.project_id && <div className="arl-controls">
-            <button type="button" disabled={busy} onClick={()=>setCreating(true)}>Crear servicio</button>
+            <button className="action-btn-primary" type="button" disabled={busy} onClick={()=>{if(leaveIntake())setCreating(true)}}>Nuevo servicio para esta orden</button>
             {compatible.length>0 && <label>O vincular a un proyecto de la empresa
               <select disabled={busy} value={link} onChange={e=>{
                 const id=e.target.value;
@@ -420,18 +544,19 @@ export default function ServiceWorkbook({
             {onMore && <button type="button" disabled={busy} onClick={()=>void onMore()}>Cargar más proyectos</button>}
           </div>}
           {link && !busy && (project && project.core.id===link && project.state!=="closed" ?
-            <OrderForm key={link} receipt={receipt} data={project} directory={directory} brief={brief}
-              save={async cmd=>{const ok=await save(cmd);if(ok){chooseOrder(receipt.id);setReceipt(undefined);setReload(n=>n+1);}return ok;}}/>
+            <OrderForm key={link+receipt.id} receipt={receipt} data={project} directory={directory} brief={brief}
+              save={async cmd=>{if(!leaveIntake())return false;const ok=await save(cmd);if(ok){showPage(1);chooseOrder(receipt.id);jumpTo(receipt.id);setReceipt(undefined);setReload(n=>n+1);}return ok;}}/>
             : <p role="alert">Revisa que el proyecto esté disponible y abierto.</p>)}
+          </details>
         </SheetDialog>}
         {creating && (
           <SheetDialog
-            title="Proyecto o servicio directo"
+            title={receipt?"Servicio de "+receipt.company:"Proyecto o servicio directo"}
             busy={busy}
             showError
             onDismiss={() => setCreating(false)}
           >
-            {receipt && <ArlSummary row={receipt}/>}
+            {receipt && <details><summary>Datos de la orden {receipt.reference}</summary><ArlSummary row={receipt} readOnly/></details>}
             <NewProject receipt={receipt}
               directors={directors}
               busy={busy}
@@ -450,10 +575,10 @@ export default function ServiceWorkbook({
           </SheetDialog>
         )}
         {project && current && (
-          <>
+          <div className="technical-page project-content" hidden={activePage!==1}>
             {!technicalSimulation && canManageTechnical(actor)&&<>
-              <OrderBoard key={selected+lastOrder+(agendaOrder?.id||"")} preferred={lastOrder||agendaOrder?.order_id||undefined}
-                actions={<span>Órdenes recibidas · Técnica</span>}
+              <OrderBoard key={selected+lastOrder+(agendaOrder?.id||"")+jump} preferred={lastOrder||agendaOrder?.order_id||undefined}
+                actions={<button type="button" className="action-btn-outline" disabled={busy} onClick={()=>{navigate(0);tabBar.current?.scrollIntoView({block:"center"})}}>Volver a órdenes</button>}
                 orders={[...project.orders,...(project.core.quoteId || directFixedProject(project) || project.activities.some(a=>!a.orderId) ?[{
                   id:null,reference:project.core.quoteReference||(project.core.quoteId?"Orden de cotización":"Proyecto fijo · sin orden"),arl:project.core.arl,serviceType:project.core.title,notes:project.core.scope,
                   authorizedHours:brief?.hours??null,status:"active",startDate:project.core.startDate,endDate:project.core.endDate
@@ -478,16 +603,24 @@ export default function ServiceWorkbook({
                         <button className="action-btn-primary" type="button" disabled={locked||requiresOrder||remaining===0||start>end}
                           onClick={()=>operations.edit("activity",{...emptyTechnicalItem("activity",project,actor),
                             orderId:order.id,title:source?.service||order.serviceType||"",description:source?.instructions||order.notes||"",
-                            deliverables:source?.delivery||"",month:start.slice(0,7),dueDate:end,plannedHours:0})}>+ Crear actividad</button>
-                        {source && siteRows(source.details.sites,(source.minutes||0)/60).map(site=>
+                            requiredFiles:"",deliverables:"",month:start.slice(0,7),dueDate:end,plannedHours:remaining??0})}>+ Crear actividad</button>
+                        {source && orderSites(source).filter(site=>!activities.some(a=>a.title===source.service+" · "+site.name)).map(site=>
                           <button type="button" key={site.name} disabled={locked||start>end||(remaining!=null&&site.hours>remaining)}
                             onClick={()=>operations.edit("activity",{...emptyTechnicalItem("activity",project,actor),
                               orderId:order.id,title:source.service+" · "+site.name,description:source.instructions,
-                              deliverables:source.delivery,month:start.slice(0,7),dueDate:end,plannedHours:site.hours})}>
+                              requiredFiles:"",deliverables:"",month:start.slice(0,7),dueDate:end,plannedHours:site.hours})}>
                             + {site.name} · {site.hours} h
                           </button>)}
                         <span>{order.status!=="active"?"Orden inactiva o provisional":remaining===0?"Todas las horas están en actividades":remaining!=null?+remaining.toFixed(2)+" h por planificar":""}</span>
                       </div>
+                      {source&&renderDistribution(source)}
+                      {source&&<IntakeActivities row={source} existing={project.activities.map(a=>a.id)} disabled={locked||start>end} remaining={remaining}
+                        onCreate={rows=>void save({type:"planning_batch",steps:rows.map(a=>({type:"activity",item:{
+                          id:a.id,orderId:order.id,title:a.title,description:a.description,requiredFiles:a.requiredFiles??"",deliverables:"",
+                          parentId:null,requirement:"",finding:"",action:"",hourType:"operational",billable:true,status:"planned",reason:"",
+                          month:start.slice(0,7),dueDate:end,plannedHours:+(a.minutes/60).toFixed(4)
+                        }}))})}/>}
+                      {saveError&&<p role="alert">{saveError}</p>}
                       <OrderWorkspace finance={finance} due={end} total={order.authorizedHours==null?null:Math.round(order.authorizedHours*60)}
                         people={people.filter(p=>p.role==="consultant").map(p=>({id:p.id,user:p.userId,name:p.name,skill:p.specialty||p.level,rate:p.hourlyRate,ready:!!p.userId}))}
                         tasks={activities.map(a=>{
@@ -496,77 +629,33 @@ export default function ServiceWorkbook({
                           const left=+(a.plannedHours-used).toFixed(4);
                           return {id:a.id,title:a.title,detail:a.month+" · "+ +used.toFixed(2)+" de "+a.plannedHours+" h asignadas",
                             edit:locked?undefined:()=>operations.edit("activity",{...a}),
+                            availableMinutes:Math.round(left*60),requiredFiles:a.requiredFiles,
+                            quick:!locked&&a.status==="planned"&&left>0&&!project.activities.some(child=>child.parentId===a.id)?async (id:string,rate:number|null,travel:number|null)=>{
+                              const p=people.find(v=>v.id===id&&v.role==="consultant");
+                              if(!p?.facilitatorId||!p.userId||assigned.some(v=>v.userId===p.userId))return false;
+                              return save({type:"assignment",item:{
+                                id:uuid(),activityId:a.id,hours:left,notes:source?.address||"",
+                                facilitatorId:p.facilitatorId,personName:p.name,userId:p.userId,hourlyPay:rate,travelEstimate:travel,
+                                location:assigned.find(v=>v.location)?.location??project.core.sourceTechnical?.location??null,
+                                documentDueDate:a.dueDate||end,start:"",end:"",reason:"",status:"planned"
+                              }});
+                            }:undefined,
                             add:!locked&&a.status==="planned"&&left>0&&!project.activities.some(child=>child.parentId===a.id)?id=>{
                               const p=people.find(v=>v.id===id);
                               operations.edit("assignment",{
-                                ...emptyTechnicalItem("assignment",project,actor),activityId:a.id,hours:0,notes:a.description||a.title,
+                                ...emptyTechnicalItem("assignment",project,actor),activityId:a.id,hours:left<24?left:0,notes:source?.address||"",
                                 location:assigned.find(v=>v.location)?.location??project.core.sourceTechnical?.location??null,
                                 documentDueDate:a.dueDate||end,
                                 ...(p&&p.facilitatorId?{facilitatorId:p.facilitatorId,personName:p.name,userId:p.userId||null,hourlyPay:finance?p.hourlyRate??null:null}:{})
                               })
-                            }:undefined,action:"Asignar · "+left+" h libres",
+                            }:undefined,action:"Asignar "+left+" h disponibles",
                             members:assigned.map(v=>({key:v.id,user:v.userId,name:v.personName,start:v.start,end:v.end,
-                              mins:Math.round(v.hours*60),rate:v.hourlyPay,edit:locked?undefined:()=>operations.edit("assignment",{...v})}))
+                              mins:Math.round(v.hours*60),rate:v.hourlyPay,travel:v.travelEstimate,edit:locked?undefined:()=>operations.edit("assignment",{...v})}))
                           }
                         })}/>
                     </>};
                 })}/>
             </>}
-            {!technicalSimulation && canManageTechnical(actor) && linkedOrders.length>0 &&
-              <section className="arl-inbox">
-                <details><summary>Asignación rápida de una orden recibida</summary>
-                {linkedOrders.map(row=>{
-                  const order=project.orders.find(o=>o.id===row.order_id);
-                  if(!order||order.status!=="active")return null;
-                  const activities=project.activities.filter(a=>a.orderId===order.id&&a.status==="planned");
-                  const locked=busy||!!blocked||project.state==="closed"||!resolved||!!resolved.error;
-                  const minutes=Math.floor(((order.authorizedHours??0)-technicalOrderControl(project,order).planned+.00009)*60);
-                  const start=order.startDate>project.core.startDate?order.startDate:project.core.startDate;
-                  const end=order.endDate<project.core.endDate?order.endDate:project.core.endDate;
-                  const sameMonth=start.slice(0,7)===end.slice(0,7);
-                  const period=project.periods.find(p=>p.month===start.slice(0,7));
-                  const costs=project.assignments.map(v=>({
-                    month:project.activities.find(a=>a.id===v.activityId)?.month,
-                    value:technicalAllocationHours(project,v)*(v.hourlyPay??0)
-                  }));
-                  const resource=brief?.resource??project.core.sourceTechnical?.operatingAmount;
-                  const balances:number[]=[];
-                  if(resource!=null)balances.push(resource-costs.reduce((sum,c)=>sum+c.value,0)-
-                    project.periods.reduce((sum,p)=>sum+(p.approved?p.reserveAmount+p.fixedCosts:0),0));
-                  if(period?.authorizedAmount!=null)balances.push(period.authorizedAmount-period.fixedCosts-period.reserveAmount-
-                    costs.reduce((sum,c)=>sum+(c.month===period.month?c.value:0),0));
-                  const limits=[order.paymentCeiling,period?.approved?period.hourlyCeiling:null].filter((n):n is number=>n!=null);
-                  const persons=people.filter(p=>p.role==="consultant");
-                  return <div key={row.id} id={"order-"+row.id}>
-                    <details open={agendaOrder?.id===row.id||undefined}><summary>{row.reference} · {row.service} · Ver orden</summary><ArlSummary row={row}/></details>
-                    {minutes>0&&sameMonth&&start<=end&&<TeamSplit key={order.id+minutes} technical minutes={minutes}
-                      task={row.service} budget={balances.length?Math.min(...balances):null} busy={locked} ceiling={limits.length?Math.min(...limits):null}
-                      people={persons.map(p=>({id:p.id,name:[p.name,p.specialty||p.level].filter(Boolean).join(" · "),rate:p.hourlyRate}))}
-                      apply={shares=>{
-                        if(shares.length>39)throw Error("Elige hasta 39 personas por reparto.");
-                        const activityId=crypto.randomUUID();
-                        return save({type:"planning_batch",steps:[
-                          {type:"activity",item:{id:activityId,parentId:null,title:row.service,description:row.instructions,
-                            month:start.slice(0,7),orderId:order.id,requirement:"",finding:"",action:"",deliverables:row.delivery,
-                            plannedHours:minutes/60,hourType:"operational",billable:true,dueDate:end,status:"planned",reason:""}},
-                          ...shares.map(s=>{
-                            const p=persons.find(person=>person.id===s.id)!;
-                            return {type:"assignment" as const,item:{id:crypto.randomUUID(),activityId,facilitatorId:p.id,
-                              personName:p.name,userId:p.userId||null,hours:s.minutes/60,hourlyPay:s.rate,
-                              start:"",end:"",location:null,notes:[s.task,arlNotes(row)].filter(Boolean).join("\n"),
-                              status:"planned" as const,reason:"",requiredDocumentType:"visit_record" as const,documentDueDate:end}};
-                          })
-                        ]});
-                      }}/>}
-                    {minutes>0&&!sameMonth&&<p>Distribuye las horas por mes en Actividades y cronograma.</p>}
-                    {order.authorizedHours===0&&<p>Orden sin horas autorizadas para asignar.</p>}
-                    {activities.map(a=>project.assignments.filter(v=>v.activityId===a.id&&v.status==="planned").map(v=>
-                      <button type="button" key={v.id} disabled={locked} onClick={()=>operations.edit("assignment",{...v})}>
-                        {v.start?"Revisar visita":"Programar visita"} · {v.personName} · {+v.hours.toFixed(2)} h
-                      </button>))}
-                  </div>;
-                })}
-              </details></section>}
             <div className="sheet-tools service-book-project">
               <div className="service-book-project-name">
                 <h3>{project.core.company}</h3>
@@ -721,7 +810,7 @@ export default function ServiceWorkbook({
                 }
               />
             </div>
-          </>
+          </div>
         )}
       </SheetError.Provider>
     </section>
@@ -745,12 +834,12 @@ function DirectorField({ directors }: Pick<ProjectFormProps, "directors">) {
   );
 }
 function IncomingServices({
-  directory,
+  filter, directory,
   busy,
   save,
   directors,
   initialEntry,
-}: ProjectFormProps & { directory: Company[]; initialEntry?: TechnicalQuotationEntry }) {
+}: ProjectFormProps & { filter?:InboxFilter; directory: Company[]; initialEntry?: TechnicalQuotationEntry }) {
   const intake = React.useRef<HTMLDetailsElement>(null);
   const [records, setRecords] = useState<TechnicalQuotationEntry[]>(initialEntry ? [initialEntry] : []);
   const [entry, setEntry] = useState<TechnicalQuotationEntry>();
@@ -758,6 +847,27 @@ function IncomingServices({
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const [fetching,fetchingQuotes]=useState(!!filter);
+  const [quoteError,setQuoteError]=useState("");
+  const [cursor,more]=useState<Awaited<ReturnType<typeof loadTechnicalEntries>>["nextCursor"]>(null);
+  const request=useRef(0);
+  async function queryQuotes(text:string,append=false){
+    const token=++request.current;
+    fetchingQuotes(true);setQuoteError("");
+    if(!append){setRecords([]);more(null)}
+    try{
+      const page=await loadTechnicalEntries({search:text,pageSize:50,cursor:append?cursor:null});
+      if(token!==request.current)return;
+      setRecords(prev=>append?[...prev,...page.records]:page.records);
+      more(page.nextCursor);
+    }catch(e){if(token===request.current)setQuoteError(describe(e))}
+    finally{if(token===request.current)fetchingQuotes(false)}
+  }
+  useEffect(()=>{
+    if(!filter||entry||loading)return;
+    const timer=window.setTimeout(()=>void queryQuotes(filter.search),filter.search?250:0);
+    return ()=>{window.clearTimeout(timer);request.current++};
+  },[filter?.search,filter?.revision,entry,loading]);
   async function search(text: string) {
     setLoading(true);
     setMessage("");
@@ -800,38 +910,7 @@ function IncomingServices({
   useEffect(() => {
     if (initialEntry) void choose(initialEntry.id);
   }, []);
-  return (
-    <details ref={intake} className="sheet-block" open={initialEntry ? true : undefined}>
-      <summary>Recibir cotización de Técnica</summary>
-      <form
-        className="sheet-tools"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void search(String(new FormData(e.currentTarget).get("search") || ""));
-        }}
-      >
-        <input name="search" type="search" aria-label="Buscar pase" placeholder="Empresa o consecutivo" />
-        <button disabled={loading || busy}>Consultar entradas</button>
-      </form>
-      {records.length > 0 && (
-        <label>
-          Cotización aceptada
-          <select
-            disabled={loading || busy}
-            value={entry?.id || ""}
-            onChange={(e) => void choose(e.target.value)}
-          >
-            <option value="">Elegir cotización</option>
-            {records.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.codigo_consecutivo} · {row.empresa_nombre} · {row.tematica}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {message && <p role="status">{message}</p>}
-      {entry && brief && (
+  const confirmation=entry&&brief&&(
         <form
           className="sheet-fields"
           onSubmit={async (e) => {
@@ -872,6 +951,9 @@ function IncomingServices({
             }
           }}
         >
+          {filter&&<strong className="sheet-wide">{entry.empresa_nombre} · {brief.service_type} · {brief.hours} h</strong>}
+          <details className="sheet-wide" open={!filter||undefined}>
+          <summary>Empresas, alcance y presupuesto</summary>
           <ApprovedCompanies
             user={{ name: entry.empresa_nombre, nit: entry.empresa_nit }}
             payer={brief.payer === brief.beneficiary
@@ -883,6 +965,7 @@ function IncomingServices({
               ? <>Total con IVA {money(brief.total)} · Presupuesto sin IVA {money(brief.net)}</>
               : money(brief.resource)}
           </p>
+          </details>
           <DirectorField directors={directors} />
           <label>
             Inicio
@@ -892,9 +975,51 @@ function IncomingServices({
             Fin
             <input type="date" name="end" required />
           </label>
-          <button disabled={busy}>Recibir y planificar</button>
+          <button className="sheet-primary" disabled={busy}>Iniciar planificación</button>
         </form>
+      );
+  if(filter)return <>
+    {records.map(row=><QuoteTicket key={row.id} code={row.codigo_consecutivo} company={row.empresa_nombre}
+      title={row.tematica} hours={row.duracion_horas} disabled={loading||busy} label="Planificar" open={()=>void choose(row.id)}/>)}
+    {cursor&&<button type="button" disabled={fetching||loading||busy} onClick={()=>void queryQuotes(filter.search,true)}>Más cotizaciones</button>}
+    {quoteError&&<p role="alert">{quoteError}</p>}
+    {message&&<p role="status">{message}</p>}
+    {loading&&<p role="status">Abriendo cotización…</p>}
+    {filter.empty&&!loading&&!quoteError&&!message&&!records.length&&<p role="status">{fetching?"Consultando cotizaciones…":filter.search?"Sin coincidencias.":"No hay órdenes ni cotizaciones en esta vista."}</p>}
+    {confirmation&&<SheetDialog title={"Planificar · "+entry?.codigo_consecutivo} busy={busy} onDismiss={()=>setEntry(undefined)}>{confirmation}</SheetDialog>}
+  </>;
+  return (
+    <details ref={intake} className="sheet-block" open={initialEntry ? true : undefined}>
+      <summary>Recibir cotización de Técnica</summary>
+      <form
+        className="sheet-tools"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void search(String(new FormData(e.currentTarget).get("search") || ""));
+        }}
+      >
+        <input name="search" type="search" aria-label="Buscar pase" placeholder="Empresa o consecutivo" />
+        <button disabled={loading || busy}>Consultar entradas</button>
+      </form>
+      {records.length > 0 && (
+        <label>
+          Cotización aceptada
+          <select
+            disabled={loading || busy}
+            value={entry?.id || ""}
+            onChange={(e) => void choose(e.target.value)}
+          >
+            <option value="">Elegir cotización</option>
+            {records.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.codigo_consecutivo} · {row.empresa_nombre} · {row.tematica}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
+      {message && <p role="status">{message}</p>}
+      {confirmation}
     </details>
   );
 }
@@ -938,8 +1063,8 @@ function NewProject({
             quoteReference: "",
             company: company.name,
             companyNit: company.nit,
-            servicePayerId: payer.id,
-            contactEmail: company.email,
+            servicePayerId: payer.id.startsWith("order-")?undefined:payer.id,
+            contactEmail: company.email||(receipt&&company.name===receipt.company?receipt.details.email:"")||"",
             directorId: text("director"),
             startDate: text("start"),
             endDate: text("end"),
@@ -963,7 +1088,7 @@ function NewProject({
         </label>
         <label className="sheet-wide">
           Descripción y alcance
-          <textarea name="scope" defaultValue={receipt ? arlNotes(receipt)||receipt.service : ""} required />
+          <textarea name="scope" rows={5} style={{minHeight:120}} defaultValue={receipt ? receipt.instructions||receipt.service : ""} required />
         </label>
         <button type="submit" className="sheet-primary" disabled={!company || !payer || busy}>
           Crear para {company?.name || "la empresa usuaria"}
@@ -1821,7 +1946,7 @@ function Planning({ clientSheet, projectActions, zoomControls, viewOptions, quot
             {tour.hint("activities")}
             {!technicalSimulation&&canManageTechnical(actor)&&data.state!=="closed"&&rows.length>0&&<details className="op-links">
               <summary>Repartir horas por actividad y consultor</summary>
-              <p>Se descuentan las horas asignadas y reconocidas. Elige las personas y las tarifas para la orden correspondiente. Programa las visitas al terminar.</p>
+              <p>Elige el equipo y reparte las horas disponibles.</p>
               {rows.map(a=>{
               if(a.status!=="planned"||data.activities.some(child=>child.parentId===a.id))return null;
               const linked=data.orders.find(o=>o.id===a.orderId);
@@ -1834,7 +1959,7 @@ function Planning({ clientSheet, projectActions, zoomControls, viewOptions, quot
               const persons=props.team.filter(p=>p.role==="consultant"&&p.active);
               return <div key={a.id}>
                 <strong>{a.title} · {linked?.reference||"Proyecto"} · {a.month}</strong>
-                {source&&<ArlSummary row={source}/>}
+                {source&&<details><summary>Ver orden completa</summary><ArlSummary row={source}/></details>}
                 <TeamSplit key={a.id+"-"+minutes} technical minutes={minutes} task={a.title} budget={usable}
                   ceiling={limits.length?Math.min(...limits):null} busy={locked}
                   people={persons.map(p=>({id:p.id,name:[p.name,p.specialty||p.level].filter(Boolean).join(" · "),rate:p.hourlyRate}))}
@@ -2123,21 +2248,25 @@ function OrderForm({
   directory,
   brief,
 }: Pick<PlanningProps, "data" | "save" | "directory" | "brief"> & {receipt?: ArlReceipt}) {
+  const parties=receipt&&receiptCompanies(receipt,directory);
+  const issuers=parties?[...parties.options,...directory]:directory;
+  const payerId=parties?parties.payer.id:brief?.payer||"";
+  const payerName=issuers.find(c=>c.id===payerId)?.name;
   return (
     <form
-      className="sheet-fields"
+      className={receipt?"ia-link":"ia-manual"}
       onSubmit={(event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
         const read = (name: string) => String(form.get(name) || "").trim();
-        const payer = directory.find((c) => c.id === read("payer"));
+        const payer = issuers.find((c) => c.id === read("payer"));
         if (!payer) return;
         const item = {
           id: receipt?.id ?? uuid(),
           reference: read("reference") || "PROV-"+uuid().slice(0,12).toUpperCase(),
           arl: payer.name,
-          issuerId: payer.id,
-          contact: payer.email,
+          issuerId: payer.id.startsWith("order-")?undefined:payer.id,
+          contact: receipt?.contact||payer.email,
           serviceType: read("service"),
           notes: read("notes"),
           startDate: read("start"),
@@ -2153,17 +2282,21 @@ function OrderForm({
         void save({ type: "order", item });
       }}
     >
+      <details open={!receipt||!payerName||!receipt.minutes||!receipt.service||undefined} className={receipt?"ia-options":"ia-plain"}
+        onInvalidCapture={e=>{e.currentTarget.open=true}}>
+        <summary>{receipt?"Revisar datos de la orden":"Datos de la orden"}</summary>
+        <div className="sheet-fields">
       <label>
         Referencia
         <input name="reference" readOnly={!!receipt} defaultValue={receipt?.reference} placeholder="Automático si queda vacío" maxLength={120} />
       </label>
       <label>
         Empresa que emite la orden
-        <select name="payer" required defaultValue={receipt ? directory.find(c=>c.name.toLowerCase()===receipt.issuer.toLowerCase())?.id || (receipt.project_key===data.core.id ? data.core.servicePayerId : "") || "" : brief?.payer || ""}>
+        <select name="payer" required key={payerId} defaultValue={payerId}>
           <option value="">Seleccionar</option>
-          {directory.map((c) => (
+          {issuers.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.name} · {c.nit}
+              {c.name}{c.nit?" · "+c.nit:""}
             </option>
           ))}
         </select>
@@ -2209,7 +2342,9 @@ function OrderForm({
         Descripción
         <textarea name="notes" defaultValue={receipt ? arlNotes(receipt) : ""} />
       </label>
-      <button type="submit">{receipt?"Vincular al servicio":"Registrar orden"}</button>
+        </div>
+      </details>
+      <button className="action-btn-primary" type="submit">{receipt?"Abrir actividades y asignar equipo":"Registrar orden"}</button>
     </form>
   );
 }

@@ -26,6 +26,7 @@ interface GlobalQuickSearchProps {
 const MODULE_SHORTCUTS: Array<{ id: ActiveModule; label: string; group: string; keywords: string }> = [
   { id: "MAPA_PROCESOS", label: "Inicio y Mapa de Procesos", group: "Inicio", keywords: "inicio mapa resumen seguimiento" },
   { id: "COTIZADOR_TRI_PANEL", label: "Cotizador Tri-Panel", group: "Comercial", keywords: "cotizar propuesta pdf presupuesto" },
+  { id: "RECEPCION_ORDENES", label: "Recepción de órdenes", group: "Comercial", keywords: "recibir orden arl directa supervisión" },
   { id: "BATCH_MASIVO_SURA", label: "Lotes Masivos ARL", group: "Comercial", keywords: "batch csv masivo sura" },
   { id: "LUDICA_ESTUDIO_PEDAGOGICO", label: "Agenda y Línea A (Lúdica)", group: "Línea A", keywords: "calendario agenda ludica banco dinamicas" },
   { id: "TECNICA_CONSULTORIA_SST", label: "Línea B · Consultoría Técnica", group: "Línea B", keywords: "tecnica pdt gps-for-009 proyectos consultores" },

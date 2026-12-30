@@ -1185,3 +1185,62 @@ body:has(.sheet-dialog[open]) {
   .service-book[data-start] .service-book-toolbar button,
   .service-book[data-start] .service-intake > details { flex-grow: 1; }
 }
+
+.service-book .project-shelf .project-filters{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.service-book .project-shelf .project-filters>input{flex:1 1 260px;min-width:0}
+.service-book .project-filters>select{min-height:42px;max-width:100%;padding:8px;border:1px solid var(--border-strong);border-radius:8px;background:var(--paper);color:inherit;font:inherit}
+.service-book .project-shelf.order-settings{margin-top:4px}
+.service-book .order-settings>summary{font-size:14px;color:var(--ink-secondary)}
+.service-book .order-distribution>details>summary{cursor:pointer;padding:10px 0;font-weight:600}
+
+.service-book .technical-pages{display:flex;gap:6px;align-items:stretch;flex-wrap:wrap;border-bottom:1px solid var(--border-strong);margin:0 0 18px}
+.service-book .technical-pages button[role=tab]{min-height:46px;line-height:1.3;padding:10px 18px;font-size:15px;font-weight:600;border:0;border-radius:9px 9px 0 0;background:none;color:var(--ink-secondary);cursor:pointer}
+.service-book .technical-pages button[role=tab]:hover{background:var(--surface-secondary,#eef6fa)}
+.service-book .technical-pages button[aria-selected=true]{background:#e2f4f2;color:#075c57;box-shadow:inset 0 -3px #10786f}
+.service-book .technical-pages button:focus-visible{outline:2px solid #128379;outline-offset:2px}
+.service-book .technical-page{min-width:0;margin:0}
+.service-book .technical-page[hidden],.service-book .technical-page .daily-orders>summary[hidden]{display:none!important}
+.service-book .technical-page.project-content:not([hidden]){display:contents}
+.service-book .technical-page.order-settings .technical-check{margin:16px 0;display:flex;gap:8px;align-items:center}
+@media(max-width:640px){
+ .service-book .technical-pages{flex-wrap:nowrap;gap:2px}
+ .service-book .technical-pages button[role=tab]{flex:1 1 0;min-width:0;font-size:13px;padding:10px 4px;overflow-wrap:anywhere;white-space:normal}
+}
+
+/* Zona de trabajo de la linea tecnica */
+.service-book:has(>.technical-pages){--book-accent:#096b67;--book-edge:color-mix(in srgb,var(--ink-secondary,#53667b) 21%,transparent);border-radius:16px;box-shadow:0 5px 20px #15365308}
+.service-book .technical-pages{gap:5px;padding:5px;background:var(--tint);border:1px solid var(--book-edge);border-radius:13px;margin-bottom:20px}
+.service-book .technical-pages button[role=tab]{display:inline-flex;align-items:center;justify-content:center;gap:9px;border-radius:9px;min-height:42px;padding:8px 18px}
+.service-book .technical-pages button[role=tab][aria-selected=true]{background:var(--book-accent);color:white;box-shadow:0 2px 5px #0a424a24}
+.service-book .technical-pages button[role=tab]:not([aria-selected=true]):hover{background:var(--paper);color:var(--ink-primary)}
+.service-book .project-heading{display:grid;gap:4px;flex:1 1 300px}
+.service-book .project-heading strong{font-size:19px;letter-spacing:-.02em}
+.service-book .project-heading span,.service-book .project-empty{font-size:14px;line-height:1.5;color:var(--ink-secondary)}
+.service-book .technical-page .service-book-toolbar{align-items:center}
+.service-book .technical-page .project-filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.service-book .technical-page .project-filters>input{max-width:none;flex:1 1 280px;min-width:0}
+.service-book .technical-page :is(.project-filters,.arl-controls)>:is(input,select,button){min-height:44px;border-radius:9px;font-size:14px}
+.service-book .project-empty{display:flex;align-items:center;justify-content:center;gap:10px;padding:22px 14px;border:1px dashed var(--grid);border-radius:12px;margin:16px 0 0;background:var(--tint)}
+.service-book .project-empty svg{flex:none}
+.service-book .technical-page .sheet-tabs button{border-radius:10px;border:1px solid var(--grid);border-left:4px solid var(--book-accent);padding:12px 16px;line-height:1.4;gap:4px}
+.service-book .technical-page .sheet-tabs button[aria-pressed=true]{background:var(--book-accent);color:white}
+.service-book .technical-page .sheet-tabs button[aria-pressed=true] small{color:inherit}
+.service-book .technical-page .daily-orders .arl-ticket{border-radius:13px;border-color:var(--book-edge);border-inline-start:4px solid var(--book-accent);background:var(--paper)}
+.service-book .technical-page .daily-orders .arl-ticket[data-line=quote]{border-inline-start-color:#7863ad}
+.service-book .daily-orders .arl-ticket-head{padding:16px 18px}
+.service-book .daily-orders .arl-ticket-copy h3{font-size:18px;line-height:1.35;margin-top:9px}
+.service-book .daily-orders .arl-ticket-facts{font-variant-numeric:tabular-nums}
+.service-book .daily-orders .arl-ticket-facts small{color:var(--ink-secondary);font-size:13px}
+.service-book .daily-orders .arl-ticket-actions button{border-radius:9px;padding-inline:16px}
+.service-book .daily-orders .arl-ticket-detail>summary{font-size:14px;color:var(--ink-secondary)}
+.service-book:has(>.technical-pages) .board-tile>.client-sheet-panel{border-radius:10px;border-color:var(--book-edge)}
+.service-book:has(>.technical-pages) .board-tile>.client-sheet-panel>h3:first-child{background:color-mix(in srgb,var(--book-accent) 9%,var(--paper));border-radius:9px 9px 0 0}
+.service-book:has(>.technical-pages) .board-tile tr:focus-within>td{background-color:color-mix(in srgb,var(--book-accent) 7%,var(--paper))}
+.service-book:has(>.technical-pages) .board-tile td:focus-within{outline:2px solid var(--book-accent);outline-offset:-2px}
+.service-book:has(>.technical-pages) .board-tile td{font-variant-numeric:tabular-nums}
+@media(max-width:720px){
+ .service-book .technical-pages{gap:3px}
+ .service-book .technical-pages button[role=tab]{min-width:0;flex:1;font-size:13px;flex-direction:column;gap:4px;padding:8px 2px;white-space:normal}
+ .service-book .technical-page .project-filters>select{flex:1 1 125px;min-width:0}
+ .service-book .project-heading{flex-basis:100%}
+}

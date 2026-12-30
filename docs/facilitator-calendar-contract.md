@@ -129,3 +129,19 @@ El portal identifica al titular y al personal de apoyo con el ID de la cuenta, y
 La función my_visit_brief exige sesión, cuenta activa, ficha activa y pertenencia actual al evento. Usa los minutos publicados del plan individual vigente o las horas de la asignación técnica vinculada al usuario. Si faltan, indica que siguen pendientes. No convierte automáticamente la duración del evento en horas para cobrar. La ficha distingue el plazo de actividad del vencimiento de la orden. Los cambios de planificación sin visita de calendario siguen en el espacio de la línea.
 
 La ficha my_visit_brief combina la tarea individual con el resumen de riesgos de la orden supervisada. En Lúdica entrega el soporte de la jornada y en Técnica el de la actividad. El servidor comprueba la asignación actual y no entrega los campos personalizados ni el presupuesto de la ARL. Flutter vuelve a consultar al actualizar, reintentar o cambiar de visita.
+
+## Archivos de la actividad (30 de diciembre de 2026)
+
+Desde 20261230000001, activity_files resuelve la lista personalizada por actividad y origen si existe. Si no, reúne los títulos de la ficha de orden con requiredFiles de la actividad técnica o required_files de la jornada de Lúdica. Los campos opcionales contienen nombres separados por saltos de línea. No se convierten retroactivamente las descripciones de visitas antiguas en obligaciones. Se mantienen las RPC de Flutter, el historial por evento y persona y la revisión de entregas. Cambiar una lista con entregas o cobros vinculados se bloquea en la base. Una asignación técnica sin coordenadas y horario no crea evento.
+
+### Publicación y seguimiento individual
+
+Para nuevas visitas de Lúdica con equipo desde orden directa o solicitud de cotización, schedule_ludic_team guarda la visita y publica cada plan en la misma transacción. El cierre por persona exige minutos ejecutados reconocidos mayores que cero. La vista de archivos del calendario actualiza las revisiones cada 20 segundos mientras está activa y libre, y al regresar a la aplicación.
+
+
+Para facilitador_externo, guard_field_progress valida los cambios de estado en el servidor. Desde pending o scheduled se permite confirmed o in_progress. Desde confirmed sigue in_progress, después on_site y por último completed. Los permisos y controles de cierre previos siguen vigentes.
+
+
+### Entregables por actividad
+
+La migración 20261230000007 conserva los requisitos heredados de la orden para actividades que ya tenían eventos vinculados. Las actividades nuevas toman sus propios requisitos. Una lista explícita de seguimiento, incluso vacía, tiene prioridad. Cada facilitador conserva sus propias entregas.

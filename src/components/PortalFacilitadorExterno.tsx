@@ -1,3 +1,5 @@
+import {OrderFocus} from "./OrderFocus";
+import { WorkspaceIcon } from "./WorkspaceIcon";
 import {CuentasCobroService} from "../services/cuentasCobroService";
 import {MyVisitBrief} from "./MyVisitBrief";
 import type { HomeSectionRequest } from "./WebHomeQueue";
@@ -263,9 +265,12 @@ export const PortalFacilitadorExterno: React.FC<
               {visible.length === 0 ? <p>Sin actividades para esta selección.</p> : visible.map(activity => (
                 <article key={activity.id} id={"facilitator-activity-" + activity.id} tabIndex={-1} className="surface-card">
                   {unread.some(n=>n.split(":")[1]===activity.id)&&<button className="action-btn-outline" type="button" onClick={()=>{setFocus(activity.id);void acknowledge(activity.id)}}>Nueva asignación · Abrir y marcar como leída</button>}
-                  <strong>{activity.title} · {activity.status==="completed"?"Completada":activity.technical_workspace_id?"Técnica":activity.category==="ludica_arl"||activity.category==="pausa_activa"?"Lúdica":"Agenda"}</strong>
-                  <p>{activity.company_name_snapshot}</p>
-                  <p>{new Date(activity.start_time).toLocaleDateString("es-CO", { timeZone: "America/Bogota" })} · {bogotaTime(activity.start_time)}–{bogotaTime(activity.end_time)}</p>
+                  <OrderFocus className={activity.id===focusedEventId||visible.length===1?"":"order-focus-list"}
+                    source={activity.technical_workspace_id?"Técnica":activity.category==="ludica_arl"||activity.category==="pausa_activa"?"Lúdica":"Agenda"}
+                    reference={activity.consecutivo_siggy||undefined} company={activity.company_name_snapshot||undefined}
+                    service={activity.title} status={[activity.status==="completed"?"Completada":"",
+                      new Date(activity.start_time).toLocaleDateString("es-CO",{timeZone:"America/Bogota"}),
+                      bogotaTime(activity.start_time)+" – "+bogotaTime(activity.end_time)].filter(Boolean).join(" · ")}/>
                   <p>{activity.location_address}</p>
                   {lockedFacilitatorId!==undefined&&<MyVisitBrief id={activity.id} focused={activity.id===focusedEventId}/>}
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
@@ -286,14 +291,14 @@ export const PortalFacilitadorExterno: React.FC<
     <div className="module-container">
       <nav className="module-subnav" aria-label="Secciones del Portal del Facilitador">
         {lockedFacilitatorId!==undefined&&<button type="button" className="module-subnav-btn" aria-pressed={portalSubTab==="MIS_ASIGNACIONES"} onClick={()=>setPortalSubTab("MIS_ASIGNACIONES")}>
-          Mis asignaciones · {actividadesAsignadas.filter(e=>e.status!=="completed").length}
+          <WorkspaceIcon name="calendar"/><span>Mis asignaciones</span><span className="module-subnav-badge">{actividadesAsignadas.filter(e=>e.status!=="completed").length}</span>
         </button>}
         <button
           type="button"
           className="module-subnav-btn" aria-pressed={portalSubTab === "PILA_EVIDENCIAS"}
           onClick={() => setPortalSubTab("PILA_EVIDENCIAS")}
         >
-          <span>01 · Seguridad social y evidencias</span>
+          <WorkspaceIcon name="proof"/><span>Seguridad social y evidencias</span>
           <span className="module-subnav-badge">{actividadesAsignadas.length}</span>
         </button>
         <button
@@ -301,14 +306,14 @@ export const PortalFacilitadorExterno: React.FC<
           className="module-subnav-btn" aria-pressed={portalSubTab === "CUENTAS_COBRO"}
           onClick={() => setPortalSubTab("CUENTAS_COBRO")}
         >
-          <span>02 · Mis Cuentas de Cobro y Liquidación</span>
+          <WorkspaceIcon name="cost"/><span>Cuentas de cobro</span>
         </button>
         <button
           type="button"
           className="module-subnav-btn" aria-pressed={portalSubTab === "CARRITO_BODEGA"}
           onClick={() => setPortalSubTab("CARRITO_BODEGA")}
         >
-          <span>{lockedFacilitatorId !== undefined ? "03 · Materiales de mis actividades" : "03 · Bodega y pedidos"}</span>
+          <WorkspaceIcon name="package"/><span>{lockedFacilitatorId !== undefined ? "Mis materiales" : "Bodega y pedidos"}</span>
         </button>
       </nav>
 

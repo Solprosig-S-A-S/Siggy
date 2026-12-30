@@ -75,7 +75,9 @@ export function WebHomeQueue({ role, identityId, facilitatorId, facilitators, or
       <button type="button" className="action-btn-outline" disabled={!remote} onClick={() => { setRemote(null); setRevision(value => value + 1); }}><WorkspaceIcon name="refresh"/>Actualizar</button>
     </header>
     <div className="home-work-queue-grid">{cards.map(card => <button key={card.label} data-pending={card.count != null && card.count > 0} type="button" onClick={() => onOpen(card.module, card.section, card.notification, card.billId)}>
-      <span>{card.label}</span>
+      <span className="queue-icon"><WorkspaceIcon name={card.section==="PILA_OCR"?"proof":card.section==="CUENTAS_COBRO"?"page":
+        card.module==="LOGISTICA_TRANSPORTE"?"package":card.module==="TECNICA_CONSULTORIA_SST"?"bell":"calendar"}/></span>
+      <span className="queue-label">{card.label}</span>
       <strong>{card.count ?? (remote ? "Sin datos" : "…")}</strong>
     </button>)}</div>
     {remote?.failure && <p role="status">Algunos pendientes todavía no se pudieron consultar.</p>}

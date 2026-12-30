@@ -100,3 +100,11 @@ El catálogo compartido arl_formats admite consulta, alta y modificación por ge
 Mis listas usa option_library con políticas por cuenta y perfil para el ámbito personal. Las filas team pueden ser leídas por cuentas activas. Gerencia, Operaciones y las dos coordinaciones de línea pueden añadir y ocultar sugerencias compartidas. El catálogo de ARL se consulta por separado. El facilitador filtra por las ARL presentes en sus visitas.
 
 Los PDF de recepción solo se consultan con acceso a la orden. El autor puede subir el PDF antes de la aprobación. Los clientes no pueden sobrescribir ni eliminar originales. El historial de las órdenes se filtra con los permisos de lectura de arl_intake y guarda nombres de campos modificados, sin copiar su contenido.
+
+La migración 20261229000009 exige un destino operativo al insertar o actualizar la orden. Los registros previos sin línea siguen consultables hasta su corrección. La persona que recibió la orden puede editarla mientras siga pendiente, sin cambiar de autor ni reemplazar el original. La aplicación compara edit_version al corregir o supervisar para evitar sobrescribir cambios concurrentes. Desde la migración 20261229000010 la misma persona puede confirmar la orden si tiene permisos de la línea de destino o de Operaciones o Dirección. Se registra su identidad y fecha. Los planes previos de Técnica se guardan por orden con control de versión y solo se modifican hasta la vinculación. No conceden permisos de asignación ni cambian la revisión de entregas, transporte o pagos.
+
+
+Mi centro → Gerencia → Diagnóstico operativo consulta pilot_integrity únicamente con una sesión de Dirección (gerencia_general). Devuelve hasta 250 avisos priorizados y el total. Los avisos requieren revisión humana y no modifican registros.
+
+
+La función activity_stock permite que Dirección, Operaciones y ambas líneas consulten referencias activas y disponibilidad agregada. Solo Dirección y Operaciones pueden consultar por visita las líneas de material y cantidades ya solicitadas. Esta consulta no reserva existencias ni genera movimientos.

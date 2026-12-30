@@ -84,3 +84,18 @@ export function describePoint(point: MapLocation, signal: AbortSignal): Promise<
   if (!hasCoordinates(point)) throw new Error("Selecciona primero un punto en el mapa.");
   return request("/reverse", new URLSearchParams({ lat: String(point.latitude), lon: String(point.longitude), limit: "1", radius: "0.1" }), signal);
 }
+
+// Only send the location fragment to the place provider, never the order or its contact fields.
+export function orderPlaceHints(address:string){
+  const cleaned=address.replace(/\S+@\S+/g," ").replace(/https?:\/\/\S+/gi," ")
+    .replace(/\b(?:contacto|responsable|tel[eé]fono|tel|celular|whatsapp|correo|indicaciones|observaciones)\b.*$/is,"")
+    .replace(/(?:\+?57[\s.-]*)?[36](?:[\s.-]*\d){9}\b/g," ")
+    .replace(/\b(?:piso|oficina|local|apto|apartamento)\s*[:#-]?\s*\d+\w*/gi," ")
+    .replace(/["“”]/g,"").replace(/\s+/g," ").trim().slice(0,200);
+  if(cleaned.length<3||/^(?:pendiente|por definir|sin direcci[oó]n|no aplica|virtual|por confirmar)$/i.test(cleaned))return [];
+  const zone=cleaned.match(/\b(?:Turbaco|Arjona|Turbana|Santa Rosa|Villanueva|Clemencia|Cartagena)\b/i)?.[0];
+  const area=cleaned.match(/\b(?:Mamonal|Bocagrande|Manga|Getseman[ií]|Alto Bosque|El Bosque|La Boquilla|Pasacaballos|El Poz[oó]n|Bar[uú]|Centro(?: Hist[oó]rico)?)\b/i)?.[0]
+    ??cleaned.match(/\bbarrio\s+([^,;]{3,45})/i)?.[1]?.trim();
+  const fallback=area?[area,zone||"Cartagena"].join(", "):zone;
+  return fallback&&fallback.toLowerCase()!==cleaned.toLowerCase()?[cleaned,fallback]:[cleaned];
+}

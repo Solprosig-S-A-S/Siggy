@@ -35,6 +35,7 @@ export interface LudicaCalendarEvent
   extends Omit<ProgramacionEventoPayload, "status"> {
   id: string;
   ludic_order_details?: {
+    required_files?:string;
     intake_id?: string|null;
     source: "arl" | "direct";
     reference: string;
@@ -273,7 +274,7 @@ export async function loadLudicaCalendar(): Promise<{
       for (let offset = 0; ; offset += 500) {
         const { data, error } = await client
           .from("calendar_events")
-          .select("*,ludic_order_details(source,reference,budget,transport,deliverable,intake_id)")
+          .select("*,ludic_order_details(source,reference,budget,transport,deliverable,intake_id,required_files)")
           .in("category", [...ALL_CALENDAR_CATEGORIES])
           .order("start_time")
           .order("id")
@@ -367,6 +368,7 @@ export async function saveLudicaCalendarEvent(
   actor: string,
   reason: string,
   requestQuote?: string,
+  team: Array<{worker:string;minutes:number;hourly_rate:number;travel_estimate:number;instructions:string}>=[],
 ): Promise<CalendarSaveResult> {
   const assertAccount = captureAccountGuard();
   const previous = existing.find((row) => row.id === event.id);
@@ -410,7 +412,14 @@ export async function saveLudicaCalendarEvent(
         if (!data || data.length < 500) break;
       }
     }
-    if (event.ludic_order_details && !requestQuote && !event.consecutivo_siggy) {
+    if(team.length&&!previous&&!event.updated_at){
+      const {data,error}=await client.rpc("schedule_ludic_team",{
+        p_event:payload,p_details:event.ludic_order_details??null,p_quote:requestQuote??null,p_team:team
+      });
+      assertAccount();
+      if(error||data?.id!==event.id)throw Error(error?.message||"No se confirmó la jornada y sus planes.");
+      saved=data as LudicaCalendarEvent;
+    }else if (event.ludic_order_details && !requestQuote && !event.consecutivo_siggy) {
       const { data, error } = await client.rpc("save_ludic_order", {
         p_event: payload,
         p_details: event.ludic_order_details,

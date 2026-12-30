@@ -29,3 +29,8 @@
 .coordinate-search-results span { font-size:11px; color:var(--ink-muted,#64748b); }
 .coordinate-search-results li[aria-selected="true"] button { border-color:#245790; background:#edf4fc; }
 @media(max-width:600px) { .coordinate-map { height:260px; }.coordinate-picker { padding:12px; }.coordinate-picker-heading { align-items:flex-start; flex-direction:column; }.coordinate-place-search > div,.coordinate-input > div { flex-wrap:wrap; }.coordinate-place-search input,.coordinate-input input { flex:1 1 200px; } }
+
+.coordinate-picker .order-map-hint {display:grid;gap:6px;background:var(--surface-secondary,#edf7fa);border-left:3px solid #07867d;padding:10px;border-radius:8px;font-size:14px;overflow-wrap:anywhere}
+.coordinate-picker .order-map-hint button {justify-self:start;min-height:40px}
+.coordinate-picker .order-map-hint + .coordinate-search-results {max-height:110px}
+.coordinate-picker .coordinate-search-results[hidden]{display:none}

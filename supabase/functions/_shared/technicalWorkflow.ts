@@ -102,6 +102,7 @@ export interface TechnicalPeriod {
   approved: boolean;
 }
 export interface TechnicalActivity {
+  requiredFiles?:string;
   reviewTrack?: "consulting" | null;
   requireApprovedDeliverable?: boolean;
   processes?: string;
@@ -133,6 +134,8 @@ export interface TechnicalActivity {
   reason: string;
 }
 export interface TechnicalAssignment {
+  /** COP por asignación. Solo estimación, sin autorizar cobros. */
+  travelEstimate?: number | null;
   id: string;
   requiredDocumentType?: TechnicalDocument["type"] | null;
   documentDueDate?: string;

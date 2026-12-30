@@ -2,6 +2,10 @@ import React from "react";
 import "./WorkspaceRibbon.css";
 
 const paths = {
+  package: "M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5",
+  cost: "M3 6h18v14H3ZM3 10h18M7 15h4",
+  truck: "M2 17V5h12v12M14 9h5l3 4v4h-2M8 17h8M8 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0M20 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+
   search: "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5",
   bell: "M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8ZM10 20q2 3 4 0",
   inbox: "M3 13l3-9h12l3 9v7H3ZM3 13h5l2 3h4l2-3h5",

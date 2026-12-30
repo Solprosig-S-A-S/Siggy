@@ -1,3 +1,5 @@
+import {OrderFocus} from "./OrderFocus";
+import { WorkspaceIcon } from "./WorkspaceIcon";
 import { QuotationRegister } from "./QuotationRegister";
 import { requestedSpace } from "../services/activityConstraints";
 import { editorialReview } from "../services/experienceDesign";
@@ -844,10 +846,9 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
       <div className="quote-toolbar">
         {draftSaveStatus && <p className="draft-save-status" role="status" aria-live="polite">{draftSaveStatus}</p>}
         <div className="cotizador-mode-bar">
-          <div className="quote-toolbar-context">
-            <span>Cotización activa</span>
-            <strong className="mono-code">{consecutivoActual}</strong>
-          </div>
+          <OrderFocus className="quote-focus" source="Cotización activa" reference={consecutivoActual}
+            company={empresaNombre} service={tematicaSst}
+            status={duracionHoras>0?duracionHoras.toLocaleString("es-CO")+" h cotizadas":undefined}/>
 
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <button
@@ -883,9 +884,9 @@ export const CotizadorTriPanel: React.FC<CotizadorTriPanelProps> = ({
         </div>
 
         {budgetFlow && <nav className="quote-section-links" aria-label="Secciones de la cotización">
-          <button type="button" className="action-btn-outline" onClick={() => goToQuoteSection("datos-cotizacion")}>Datos del servicio</button>
-          <button type="button" className="action-btn-outline" onClick={() => goToQuoteSection("ubicacion-cotizacion")}>{canSeeFinancials ? "Ubicación y transporte" : "Ubicación de la actividad"}</button>
-          {canSeeFinancials && <button type="button" className="action-btn-outline" onClick={() => goToQuoteSection("presupuesto-cotizacion")}>Presupuesto</button>}
+          <button type="button" className="action-btn-outline" onClick={() => goToQuoteSection("datos-cotizacion")}><WorkspaceIcon name="page"/>Datos del servicio</button>
+          <button type="button" className="action-btn-outline" onClick={() => goToQuoteSection("ubicacion-cotizacion")}><WorkspaceIcon name="map"/>{canSeeFinancials ? "Ubicación y transporte" : "Ubicación de la actividad"}</button>
+          {canSeeFinancials && <button type="button" className="action-btn-outline" onClick={() => goToQuoteSection("presupuesto-cotizacion")}><WorkspaceIcon name="cost"/>Presupuesto</button>}
         </nav>}
 
         <QuotationRegister quotes={visibleCotizaciones} open={onLoadSavedQuote} plan={onOpenLinePlan}

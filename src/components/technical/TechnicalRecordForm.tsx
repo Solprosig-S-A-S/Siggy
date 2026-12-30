@@ -1,3 +1,5 @@
+import {ActivityFiles} from "../IntakeActivities";
+import {ActivityMaterials,materialsOf,withMaterials} from "../ActivityMaterials";
 import { ModalityField } from "../SavedOptions";
 import { receiptSlot,visitEnd,visitSlot } from "../../services/visitSlot";
 import { ArlSummary, arlNotes, type ArlReceipt } from "../ArlInbox";
@@ -28,7 +30,7 @@ import type {
   TechnicalAttachment,
   TechnicalQuotationEntry,
 } from "../../services/technicalWorkflowService";
-import type { MapLocation } from "../../../supabase/functions/_shared/location.ts";
+import { hasCoordinates, type MapLocation } from "../../../supabase/functions/_shared/location.ts";
 import { buildTechnicalVisits } from "../../../supabase/functions/_shared/technicalScheduling.ts";
 import type { TechnicalAssignment } from "../../services/technicalWorkflowService";
 import { useTechnicalFormDraft } from "./forms/useTechnicalFormDraft";
@@ -130,6 +132,14 @@ export function TechnicalRecordForm({
   const set = (key: string, value: unknown) =>
     setItem(previous => {
       const next = { ...previous, [key]: value };
+      if(kind==="assignment"&&!existing&&(key==="hours"||key==="start")){
+        const endFor=(row:Record<string,unknown>)=>{
+          const [day,clock]=localDateTime(row.start).split("T");
+          const end=clock&&visitEnd(clock,Math.round(Number(row.hours)*60));
+          return end?day+"T"+end:"";
+        };
+        if(!previous.end||localDateTime(previous.end)===endFor(previous))next.end=endFor(next);
+      }
       if (kind === "finance" && data && key === "assignmentId" && value) {
         next.orderId = technicalMovementOrderId(data, { assignmentId: String(value) });
       }
@@ -213,7 +223,14 @@ export function TechnicalRecordForm({
   const scheduledDate = localDateTime(executionAssignment?.start).slice(0, 10);
   const needsExecutionReason = kind === "execution" && (item.outcome !== "completed" ||
     (executionAssignment && (executionAssignment.hours !== item.actualHours || (scheduledDate && scheduledDate !== item.date))));
-  const isDetail = (field: (typeof fields)[number]) => field.key === "justification" && kind === "execution"
+  const assigning=kind==="assignment"&&!existing;
+  const assignedActivity=data?.activities.find(a=>a.id===item.activityId);
+  const assignedPerson=people.find(p=>p.id===item.facilitatorId);
+  const isDetail = (field: (typeof fields)[number]) => kind==="activity"&&!existing&&!!initial.orderId&&
+    ["orderId","status","reason"].includes(field.key)&&item.status==="planned" ? true : assigning&&(
+    (field.key==="activityId"&&!!assignedActivity&&!!initial.activityId)||
+    (field.key==="status"&&item.status==="planned")||
+    (field.key==="reason"&&item.status==="planned")) ? true : field.key === "justification" && kind === "execution"
     ? !needsExecutionReason && !initial.justification
     : isSupportingField(kind, field, item);
   const submit = async (event: React.FormEvent) => {
@@ -357,6 +374,24 @@ export function TechnicalRecordForm({
         !["gerencia_general", "admin_operaciones"].includes(
           actor.role,
         ));
+    if(kind==="activity"&&field.key==="requiredFiles"){
+      return <div className="technical-field-wide" key={field.key}>
+        <ActivityFiles value={String(value??"")} disabled={disabled} onChange={next=>set(field.key,next)}/>
+      </div>;
+    }
+    if(kind==="activity"&&field.key==="description"){
+      const description=String(value??"");
+      const {text,materials}=materialsOf(description);
+      return <div key={field.key} className="technical-field-wide">
+        <label htmlFor={name}>{field.label}
+          <textarea id={name} rows={3} disabled={disabled} value={text}
+            maxLength={Math.max(0,10000-description.length+text.length)}
+            onChange={e=>set(field.key,withMaterials(e.target.value,materials))}/>
+        </label>
+        <ActivityMaterials value={description} disabled={disabled} limit={10000}
+          onChange={next=>set(field.key,next)}/>
+      </div>;
+    }
     return (
       <label
         key={field.key}
@@ -386,6 +421,7 @@ export function TechnicalRecordForm({
                     personName: nextPerson?.name || "",
                     userId: nextPerson?.userId || null,
                     hourlyPay: nextPerson?.hourlyRate ?? null,
+                    travelEstimate: null,
                   };
                 });
                 return;
@@ -547,8 +583,8 @@ export function TechnicalRecordForm({
                   details: "Datos y alcance",
                   order: "Orden de servicio",
                   period: "Presupuesto mensual",
-                  activity: "Planeación y PDT",
-                  assignment: "Asignación del consultor",
+                  activity: "Actividad",
+                  assignment: "Asignar facilitador",
                   execution: "Registrar ejecución real",
                   document: "Servicio o seguimiento del proyecto",
                   issue: "Compromiso, riesgo u observación",
@@ -575,11 +611,13 @@ export function TechnicalRecordForm({
           }
         }}>
           {sourceError&&<p role="alert">No se pudo consultar la orden ARL. Verifica los datos antes de asignar.</p>}
-          {source&&<section className="arl-inbox">
-            <ArlSummary row={source}/>
+          {assigning&&assignedActivity&&<div className="ia-overview"><small>{data?.core.company}</small><strong>{assignedActivity.title}</strong></div>}
+          {source&&<details className="ia-options">
+            <summary>Ver orden completa · {source.reference}</summary>
+            <ArlSummary row={source} readOnly/>
             {kind==="assignment"&&arlNotes(source)&&!String(item.notes||"").includes(arlNotes(source))&&
               <button type="button" onClick={()=>set("notes",[item.notes,arlNotes(source)].filter(Boolean).join("\n"))}>Añadir indicaciones de la orden</button>}
-          </section>}
+          </details>}
           <div className="technical-form-draft" role="status">
             <p>{draft.message}</p>
             <DailyHistory section={draftKey} label="Formulario técnico"
@@ -712,9 +750,12 @@ export function TechnicalRecordForm({
                 disabled={busy || uploading} setPending={setCompanyPending} />
             )}
             {fields.filter(field => !isDetail(field)).map(renderField)}
+            {assigning&&assignedActivity?.requiredFiles&&<div className="technical-field-wide" style={{whiteSpace:"pre-line"}}>
+              <strong>Archivos por persona</strong>{"\n"}{assignedActivity.requiredFiles}
+            </div>}
             {fields.some(isDetail) && (
               <details className="technical-field-wide technical-form-details">
-                <summary>Datos adicionales</summary>
+                <summary>{assigning?"Actividad, documentos e indicaciones":kind==="activity"?"Orden, descripción y entregables":"Datos adicionales"}</summary>
                 <div className="technical-form-fields">
                   {fields.filter(isDetail).map(renderField)}
                 </div>
@@ -781,23 +822,10 @@ export function TechnicalRecordForm({
                     payRate > relatedOrder.paymentCeiling;
                   return (
                     <>
-                      <strong>Cálculo económico de la asignación:</strong>{" "}
-                      Tarifa de referencia:{" "}
-                      {selectedPerson?.hourlyRate != null
-                        ? formatCOPCurrency(selectedPerson.hourlyRate)
-                        : "Sin tarifa registrada"}
-                      {" · "}
-                      Tope orden:{" "}
-                      {relatedOrder?.paymentCeiling != null
-                        ? formatCOPCurrency(relatedOrder.paymentCeiling)
-                        : "Sin tope"}
-                      {" · "}
-                      Total previsto a pagar:{" "}
-                      <strong>
-                        {totalPay === null
-                          ? "Pendiente de tarifa"
-                          : formatCOPCurrency(totalPay)}
+                      Total para {selectedPerson?.name||"el facilitador"} · <strong>
+                        {totalPay===null?"Tarifa pendiente":formatCOPCurrency(totalPay+Number(item.travelEstimate||0))}
                       </strong>
+                      {relatedOrder?.paymentCeiling!=null&&<small> · Tope por hora {formatCOPCurrency(relatedOrder.paymentCeiling)}</small>}
                       {exceedsCeiling && (
                         <span>
                           {" "}
@@ -812,17 +840,21 @@ export function TechnicalRecordForm({
             )}
             {kind === "assignment" && (
               <div className="technical-field-wide">
-                <p>
-                  La ubicación y el horario programados se comparten con la
-                  agenda. El mapa conserva coordenadas reales.
-                </p>
+                <label>Transporte estimado (COP)
+                  <input type="number" min={0} step={1} max={1e12} placeholder="Por definir" value={String(item.travelEstimate??"")}
+                    onChange={e=>set("travelEstimate",e.target.value===""?null:Number(e.target.value))}/>
+                  <small>El encargado autoriza el transporte para el cobro.</small>
+                </label>
+                <details className="technical-form-details" open={!!item.start&&!hasCoordinates(item.location)||undefined}>
+                  <summary>Ubicación · {(item.location as MapLocation|null)?.label||"Elegir en el mapa"}</summary>
                 <CoordinateLocationPicker focusCartagena
                   value={item.location as MapLocation | null}
                   onChange={(point) => set("location", point)}
                 />
+                </details>
                 {!data?.assignments.some((row) => row.id === item.id) && (
-                  <fieldset>
-                    <legend>Repetir visitas durante el mes (opcional)</legend>
+                  <details className="technical-form-details">
+                    <summary>Repetir visita{repeatUntil?" hasta "+repeatUntil:""}</summary>
                     <label>
                       Repetir hasta
                       <input
@@ -862,8 +894,11 @@ export function TechnicalRecordForm({
                         </label>
                       ))}
                     </div>
-                  </fieldset>
+                  </details>
                 )}
+                {assigning&&item.status==="planned"&&<small role="status">
+                  {!assignedPerson?.userId?"Elige una persona con cuenta vinculada para enviar la visita a su calendario.":!item.start||!item.end?"Sin horario completo quedará pendiente de agendar.":!hasCoordinates(item.location)?"Marca el lugar en el mapa para agendar.":"Se enviará al calendario de "+assignedPerson.name+" al sincronizar."}
+                </small>}
               </div>
             )}
             {kind === "document" && (
@@ -1031,7 +1066,7 @@ export function TechnicalRecordForm({
                 busy || uploading || companyPending || !draft.ready || Boolean(draft.candidate)
               }
             >
-              {busy ? "Guardando…" : "Guardar registro"}
+              {busy ? "Guardando…" : assigning&&item.status==="planned" ? item.start&&item.end&&assignedPerson?.userId?"Asignar y agendar":"Guardar asignación" : "Guardar registro"}
             </button>
           </footer>
         </form>

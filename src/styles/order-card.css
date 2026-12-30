@@ -1,15 +1,15 @@
 ﻿.order-card{margin:.65rem 0;width:100%;min-width:0}
 .order-card>summary{font-weight:700;cursor:pointer;padding:.65rem;border:1px solid #94a9bd;border-radius:8px}
-.order-card>fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));align-items:end;gap:12px;padding:12px;min-width:0;border:0}
+.order-card>fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(240px,45%)),1fr));align-items:end;gap:12px;padding:12px;min-width:0;border:0}
 .order-card>fieldset>strong,.order-card>fieldset>small{grid-column:1/-1}
 .order-card>fieldset label{display:grid;min-width:0;gap:5px}
 .order-card>fieldset span{display:flex;align-items:center;gap:4px}
 .order-card>fieldset :is(input,select,textarea){width:100%;min-width:0;padding:8px;border-radius:6px;border:1px solid #94a9bd;box-sizing:border-box;font:inherit}
 .order-card>fieldset button{min-width:36px;min-height:38px}
 .assignment-review{padding:.75rem 0;display:grid;gap:.55rem;min-width:0}
-.allocation-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px}
-.allocation-stats strong,.assignment-review details{border:1px solid #8caab866;border-radius:9px;padding:.8rem;overflow-wrap:anywhere}
-.allocation-stats strong{background:#0088780d;border-left:3px solid #128575}
+.allocation-stats{display:flex;flex-wrap:wrap;gap:6px 20px;line-height:1.5}
+.assignment-review details{border:1px solid #8caab866;border-radius:9px;padding:.8rem;overflow-wrap:anywhere}
+.allocation-stats strong{font-size:14px;font-weight:550;overflow-wrap:anywhere}
 .assignment-review summary{cursor:pointer;font-weight:650;line-height:1.7}
 .assignment-review .proof-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:.65rem 0;border-top:1px solid #8caab866}
 .proof-row span{flex:1 1 220px;overflow-wrap:anywhere}
@@ -26,3 +26,12 @@
 .coord-list button[aria-pressed=true]{background:#116c64;color:white}
 .coord-desk>section{padding:14px;border:1px solid #94a9bd;border-radius:10px}
 @media(max-width:680px){.coord-list button{grid-template-columns:1fr}}
+
+.order-card .order-tools,.order-card .order-sections{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}
+.order-card .order-empty{margin:14px 0 10px;font-weight:600}
+.order-card .order-sections{border-bottom:1px solid var(--border-strong);padding-bottom:8px}
+.order-card>fieldset>label:has(textarea),.order-card .order-catalog,.order-card .order-save{grid-column:1/-1}
+.order-card .order-catalog:empty{display:none}
+.order-card .order-save{display:flex;justify-content:flex-end}
+.order-card>fieldset label{line-height:1.45}
+.order-card>fieldset textarea{resize:vertical;min-height:84px}

@@ -6,6 +6,7 @@ import { getSupabaseClient } from "../lib/supabase";
 import "./SavedOptions.css";
 
 const names={
+  "delivery-document": "Documentos de entrega",
   "topic": "Temáticas",
   "company-kind": "Tipos de empresa",
   "service-type": "Servicios",
@@ -141,6 +142,12 @@ const keyOf = (e: Entry) => prefix + e.catalog + ":" + fold(e.label);
 const Options = createContext<{ personal:Map<Catalog,string[]>; lists: Map<Catalog, string[]>; save: (e: Entry) => void }>({
   personal:new Map(),lists: new Map(), save: () => {},
 });
+
+export function useDeliveryDocuments(){
+  const {lists,save}=useContext(Options);
+  const catalog="delivery-document";
+  return {saved:lists.get(catalog)??[],remember:(label:string)=>save({catalog,label:clean(label)})};
+}
 
 function readCache() {
   const entries = new Map<string, Entry>();

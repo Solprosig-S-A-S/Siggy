@@ -8,12 +8,22 @@ export function visitSlot(value?: string) {
   return {date,time};
 }
 
-export function receiptSlot(row:ArlReceipt) {
-  if (row.needs_review || row.event_id || row.visit_ids?.length || !row.at_time) return;
-  // La entrega de SURA y las ventanas de ejecución no son citas.
+// Los datos parciales sirven al formulario, pero no reservan una visita.
+export function receiptVisitFields(row:ArlReceipt) {
+  const empty={date:"",time:""};
+  if(row.needs_review)return empty;
+  const time=row.at_time?.slice(0,5)??"";
+  const validTime=/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)?time:"";
+  if(row.event_id||row.visit_ids?.length)return {date:"",time:validTime};
+  // La entrega de SURA y los intervalos de ejecución no fijan el día de la visita.
   const date=row.details?.visitDate || (row.issuer!=="SURA" && (!row.ends || row.starts===row.ends) ? row.starts : null);
-  if (!date || (row.starts && date<row.starts) || (row.ends && date>row.ends)) return;
-  return visitSlot(date+"T"+row.at_time.slice(0,5));
+  const validDate=date&&(!row.starts||date>=row.starts)&&(!row.ends||date<=row.ends)&&visitSlot(date+"T00:00");
+  return {date:validDate?validDate.date:"",time:validTime};
+}
+
+export function receiptSlot(row:ArlReceipt) {
+  const {date,time}=receiptVisitFields(row);
+  return date&&time?{date,time}:undefined;
 }
 
 export function visitEnd(time:string,minutes?:number|null) {

@@ -8,7 +8,7 @@ const group=(r:ArlReceipt)=>r.details.origin==="direct"?"Directa":r.details.form
 const local=new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Bogota"});
 const received=(r:ArlReceipt)=>local.format(new Date(r.received_at));
 const currency=(v:number)=>"$ "+v.toLocaleString("es-CO");
-export function ArlRegister({rows,user,review,refresh}:{rows:ArlReceipt[];user:string;review:(r:ArlReceipt)=>void;refresh:()=>void}){
+export function ArlRegister({rows,user,review,refresh,inspection}:{inspection?:{id:string};rows:ArlReceipt[];user:string;review:(r:ArlReceipt)=>void;refresh:()=>void}){
   const [company,setCompany]=useState<string>("");
   const [query,setQuery]=useState("");
   const [line,setLine]=useState("");
@@ -16,9 +16,19 @@ export function ArlRegister({rows,user,review,refresh}:{rows:ArlReceipt[];user:s
   const [from,setFrom]=useState("");
   const [to,setTo]=useState("");
   const [selected,select]=useState("");
+  const applied=React.useRef<typeof inspection>();
+  React.useEffect(()=>{
+    if(!inspection||inspection===applied.current)return;
+    const row=rows.find(r=>r.id===inspection.id);
+    if(!row)return;
+    applied.current=inspection;
+    setLine("");setStatus("");setFrom("");setTo("");setQuery(row.reference);
+    setCompany(group(row));select(row.id);
+    requestAnimationFrame(()=>document.getElementById("pilot-order-"+row.id)?.scrollIntoView({block:"center"}));
+  },[inspection,rows]);
   const filtered=rows.filter(r=>(!line||r.destination===line)&&(!status||state(r)===status)&&
     (!from||received(r)>=from)&&(!to||received(r)<=to)&&
-    normalize([r.issuer,r.reference,r.company,r.nit,r.service,r.details.pact,r.details.companyCode,r.details.schedule,r.details.client,r.details.suggested,r.details.provider].join(" ")).includes(normalize(query)));
+    normalize([r.issuer,r.reference,r.company,r.nit,r.service,r.contact,r.details.phone,r.details.email,r.details.sites,r.details.pact,r.details.companyCode,r.details.schedule,r.details.client,r.details.suggested,r.details.provider].join(" ")).includes(normalize(query)));
   const groups=[...new Set([...formats,...rows.map(group),"Directa"])];
   const current=company|| (filtered[0]?group(filtered[0]):"SURA");
   return <section className="arl-register">
@@ -48,10 +58,10 @@ export function ArlRegister({rows,user,review,refresh}:{rows:ArlReceipt[];user:s
           <tbody>{current===f&&list.map(r=><React.Fragment key={r.id}><tr>
             <td>{received(r)}</td><td><strong>{r.details.pact?"Secuencia ":""}{r.reference}</strong>{r.details.pact&&" · Pacto "+r.details.pact}<br/>{r.company||"Empresa pendiente"}<br/><small>{r.service||"Actividad pendiente"}</small></td>
             <td>{r.destination==="pending"?"Sin línea":r.destination==="technical"?"Técnica":"Lúdica"}</td><td>{state(r)}</td><td>{r.budget===null?"Sin informar":currency(r.budget)}</td>
-            <td><button type="button" aria-expanded={selected===r.id} onClick={()=>select(selected===r.id?"":r.id)}>{selected===r.id?"Cerrar":"Ver"}</button></td>
+            <td><button id={"pilot-order-"+r.id} type="button" aria-expanded={selected===r.id} onClick={()=>select(selected===r.id?"":r.id)}>{selected===r.id?"Cerrar":"Ver"}</button></td>
           </tr>{selected===r.id&&<tr><td colSpan={6}><ArlSummary row={r}/>
             {r.reviewed_at&&<p>Revisada el {local.format(new Date(r.reviewed_at))}</p>}
-            {r.needs_review&&(user===r.received_by?"Otra persona debe revisar esta orden.":<button type="button" disabled={!user} onClick={()=>review(r)}>Supervisar</button>)}
+            {r.needs_review&&<button type="button" disabled={!user} onClick={()=>review(r)}>{r.destination==="pending"?"Asignar línea":user===r.received_by?"Editar orden":"Supervisar"}</button>}
           </td></tr>}</React.Fragment>)}</tbody>
         </table>}
       </div>;

@@ -3,7 +3,8 @@ import {getSupabaseClient} from "../lib/supabase";
 import {captureAccountGuard} from "../lib/accountStorage";
 
 export function useBusyTeam(day?:string,start?:string,end?:string,skip?:string){
- const [busy,set]=useState<string[]>();
+ const key=[day,start,end,skip].join("|");
+ const [busy,set]=useState<{key:string;ids:string[]}>();
  useEffect(()=>{
    set(undefined);
    if(!day||!start||!end||end<=start)return;
@@ -14,12 +15,12 @@ export function useBusyTeam(day?:string,start?:string,end?:string,skip?:string){
    const timer=setTimeout(async()=>{
     try{
      const {error,data}=await db.rpc("busy_team",{p_start:day+"T"+start+"-05:00",p_end:day+"T"+end+"-05:00",p_skip:skip||null});
-     guard();if(active&&!error)set(data);
+     guard();if(active&&!error&&Array.isArray(data))set({key,ids:data});
     }catch{/* La base vuelve a comprobar el horario al guardar. */}
    },300);
    return ()=>{active=false;clearTimeout(timer);};
- },[day,start,end,skip]);
- return busy;
+ },[day,start,end,skip,key]);
+ return busy?.key===key?busy.ids:undefined;
 }
 export function ConsultantSlot({day,start,hours,worker}:{day:string;start:string;hours:string;worker?:string|null}){
  const minutes=Number(hours)*60;

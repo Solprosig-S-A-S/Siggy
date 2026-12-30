@@ -1,4 +1,6 @@
 import { ModalityField, SavedInput, companyKinds } from "./SavedOptions";
+import {splitContact} from "../services/orderParts";
+import type {ArlReceipt} from "./ArlInbox";
 import { CompanyPair } from "./CompanyPair";
 import React, { useEffect, useState } from "react";
 import { DailyHistory } from "./DailyHistory";
@@ -233,6 +235,23 @@ function InlineDirectory({
   return <>{children}</>;
 }
 
+// Temporary selector keys stay in the UI. Only real directory IDs go to the server.
+export function receiptCompanies(order:ArlReceipt,rows:Company[]){
+  const key=(name:string)=>name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]/g,"");
+  const digits=(nit:string)=>nit.replace(/\D/g,"");
+  const contact=splitContact({...order.details,contact:order.contact});
+  const direct=order.details.origin==="direct";
+  const client=order.details.client?.trim()||order.issuer.trim();
+  function resolve(name:string,nit:string,id:string,kind:string,email=""){
+    const match=rows.filter(c=>digits(nit)?digits(c.nit)===digits(nit):!!key(name)&&key(c.name)===key(name));
+    return match.length===1?match[0]:{name,nit,email,kind,id,approved:false,sent:false};
+  }
+  const user=resolve(order.company,order.nit||"","order-user","Empresa usuaria",contact.email);
+  const payer=!client||key(client)===key(order.company)?user:resolve(client,"","order-payer",direct?"Cliente":"ARL");
+  const options=[...new Set([user,payer])].filter(c=>c.id.startsWith("order-")&&c.name);
+  return {user,payer,options,contact};
+}
+
 export function ClientSheet({
   route,
   quote,
@@ -256,7 +275,7 @@ export function ClientSheet({
   onUse?: (company: Company) => void;
   onSaved?: (value: Brief) => void;
   onDirectory?: (rows: Company[]) => void;
-  intakeOrder?: { nit:string; company:string; issuer:string };
+  intakeOrder?: ArlReceipt;
   onPayer?: (company?: Company) => void;
   onSimulate?: (brief: Brief, user: Company, duration: number) => Promise<void>;
 }) {
@@ -300,8 +319,11 @@ export function ClientSheet({
   const frozen = Boolean(
     core || quote?.estado === "DESPACHADO" || quote?.estado === "EJECUTADO_AUDITADO" || saved,
   );
-  const user = list.find((c) => (saved ? c.id === saved.beneficiary : c.nit === nit));
-  const customer = indirect ? list.find((c) => c.id === payer) : user;
+  const [pickedUser,pickUser]=useState("");
+  const received=React.useMemo(()=>intakeOrder?receiptCompanies(intakeOrder,list):undefined,[intakeOrder,list]);
+  const choices=received?[...received.options,...list]:list;
+  const user = received ? choices.find(c=>c.id===pickedUser) : list.find((c) => (saved ? c.id === saved.beneficiary : c.nit === nit));
+  const customer = indirect ? choices.find((c) => c.id === payer) : user;
   useEffect(() => {
     onPayer?.(indirect && customer?.id === user?.id ? undefined : customer);
   }, [onPayer, indirect, customer, user]);
@@ -365,11 +387,10 @@ export function ClientSheet({
       setService(initial.service_type);
       setDescription(initial.description);
     } else if (intakeOrder) {
-      const users=rows.filter(c=>intakeOrder.nit ? c.nit.replace(/\D/g,"")===intakeOrder.nit.replace(/\D/g,"") : c.name.trim().toLowerCase()===intakeOrder.company.toLowerCase());
-      if(users.length===1) onUse?.(users[0]);
-      const issuers=rows.filter(c=>c.name.trim().toLowerCase()===intakeOrder.issuer.toLowerCase());
-      setIndirect(true);
-      setPayer(issuers.length===1 ? issuers[0].id : "");
+      const pair=receiptCompanies(intakeOrder,rows);
+      if(pair.user.name){pickUser(pair.user.id);onUse?.(pair.user);}
+      setIndirect(pair.user.id!==pair.payer.id);
+      setPayer(pair.user.id===pair.payer.id?"":pair.payer.id);
     } else if (core?.servicePayerId) {
       setPayer(core.servicePayerId);
       setIndirect(core.servicePayerId !== rows.find((c) => c.nit === nit)?.id);
@@ -380,6 +401,7 @@ export function ClientSheet({
   function choose(c?: Company) {
     if (!c || frozen) return;
     if (c.id === payer) choosePayer("");
+    if(intakeOrder)pickUser(c.id);
     onUse?.(c);
   }
   function choosePayer(id: string) {
@@ -390,11 +412,12 @@ export function ClientSheet({
     setMessage("");
     setDetails({});
     setEditing(value);
-    setName(value==="user" ? intakeOrder?.company || "" : value==="payer" ? intakeOrder?.issuer || "" : "");
+    setName(value==="user" ? intakeOrder?.company || "" : value==="payer" ? received?.payer.name || "" : "");
     setNewNit(value==="user" ? intakeOrder?.nit || "" : "");
-    setEmail("");
+    setEmail(value==="user"?received?.contact.email||"":"");
+    if(value==="user"&&received)setDetails({contactName:received.contact.contact,contactPhone:received.contact.phone});
     if (value === "user" && frozen) setNewNit(nit);
-    setType(typeof value === "object" && value.kind !== "Sin clasificar" ? value.kind : "");
+    setType(typeof value === "object" && value.kind !== "Sin clasificar" ? value.kind : value==="payer"&&received?.payer.kind==="ARL"?"ARL":"");
   }
   async function showContact(company: Company) {
     const savedDetails = await getCompanyDetails(company.id);
@@ -578,7 +601,7 @@ export function ClientSheet({
             {ready && (
               <fieldset disabled={busy}>
                 <CompanyPair
-                  rows={list}
+                  rows={choices}
                   user={user}
                   payerId={indirect ? payer : ""}
                   lockUser={frozen}

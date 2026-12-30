@@ -38,6 +38,6 @@ export function canAccessModule(role: AppRole, module: string): boolean {
   if (module === "OPERACIONES_PILA_AUDITORIA") return hasPermission(role, "verify_pila");
   if (module === "LOGISTICA_TRANSPORTE") return hasPermission(role, "logistics");
   if (module === "TECNICA_CONSULTORIA_SST") return ["gerencia_general", "admin_operaciones", "tecnica_higiene"].includes(role);
-  if (["LUDICA_ESTUDIO_PEDAGOGICO", "CALENDARIO_OPERATIVO"].includes(module)) return INTERNAL.includes(role);
+  if (["LUDICA_ESTUDIO_PEDAGOGICO", "CALENDARIO_OPERATIVO", "RECEPCION_ORDENES"].includes(module)) return INTERNAL.includes(role);
   return ["MAPA_PROCESOS", "COTIZADOR_TRI_PANEL", "BATCH_MASIVO_SURA", "FACILITADOR_PORTAL"].includes(module);
 }

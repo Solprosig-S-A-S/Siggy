@@ -9,7 +9,7 @@ interface Conversation {
 }
 const sections:Record<string,string> = {
   MAPA_PROCESOS:"Mapa de procesos", COTIZADOR_TRI_PANEL:"Cotizador",
-  BATCH_MASIVO_SURA:"Lotes", LUDICA_ESTUDIO_PEDAGOGICO:"Línea A · Lúdica",
+  RECEPCION_ORDENES:"Recepción de órdenes", BATCH_MASIVO_SURA:"Lotes", LUDICA_ESTUDIO_PEDAGOGICO:"Línea A · Lúdica",
   TECNICA_CONSULTORIA_SST:"Línea B · Técnica", OPERACIONES_PILA_AUDITORIA:"Operaciones y seguridad social",
   LOGISTICA_TRANSPORTE:"Logística", FACILITADOR_PORTAL:"Portal del facilitador",
   DIRECCION_GOBERNANZA_RAG:"Gobernanza", USUARIOS_ACCESOS:"Usuarios y accesos", TUTORIAL:"Tutorial",

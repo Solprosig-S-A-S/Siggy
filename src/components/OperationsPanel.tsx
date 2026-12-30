@@ -1,3 +1,4 @@
+import {OrderFocus} from "./OrderFocus";
 ﻿import {CoordinationDesk} from "./CoordinationDesk";
 import React,{useState} from "react";
 import {type ArlReceipt,ArlSummary,orderStage,hasRemainingVisit} from "./ArlInbox";
@@ -81,10 +82,12 @@ export function OperationsPanel({actions,orders,review,user,loading}:{
             <button type="button" onClick={()=>actions.see(r.item!)}>Ver pendiente</button>}
         </div>
         {receipt&&selected===r.key&&<div className="ops-detail">
-          <ArlSummary row={receipt}/>
-          {receipt.needs_review?(user===receipt.received_by?<p>Otra persona autorizada debe revisar esta orden.</p>:
-            <button type="button" disabled={!user} className="wc-main" onClick={()=>review(receipt)}>Supervisar orden</button>):
-            <button type="button" className="wc-main" onClick={()=>actions.go(receipt)}>Abrir en {r.branch} · Actividades y equipo</button>}
+          <OrderFocus source={receipt.issuer} reference={receipt.reference} company={receipt.company} service={receipt.service}
+            status={[receipt.minutes!=null?Number((receipt.minutes/60).toFixed(2))+" h":"",r.state].filter(Boolean).join(" · ")}/>
+          {receipt.needs_review?(
+            <button type="button" disabled={!user} className="wc-main" onClick={()=>review(receipt)}>{receipt.destination==="pending"?"Asignar línea":user===receipt.received_by?"Editar orden":"Supervisar orden"}</button>):
+            <button type="button" className="wc-main" onClick={()=>actions.go(receipt)}>Abrir en {r.branch}</button>}
+          <details><summary>Ver orden completa</summary><ArlSummary row={receipt} readOnly hideIdentity/></details>
         </div>}
       </article>
     })}

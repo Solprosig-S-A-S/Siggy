@@ -104,6 +104,6 @@ try{
   await dialog.getByLabel(/Retención comercial/).fill("0");
   await dialog.getByText("Sí, fue aprobada").click();
   await page.waitForFunction(()=>window.result?.approved);
-  assert.deepEqual(await page.evaluate(()=>window.calls),[{name:"quotation-logistics-mail",action:"decide",quoteId:"id-Q",revision:"v1",scopeRevision:1,approved:true,arlConfirmed:false,hours:3.1833,retention:0}]);
+  assert.deepEqual(await page.evaluate(()=>window.calls),[{name:"quotation-logistics-mail",action:"decide",quoteId:"id-Q",revision:"v1",scopeRevision:1,approved:true,arlConfirmed:false,hours:3.1833,retention:0,visitAt:undefined}]);
   console.log("OK · Pase comercial de la versión guardada, IVA, 191 minutos y límite de retención.");
 }finally{await browser.close();}

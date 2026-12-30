@@ -1,3 +1,4 @@
+import { WorkspaceIcon } from "./WorkspaceIcon";
 import { ExperienceStages } from "./ExperienceStages";
 import { buildStages, reviewCandidate, type Stage } from "../services/experienceDesign";
 import { scanPayloadForMonetaryLeakage } from "../../supabase/functions/_shared/proposalGuard";
@@ -287,14 +288,14 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
         className="ludica-workspace-tabs"
         aria-label="Secciones de Agenda y Línea A"
       >
-        {canSeeLudicaCatalog && <button type="button" aria-pressed={view==="orders"} onClick={()=>{if(view!=="plan"||canLeaveLinePlan())setView("orders")}}>Órdenes y asignaciones</button>}
-        {canSeeLudicaCatalog && <button type="button" aria-pressed={view==="plan"} onClick={()=>setView("plan")}>Presupuesto y equipo</button>}
+        {canSeeLudicaCatalog && <button type="button" aria-pressed={view==="orders"} onClick={()=>{if(view!=="plan"||canLeaveLinePlan())setView("orders")}}><WorkspaceIcon name="inbox"/>Órdenes</button>}
+        {canSeeLudicaCatalog && <button type="button" aria-pressed={view==="plan"} onClick={()=>setView("plan")}><WorkspaceIcon name="cost"/>Presupuesto y equipo</button>}
         <button
           type="button"
           aria-pressed={view === "agenda" || !canSeeLudicaCatalog}
           onClick={() => {if(view!=="plan"||canLeaveLinePlan())setView("agenda");}}
         >
-          Agenda y programación
+          <WorkspaceIcon name="calendar"/>Agenda
         </button>
         {canSeeLudicaCatalog && (
           <button
@@ -302,7 +303,7 @@ export const LineaLudicaStudio: React.FC<LineaLudicaStudioProps> = ({
             aria-pressed={view === "catalogo"}
             onClick={() => {if(view!=="plan"||canLeaveLinePlan())setView("catalogo");}}
           >
-            Banco de experiencias (Línea A)
+            <WorkspaceIcon name="ideas"/>Banco de experiencias
           </button>
         )}
       </nav>

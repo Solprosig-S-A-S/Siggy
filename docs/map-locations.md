@@ -120,3 +120,5 @@ Se retiran los eventos y directorios de ejemplo como alternativa de carga, los a
 4. Publica la web actualizada y una nueva compilación de Flutter, junto con los servicios de accesos indicados en [Usuarios y permisos](access-control.md).
 
 **Estado de esta entrega:** cambios de código aplicados a los dos repositorios y análisis estático realizado. Las migraciones no se han ejecutado en Supabase y no se ha publicado una nueva versión web/móvil. Queda pendiente verificar con cuentas aprobadas el recorrido real de creación, edición de ubicación, recepción móvil y actualización de estado. La compilación web normal no modifica `dist-review` ni la revisión que utiliza la jefa.
+
+Al programar una visita en el mapa de asignaciones o la agenda de Lúdica, una dirección recibida inicia una consulta a Photon en Cartagena y alrededores. Si la actividad identifica una sede de la orden se busca esa sede. Si falla la búsqueda específica se puede sugerir una zona reconocida. La vista previa es orientativa. Pulsa Usar este punto o marca la entrada antes de confirmar la visita. Una ubicación ya seleccionada tiene prioridad.

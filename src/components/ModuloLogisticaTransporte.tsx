@@ -1,3 +1,5 @@
+import {OrderFocus} from "./OrderFocus";
+import { WorkspaceIcon } from "./WorkspaceIcon";
 import { SavedInput } from "./SavedOptions";
 import { DailyHistory } from "./DailyHistory";
 // ========================================================================================
@@ -117,6 +119,7 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
     finally { setSavingRate(false); }
   };
 
+  const [focusedDispatch,setFocusedDispatch] = useState<string>();
   const filteredOrdenes = ordenesLogistica.filter((ord) => {
     if (logisticaFilterState !== "TODOS" && ord.estado_logistica !== logisticaFilterState) {
       return false;
@@ -142,7 +145,7 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
           aria-pressed={activeSubTab === "DESPACHOS_DOMICILIO"}
           onClick={() => setActiveSubTab("DESPACHOS_DOMICILIO")}
         >
-          <span>Despachos a Domicilio &amp; Tarifas</span>
+          <WorkspaceIcon name="truck"/><span>Despachos y tarifas</span>
           <span className="module-subnav-badge">{ordenesLogistica.length}</span>
         </button>
         <button
@@ -151,7 +154,7 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
           aria-pressed={activeSubTab === "CARRITO_BODEGA"}
           onClick={() => setActiveSubTab("CARRITO_BODEGA")}
         >
-          <span>Bodega, Códigos SKU &amp; Carrito de Pedidos</span>
+          <WorkspaceIcon name="package"/><span>Bodega y pedidos</span>
         </button>
       </nav>
 
@@ -230,9 +233,14 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                   </tr>
                 ) : (
                   filteredOrdenes.map((ord) => (
-                  <tr key={ord.id}>
+                  <React.Fragment key={ord.id}>
+                  <tr>
                     <td className="mono-code">
-                      <strong>{ord.codigo_orden}</strong>
+                      <button type="button" className="action-btn-outline" aria-expanded={focusedDispatch===ord.id}
+                        aria-label={"Resumen del despacho "+ord.codigo_orden}
+                        onClick={()=>setFocusedDispatch(focusedDispatch===ord.id?undefined:ord.id)}>
+                        {ord.codigo_orden} {focusedDispatch===ord.id?"▴":"▾"}
+                      </button>
                       <div>
                         {onOpenQuote && ord.cotizacion_codigo ? (
                           <button
@@ -308,6 +316,13 @@ export const ModuloLogisticaTransporte: React.FC<ModuloLogisticaTransporteProps>
                       </div>
                     </td>
                   </tr>
+                  {focusedDispatch===ord.id&&<tr><td colSpan={7}>
+                    <OrderFocus source="Despacho" reference={ord.codigo_orden} company={ord.empresa_destino}
+                      service={ord.municipio_destino} status={ord.estado_logistica.replace(/_/g," ")}>
+                      {ord.cotizacion_codigo&&<small>Cotización · {ord.cotizacion_codigo}</small>}
+                    </OrderFocus>
+                  </td></tr>}
+                  </React.Fragment>
                   ))
                 )}
               </tbody>

@@ -591,7 +591,7 @@ export const MapaProcesosSolprosig: FC<MapaProcesosSolprosigProps> = ({
         <div className="map-heading">
           <span className="map-eyebrow">Sistema integrado de gestión</span>
           <h1 className="map-slide-title">Mapa de procesos</h1>
-          <p>Una visión conectada de nuestra operación. Selecciona un proceso para explorar su gestión.</p>
+          <p>Selecciona un proceso para consultar su actividad y abrir el área correspondiente.</p>
         </div>
 
         <div className="map-top-actions">

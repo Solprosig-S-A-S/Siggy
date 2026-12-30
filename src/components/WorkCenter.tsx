@@ -1,3 +1,4 @@
+import {PilotIntegrity} from "./PilotIntegrity";
 import {OrderCard} from "./OrderCard";
 import {ArlInbox} from "./ArlInbox";
 import {QuotationRegister} from "./QuotationRegister";
@@ -546,6 +547,7 @@ export default function WorkCenter(props:Props){
   const [issue,warn]=useState("");
   const [loaded,setLoaded]=useState<{result:Supplement;warnings:string[]}>();
   const [round,reload]=useState(0);
+  const [inspection,inspect]=useState<{id:string}>();
   const [loading,setLoading]=useState(true);
   const [busy,wait]=useState(false);
   const [filters,filter]=useState<Filters>(()=>props.start==="today"?{...startFilters,from:today,to:today,area:"visit"}:
@@ -672,10 +674,13 @@ export default function WorkCenter(props:Props){
         if(mayLeave()&&props.onOrder){guard();onClose();props.onOrder(row);}
       }}}/>}
       {page==="map"&&<React.Suspense fallback={<p>Abriendo mapa…</p>}><WorkRoutes rows={rows} finance={finance} today={today} open={see}/></React.Suspense>}
+      {page==="rules"&&identity.role==="gerencia_general"&&<OrderCard kind="defaults"/>}
       {page==="rules"&&<Rules model={model} allowed={allowed} settings={settings} change={change} today={today} see={see}/>}
       {page==="report"&&identity.role==="gerencia_general"&&<>
+        <PilotIntegrity key={identity.id+":"+round} rows={rows} partial={loading||!!loaded?.warnings.length} see={see}
+          order={id=>inspect({id})} refresh={()=>{tick(Date.now());reload(n=>n+1)}}/>
         {props.onQuote&&<QuotationRegister quotes={props.quotes} open={q=>props.onQuote?.(q,false)} plan={q=>props.onQuote?.(q,true)} showMoney={()=>true}/>}
-        <OrderCard kind="defaults"/><ArlInbox management/>
+        <ArlInbox management inspection={inspection} revision={String(round)}/>
       </>}
       {page==="report"&&<Report rows={rows} model={model} today={today} areas={areas} see={see}/>}
 

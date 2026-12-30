@@ -3,6 +3,7 @@ import { canAccessModule, type AppRole } from "../../supabase/functions/_shared/
 const moduleRoutes = {
   MAPA_PROCESOS: "mapa",
   COTIZADOR_TRI_PANEL: "cotizador",
+  RECEPCION_ORDENES: "recepcion",
   BATCH_MASIVO_SURA: "lotes",
   LUDICA_ESTUDIO_PEDAGOGICO: "ludica",
   TECNICA_CONSULTORIA_SST: "tecnica",

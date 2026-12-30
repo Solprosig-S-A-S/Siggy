@@ -3,7 +3,7 @@ import type * as Leaflet from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "../styles/location-picker.css";
 import { hasCoordinates, MapLocation } from "../../supabase/functions/_shared/location.ts";
-import { cartagenaSearchArea, cartagenaSearchCenter, describePoint, searchPlaces } from "../services/placeSearchService";
+import { cartagenaSearchArea, cartagenaSearchCenter, describePoint, orderPlaceHints, searchPlaces } from "../services/placeSearchService";
 
 type RouteEndpoint = "origin" | "destination";
 interface RouteMap {
@@ -16,9 +16,9 @@ interface RouteMap {
   outbound?: [number, number][];
   inbound?: [number, number][];
 }
-interface Props { value: MapLocation | null; onChange: (place: MapLocation | null) => void; disabled?: boolean; focusCartagena?: boolean; routeMap?: RouteMap; }
+interface Props { suggestedAddress?: string; value: MapLocation | null; onChange: (place: MapLocation | null) => void; disabled?: boolean; focusCartagena?: boolean; routeMap?: RouteMap; }
 
-export function CoordinateLocationPicker({ value, onChange, disabled = false, focusCartagena = false, routeMap }: Props) {
+export function CoordinateLocationPicker({ suggestedAddress="", value, onChange, disabled = false, focusCartagena = false, routeMap }: Props) {
   const id = useId();
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<Leaflet.Map | null>(null);
@@ -32,6 +32,8 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false, fo
   const searchArea = focusCartagena ? cartagenaSearchArea : undefined;
   const revision = useRef(0);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [initial,fallback]=orderPlaceHints(suggestedAddress);
+  const [zoneOnly,setZoneOnly]=useState(false);
   const [query, setQueryText] = useState("");
   const [typing, setTyping] = useState(false);
   const setQuery = (text: string) => { setQueryText(text); setTyping(false); };
@@ -148,16 +150,29 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false, fo
   React.useLayoutEffect(() => {
     request.current?.abort();
     revision.current++;
-    setQuery(""); setResults([]); setActiveResult(-1); setBusy(false); setError("");
-  }, [endpoint]);
+    setQuery(!endpoint&&!current.current.value?(initial??""):""); setResults([]); setActiveResult(-1); setBusy(false); setError("");
+  }, [endpoint,initial]);
+  const automatic=!!initial&&!typing&&query===initial&&!endpoint&&!value;
+  const preview=automatic?results[0]:undefined;
+  useEffect(()=>{
+    const L=library.current,instance=map.current;
+    if(!ready||!L||!instance||!preview||disabled)return;
+    const point:Leaflet.LatLngTuple=[preview.latitude,preview.longitude];
+    instance.setView(point,zoneOnly?13:16,{animate:false});
+    const hint=L.circleMarker(point,{radius:11,color:"#075e75",weight:3,fillColor:"#34d5cd",fillOpacity:0.5,interactive:false}).addTo(instance);
+    return ()=>{hint.remove()};
+  },[ready,preview,zoneOnly,disabled]);
   const search = async () => {
     if (debounce.current) clearTimeout(debounce.current);
     request.current?.abort(); const controller = new AbortController(); request.current = controller;
     const version = ++revision.current;
     setBusy(true); setError(""); setResults([]);
     try {
-      const places = await searchPlaces(query, controller.signal, searchArea);
+      let places = await searchPlaces(query, controller.signal, searchArea);
+      const useZone=automatic&&!places.length&&!!fallback;
+      if(useZone&&!controller.signal.aborted)places=await searchPlaces(fallback!,controller.signal,searchArea);
       if (controller.signal.aborted || version !== revision.current || current.current.disabled) return;
+      setZoneOnly(useZone||/^(?:Turbaco|Arjona|Turbana|Cartagena|Mamonal|Centro)$/i.test(query.trim()));
       if (!places.length) setError(searchArea ? "No encontramos resultados en Cartagena y alrededores. Prueba con otra dirección o marca el punto en el mapa." : "No se encontraron resultados.");
       else setResults(places);
     } catch (error) { if (!controller.signal.aborted && version === revision.current) setError(error instanceof Error ? error.message : "No se pudo buscar el lugar."); }
@@ -169,7 +184,7 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false, fo
     if (disabled || query.trim().length < 3) return;
     debounce.current = setTimeout(() => { void search(); }, 700);
     return () => { if (debounce.current) clearTimeout(debounce.current); };
-  }, [query, disabled, searchArea]);
+  }, [query, disabled, searchArea, automatic, fallback]);
   const selectResult = (place: MapLocation) => {
     if (current.current.disabled) return;
     cancelLookup();
@@ -192,7 +207,7 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false, fo
       <label htmlFor={inputId}>{label}</label>
       <div>
         <input id={inputId} type="search" role="combobox" autoComplete="off" maxLength={200}
-          aria-autocomplete="list" aria-expanded={active && results.length > 0} aria-controls={id + "-results"}
+          aria-autocomplete="list" aria-expanded={active && results.length > 0 && (!preview||activeResult>=0)} aria-controls={id + "-results"}
           aria-activedescendant={active && activeResult >= 0 ? id + "-option-" + activeResult : undefined}
           value={key && (!active || !typing) ? selected : query}
           disabled={disabled || (key === "destination" && routeMap?.destinationLocked)}
@@ -216,10 +231,17 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false, fo
     {routeMap ? <div className="transport-route-endpoints">
       {searchField("origin")}{searchField("destination")}
     </div> : <>
-      <div className="coordinate-picker-heading"><strong>Ubicación de la actividad</strong><span>Selecciona el punto exacto</span></div>
+      <div className="coordinate-picker-heading"><strong>Ubicación de la actividad</strong>{!initial&&<span>Selecciona el punto exacto</span>}</div>
       {searchField()}
     </>}
-    <ul id={`${id}-results`} className="coordinate-search-results" role="listbox" aria-label="Lugares encontrados" hidden={!results.length}>{results.map((place, index) => <li role="option" id={`${id}-option-${index}`} aria-selected={activeResult === index} key={`${place.latitude}:${place.longitude}:${index}`}><button type="button" disabled={disabled} onClick={() => selectResult(place)}><strong>{place.label}</strong><span>{place.latitude.toFixed(6)}, {place.longitude.toFixed(6)}</span></button></li>)}</ul>
+    {preview&&<div className="order-map-hint" role="status">
+      <strong>{zoneOnly?"Zona aproximada":"Ubicación sugerida"}</strong>
+      <span>{preview.label}</span>
+      <button className="action-btn-outline" type="button" disabled={disabled} onClick={()=>selectResult(preview)}>Usar este punto</button>
+      {results.length>1&&<button type="button" disabled={disabled} onClick={()=>setActiveResult(activeResult<0?0:-1)}>{activeResult<0?"Ver alternativas":"Ocultar alternativas"}</button>}
+      <small>También puedes marcar la entrada en el mapa.</small>
+    </div>}
+    <ul id={`${id}-results`} className="coordinate-search-results" role="listbox" aria-label="Lugares encontrados" hidden={!results.length||!!preview&&activeResult<0}>{results.map((place, index) => <li role="option" id={`${id}-option-${index}`} aria-selected={activeResult === index} key={`${place.latitude}:${place.longitude}:${index}`}><button type="button" disabled={disabled} onClick={() => selectResult(place)}><strong>{place.label}</strong><span>{place.latitude.toFixed(6)}, {place.longitude.toFixed(6)}</span></button></li>)}</ul>
     {routeMap && (typing ? <small role="status">
       {busy ? "Buscando…" : "Elige un resultado, marca el punto en el mapa o pulsa Esc para cancelar."}
     </small> : routeMap.summary)}
@@ -229,10 +251,10 @@ export function CoordinateLocationPicker({ value, onChange, disabled = false, fo
       (value.longitude<cartagenaSearchArea[0] || value.longitude>cartagenaSearchArea[2] ||
        value.latitude<cartagenaSearchArea[1] || value.latitude>cartagenaSearchArea[3]) &&
       <p role="alert" className="coordinate-error">Punto fuera de Cartagena y alrededores. Verifica la dirección antes de asignar.</p>}
-    <p className="coordinate-help">{endpoint
+    {!preview&&<p className="coordinate-help">{endpoint
       ? "Haz clic en el mapa para cambiar " + (endpoint === "origin" ? "la salida (A)." : "la llegada (B).")
       : "Selecciona el acceso exacto de la actividad. El punto de llegada se usa también para la agenda."}
-      {focusCartagena && " Búsqueda en Cartagena y alrededores."}</p>
+      {focusCartagena && " Búsqueda en Cartagena y alrededores."}</p>}
     {focusCartagena && value && endpoint !== "origin" && <label htmlFor={id + "-municipality"}>Municipio o localidad
       <input id={id + "-municipality"} className="input-clean" maxLength={100} disabled={disabled} value={value.municipality}
         onChange={event => { cancelLookup(); onChange({ ...value, municipality: event.target.value }); }} />

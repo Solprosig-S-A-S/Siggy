@@ -1,3 +1,4 @@
+import {OrderFocus} from "./OrderFocus";
 ﻿import React,{useState} from "react";
 import {WorkspaceIcon} from "./WorkspaceIcon";
 import {BoardCard,type Card} from "./OrderCard";
@@ -11,7 +12,8 @@ export interface OperatorOrder {
 function SelectedOrder({order}:{order:OperatorOrder}){
  const [card,set]=useState<Card>();
  return <BoardCard.Provider value={set}><BoardData.Provider value={card}>
-   <div className="ow-title"><small>{order.origin} · {order.reference}</small><strong>{order.company}</strong><p>{order.summary}</p></div>{order.render()}
+   <OrderFocus source={order.origin} reference={order.reference} company={order.company}
+     service={order.title} status={order.summary}/>{order.render()}
  </BoardData.Provider></BoardCard.Provider>
 }
 export function OrderBoard({orders,actions,preferred,loading=false}:{

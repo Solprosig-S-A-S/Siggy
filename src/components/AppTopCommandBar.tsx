@@ -1,4 +1,4 @@
-import {OrderReception} from "./OrderReception";
+
 import type { ActiveModule } from "../lib/moduleNavigation";
 import { canAccessModule } from "../../supabase/functions/_shared/accessControl.ts";
 // ========================================================================================
@@ -138,7 +138,13 @@ export const AppTopCommandBar: React.FC<AppTopCommandBarProps> = ({
                 <span title="Cotizaciones y propuestas">Cotizador</span>
                 {cotizacionesCount > 0 && <span className="nav-badge">{cotizacionesCount}</span>}
               </button>
-              <OrderReception/>
+              <button type="button" className="nav-tab-btn"
+                hidden={!canAccessModule(currentRole, "RECEPCION_ORDENES")}
+                data-active={activeModule === "RECEPCION_ORDENES"}
+                aria-current={activeModule === "RECEPCION_ORDENES" ? "page" : undefined}
+                onClick={() => setActiveModule("RECEPCION_ORDENES")}>
+                <WorkspaceIcon name="inbox"/><span>Recepción de órdenes</span>
+              </button>
               <button
                 type="button"
                 className="nav-tab-btn"
